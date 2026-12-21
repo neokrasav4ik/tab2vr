@@ -55,7 +55,7 @@ export class LaserPointer {
   private readonly steps = new Repeater();
   private nudgedAt = -Infinity;
 
-  constructor(private readonly win: Window & typeof globalThis, private readonly gate: InputGate, private readonly on: { close(): void; changed(): void }) {
+  constructor(private readonly win: Window & typeof globalThis, private readonly gate: InputGate, private readonly on: { close(): void; changed(): void; barShift(): number }) {
     this.page = new PagePointer(win);
   }
 
@@ -103,7 +103,9 @@ export class LaserPointer {
     const hit = hits[hand];
     if (!hit) { if (this.page.pressed) this.page.cancel(); this.at = null; return null; }
     this.smooth(hit, screen);
-    const x = hit.x * this.win.innerWidth, y = hit.y * this.win.innerHeight;
+    // Above the page's top edge is our row of buttons, which really lies on the page.
+    const x = hit.x * this.win.innerWidth;
+    const y = hit.y * this.win.innerHeight + (hit.y < 0 ? this.on.barShift() : 0);
 
     if (this.page.pressed) {
       if (down[hand]) this.page.move(null, x, y);
@@ -135,7 +137,7 @@ export class LaserPointer {
 
   private look(hit: ScreenHit, x: number, y: number, now: number): void {
     this.lookedAt = now;
-    this.under = hit.inside ? this.page.pick(x, y, this.mode === 'settings') : null;
+    this.under = hit.inside ? this.page.pick(x, y, this.mode === 'settings' || hit.y < 0) : null;
     this.control = this.page.clickable(this.under);
   }
 

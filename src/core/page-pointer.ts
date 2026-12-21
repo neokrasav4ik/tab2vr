@@ -33,14 +33,11 @@ export class PagePointer {
 
   get pressed(): boolean { return this.press !== null; }
 
-  /** The innermost element at a point. `ownOnly`: only within the tab2vr panel. */
-  pick(x: number, y: number, ownOnly: boolean): Element | null {
-    let el = this.win.document.elementFromPoint(x, y);
+  /** The innermost element at a point, either of the tab2vr panel or of the page under it. */
+  pick(x: number, y: number, own: boolean): Element | null {
+    let el = this.win.document.elementsFromPoint(x, y).find((e) => isOwn(e) === own) ?? null;
     for (let inner; el?.shadowRoot && (inner = el.shadowRoot.elementFromPoint(x, y)) && inner !== el;) el = inner;
-    if (!el || ownOnly) return el && isOwn(el) ? el : null;
-    // Our panel may lie over the page's buttons (a small dialog's close button): only its own buttons are in the way.
-    if (!isOwn(el) || this.clickable(el)) return el;
-    return this.win.document.elementsFromPoint(x, y).find((e) => !isOwn(e)) ?? el;
+    return el;
   }
 
   /** The control `el` belongs to, or null if there is nothing to press. */

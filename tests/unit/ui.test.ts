@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Graphics } from '../../src/core/graphics';
-import { alphaOf, chooseContent, drawPageUi, type Layout, type TextItem } from '../../src/core/page-ui';
+import { alphaOf, barRoomOf, barShiftOf, chooseContent, drawPageUi, liftOwn, type Layout, type TextItem, viewOf } from '../../src/core/page-ui';
 import { clearSettings, DEFAULT_SETTINGS, loadSettings, saveSettings } from '../../src/core/settings';
 import { YawFollower } from '../../src/core/vr-screen';
 
@@ -41,6 +41,16 @@ it('pictures of the page are drawn in their place, under the text', () => {
   const canvas = {} as HTMLCanvasElement;
   drawPageUi(ctx, { x: 0, y: 0, w: 100, h: 100 }, { state: 'menu', items: [item], boxes: [], pictures: [{ canvas, x: 10, y: 20, w: 30, h: 40 }] }, '', 'none');
   expect(calls).toEqual(['image 20,40,60,80', 'text']);
+});
+
+it('our row of buttons moves above the page, the page stays', () => {
+  const bar = { bottom: 148, height: 40 }; // inside a dialog of the page
+  const shift = barShiftOf(bar);
+  expect(shift).toBe(156);
+  expect(barShiftOf(null)).toBe(0);
+  const items = [{ ...text(), y: 10 }, { ...text(true), y: 114 }];
+  expect(liftOwn({ state: 'menu', items, boxes: [] }, shift).items.map((i) => i.y)).toEqual([10, -42]);
+  expect(viewOf(layout({}), null, barRoomOf(bar))).toEqual({ x: 0, y: -56, w: 100, h: 156 });
 });
 
 it('alphaOf', () => {

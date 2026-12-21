@@ -65,14 +65,14 @@ export function readPageUi(win: Window & typeof globalThis): Layout {
   };
   const rect = (r: DOMRect): Rect => ({ x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) });
 
-  const addText = (r: DOMRect, text: string, cs: CSSStyleDeclaration, opacity: number, own: boolean) => {
+  const addText = (r: DOMRect, text: string, cs: CSSStyleDeclaration, opacity: number, own: boolean, zoom: number) => {
     // Gradient text is transparent text over a background: show it white.
     const fill = cs.getPropertyValue('-webkit-text-fill-color') || cs.color;
     out.items.push({
       ...rect(r), text: cs.textTransform === 'uppercase' ? text.toUpperCase() : text,
       color: alphaOf(fill) < 0.1 ? '#fff' : fill,
-      style: cs.fontStyle, weight: cs.fontWeight, size: Math.min(parseFloat(cs.fontSize), r.height), family: cs.fontFamily,
-      spacing: parseFloat(cs.letterSpacing) || 0, opacity: Math.round(opacity * 10) / 10, own,
+      style: cs.fontStyle, weight: cs.fontWeight, size: Math.min(parseFloat(cs.fontSize) * zoom, r.height), family: cs.fontFamily,
+      spacing: (parseFloat(cs.letterSpacing) || 0) * zoom, opacity: Math.round(opacity * 10) / 10, own,
     });
   };
 
@@ -87,7 +87,7 @@ export function readPageUi(win: Window & typeof globalThis): Layout {
     const { opacity, clip } = inherited(el);
     if (cs.visibility !== 'visible' || opacity < MIN_OPACITY) return;
     if (rects.length === 1) {
-      if (shown(rects[0]!, clip)) addText(rects[0]!, raw.replace(/\s+/g, ' ').trim(), cs, opacity, own);
+      if (shown(rects[0]!, clip)) addText(rects[0]!, raw.replace(/\s+/g, ' ').trim(), cs, opacity, own, zoomOf(el));
       return;
     }
     // Wrapped text: word by word.
@@ -95,7 +95,7 @@ export function readPageUi(win: Window & typeof globalThis): Layout {
       range.setStart(node, m.index);
       range.setEnd(node, m.index + m[0].length);
       const r = range.getBoundingClientRect();
-      if (shown(r, clip)) addText(r, m[0], cs, opacity, own);
+      if (shown(r, clip)) addText(r, m[0], cs, opacity, own, zoomOf(el));
     }
   };
 
@@ -121,11 +121,11 @@ export function readPageUi(win: Window & typeof globalThis): Layout {
         box('range', { value: Math.round(((+input.value - min) / (max - min || 1)) * 1000) / 1000 });
       } else if (input.type !== 'hidden') {
         const text = input.type === 'password' ? '•'.repeat(input.value.length) : input.value || input.placeholder;
-        if (text) addText(r, text, cs, opacity, own);
+        if (text) addText(r, text, cs, opacity, own, zoomOf(el));
       }
     } else if (tag === 'select') {
-      addText(r, ((el as HTMLSelectElement).selectedOptions[0]?.text ?? '') + ' ▾', cs, opacity, own);
-    } else if (tag === 'textarea' && (el as HTMLTextAreaElement).value) addText(r, (el as HTMLTextAreaElement).value, cs, opacity, own);
+      addText(r, ((el as HTMLSelectElement).selectedOptions[0]?.text ?? '') + ' ▾', cs, opacity, own, zoomOf(el));
+    } else if (tag === 'textarea' && (el as HTMLTextAreaElement).value) addText(r, (el as HTMLTextAreaElement).value, cs, opacity, own, zoomOf(el));
   };
 
   const { SHOW_ELEMENT, SHOW_TEXT, FILTER_ACCEPT, FILTER_REJECT } = win.NodeFilter;
@@ -152,6 +152,9 @@ export function readPageUi(win: Window & typeof globalThis): Layout {
   return out;
 }
 
+/** CSS zoom: sizes in computed styles don't include it, rectangles do. */
+function zoomOf(el: Element): number { return (el as { currentCSSZoom?: number }).currentCSSZoom ?? 1; }
+
 export function alphaOf(color: string): number {
   if (color === 'transparent') return 0;
   const m = /^rgba\(.*,\s*([\d.]+)\)$/.exec(color) ?? /\/\s*([\d.]+)\)$/.exec(color);
@@ -168,9 +171,21 @@ export interface Picture extends Rect { canvas: HTMLCanvasElement }
 export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[]; pictures?: Picture[] }
 
 const VIEW_PAD = 12;
-/** The part of the page to show, px: the settings fill the whole screen, however large the window is. */
-export function viewOf(l: Layout, settings: { left: number; top: number; width: number; height: number } | null): Rect {
-  if (!settings?.width || !settings.height) return { x: 0, y: 0, w: l.width, h: l.height };
+const BAR_GAP = 8;
+/** How far above its place on the page our row of buttons is shown in VR: there it would cover the page's own HUD and menus. */
+export function barShiftOf(bar: { bottom: number; height: number } | null): number { return bar?.height ? Math.round(bar.bottom) + BAR_GAP : 0; }
+/** The room it takes there. Not the same: inside a dialog of the page the row may lie far from the top. */
+export function barRoomOf(bar: { height: number } | null): number { return bar?.height ? Math.round(bar.height) + BAR_GAP * 2 : 0; }
+
+/** Our row of buttons above the page's top edge. */
+export function liftOwn(c: Content, shift: number): Content {
+  const lift = <T extends Rect & { own: boolean }>(list: T[]) => list.map((i) => (i.own ? { ...i, y: i.y - shift } : i));
+  return { ...c, items: lift(c.items), boxes: lift(c.boxes) };
+}
+
+/** The part of the page to show, px: the settings fill the whole screen, however large the window is. `strip`: room above the page. */
+export function viewOf(l: Layout, settings: { left: number; top: number; width: number; height: number } | null, strip = 0): Rect {
+  if (!settings?.width || !settings.height) return { x: 0, y: -strip, w: l.width, h: l.height + strip };
   return {
     x: Math.round(settings.left) - VIEW_PAD, y: Math.round(settings.top) - VIEW_PAD,
     w: Math.round(settings.width) + VIEW_PAD * 2, h: Math.round(settings.height) + VIEW_PAD * 2,

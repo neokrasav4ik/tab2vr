@@ -114,7 +114,7 @@ test('everything in the settings can be done from a controller', async ({ page }
   expect(await errors(page)).toEqual([]);
 });
 
-test('menu size and distance: the screen waits until the slider is let go', async ({ page }, info) => {
+test('settings size and distance: the screen waits until the slider is let go', async ({ page }, info) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await open(page, 'ui=form');
   const shape = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { screen: { shape: { width: number; distance: number; view: { w: number } } } } }).ui.screen.shape);
@@ -122,18 +122,19 @@ test('menu size and distance: the screen waits until the slider is let go', asyn
   await openSettings(page);
   await expect.poll(async () => (await shape()).view.w, 'the settings fill the screen').toBeLessThan(0.7);
   const before = await shape();
+  expect(before.width, 'smaller than the menus of the page').toBeLessThan(1.51);
   await info.attach('settings', { body: await page.screenshot(), contentType: 'image/png' });
 
-  const b = (await page.getByLabel('Menu size').boundingBox())!;
+  const b = (await page.getByLabel('Settings size').boundingBox())!;
   await aim(page, b.x + b.width / 2, b.y + b.height / 2);
   await button(page, 'trigger', 1);
   await page.waitForTimeout(100);
   await aim(page, b.x + b.width * 0.9, b.y + b.height / 2);
-  const width = (await settings(page)).menuWidth;
-  expect(width).toBeGreaterThan(3);
+  const width = (await settings(page)).settingsWidth;
+  expect(width).toBeGreaterThan(2.2);
   expect(await shape()).toEqual(before);
   await button(page, 'trigger', 0);
-  await expect.poll(async () => (await shape()).width / before.width).toBeCloseTo(width / 2.4);
+  await expect.poll(async () => (await shape()).width / before.width).toBeCloseTo(width / 1.5);
 
   await aimAt(page, page.getByLabel('Menu distance'));
   const { menuDistance } = await settings(page);
@@ -149,6 +150,7 @@ test('menu size and distance: the screen waits until the slider is let go', asyn
   await button(page, 'b-button', 1);
   await button(page, 'b-button', 0);
   await expect.poll(async () => (await shape()).view.w).toBe(1);
+  expect((await shape()).width).toBeCloseTo(2.4);
   await aimAt(page, page.locator('#start'));
   await info.attach('menu', { body: await page.screenshot(), contentType: 'image/png' });
   await pull(page);
@@ -282,5 +284,28 @@ test('the panel does not cover the buttons of the page', async ({ page }) => {
   await aimAt(page, page.locator('#under'));
   await pull(page);
   await expect.poll(() => events(page)).toContain('click under');
+  expect(await errors(page)).toEqual([]);
+});
+
+test('our row of buttons is above the page and covers nothing', async ({ page }, info) => {
+  await open(page, 'ui=form');
+  const bar = (await page.getByRole('button', { name: 'Settings' }).boundingBox())!;
+  const at = { x: bar.x + bar.width / 2, y: bar.y + bar.height / 2 };
+  await page.evaluate(({ x, y }) => {
+    document.querySelector('[role=menu]')!.insertAdjacentHTML('beforeend', `<button id="top" style="position:fixed;left:${x - 60}px;top:${y - 15}px;width:120px;height:30px">Top</button>`);
+  }, at);
+  const shift = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { barShift: number } }).ui.barShift);
+  await expect.poll(shift).toBeGreaterThan(bar.y + bar.height);
+  await page.waitForTimeout(300);
+  await aim(page, at.x, at.y);
+  await info.attach('bar', { body: await page.screenshot(), contentType: 'image/png' });
+  await pull(page);
+  await expect.poll(() => events(page), 'the page is pressed, not the buttons over it').toEqual(['click top']);
+  expect(await mode(page)).toBe('menu');
+
+  await aim(page, at.x, at.y - (await shift()));
+  await pull(page);
+  await expect.poll(() => mode(page), 'the row itself works in its new place').toBe('settings');
+  expect(await events(page)).toEqual(['click top']);
   expect(await errors(page)).toEqual([]);
 });

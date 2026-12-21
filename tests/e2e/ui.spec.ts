@@ -78,6 +78,29 @@ test('settings: open from the controller, apply, survive a reload', async ({ pag
   expect(await settings()).toMatchObject({ framebufferScale: 1, shadowEvery: 1, shadows: true });
 });
 
+test('a menu taller than the window is shrunk to fit it, only in VR', async ({ page }) => {
+  await page.addInitScript(() => {
+    addEventListener('DOMContentLoaded', () => { document.body.insertAdjacentHTML('beforeend', `<div id="tall" style="position:fixed;inset:0;overflow:auto;font-size:30px;z-index:1000">
+      ${'<p style="margin:0;height:90px">Item</p>'.repeat(10)}<button id="last" aria-selected="true">Last</button></div>`); });
+  });
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await page.evaluate(() => { (window.__tab2vr as unknown as { ui: { page: { fitMenus: string } } }).ui.page.fitMenus = '#tall'; });
+  const tall = () => page.evaluate(() => { const e = document.querySelector<HTMLElement>('#tall')!; return { over: e.scrollHeight - e.clientHeight, zoom: e.style.zoom, last: document.querySelector('#last')!.getBoundingClientRect().bottom <= innerHeight }; });
+  expect(await tall()).toMatchObject({ zoom: '', last: false });
+  await enterVrByKey(page);
+  await expect.poll(tall).toMatchObject({ last: true });
+  const zoom = +(await tall()).zoom;
+  expect(zoom).toBeGreaterThan(0.65);
+  await page.evaluate(() => { for (const p of [...document.querySelectorAll('#tall p')].slice(4)) p.remove(); });
+  await expect.poll(async () => (await tall()).zoom, 'full size again when there is less in it').toBe('');
+  await page.keyboard.press('Alt+x');
+  await expect.poll(async () => (await tall()).zoom).toBe('');
+  expect(await errors(page)).toEqual([]);
+});
+
 async function enterVrByKey(page: Page): Promise<void> {
   await page.keyboard.press('Alt+v');
   await expect.poll(() => page.evaluate(() => window.__tab2vr.frameStats.frames)).toBeGreaterThan(10);

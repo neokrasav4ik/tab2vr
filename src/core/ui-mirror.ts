@@ -1,7 +1,8 @@
 // Keeps the screen in VR in step with the page's menus and HUD.
 import type { Laser } from './laser';
 import type { Log } from './log';
-import { anyVisible, chooseContent, drawPageUi, readPageUi, readPictures, viewOf, type ScreenState } from './page-ui';
+import { MenuFitter } from './fit-menus';
+import { anyVisible, barRoomOf, barShiftOf, chooseContent, drawPageUi, liftOwn, readPageUi, readPictures, viewOf, type ScreenState } from './page-ui';
 import type { Profile } from './profile';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
@@ -20,6 +21,10 @@ export class UiMirror {
   cost = 0;
   /** The controller works as a mouse for the page: show all of it. */
   pointing = false;
+  /** How far above its place on the page our row of buttons is shown, px; 0: it is not on the screen. */
+  barShift = 0;
+  private bar: DOMRect | null = null;
+  private readonly fitter: MenuFitter;
   private soon: number | null = null;
   private readonly screens = new WeakMap<WebGLRenderer, VrScreen>();
   private screen: VrScreen | null = null;
@@ -33,9 +38,10 @@ export class UiMirror {
 
   constructor(
     private readonly win: Window & typeof globalThis, private readonly log: Log, private readonly settings: Settings,
-    private readonly settingsRect: () => DOMRect | null, private readonly adjusting: () => boolean,
-    private readonly page: Pick<Profile, 'menus' | 'pictures'> = {},
+    private readonly panel: { readonly settingsRect: DOMRect | null; readonly barRect: DOMRect | null }, private readonly adjusting: () => boolean,
+    private readonly page: Pick<Profile, 'menus' | 'pictures' | 'fitMenus'> = {},
   ) {
+    this.fitter = new MenuFitter(win);
     // Trusted: not the events our own pointer sends.
     win.addEventListener('mousemove', (e) => { if (e.isTrusted) this.mouse = { x: e.clientX, y: e.clientY, at: this.now() }; }, true);
   }
@@ -56,7 +62,8 @@ export class UiMirror {
     this.failed = null;
     this.size = { width: 0, distance: 0 };
     this.state = 'empty';
-    this.texts = 0;
+    this.texts = this.barShift = 0;
+    this.fitter.restore();
   }
 
   /** Short message in front of the eyes. */
@@ -77,8 +84,10 @@ export class UiMirror {
   draw(renderer: WebGLRenderer, render: WebGLRenderer['render'], scene: Scene, target: WebGLRenderTarget | null, rig: Rig, laser: Laser | null): void {
     this.screen ??= this.create(renderer, scene, target);
     if (!this.visible) return;
-    const x = this.mouse.x / this.win.innerWidth, y = this.mouse.y / this.win.innerHeight;
-    const cursor = this.mouseActive() && x >= 0 && y >= 0 && x <= 1 && y <= 1 ? { x, y } : null;
+    const { bar, mouse } = this;
+    const x = mouse.x / this.win.innerWidth, y = mouse.y / this.win.innerHeight;
+    const onBar = this.barShift && bar && mouse.x >= bar.left && mouse.x <= bar.right && mouse.y >= bar.top && mouse.y <= bar.bottom;
+    const cursor = this.mouseActive() && x >= 0 && y >= 0 && x <= 1 && y <= 1 ? { x, y: onBar ? y - this.barShift / this.win.innerHeight : y } : null;
     this.visible.draw(render, rig, cursor, laser);
   }
 
@@ -101,14 +110,15 @@ export class UiMirror {
   private update(): void {
     const { screen, settings } = this;
     if (!screen) return;
-    if (!this.enabled()) { this.state = 'empty'; return; }
+    if (!this.enabled()) { this.state = 'empty'; this.barShift = 0; this.fitter.restore(); return; }
     const t0 = this.now();
     try {
+      if (this.page.fitMenus) this.fitter.update(this.page.fitMenus);
       const layout = readPageUi(this.win);
-      const settingsRect = this.settingsRect();
+      const { settingsRect } = this.panel;
       const settingsOpen = !!settingsRect;
-      if (!this.size.width || !this.adjusting()) this.size = { width: settings.menuWidth, distance: settings.menuDistance };
-      const content = chooseContent(layout, {
+      if (!this.size.width || !this.adjusting()) this.size = { width: settingsOpen ? settings.settingsWidth : settings.menuWidth, distance: settings.menuDistance };
+      let content = chooseContent(layout, {
         hud: settings.hud, settingsOpen, mouseActive: this.mouseActive() || this.pointing,
         menu: this.page.menus ? anyVisible(this.win.document, this.page.menus) : undefined,
       });
@@ -116,11 +126,14 @@ export class UiMirror {
       if (this.page.pictures && content.state !== 'empty' && !settingsOpen) content.pictures = readPictures(this.win.document, this.page.pictures);
       this.state = content.state;
       this.texts = content.items.length;
+      this.bar = content.state === 'menu' ? this.panel.barRect : null;
+      this.barShift = barShiftOf(this.bar);
+      if (this.barShift) content = liftOwn(content, this.barShift);
       const message = t0 < this.message.until ? this.message.text : '';
       const pointing = this.pointing && !settingsOpen;
       const visible = content.items.length > 0 || !!message || pointing;
       const { width, height } = layout;
-      const view = viewOf(layout, settingsRect);
+      const view = viewOf(layout, settingsRect, barRoomOf(this.bar));
       const next = visible ? JSON.stringify([width, height, view, this.size, content, message, settingsOpen, pointing]) : '';
       if (next !== this.drawn || content.pictures?.length) { // what is in a picture can't be compared
         this.drawn = next;
@@ -138,7 +151,7 @@ export class UiMirror {
   }
 
   /** Our own settings are always shown, or there would be no way to turn the screen back on from VR. */
-  private enabled(): boolean { return this.settings.menuScreen || this.pointing || !!this.settingsRect(); }
+  private enabled(): boolean { return this.settings.menuScreen || this.pointing || !!this.panel.settingsRect; }
   private mouseActive(): boolean { return this.now() - this.mouse.at < MOUSE_MS; }
   private now(): number { return this.win.performance.now(); }
 }

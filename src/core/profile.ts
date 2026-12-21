@@ -36,6 +36,8 @@ export interface Profile {
   shaders?: ShaderPatch[];
   /** CSS selector of the page's menu screens, for pages where the usual guess (selected items, a lot of text) is wrong. */
   menus?: string;
+  /** CSS selector of scrolling menus to shrink in VR until all of their contents fit the window. */
+  fitMenus?: string;
   /** CSS selector of 2D canvases in the menus and the HUD (a map, a radar), to show on the screen in VR together with the text. */
   pictures?: string;
   /** The page's helper pictures (a rear-view mirror) only end up in its flat overlays: don't draw them in VR. */

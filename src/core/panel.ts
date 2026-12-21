@@ -17,6 +17,7 @@ ${SETTINGS_CSS}`;
 
 export class Panel {
   private host: HTMLElement | null = null;
+  private bar!: HTMLElement;
   private vr!: HTMLButtonElement;
   private center!: HTMLButtonElement;
   private status!: HTMLElement;
@@ -37,7 +38,7 @@ export class Panel {
     const sheet = new this.win.CSSStyleSheet(); // unlike <style>, not blocked by the page's CSP
     sheet.replaceSync(CSS);
     root.adoptedStyleSheets = [sheet];
-    const bar = doc.createElement('div');
+    const bar = this.bar = doc.createElement('div');
     bar.className = 'bar';
     const button = (text: string, title: string, act: () => void) => {
       const b = doc.createElement('button');
@@ -77,6 +78,9 @@ export class Panel {
 
   /** Where the open settings are on the page. */
   get settingsRect(): DOMRect | null { return this.settingsOpen && this.host ? this.host.getBoundingClientRect() : null; }
+
+  /** Where the row of buttons is on the page, unless it is hidden or a part of the open settings. */
+  get barRect(): DOMRect | null { return !this.settingsOpen && this.host && !this.host.hidden ? this.bar.getBoundingClientRect() : null; }
 
   refresh(): void {
     if (!this.host) return;

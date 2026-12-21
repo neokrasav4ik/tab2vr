@@ -119,8 +119,8 @@ export class Tab2VR {
     this.devices = new GpuDevices(win, this.log);
     installCapture({ win, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how) });
     this.panel = new Panel(win, this);
-    this.ui = new UiMirror(win, this.log, this.settings, () => this.panel.settingsRect, () => this.pointer.adjusting, this.profile ?? undefined);
-    this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => this.ui.refreshSoon() });
+    this.ui = new UiMirror(win, this.log, this.settings, this.panel, () => this.pointer.adjusting, this.profile ?? undefined);
+    this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => this.ui.refreshSoon(), barShift: () => this.ui.barShift });
     this.log.onLine(() => this.panel.refresh());
     win.navigator.xr?.isSessionSupported('immersive-vr').then(
       (ok) => this.log.info('headset: ' + (ok ? 'available' : 'not found')),

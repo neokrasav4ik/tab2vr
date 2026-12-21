@@ -54,6 +54,7 @@ const CONTROLS: Control[] = [
   { kind: 'check', key: 'levelHorizon', label: 'Level horizon' },
   { kind: 'check', key: 'menuScreen', label: 'Page menus in VR' },
   { kind: 'range', key: 'menuWidth', label: 'Menu size', min: 1, max: 4, step: 0.1, note: meters('menuWidth') },
+  { kind: 'range', key: 'settingsWidth', label: 'Settings size', min: 0.8, max: 3, step: 0.1, note: meters('settingsWidth') },
   { kind: 'range', key: 'menuDistance', label: 'Menu distance', min: 1, max: 4, step: 0.1, note: meters('menuDistance') },
   { kind: 'check', key: 'hud', label: 'HUD during play' },
   { kind: 'check', key: 'hideLayers', webgl: true, invert: true, label: 'WebXR Layers', note: () => 'experimental, needs restart' },

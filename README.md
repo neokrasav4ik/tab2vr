@@ -42,7 +42,7 @@ Other three.js sites that draw with WebGL may work too. Sites that draw with Web
 | Make the world look bigger or smaller | | settings: **World scale** (also changes the distance between the eyes) |
 | View from behind | Alt+C | settings |
 | Page menus in VR | Alt+M | settings |
-| Size of the menus in VR | | settings: **Menu size**, **Menu distance** |
+| Size of the menus in VR | | settings: **Menu size**, **Settings size**, **Menu distance** |
 | HUD during play | Alt+U | settings |
 | Use any part of the page | mouse | settings: **Point at the page**, then trigger: click, stick: scroll, B: back to the game |
 | Hide the panel | Alt+H | × on the panel; the settings bring it back |
