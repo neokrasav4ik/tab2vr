@@ -18,6 +18,7 @@ const header = `// ==UserScript==
 // @match        https://bfcm.shopify.com/*
 // @match        https://playvoltane.com/play/*
 // @match        https://sundowntrails.com/*
+// @match        https://what-the-water-keeps.vercel.app/*
 // @run-at       document-start
 // @grant        none
 // ==/UserScript==`;

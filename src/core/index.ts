@@ -1,7 +1,7 @@
 import { installCapture } from './capture';
 import { FrameStats, gpuName, hints } from './diag';
 import { EyePipeline } from './eye-pipeline';
-import { Film, findUniform, needsFilm } from './film';
+import { Film, findUniform, needsFilm, type PageQuad } from './film';
 import { Graphics } from './graphics';
 import { HeadCamera } from './head-camera';
 import { HoldButton, readHands, VirtualGamepad, type Hand } from './input';
@@ -23,6 +23,8 @@ import { threeRevision, type PerspectiveCamera, type Scene, type WebGLRenderer, 
 import { UiMirror } from './ui-mirror';
 import type { Ray } from './vr-screen';
 import { asGpu, gpuDescription, GpuDevices, gpuProblem, hasGpuBinding, keepPicture, ScenePasses, withOnePicture, withoutHeadset, type GpuRenderer } from './webgpu';
+
+const PATCH_EVERY = 45; // frames between looks for new materials of the page
 
 type RenderFn = WebGLRenderer['render'];
 type Win = Window & typeof globalThis;
@@ -67,7 +69,8 @@ export class Tab2VR {
   private keys: KeySender;
   private film: Film | null = null;
   private filmFailed = false;
-  private pageExposure: { value: unknown } | null = null;
+  /** the page's own final shader, if the profile names its exposure */
+  private pageQuad: PageQuad | null = null;
   /** where the page itself draws the main scene */
   private pageTarget: WebGLRenderTarget | null = null;
   private panel: Panel;
@@ -199,7 +202,10 @@ export class Tab2VR {
     const candidate = info.isScene && info.isPerspective && !info.nested && info.viewSized;
     const width = target && target !== this.xrTarget ? target.width : v.canvasWidth;
     const name = this.profile?.exposureUniform;
-    if (name && !this.pageExposure && info.isScene && !info.isPerspective) this.pageExposure = findUniform(scene, name);
+    if (name && !this.pageQuad && !info.isPerspective) {
+      const exposure = findUniform(scene, name);
+      if (exposure) this.pageQuad = { object: scene, camera, exposure };
+    }
 
     if (!inVr) {
       const before = r.info.autoReset && !v.gpu ? 0 : // WebGPURenderer resets the counters once a frame
@@ -212,6 +218,7 @@ export class Tab2VR {
     if (candidate) info.isMainScene = this.noteCandidate(v, scene, camera, width, null);
     // With the pipeline for each eye, the world comes from the pipeline: other draws of it are the page's preparations.
     if (this.eyePipeline && !info.toScreen) info.isMainScene = false;
+    if (this.profile?.depthPrepass && target?.depthTexture) info.isMainScene = false;
     const kind: PassKind = classifyPass(info);
     this.stats[kind]++;
     if (kind === 'main') {
@@ -531,6 +538,7 @@ export class Tab2VR {
       this.placeEyes(v, frame);
       try { this.pollLaser(v, frame); } catch (e) { this.log.error('controller pointer', e); }
       this.keys.poll(hands, this.gamepad.gate);
+      if (this.patches && v.selector.main && this.frameStats.frames % PATCH_EVERY === 0) this.patches.apply(v.selector.main);
       this.headCamera?.beginFrame();
       let ran = this.frames.flush(time);
       if (v.pageLoop) {
@@ -593,8 +601,8 @@ export class Tab2VR {
         if (v.gpu) withOnePicture(v.gpu, draw); else draw();
       }));
       if (film) {
-        const page = this.pageExposure?.value;
-        film.draw(v.render, rig.eye, this.xrTarget, settings.exposure * (typeof page === 'number' ? page : 1), world);
+        const page = this.pageQuad?.exposure.value;
+        film.draw(v.render, rig.eye, this.xrTarget, settings.exposure * (typeof page === 'number' ? page : 1), world, this.pageQuad);
       } else world();
     } finally {
       v.depth--;

@@ -24,13 +24,16 @@ export class HeadCamera {
   /** World → the picture of the page's camera, for shaders of the page. */
   readonly viewProjection: Matrix4;
   private armed = false;
+  /** The head in the space of the camera's parent (a car, a boat). */
+  private readonly local: Matrix4;
   private readonly own: boolean;
   private readonly update: PerspectiveCamera['updateMatrixWorld'];
   private readonly saved;
 
   constructor(readonly camera: PerspectiveCamera, private readonly rig: Rig, private readonly settings: Settings, private readonly projections: () => readonly Matrix4[]) {
     this.viewProjection = camera.matrixWorld.clone();
-    this.saved = { pos: camera.position.clone(), quat: camera.quaternion.clone(), zoom: camera.zoom };
+    this.local = camera.matrixWorld.clone();
+    this.saved = { pos: camera.position.clone(), quat: camera.quaternion.clone(), scale: camera.scale.clone(), zoom: camera.zoom };
     this.own = Object.hasOwn(camera, 'updateMatrixWorld');
     this.update = camera.updateMatrixWorld;
     const self = this;
@@ -40,7 +43,7 @@ export class HeadCamera {
     };
   }
 
-  beginFrame(): void { this.armed = !this.camera.parent; }
+  beginFrame(): void { this.armed = true; }
 
   endFrame(): void {
     this.armed = false;
@@ -68,6 +71,10 @@ export class HeadCamera {
     rig.follow(c, this.settings);
     this.applied = true;
     rig.headInWorld(c.position, c.quaternion);
+    if (c.parent) {
+      this.local.compose(c.position, c.quaternion, c.scale).premultiply(this.viewProjection.copy(c.parent.matrixWorld).invert());
+      this.local.decompose(c.position, c.quaternion, saved.scale);
+    }
     const { x, y } = coverage(this.projections());
     const tan = Math.max(y, x / c.aspect) * MARGIN;
     if (tan > 0 && Number.isFinite(tan)) c.zoom = Math.tan((c.fov * Math.PI) / 360) / tan;

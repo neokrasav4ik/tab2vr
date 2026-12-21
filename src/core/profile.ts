@@ -21,6 +21,8 @@ export interface Profile {
   film?: FilmOptions;
   /** The page draws only what its camera sees: its camera must follow the head. */
   headCamera?: boolean;
+  /** The page first draws the main scene into a picture with a depth texture, for its own shaders (what lies under the water): that draw stays the page's. Goes with `headCamera`. */
+  depthPrepass?: boolean;
   /** WebGPU: the page's own pipeline (outlines, glow, colours) runs for each eye, instead of the bare scene for both. */
   eyePipeline?: boolean;
   /** Changes in the page's shaders while in VR. */

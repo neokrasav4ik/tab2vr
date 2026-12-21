@@ -1,4 +1,4 @@
-import { Mesh, PerspectiveCamera, Quaternion, Scene, ShaderMaterial, Vector3, type ArrayCamera } from 'three';
+import { Euler, Group, Mesh, PerspectiveCamera, Quaternion, Scene, ShaderMaterial, Vector3, type ArrayCamera } from 'three';
 import { describe, expect, it } from 'vitest';
 import { coverage, HeadCamera } from '../../src/core/head-camera';
 import { LayerParts, withEyeLayers } from '../../src/core/layers';
@@ -41,6 +41,24 @@ describe('HeadCamera', () => {
     expect([cam.position.toArray(), cam.zoom]).toEqual([[1, 2, 3], 1]);
     head.dispose();
     expect(Object.hasOwn(cam, 'updateMatrixWorld')).toBe(false);
+  });
+
+  it('works for a camera that sits in something that moves', () => {
+    const { cam, head } = setup();
+    const boat = new Group();
+    boat.position.set(10, 0, 5);
+    boat.rotation.y = 0.7;
+    boat.add(cam);
+    const before = [cam.position.toArray(), cam.quaternion.toArray()];
+    head.beginFrame();
+    boat.updateMatrixWorld(true);
+    const position = new Vector3(), quaternion = new Quaternion();
+    cam.matrixWorld.decompose(position, quaternion, new Vector3());
+    const eye = new Vector3(1, 2.2, 3).applyMatrix4(boat.matrixWorld);
+    expect(position.distanceTo(eye)).toBeLessThan(1e-6);
+    expect(new Euler().setFromQuaternion(quaternion, 'YXZ').y, 'boat + camera + head').toBeCloseTo(0.7 + 1.5);
+    head.endFrame();
+    expect([cam.position.toArray(), cam.quaternion.toArray()]).toEqual(before);
   });
 
   it('coverage takes the wider side of a lopsided eye', () => {
@@ -88,4 +106,19 @@ it('ShaderPatches: changes the shaders, reports what did not fit, puts everythin
   expect(material.uniforms['pageViewProjection']!.value).toBe(view);
   patches.restore();
   expect([material.vertexShader, Object.keys(material.uniforms)]).toEqual(['void main() { clip = own; }', []]);
+});
+
+it('ShaderPatches: things the page adds later are changed too, and patches for them are not reported', () => {
+  const shader = () => new ShaderMaterial({ vertexShader: 'void main() {}', fragmentShader: 'late = 1;' });
+  const scene = new Scene();
+  const patches = new ShaderPatches([{ find: 'late = 1;', replace: 'late = 2;', later: true }], new PerspectiveCamera().matrixWorld);
+  expect(patches.apply(scene)).toEqual([]);
+  const material = shader();
+  scene.add(new Mesh(undefined, material));
+  patches.apply(scene);
+  const { version } = material;
+  patches.apply(scene);
+  expect([material.fragmentShader, material.version], 'changed once').toEqual(['late = 2;', version]);
+  patches.restore();
+  expect(material.fragmentShader).toBe('late = 1;');
 });

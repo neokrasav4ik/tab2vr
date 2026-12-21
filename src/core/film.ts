@@ -1,7 +1,7 @@
 // Some pages draw the world into an HDR buffer and turn it into a picture with their own full-screen shader,
 // which can't run in VR. Drawn straight to the headset, such a world is dark and harsh. Here it goes through
 // an HDR buffer as on the page, and then through a plain film curve.
-import type { Mesh, MeshBasicMaterial, Texture } from 'three';
+import type { Material, Mesh, MeshBasicMaterial, Texture } from 'three';
 import { baseCtor, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 
 const HALF_FLOAT = 1016, FLOAT = 1015, PACKED_FLOAT = 35899, NO_TONE_MAPPING = 0; // packed: R11F_G11F_B10F
@@ -13,7 +13,16 @@ export interface FilmOptions {
   adapt?: { key: number; power: number; min: number; max: number };
   /** MSAA for a page that smooths edges in its own way, which doesn't work in VR. */
   samples?: number;
+  /**
+   * The page's last full-screen shader only recolours each pixel, so it can finish the headset's picture too, instead of the plain film curve.
+   * It is found by `exposureUniform`. `input`: its uniform with the picture; `set`: values of its other uniforms in VR (no vignette).
+   */
+  finish?: { input: string; set?: Record<string, number> };
 }
+
+type Uniforms = Record<string, { value: unknown }>;
+/** A full-screen draw of the page. */
+export interface PageQuad { object: Scene; camera: Parameters<WebGLRenderer['render']>[1]; exposure: { value: unknown } }
 
 /** Does the page finish the picture of this target itself? */
 export function needsFilm(target: WebGLRenderTarget | null, toneMapping: number): target is WebGLRenderTarget {
@@ -36,6 +45,7 @@ export class Film {
   private readonly buffer: WebGLRenderTarget;
   private readonly scene: Scene;
   private readonly exposure = { value: 1 };
+  private readonly finish: FilmOptions['finish'];
 
   /** Throws if the page has nothing to take the classes from. */
   constructor(private readonly renderer: WebGLRenderer, pageScene: Scene, pageTarget: WebGLRenderTarget, xrTarget: WebGLRenderTarget | null, readonly width: number, readonly height: number, options: FilmOptions = {}) {
@@ -47,6 +57,7 @@ export class Film {
     if (!MeshC || !SceneC) throw new Error('no mesh on the page to copy the classes from');
     const TargetC = (xrTarget ?? pageTarget).constructor as new (w: number, h: number, o: object) => WebGLRenderTarget;
     const { adapt } = options;
+    this.finish = options.finish;
     this.buffer = new TargetC(width, height, { type: HALF_FLOAT, depthBuffer: true, samples: Math.min(options.samples ?? pageTarget.samples ?? 0, MAX_SAMPLES), ...(adapt && { generateMipmaps: true, minFilter: LINEAR_MIPMAP_LINEAR, magFilter: LINEAR }) });
 
     const mesh = new MeshC(); // comes with an empty geometry and a MeshBasicMaterial
@@ -82,7 +93,7 @@ export class Film {
   }
 
   /** `drawWorld` draws into the current target; the finished picture goes to `xrTarget`. */
-  draw(render: WebGLRenderer['render'], camera: Parameters<WebGLRenderer['render']>[1], xrTarget: WebGLRenderTarget | null, exposure: number, drawWorld: () => void): void {
+  draw(render: WebGLRenderer['render'], camera: Parameters<WebGLRenderer['render']>[1], xrTarget: WebGLRenderTarget | null, exposure: number, drawWorld: () => void, page: PageQuad | null = null): void {
     const r = this.renderer;
     r.setRenderTarget(this.buffer);
     if (!r.autoClear) r.clear();
@@ -93,10 +104,35 @@ export class Film {
     const { clippingPlanes } = r;
     r.xr.enabled = false; // one picture for both eyes, side by side
     r.clippingPlanes = [];
-    try { render.call(r, this.scene, camera); } finally {
+    try {
+      if (!page || !this.finish || !this.drawPage(render, page, this.finish)) render.call(r, this.scene, camera);
+    } finally {
       r.xr.enabled = enabled;
       r.clippingPlanes = clippingPlanes;
     }
+  }
+
+  /** The page's own final shader over our picture. It finds its uniforms as it left them. */
+  private drawPage(render: WebGLRenderer['render'], page: PageQuad, { input, set }: NonNullable<FilmOptions['finish']>): boolean {
+    type Finish = Material & { uniforms: Uniforms; uniformsNeedUpdate: boolean };
+    const found: Finish[] = [];
+    page.object.traverse((o) => { const f = (o as Mesh).material as Finish | undefined; if (f?.uniforms?.[input]) found.push(f); });
+    const m = found[0];
+    if (!m) return false;
+    const values: Record<string, unknown> = { ...set, [input]: this.buffer.texture };
+    const names = Object.keys(values).filter((n) => m.uniforms[n]);
+    const before = names.map((n) => m.uniforms[n]!.value);
+    const { depthTest, depthWrite } = m;
+    const { exposure } = page, own = exposure.value;
+    for (const n of names) m.uniforms[n]!.value = values[n];
+    exposure.value = this.exposure.value;
+    Object.assign(m, { depthTest: false, depthWrite: false, uniformsNeedUpdate: true });
+    try { render.call(this.renderer, page.object, page.camera); } finally {
+      names.forEach((n, i) => { m.uniforms[n]!.value = before[i]; });
+      exposure.value = own;
+      Object.assign(m, { depthTest, depthWrite, uniformsNeedUpdate: true });
+    }
+    return true;
   }
 
   dispose(): void { this.buffer.dispose(); }

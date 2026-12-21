@@ -47,3 +47,37 @@ for (const three of ['three', 'three-r150']) {
     });
   }
 }
+
+for (const three of ['three', 'three-r150']) {
+  test(`${three}: a page that looks at its own scene first, and finishes the picture itself`, async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('tab2vr.settings', JSON.stringify({ filmColors: true })));
+    await page.addInitScript({ path: 'dist/test/emulator.js' });
+    await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`/?three=${three}&mode=water`);
+    await page.evaluate(() => {
+      (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], exposureUniform: 'gain', film: { finish: { input: 'map' } }, headCamera: true, depthPrepass: true };
+    });
+    await expect.poll(() => frames(page)).toBeGreaterThan(5);
+    const flat = await wall(page);
+    expect((await eyes(page, 'cyan')).right.count, 'the page sees red ahead').toBeGreaterThan(1000);
+
+    await enterVr(page);
+    expect(Math.abs((await wall(page)) - flat), "the page's own colours").toBeLessThan(4);
+    const red = await eyes(page, 'red');
+    expect(red.left.x - red.right.x, 'stereo').toBeGreaterThan(0.01);
+    const lamp = await eyes(page, 'cyan');
+    expect(Math.min(lamp.left.count, lamp.right.count), 'both eyes').toBeGreaterThan(1000);
+    const r = await page.evaluate(() => window.__tab2vr.report() as { passes: Record<string, number>; frames: { count: number } });
+    expect(r.passes['main'], 'once a frame').toBeLessThanOrEqual(r.frames.count + 2);
+
+    await page.evaluate(() => { const a = 0.2; window.__xrDevice.quaternion.set(0, Math.sin(a), 0, Math.cos(a)); });
+    await expect.poll(async () => (await eyes(page, 'cyan')).right.count, "the page's camera turned with the head: no red ahead").toBe(0);
+
+    await page.getByRole('button', { name: 'Exit VR' }).click();
+    await expect.poll(async () => (await eyes(page, 'cyan')).right.count, 'the page is itself again').toBeGreaterThan(1000);
+    expect(Math.abs((await wall(page)) - flat)).toBeLessThan(4);
+    expect(errors).toEqual([]);
+  });
+}

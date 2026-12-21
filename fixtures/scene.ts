@@ -1,5 +1,6 @@
 // Test scene that behaves like a typical three.js game.
-//   ?mode=raf | animloop | composer | hdr | layers | r3f   how it draws its frames (hdr: a reflection, an HDR buffer, its own final shader;
+//   ?mode=raf | animloop | composer | hdr | water | layers | r3f   how it draws its frames (hdr: a reflection, an HDR buffer, its own final shader;
+//                                               water: hdr, and before it the scene is drawn for a shader to read, from a camera in a boat;
 //                                               layers: the world in two parts, by layers)
 //   ?ui=menu | hud | form               HTML interface over the canvas
 import * as THREE from 'three';
@@ -53,7 +54,7 @@ if (mode === 'composer') {
 
 // The same grey as on the wall comes out of the page's own shaders too, which know nothing about colour spaces.
 let hdr: { world: THREE.WebGLRenderTarget; reflection: THREE.WebGLRenderTarget; below: THREE.PerspectiveCamera; quad: THREE.Mesh } | null = null;
-if (mode === 'hdr') {
+if (mode === 'hdr' || mode === 'water') {
   const grey = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShaderMaterial({
     vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'void main() { gl_FragColor = vec4(vec3(0.18), 1.0); }',
@@ -72,6 +73,25 @@ if (mode === 'hdr') {
   }));
   quad.frustumCulled = false;
   hdr = { world, reflection: buffer(0.7), below, quad };
+}
+
+// Cyan while the page's camera sees something red straight ahead: known from a picture of the scene drawn before the frame.
+let before: THREE.WebGLRenderTarget | null = null;
+const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), new THREE.ShaderMaterial({
+  uniforms: { seen: { value: null } },
+  vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'uniform sampler2D seen; void main() { vec4 c = texture2D(seen, vec2(0.5)); gl_FragColor = vec4(0.0, vec2(c.r > 0.3 && c.g < 0.1 ? 1.0 : 0.2), 1.0); }',
+}));
+if (mode === 'water') {
+  before = new THREE.WebGLRenderTarget(Math.round(innerWidth * 0.75), Math.round(innerHeight * 0.75), { type: THREE.HalfFloatType });
+  before.depthTexture = new THREE.DepthTexture(before.width, before.height);
+  lamp.material.uniforms['seen']!.value = before.texture;
+  lamp.position.set(0.8, 1.9, 1);
+  scene.add(lamp);
+  const boat = new THREE.Group();
+  boat.position.set(0, 1, 3);
+  camera.position.set(0, 0.6, 0);
+  scene.add(boat.add(camera));
 }
 
 // Red and what flies are on layers of their own; magenta is hidden from the camera. The second part goes over a flat copy of the first.
@@ -99,6 +119,12 @@ function frame(): void {
   spinner.rotation.y += 0.02;
   if (composer) composer.render();
   else if (hdr) {
+    if (before) {
+      lamp.visible = false;
+      renderer.setRenderTarget(before);
+      renderer.render(scene, camera);
+      lamp.visible = true;
+    }
     renderer.setRenderTarget(hdr.reflection);
     renderer.render(scene, hdr.below);
     renderer.setRenderTarget(hdr.world);

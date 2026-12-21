@@ -14,6 +14,7 @@ These sites have been tried with tab2vr and have their own settings built in:
 - [Shopify BFCM](https://bfcm.shopify.com/): the globe and the skateboarding game. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)
 - [Voltane](https://playvoltane.com/play/): racing with radio-controlled cars. It draws with WebGPU and needs the same flag. Until you choose a graphics preset in the game, tab2vr sets one without motion blur and most other flat-screen effects; it stays when you play without a headset
 - [Sundown Trails](https://sundowntrails.com/): a quiet drive through a valley. Triggers: gas and brake, left stick: steer, press it to pause; left grip: map, B: camera, Y: recover the car, right grip: headlights
+- [What the water keeps](https://what-the-water-keeps.vercel.app/): a slow boat ride by lantern light. Left stick or triggers: steer and paddle, right stick: look around, B: pause and resume
 
 Other three.js sites that draw with WebGL may work too. Sites that draw with WebGPU are at an early stage: they need three.js r185 or newer and [a browser flag](#sites-that-draw-with-webgpu).
 
