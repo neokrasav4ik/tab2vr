@@ -32,9 +32,28 @@ test('extension: runs only on sites that are turned on', async ({ baseURL }, inf
     await enterVr(page);
     expect((await eyes(page, 'red')).right.count).toBeGreaterThan(100);
 
+    await page.keyboard.press('Alt+x');
+    const enter = page.getByRole('button', { name: 'Enter VR' });
+    await expect(enter).toBeVisible();
+    await page.getByRole('button', { name: '×' }).click();
+    await expect(enter).toBeHidden();
+    // The popup asks for the active tab; opened as a page, that would be itself.
+    const button = await context.newPage();
+    await button.addInitScript((url) => {
+      const { query } = chrome.tabs;
+      chrome.tabs.query = (async () => (await query({})).filter((t) => t.url?.startsWith(url))) as typeof query;
+      window.close = () => {};
+    }, new URL(baseURL!).origin);
+    await button.goto(popup.url());
+    await button.getByRole('button', { name: 'Show the panel' }).click();
+    await expect(enter).toBeVisible();
+
     expect(await setSite(false)).toEqual({ ok: true });
     await page.reload();
     expect(await page.evaluate(() => '__tab2vr' in window)).toBe(false);
+    await button.reload();
+    await expect(button.locator('#toggle')).toBeEnabled();
+    await expect(button.getByRole('button', { name: 'Show the panel' }), 'nothing to show').toBeHidden();
   } finally {
     await context.close();
   }

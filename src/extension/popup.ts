@@ -26,3 +26,15 @@ if (!pattern) {
     window.close();
   });
 }
+
+// Until the page is reloaded, tab2vr may be there on a site that has just been turned off, and the other way round: ask the page.
+if (pattern && tab?.id !== undefined) {
+  const inPage = (func: () => boolean) => chrome.scripting.executeScript({ target: { tabId: tab.id!, allFrames: true }, world: 'MAIN', func })
+    .then((frames) => frames.some((f) => f.result), () => false);
+  const panel = $<HTMLButtonElement>('panel');
+  panel.hidden = !(await inPage(() => '__tab2vr' in window));
+  panel.addEventListener('click', async () => {
+    await inPage(() => { (window as unknown as { __tab2vr?: { showPanel(): void } }).__tab2vr?.showPanel(); return true; });
+    window.close();
+  });
+}

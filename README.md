@@ -11,7 +11,7 @@ These sites have been tried with tab2vr and have their own settings built in.
 **Racing and sports**
 
 - [Ridgeline](https://ridgeline-mtb.vercel.app/): mountain bike runs down rocky trails, against the clock. Tricks, several trails and an online leaderboard
-- [Voltane](https://playvoltane.com/play/): racing with radio-controlled cars. **Unstable for now:** on a real headset it crashes, and once Windows had to be restarted, so better wait for a fix that is confirmed there. If you try it anyway, save your open work and restart the browser first. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a graphics preset in the game, tab2vr sets one without motion blur and most other flat-screen effects; it stays when you play without a headset
+- [Voltane](https://playvoltane.com/play/): racing with radio-controlled cars. It needs a lot of memory: if it crashes, see [White picture or crashes](#white-picture-or-crashes). It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a graphics preset in the game, tab2vr sets one without motion blur and most other flat-screen effects; it stays when you play without a headset
 
 **Action**
 
@@ -49,7 +49,7 @@ Other three.js sites that draw with WebGL may work too. Sites that draw with Web
 | Action | Keyboard | Controllers |
 |---|---|---|
 | Enter VR | Alt+V | aim at **Enter VR** on the PC desktop shown in the headset |
-| Exit VR | Alt+X | hold Y for 1.5 s, or **Exit VR** in the settings |
+| Exit VR, or stop entering it | Alt+X | hold Y for 1.5 s, or **Exit VR** in the settings |
 | Recenter | Alt+R | hold the left stick for 0.8 s |
 | Settings | Alt+S | hold the right stick for 0.8 s; B closes them |
 | Press things on the screen | mouse | aim the ray, pull the trigger |
@@ -61,7 +61,7 @@ Other three.js sites that draw with WebGL may work too. Sites that draw with Web
 | Size of the menus in VR | | settings: **Menu size**, **Settings size**, **Menu distance** |
 | HUD during play | Alt+U | settings |
 | Use any part of the page | mouse | settings: **Point at the page**, then trigger: click, stick: scroll, B: back to the game |
-| Hide the panel | Alt+H | × on the panel; the settings bring it back |
+| Hide the panel | Alt+H | × on the panel. To bring it back: hold the right stick, or click the tab2vr icon and press **Show the panel** |
 
 During play the controllers act as a standard gamepad. For some games that only know the keyboard, the controllers press keys instead: the sticks walk and turn, the buttons do what the game's keys do. The page's menus appear on a screen in front of you: press things on it with a controller or with the mouse.
 Settings are remembered for each site. If the picture stutters, lower **Resolution** (then press **Restart VR**, if the panel asks for it) or make shadows cheaper. If the picture is dark and harsh compared with the page, try **Film colours**. If something goes wrong, press **Copy diagnostics** and attach the text to an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
@@ -90,6 +90,16 @@ Tailfin has no website to play on: the game runs on your PC and opens in the bro
 1. Download `Tailfin-Windows-x64.exe` from [its releases](https://github.com/felixpy/tailfin/releases/latest) and start it. The file is not signed, so Windows may warn about it. The game opens in a window of its own.
 2. Leave that window open, and open `http://127.0.0.1:37269` in a usual tab of the same browser. Click the tab2vr icon there and press **VR on this site**. This is needed only once.
 3. Close the game's own window and play in the tab. The game stops by itself when its last tab is closed.
+
+## White picture or crashes
+
+The sign: the page turns white, the picture freezes, or the panel says that the graphics card has stopped working or that the PC has run out of memory. Big games may do this even without VR. Often the cause is not the graphics card but the memory of the PC: Windows needs a paging file, even with 16 GB of memory or more, and sometimes it is turned off.
+
+1. Press **Win+R**, type `SystemPropertiesAdvanced` and press Enter.
+2. Under **Performance** press **Settings**, then open **Advanced** and press **Change** under **Virtual memory**.
+3. Tick **Automatically manage paging file size for all drives**, press **OK** everywhere and restart the PC.
+
+If it is already ticked, close other programs and browser tabs, and leave some free space on the system drive. After such a crash restart the browser before the next try.
 
 ## Stuck at about 65 fps on Windows 11?
 

@@ -52,6 +52,20 @@ export function withSize(r: SizedRenderer, width: number, height: number, draw: 
   }
 }
 
+/**
+ * three.js makes the canvas's own depth (and MSAA) buffer anew after every resize, and asks the backend for its size.
+ * Inside withSize that would be the size of an eye, which doesn't fit the canvas: WebGPU refuses the whole draw.
+ */
+export function withCanvasBuffers(gpu: GpuRenderer, canvas: () => { width: number; height: number }, draw: () => void): void {
+  const { backend } = gpu;
+  const own = Object.getOwnPropertyDescriptor(backend, 'getDrawingBufferSize');
+  backend.getDrawingBufferSize = () => { const { width, height } = canvas(); return { width, height, x: width, y: height }; };
+  try { draw(); } finally {
+    if (own) Object.defineProperty(backend, 'getDrawingBufferSize', own);
+    else delete backend.getDrawingBufferSize;
+  }
+}
+
 type QuadCamera = Parameters<WebGLRenderer['render']>[1];
 const MAX_REPEATS = 5;
 
@@ -141,7 +155,9 @@ export class EyePipeline {
     r.xr.enabled = false;
     gpu.setOutputRenderTarget(null);
     if (toScreen) r.setRenderTarget(null);
-    try { withSize(r as unknown as SizedRenderer, ...this.size(target), draw); } finally {
+    try {
+      withCanvasBuffers(gpu, () => r.domElement, () => withSize(r as unknown as SizedRenderer, ...this.size(target), draw));
+    } finally {
       gpu.setOutputRenderTarget(output);
       r.setRenderTarget(previous);
       r.xr.enabled = enabled;

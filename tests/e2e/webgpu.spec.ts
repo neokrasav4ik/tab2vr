@@ -167,6 +167,33 @@ test('a page that loads in VR: darkness instead of its half-ready scene, and its
   expect(errors).toEqual([]);
 });
 
+for (const resize of ['setPixelRatio', 'canvas size']) {
+  test(`a page that resizes its canvas in VR and then prepares its next scene (${resize})`, async ({ page }) => {
+    const errors = await open(page, 'mode=closed');
+    await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+    const canvas = () => page.evaluate(() => { const c = document.querySelector('canvas')!; return [c.width, c.height, c.clientWidth, c.clientHeight]; });
+    const flat = await canvas(), before = await eyes(page, 'red');
+    await enterVr(page);
+    await page.evaluate(async (how) => {
+      const { renderer } = (window.__tab2vr as unknown as { views: Array<{ renderer: { setPixelRatio(n: number): void; getCanvasTarget(): { setSize(w: number, h: number, style: boolean): void } } }> }).views[0]!;
+      if (how === 'setPixelRatio') renderer.setPixelRatio(1.5); // three.js ignores its own setSize in VR, but not these two
+      else renderer.getCanvasTarget().setSize(1100, 650, false);
+      for (let i = 0; i < 3; i++) { window.__fixture!.prepare!(); await new Promise((r) => setTimeout(r, 200)); }
+    }, resize);
+    await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); }).toBeGreaterThan(100);
+    expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+
+    await page.evaluate(() => window.__tab2vr.exit());
+    await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+    await page.waitForTimeout(500);
+    expect(await canvas(), 'the size it had before').toEqual(flat);
+    const back = await eyes(page, 'red');
+    expect(Math.abs(back.left.count + back.right.count - before.left.count - before.right.count), 'the page looks as before').toBeLessThan(before.left.count * 0.05);
+    expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}
+
 test('the graphics device is lost in VR: out of VR, and it says to reload', async ({ page }) => {
   await open(page, 'mode=pipeline');
   await enterVr(page);
@@ -175,6 +202,37 @@ test('the graphics device is lost in VR: out of VR, and it says to reload', asyn
   await enter(page).click();
   await expect.poll(() => status(page)).toContain('reload the page');
   expect(await page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+});
+
+test('the graphics device breaks down: the panel tells about the memory, also before VR', async ({ page }) => {
+  await page.addInitScript(() => {
+    const own = Object.getOwnPropertyDescriptor(GPUDevice.prototype, 'lost')!;
+    const broken = new Promise((r) => { (window as unknown as { __break: () => void }).__break = () => r({ reason: 'unknown', message: 'Instance dropped' }); });
+    Object.defineProperty(GPUDevice.prototype, 'lost', { ...own, get(this: GPUDevice) { return Promise.race([own.get!.call(this), broken]); } });
+  });
+  await open(page, 'mode=pipeline');
+  await page.evaluate(() => (window as unknown as { __break: () => void }).__break());
+  await expect.poll(() => status(page)).toContain('paging file');
+  await enter(page).click();
+  expect(await page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+  expect(await status(page)).toContain('paging file');
+});
+
+test('in and out ten times', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = await open(page, 'mode=closed');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  const canvas = () => page.evaluate(() => { const c = document.querySelector('canvas')!; return [c.width, c.height]; });
+  const flat = await canvas();
+  for (let i = 1; i <= 10; i++) {
+    await enter(page).click();
+    await expect.poll(() => xrFrames(page)).toBeGreaterThan(3);
+    await page.getByRole('button', { name: 'Exit VR' }).click();
+    await expect(enter(page)).toBeVisible();
+  }
+  expect(await canvas()).toEqual(flat);
+  expect((await report(page)).log.filter((l) => /error|leaving VR/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
 });
 
 test("resolution: the page's own buffers change at once, the headset's buffer never", async ({ page }, info) => {

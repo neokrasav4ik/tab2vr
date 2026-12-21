@@ -9,7 +9,7 @@ const NO_TONE_MAPPING = 0;
 /** The parts of WebGPURenderer we use on top of what it has in common with WebGLRenderer. */
 export interface GpuRenderer {
   isWebGPURenderer: true;
-  backend: { isWebGPUBackend?: boolean; device?: GpuDevice };
+  backend: { isWebGPUBackend?: boolean; device?: GpuDevice; getDrawingBufferSize?(): { width: number; height: number; x: number; y: number } };
   toneMapping: number;
   outputColorSpace: string;
   dithering?: boolean;
