@@ -6,16 +6,27 @@ Early development: expect many sites not to work yet.
 
 ## Supported sites
 
-These sites have been tried with tab2vr and have their own settings built in:
+These sites have been tried with tab2vr and have their own settings built in.
 
-- [Ridgeline](https://ridgeline-mtb.vercel.app/)
-- [Old London Bridge](https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/)
-- [LightCone](https://edge2.uk/lc)
-- [Shopify BFCM](https://bfcm.shopify.com/): the globe and the skateboarding game. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)
-- [Voltane](https://playvoltane.com/play/): racing with radio-controlled cars. **Unstable for now:** on a real headset it crashed after pressing PLAY, and once Windows had to be restarted, so better wait for a fix. It draws with WebGPU and needs the same flag. Until you choose a graphics preset in the game, tab2vr sets one without motion blur and most other flat-screen effects; it stays when you play without a headset
+**Racing and sports**
+
+- [Ridgeline](https://ridgeline-mtb.vercel.app/): mountain bike runs down rocky trails, against the clock. Tricks, several trails and an online leaderboard
+- [Voltane](https://playvoltane.com/play/): racing with radio-controlled cars. **Unstable for now:** on a real headset it crashed after pressing PLAY, and once Windows had to be restarted, so better wait for a fix. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a graphics preset in the game, tab2vr sets one without motion blur and most other flat-screen effects; it stays when you play without a headset
+
+**Action**
+
+- [SKYFLARE](https://skyflare-game.vercel.app/): jet combat over a coast. Left stick: steer, right trigger: guns, right grip: missile, A: drift, X: boost, left trigger: brake, left grip: special weapon, B: look back, Y: next target, press the left stick to pause
+
+**Calm rides and walks**
+
 - [Sundown Trails](https://sundowntrails.com/): a quiet drive through a valley. Triggers: gas and brake, left stick: steer, press it to pause; left grip: map, B: camera, Y: recover the car, right grip: headlights
 - [What the water keeps](https://what-the-water-keeps.vercel.app/): a slow boat ride by lantern light. Left stick or triggers: steer and paddle, right stick: look around, B: pause and resume
-- [SKYFLARE](https://skyflare-game.vercel.app/): jet combat over a coast. Left stick: steer, right trigger: guns, right grip: missile, A: drift, X: boost, left trigger: brake, left grip: special weapon, B: look back, Y: next target, press the left stick to pause
+- [Old London Bridge](https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/): a walk across London Bridge as it was around 1600, with houses and shops on it. Left stick: walk, right stick: turn, trigger: run, A: walk by itself, B: a note about the place, X: view from above, Y: menu
+
+**Worlds to look at**
+
+- [LightCone](https://edge2.uk/lc): a forest lake with birds that lives by itself, day and night: watch it or fly over it. Left stick: fly, right stick: turn and change height, trigger: faster, A: fly by itself, B: follow a bird, X: view from the hill, Y: the site's panel
+- [Shopify BFCM](https://bfcm.shopify.com/): a live globe of Black Friday sales, with a skateboarding game in a city inside. Left stick: push and steer, A, B, X or a trigger: jump, right stick: camera, Y: back to the globe. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)
 
 Other three.js sites that draw with WebGL may work too. Sites that draw with WebGPU are at an early stage: they need three.js r185 or newer and [a browser flag](#sites-that-draw-with-webgpu).
 
