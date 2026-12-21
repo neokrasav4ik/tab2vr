@@ -167,6 +167,33 @@ test('a page that loads in VR: darkness instead of its half-ready scene, and its
   expect(errors).toEqual([]);
 });
 
+for (const resize of ['setPixelRatio', 'canvas size']) {
+  test(`a page that resizes its canvas in VR and then prepares its next scene (${resize})`, async ({ page }) => {
+    const errors = await open(page, 'mode=closed');
+    await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+    const canvas = () => page.evaluate(() => { const c = document.querySelector('canvas')!; return [c.width, c.height, c.clientWidth, c.clientHeight]; });
+    const flat = await canvas(), before = await eyes(page, 'red');
+    await enterVr(page);
+    await page.evaluate(async (how) => {
+      const { renderer } = (window.__tab2vr as unknown as { views: Array<{ renderer: { setPixelRatio(n: number): void; getCanvasTarget(): { setSize(w: number, h: number, style: boolean): void } } }> }).views[0]!;
+      if (how === 'setPixelRatio') renderer.setPixelRatio(1.5); // three.js ignores its own setSize in VR, but not these two
+      else renderer.getCanvasTarget().setSize(1100, 650, false);
+      for (let i = 0; i < 3; i++) { window.__fixture!.prepare!(); await new Promise((r) => setTimeout(r, 200)); }
+    }, resize);
+    await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); }).toBeGreaterThan(100);
+    expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+
+    await page.evaluate(() => window.__tab2vr.exit());
+    await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+    await page.waitForTimeout(500);
+    expect(await canvas(), 'the size it had before').toEqual(flat);
+    const back = await eyes(page, 'red');
+    expect(Math.abs(back.left.count + back.right.count - before.left.count - before.right.count), 'the page looks as before').toBeLessThan(before.left.count * 0.05);
+    expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}
+
 test('the graphics device is lost in VR: out of VR, and it says to reload', async ({ page }) => {
   await open(page, 'mode=pipeline');
   await enterVr(page);
