@@ -25,6 +25,8 @@ import { UiMirror } from './ui-mirror';
 import type { Ray } from './vr-screen';
 import { asGpu, gpuDescription, GpuDevices, gpuProblem, hasGpuBinding, keepPicture, ScenePasses, withOnePicture, withoutHeadset, type GpuRenderer } from './webgpu';
 
+// By now the page and the browser are known to be fine: whatever is missing is on the headset's side.
+const NO_SESSION = 'the headset did not let the page in: check that it is on and connected to the PC, wait a few seconds and press Enter VR again. If it keeps failing, restart the browser and the headset\'s link';
 const PATCH_EVERY = 45; // frames between looks for new materials of the page
 
 type RenderFn = WebGLRenderer['render'];
@@ -51,6 +53,8 @@ interface View {
   depth: number;
   scenes: number;
   device: object | null;
+  /** WebGPU: the device is gone, and three.js can't draw until the page is loaded again */
+  lost: boolean;
   graphics: Graphics;
 }
 
@@ -83,6 +87,8 @@ export class Tab2VR {
   private patches: ShaderPatches | null = null;
   private readonly parts = new LayerParts();
   private eyePipeline: EyePipeline | null = null;
+  /** the headset's buffer that the page's pipeline draws to */
+  private eyeSize: WebGLRenderTarget | null = null;
   private eyeFrames: EyeFrames | null = null;
   private readonly scenePasses = new ScenePasses();
   private readonly devices: GpuDevices;
@@ -141,7 +147,7 @@ export class Tab2VR {
     const v: View = {
       renderer, gpu, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: null, xrLoop: null, selector: new SceneSelector(), cameras: new CameraSelector(), camera: null,
-      canvasWidth: renderer.domElement.width, warmedUp: null, depth: 0, scenes: 0, device: null, graphics: new Graphics(renderer),
+      canvasWidth: renderer.domElement.width, warmedUp: null, depth: 0, scenes: 0, device: null, lost: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
     this.log.info('renderer #' + this.views.length + ' found (' + how + '), ' + (gpu ? 'WebGPU, ' : '') + 'three r' + threeRevision(this.win));
@@ -181,6 +187,7 @@ export class Tab2VR {
       if (++errors <= 5) this.log.error('WebGPU error', (e as Event & { error?: Error }).error?.message);
     });
     void device.lost.then(({ message }) => {
+      v.lost = true;
       this.log.info('WebGPU device lost: reload the page. ' + message);
       if (this.active === v) this.exit();
     });
@@ -217,6 +224,10 @@ export class Tab2VR {
       return;
     }
 
+    if (this.eyePipeline && !this.inXrFrame && this.eyeSize) {
+      this.eyePipeline.prepare(this.eyeSize, info.toScreen, () => { v.render.apply(r, args); });
+      return;
+    }
     if (candidate) info.isMainScene = this.noteCandidate(v, scene, camera, width, null);
     if (this.eyeFrames?.target) { this.drawEyeFrame(v, args, target, info.isMainScene); return; }
     // With the pipeline for each eye, the world comes from the pipeline: other draws of it are the page's preparations.
@@ -268,6 +279,7 @@ export class Tab2VR {
   private drawEyes(v: View, draw: (p: EyePipeline, camera: PerspectiveCamera, eyes: PerspectiveCamera[], target: WebGLRenderTarget) => boolean): void {
     const target = v.gpu?.getOutputRenderTarget();
     if (!this.inXrFrame || !this.rig || !this.eyePipeline || !v.camera || !target) return;
+    this.eyeSize = target;
     this.recenterIfAsked();
     this.followPage(v.camera);
     v.renderer.xr.updateCamera(this.rig.eye);
@@ -336,7 +348,7 @@ export class Tab2VR {
     if (!this.win.navigator.xr) return this.log.info('this browser has no WebXR');
     if (v.renderer.xr.isPresenting) return this.log.info('the page is already in VR on its own');
     const problem = v.gpu && gpuProblem({
-      revision: threeRevision(this.win), webgpu: !!v.gpu.backend.isWebGPUBackend, binding: hasGpuBinding(this.win), deviceReady: this.devices.ready(v.gpu),
+      revision: threeRevision(this.win), webgpu: !!v.gpu.backend.isWebGPUBackend, binding: hasGpuBinding(this.win), deviceReady: this.devices.ready(v.gpu), lost: v.lost,
     });
     if (problem) return this.log.info(problem);
     if (!v.gpu && v.renderer.getContext().isContextLost()) return this.log.info('WebGL context is lost: reload the page');
@@ -376,7 +388,7 @@ export class Tab2VR {
       this.ui.say('Hold the right stick to open the tab2vr menu', 6000);
     } catch (e) {
       this.log.error('could not enter VR', e);
-      if (v.gpu && !session) this.log.info('no VR for WebGPU here: check that the headset is connected and that chrome://flags/#webxr-webgpu-binding is Enabled');
+      if (!session) this.log.info(NO_SESSION);
       if (session && !ended) await session.end().catch(() => {});
       if (this.active) this.onEnd(v);
     } finally {
@@ -513,7 +525,7 @@ export class Tab2VR {
     this.eyeFrames = null;
     this.patches?.restore();
     this.eyePipeline?.dispose();
-    this.headCamera = this.patches = this.eyePipeline = null;
+    this.headCamera = this.patches = this.eyePipeline = this.eyeSize = null;
     this.parts.reset();
     this.ui.stop();
     v.graphics.restore();

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { aimAt, button, enterVr, eyes, frames, pull } from './helpers';
+import { aimAt, button, enterVr, eyes, frames, pull, xrFrames } from './helpers';
 
 // WebGPU on the processor: works on any machine, slowly.
 test.use({ launchOptions: { args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } });
@@ -113,6 +113,36 @@ test("the page's own pipeline for each eye", async ({ page }, info) => {
   expect(errors).toEqual([]);
 });
 
+test('a page that loads in VR: darkness instead of its half-ready scene, and its preparations go through', async ({ page }, info) => {
+  const errors = await open(page, 'mode=closed');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  await expect.poll(async () => (await eyes(page, 'red')).right.count).toBeGreaterThan(100);
+  await page.evaluate(() => { window.__fixture!.loading = true; });
+  await expect.poll(async () => (await eyes(page, 'red')).right.count, 'the old scene is gone').toBe(0);
+  await info.attach('loading', { body: await page.screenshot(), contentType: 'image/png' });
+  const worlds = () => page.evaluate(() => window.__fixture!.worlds!);
+  const before = await worlds(), shown = await xrFrames(page);
+  await expect.poll(() => xrFrames(page), 'the headset still gets frames').toBeGreaterThan(shown + 5);
+  expect(await worlds(), 'nobody draws the scene meanwhile').toBe(before);
+  await page.evaluate(() => { window.__fixture!.prepare!(); });
+  expect(await worlds(), 'the page itself can, between frames').toBeGreaterThan(before);
+  await page.evaluate(() => { window.__fixture!.loading = false; });
+  await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); }, 'and then the picture is back').toBeGreaterThan(100);
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('the graphics device is lost in VR: out of VR, and it says to reload', async ({ page }) => {
+  await open(page, 'mode=pipeline');
+  await enterVr(page);
+  await page.evaluate(() => { (window.__tab2vr as unknown as { views: Array<{ device: GPUDevice }> }).views[0]!.device.destroy(); });
+  await expect(enter(page)).toBeVisible();
+  await enter(page).click();
+  await expect.poll(() => status(page)).toContain('reload the page');
+  expect(await page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+});
+
 test('resolution, menu and settings from the controllers', async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem('tab2vr.settings', JSON.stringify({ framebufferScale: 0.5 })));
   const errors = await open(page, 'mode=pipeline&ui=form');
@@ -173,7 +203,8 @@ test('the headset refuses WebGPU: an explanation, the page keeps running', async
   await open(page, 'mode=pipeline');
   await page.evaluate(() => { navigator.xr!.requestSession = () => Promise.reject(new DOMException('no', 'NotSupportedError')); });
   await enter(page).click();
-  await expect.poll(() => status(page)).toContain('no VR for WebGPU here');
+  await expect.poll(() => status(page)).toContain('the headset did not let the page in');
+  expect(await status(page), 'the flag is on: nothing to do there').not.toContain('chrome://flags');
   const n = await frames(page);
   await expect.poll(() => frames(page)).toBeGreaterThan(n + 5);
 });

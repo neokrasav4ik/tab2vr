@@ -51,10 +51,15 @@ export function withSize(r: SizedRenderer, width: number, height: number, draw: 
   }
 }
 
+type QuadCamera = Parameters<WebGLRenderer['render']>[1];
+const MAX_REPEATS = 5;
+
 export class EyePipeline {
   private frame: NodeFrame | null = null;
   private readonly watched = new WeakSet<object>();
-  private last: { quad: Object3D; camera: Parameters<WebGLRenderer['render']>[1] } | null = null;
+  private last: { quad: Object3D; camera: QuadCamera } | null = null;
+  /** frames in a row that the page has not drawn */
+  private skipped = 0;
   private readonly restore: Array<() => void> = [];
   /** three.js wipes the picture before anything that is not in a scene. */
   private readonly stage: Scene;
@@ -76,26 +81,39 @@ export class EyePipeline {
     return true;
   }
 
-  draw(quad: Object3D, quadCamera: Parameters<WebGLRenderer['render']>[1], camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): void {
+  draw(quad: Object3D, quadCamera: QuadCamera, camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): void {
     this.last = { quad, camera: quadCamera };
-    const r = this.renderer, { gpu } = this;
-    const { autoClear } = r, { enabled } = r.xr, { samples, depthBuffer } = target;
-    const previous = r.getRenderTarget(), output = gpu.getOutputRenderTarget();
+    this.skipped = 0;
+    this.drawQuad(quad, quadCamera, camera, eyes, target);
+  }
+
+  private drawQuad(quad: Object3D, quadCamera: QuadCamera, camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): void {
+    const r = this.renderer, { autoClear } = r;
     const background = this.background();
+    this.toEyes(eyes, target, (eye) => {
+      if (this.frame) this.frame.frameId++; // what the page draws once a frame is drawn for every eye
+      const back = lookThrough(camera, eye);
+      try {
+        this.clear(background);
+        r.autoClear = false;
+        this.stage.children = [quad]; // not add(): the quad stays the page's
+        this.render.call(r, this.stage, quadCamera);
+      } finally { r.autoClear = autoClear; back(); }
+    });
+  }
+
+  /** Draws into each eye's layer of the headset's buffer, with the headset itself out of three.js's sight. */
+  private toEyes(eyes: readonly Eye[], target: WebGLRenderTarget, draw: (eye: Eye) => void): void {
+    const r = this.renderer, { gpu } = this;
+    const { enabled } = r.xr, { samples, depthBuffer } = target;
+    const previous = r.getRenderTarget(), output = gpu.getOutputRenderTarget();
     r.xr.enabled = false;
     gpu.setOutputRenderTarget(null); // or the page's scene passes would take the headset's cameras
     Object.assign(target, { samples: 0, depthBuffer: false });
     try {
       withSize(r as unknown as SizedRenderer, target.width, target.height, () => eyes.forEach((eye, i) => {
-        if (this.frame) this.frame.frameId++; // what the page draws once a frame is drawn for every eye
-        const back = lookThrough(camera, eye);
-        try {
-          r.setRenderTarget(target, i);
-          this.clear(background);
-          r.autoClear = false;
-          this.stage.children = [quad]; // not add(): the quad stays the page's
-          this.render.call(r, this.stage, quadCamera);
-        } finally { r.autoClear = autoClear; back(); }
+        r.setRenderTarget(target, i);
+        draw(eye);
       }));
     } finally {
       Object.assign(target, { samples, depthBuffer });
@@ -105,10 +123,34 @@ export class EyePipeline {
     }
   }
 
-  /** The page has skipped a frame. False: there is nothing to repeat yet. */
+  /**
+   * The page draws between the headset's frames: it is preparing (three.js may only list what to compile, and draw nothing).
+   * That must run as it does outside VR, at the size of an eye. Skipped, the shaders would all be compiled at once
+   * in the first frame that needs them, with the headset waiting.
+   */
+  prepare(target: WebGLRenderTarget, toScreen: boolean, draw: () => void): void {
+    const r = this.renderer, { gpu } = this;
+    const { enabled } = r.xr, previous = r.getRenderTarget(), output = gpu.getOutputRenderTarget();
+    r.xr.enabled = false;
+    gpu.setOutputRenderTarget(null);
+    if (toScreen) r.setRenderTarget(null);
+    try { withSize(r as unknown as SizedRenderer, target.width, target.height, draw); } finally {
+      gpu.setOutputRenderTarget(output);
+      r.setRenderTarget(previous);
+      r.xr.enabled = enabled;
+    }
+  }
+
+  /**
+   * The page has skipped a frame. False: there is nothing to repeat yet.
+   * A page that skips many is loading: its scene may already hold the next level, whose shaders are not ready.
+   * Drawing it would compile them all at once, so there is only darkness (and the menu screen) until the page draws again.
+   */
   repeat(camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): boolean {
     if (!this.last) return false;
-    this.draw(this.last.quad, this.last.camera, camera, eyes, target);
+    const { quad, camera: quadCamera } = this.last;
+    if (++this.skipped > MAX_REPEATS) this.toEyes(eyes, target, () => this.clear(null));
+    else this.drawQuad(quad, quadCamera, camera, eyes, target);
     return true;
   }
 

@@ -3,7 +3,7 @@ import type { Log } from '../../src/core/log';
 import { sessionOptions } from '../../src/core/session';
 import { GpuDevices, gpuProblem, ScenePasses, withoutHeadset, withPlainOutput, type GpuRenderer } from '../../src/core/webgpu';
 
-const fine = { revision: '188', webgpu: true, binding: true, deviceReady: true };
+const fine = { revision: '188', webgpu: true, binding: true, deviceReady: true, lost: false };
 
 describe('why a WebGPU page cannot go into VR', () => {
   it('names the first thing to fix', () => {
@@ -13,6 +13,7 @@ describe('why a WebGPU page cannot go into VR', () => {
     expect(gpuProblem({ ...fine, webgpu: false })).toContain('without WebGPU');
     expect(gpuProblem({ ...fine, binding: false, deviceReady: false })).toContain('chrome://flags/#webxr-webgpu-binding');
     expect(gpuProblem({ ...fine, deviceReady: false })).toContain('reload');
+    expect(gpuProblem({ ...fine, lost: true })).toContain('reload the page');
   });
   it('asks for a WebGPU session only for a WebGPU page', () => {
     expect(sessionOptions(true).requiredFeatures).toEqual(['webgpu']);

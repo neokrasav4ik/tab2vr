@@ -67,10 +67,15 @@ if (mode === 'closed') {
 }
 
 const state = mountPage(params);
+// While it loads, the page draws nothing, but gets the next scene ready between frames.
+state.worlds = 0;
+scene.onBeforeRender = () => { state.worlds!++; };
+state.prepare = () => { pipeline?.render(); };
 function frame(time?: number): void {
   state.frames++;
   if (typeof time !== 'number') state.events.push('a frame without a time');
   readPad(state);
+  if (state.loading) return;
   spinner.rotation.y += 0.02;
   if (pipeline) pipeline.render();
   else renderer.render(scene, camera);
