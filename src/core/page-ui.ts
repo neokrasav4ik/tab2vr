@@ -164,7 +164,8 @@ function isDark(color: string): boolean {
 }
 
 export type ScreenState = 'menu' | 'hud' | 'empty';
-export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[] }
+export interface Picture extends Rect { canvas: HTMLCanvasElement }
+export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[]; pictures?: Picture[] }
 
 const VIEW_PAD = 12;
 /** The part of the page to show, px: the settings fill the whole screen, however large the window is. */
@@ -176,11 +177,26 @@ export function viewOf(l: Layout, settings: { left: number; top: number; width: 
   };
 }
 
-/** Is the page showing a menu, or is it the HUD during play? */
-export function chooseContent(l: Layout, o: { hud: boolean; settingsOpen: boolean; mouseActive: boolean }): Content {
+/** Is any of these elements on the page and visible? */
+export function anyVisible(doc: Document, selector: string): boolean {
+  return [...doc.querySelectorAll(selector)].some((el) => el.checkVisibility());
+}
+
+/** Canvases of the page that the profile wants to see on the screen. */
+export function readPictures(doc: Document, selector: string): Picture[] {
+  return [...doc.querySelectorAll<HTMLCanvasElement>(selector)].flatMap((canvas) => {
+    if (canvas.localName !== 'canvas' || !canvas.width || !canvas.height || !canvas.checkVisibility()) return [];
+    const { left, top, width, height } = canvas.getBoundingClientRect();
+    return [{ canvas, x: Math.round(left), y: Math.round(top), w: Math.round(width), h: Math.round(height) }];
+  });
+}
+
+/** Is the page showing a menu, or is it the HUD during play? `menu`: the site's profile knows, no need to guess. */
+export function chooseContent(l: Layout, o: { hud: boolean; settingsOpen: boolean; mouseActive: boolean; menu?: boolean }): Content {
   if (o.settingsOpen) return { state: 'menu', items: l.items.filter((i) => i.own), boxes: l.boxes.filter((b) => b.own) };
   const items = l.items.filter((i) => !i.own);
-  if (o.mouseActive || l.dialog || items.length > 10 || l.boxes.some((b) => b.kind === 'selected')) {
+  const menu = o.menu ?? (items.length > 10 || l.boxes.some((b) => b.kind === 'selected'));
+  if (o.mouseActive || l.dialog || menu) {
     return { state: 'menu', items: l.items, boxes: l.boxes };
   }
   if (!o.hud || !items.length) return { state: 'empty', items: [], boxes: [] };
@@ -203,6 +219,7 @@ export function drawPageUi(ctx: CanvasRenderingContext2D, view: Rect, content: C
       shape(2, 2, width - 4, height - 4, 20); ctx.fill(); ctx.stroke();
     }
     toView();
+    for (const p of content.pictures ?? []) ctx.drawImage(p.canvas, p.x * s, p.y * s, p.w * s, p.h * s);
     // A backing behind each text, like subtitles. One big backing would turn a HUD in the corners into a grey window.
     for (const i of content.items) {
       ctx.fillStyle = isDark(i.color) ? 'rgba(255,255,255,0.75)' : 'rgba(0,0,0,0.55)';

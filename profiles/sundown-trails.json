@@ -1,0 +1,8 @@
+{
+  "id": "sundown-trails",
+  "match": ["https://sundowntrails.com/*"],
+  "menus": ".screen:not(.hidden)",
+  "pictures": "#map-canvas",
+  "skipHelpers": true,
+  "buttons": { "4": null, "8": ["left", 1], "9": ["left", 3], "10": null }
+}

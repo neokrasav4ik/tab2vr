@@ -1,7 +1,8 @@
 // Keeps the screen in VR in step with the page's menus and HUD.
 import type { Laser } from './laser';
 import type { Log } from './log';
-import { chooseContent, drawPageUi, readPageUi, viewOf, type ScreenState } from './page-ui';
+import { anyVisible, chooseContent, drawPageUi, readPageUi, readPictures, viewOf, type ScreenState } from './page-ui';
+import type { Profile } from './profile';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
 import type { Scene, WebGLRenderer, WebGLRenderTarget } from './three';
@@ -33,6 +34,7 @@ export class UiMirror {
   constructor(
     private readonly win: Window & typeof globalThis, private readonly log: Log, private readonly settings: Settings,
     private readonly settingsRect: () => DOMRect | null, private readonly adjusting: () => boolean,
+    private readonly page: Pick<Profile, 'menus' | 'pictures'> = {},
   ) {
     // Trusted: not the events our own pointer sends.
     win.addEventListener('mousemove', (e) => { if (e.isTrusted) this.mouse = { x: e.clientX, y: e.clientY, at: this.now() }; }, true);
@@ -106,8 +108,12 @@ export class UiMirror {
       const settingsRect = this.settingsRect();
       const settingsOpen = !!settingsRect;
       if (!this.size.width || !this.adjusting()) this.size = { width: settings.menuWidth, distance: settings.menuDistance };
-      const content = chooseContent(layout, { hud: settings.hud, settingsOpen, mouseActive: this.mouseActive() || this.pointing });
+      const content = chooseContent(layout, {
+        hud: settings.hud, settingsOpen, mouseActive: this.mouseActive() || this.pointing,
+        menu: this.page.menus ? anyVisible(this.win.document, this.page.menus) : undefined,
+      });
       if (content.state === 'menu' && this.state !== 'menu') screen.snap = true;
+      if (this.page.pictures && content.state === 'menu' && !settingsOpen) content.pictures = readPictures(this.win.document, this.page.pictures);
       this.state = content.state;
       this.texts = content.items.length;
       const message = t0 < this.message.until ? this.message.text : '';
@@ -116,7 +122,7 @@ export class UiMirror {
       const { width, height } = layout;
       const view = viewOf(layout, settingsRect);
       const next = visible ? JSON.stringify([width, height, view, this.size, content, message, settingsOpen, pointing]) : '';
-      if (next !== this.drawn) {
+      if (next !== this.drawn || content.pictures?.length) { // what is in a picture can't be compared
         this.drawn = next;
         if (visible) {
           screen.fit(shapeOf(this.size, { width, height }, view), content.state === 'hud' ? HUD_PIXELS : undefined);

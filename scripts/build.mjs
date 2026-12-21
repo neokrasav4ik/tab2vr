@@ -17,6 +17,7 @@ const header = `// ==UserScript==
 // @match        https://edge2.uk/lc*
 // @match        https://bfcm.shopify.com/*
 // @match        https://playvoltane.com/play/*
+// @match        https://sundowntrails.com/*
 // @run-at       document-start
 // @grant        none
 // ==/UserScript==`;

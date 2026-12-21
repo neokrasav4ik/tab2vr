@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Graphics } from '../../src/core/graphics';
-import { alphaOf, chooseContent, type Layout, type TextItem } from '../../src/core/page-ui';
+import { alphaOf, chooseContent, drawPageUi, type Layout, type TextItem } from '../../src/core/page-ui';
 import { clearSettings, DEFAULT_SETTINGS, loadSettings, saveSettings } from '../../src/core/settings';
 import { YawFollower } from '../../src/core/vr-screen';
 
@@ -22,9 +22,25 @@ describe('chooseContent', () => {
   ] as const)('%s means a menu', (_n, p) => {
     expect(chooseContent(layout({ ...play, ...(p as Partial<Layout>) }), off).state).toBe('menu');
   });
+  it('a profile that knows the menus overrules the guess', () => {
+    const wordy = layout({ items: Array.from({ length: 11 }, () => text()) });
+    expect(chooseContent(wordy, { ...off, menu: false }).state).toBe('empty');
+    expect(chooseContent(wordy, { ...off, hud: true, menu: false }).state).toBe('hud');
+    expect(chooseContent(play, { ...off, menu: true }).state).toBe('menu');
+  });
   it('open settings hide the page', () => {
     expect(chooseContent(play, { ...off, settingsOpen: true }).items).toEqual([text(true)]);
   });
+});
+
+it('pictures of the page are drawn in their place, under the text', () => {
+  const calls: string[] = [];
+  const ctx = new Proxy({ canvas: { width: 200, height: 200 }, drawImage: (...a: unknown[]) => calls.push('image ' + a.slice(1).join()), fillText: () => calls.push('text') } as object,
+    { get: (t, k) => (k in t ? t[k as never] : () => {}), set: () => true }) as CanvasRenderingContext2D;
+  const item = { ...text(), x: 0, y: 0, w: 1, h: 1, size: 1, color: '#fff', opacity: 1 };
+  const canvas = {} as HTMLCanvasElement;
+  drawPageUi(ctx, { x: 0, y: 0, w: 100, h: 100 }, { state: 'menu', items: [item], boxes: [], pictures: [{ canvas, x: 10, y: 20, w: 30, h: 40 }] }, '', 'none');
+  expect(calls).toEqual(['image 20,40,60,80', 'text']);
 });
 
 it('alphaOf', () => {

@@ -114,7 +114,7 @@ export class Tab2VR {
     this.devices = new GpuDevices(win, this.log);
     installCapture({ win, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how) });
     this.panel = new Panel(win, this);
-    this.ui = new UiMirror(win, this.log, this.settings, () => this.panel.settingsRect, () => this.pointer.adjusting);
+    this.ui = new UiMirror(win, this.log, this.settings, () => this.panel.settingsRect, () => this.pointer.adjusting, this.profile ?? undefined);
     this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => this.ui.refreshSoon() });
     this.log.onLine(() => this.panel.refresh());
     win.navigator.xr?.isSessionSupported('immersive-vr').then(
@@ -221,6 +221,7 @@ export class Tab2VR {
       this.drawXr(v, scene, camera, layers);
     }
     else if (kind === 'aux') {
+      if (this.profile?.skipHelpers && !info.nested) return;
       const enabled = r.xr.enabled;
       const draw = () => { v.render.apply(r, args); };
       r.xr.enabled = false;
