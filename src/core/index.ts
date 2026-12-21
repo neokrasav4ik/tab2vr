@@ -1,7 +1,8 @@
 import { installCapture } from './capture';
 import { FrameStats, gpuName, hints } from './diag';
 import { Graphics } from './graphics';
-import { HoldButton, readHands, VirtualGamepad } from './input';
+import { HoldButton, readHands, VirtualGamepad, type Hand } from './input';
+import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
 import { capturePageErrors, Log } from './log';
 import { FrameQueue } from './loop';
 import { Panel } from './panel';
@@ -13,6 +14,7 @@ import { bindSession, type XrInfo } from './session';
 import { clearSettings, loadSettings, saveSettings, type Settings } from './settings';
 import { threeRevision, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 import { UiMirror } from './ui-mirror';
+import type { Ray } from './vr-screen';
 
 type RenderFn = WebGLRenderer['render'];
 type Win = Window & typeof globalThis;
@@ -48,6 +50,8 @@ export class Tab2VR {
   private gamepad: VirtualGamepad;
   private panel: Panel;
   private ui: UiMirror;
+  private pointer: LaserPointer;
+  private laser: Laser | null = null;
   private rig: Rig | null = null;
   private entering = false;
   private restarting = false;
@@ -74,6 +78,7 @@ export class Tab2VR {
     installCapture({ win, log: this.log, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how) });
     this.panel = new Panel(win, this);
     this.ui = new UiMirror(win, this.log, this.settings, () => this.panel.settingsOpen);
+    this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => this.ui.refreshSoon() });
     this.log.onLine(() => this.panel.refresh());
     win.navigator.xr?.isSessionSupported('immersive-vr').then(
       (ok) => this.log.info('headset: ' + (ok ? 'available' : 'not found')),
@@ -225,6 +230,7 @@ export class Tab2VR {
       this.watchdog(session);
       this.applyFrameRate();
       this.ui.start();
+      this.ui.say('Hold the right stick to open the tab2vr menu', 6000);
     } catch (e) {
       this.log.error('could not enter VR', e);
       if (session && !ended) await session.end().catch(() => {});
@@ -284,6 +290,41 @@ export class Tab2VR {
     this.ui.say(`View: ${chase ? 'behind, ' : ''}forward ${forward.toFixed(2)} m, up ${up.toFixed(2)} m`);
   }
 
+  say(text: string): void { this.ui.say(text); }
+
+  /** Until B is pressed, the controller is a mouse for the page. */
+  pointAtPage(): void {
+    if (!this.session) return;
+    if (this.panel.settingsOpen) this.panel.toggleSettings();
+    this.ui.pointing = true;
+    this.ui.say('Trigger: click, stick: scroll, B: back to the game', 4000);
+  }
+
+  private closeScreen(): void {
+    if (this.panel.settingsOpen) this.panel.toggleSettings();
+    else this.ui.pointing = false;
+    this.ui.refreshSoon();
+  }
+
+  private laserMode(): LaserMode {
+    if (this.panel.settingsOpen) return 'settings';
+    if (this.ui.pointing) return 'page';
+    return this.ui.state === 'menu' ? 'menu' : 'off';
+  }
+
+  private pollLaser(v: View, frame: XRFrame): void {
+    const space = v.renderer.xr.getReferenceSpace();
+    const sources = this.session?.inputSources ?? [];
+    const pads = readHands(sources);
+    this.gamepad.gate.update(pads);
+    const rays: Partial<Record<Hand, Ray>> = {};
+    if (space) for (const s of sources) {
+      const ray = s.handedness !== 'none' && rayOf(frame, s, space);
+      if (ray) rays[s.handedness as Hand] = ray;
+    }
+    this.laser = this.pointer.poll(this.laserMode(), this.ui.visible, rays, pads, this.win.performance.now());
+  }
+
   get frameRates(): number[] { return [...(this.session?.supportedFrameRates ?? [])]; }
 
   private applyFrameRate(): void {
@@ -303,6 +344,8 @@ export class Tab2VR {
   }
 
   private onEnd(v: View): void {
+    this.pointer.reset();
+    this.laser = null;
     if (this.session) this.gamepad.announce(false);
     this.session = null;
     this.active = null;
@@ -338,6 +381,7 @@ export class Tab2VR {
     try {
       const hands = readHands(this.session.inputSources);
       for (const h of this.holds) h.poll(hands, now());
+      try { this.pollLaser(v, frame); } catch (e) { this.log.error('controller pointer', e); }
       let ran = this.frames.flush(time);
       if (v.pageLoop) {
         ran++;
@@ -384,7 +428,7 @@ export class Tab2VR {
     const prev = r.getRenderTarget();
     r.setRenderTarget(this.xrTarget);
     v.depth++;
-    try { this.ui.draw(r, v.render, v.selector.main, this.xrTarget, this.rig); } finally {
+    try { this.ui.draw(r, v.render, v.selector.main, this.xrTarget, this.rig, this.laser); } finally {
       v.depth--;
       r.setRenderTarget(prev);
     }
@@ -404,6 +448,8 @@ export class Tab2VR {
       profile: this.profile?.id ?? null, settings: this.settings, xr: this.xrInfo,
       frames: { count: f.frames, intervalMs: +f.interval.toFixed(2), jsMs: +f.js.toFixed(2), headsetHz: hz },
       menuScreen: { state: this.ui.state, texts: this.ui.texts, updateMs: +this.ui.cost.toFixed(1) },
+      controllers: [...(this.session?.inputSources ?? [])].map((s) => s.handedness + ' ' + (s.profiles[0] ?? '?')),
+      pointer: { mode: this.pointer.mode, clicks: this.pointer.clicks },
       passes: this.stats, hints: hints(f, hz), log: this.log.lines, previousLog: this.log.previous,
     };
   }

@@ -1,4 +1,4 @@
-// The settings part of the panel. It is also shown on the screen in VR, where the mouse is the only pointer
+// The settings part of the panel. It is also shown on the screen in VR, where there is no keyboard
 // and native drop-down lists are invisible: hence big controls and no <select>.
 import type { Tab2VR } from './index';
 import type { Settings } from './settings';
@@ -54,33 +54,42 @@ const CONTROLS: Control[] = [
 ];
 
 export const SETTINGS_CSS = `
-.settings{margin-top:8px;padding:16px 20px;border-radius:14px;background:rgba(10,12,16,.94);color:#fff;
+.settings{margin-top:8px;padding:10px 20px;border-radius:14px;background:rgba(10,12,16,.94);color:#fff;
   font:18px/1.2 system-ui,sans-serif;max-height:calc(100vh - 80px);box-sizing:border-box;overflow:auto;user-select:none}
-.settings .row{display:grid;grid-template-columns:190px 380px 230px;gap:14px;align-items:center;min-height:33px}
-.settings .stats{color:#ffd36b;font-size:15px;margin-bottom:8px;font-variant-numeric:tabular-nums}
+.settings .row{display:grid;grid-template-columns:190px 380px 230px;gap:14px;align-items:center;min-height:32px}
+.settings .stats{color:#ffd36b;font-size:15px;margin-bottom:4px;font-variant-numeric:tabular-nums}
 .settings .note{opacity:.8;font-size:15px}
+.settings .help{margin-bottom:6px;font-size:14px;opacity:.8}
+.settings [hidden]{display:none}
 .settings input{margin:0;accent-color:#2a6df4;cursor:pointer}
 .settings input[type=range]{width:100%;height:28px}
 .settings input[type=checkbox]{width:25px;height:25px}
 .settings .choice{display:flex;gap:6px}
 .settings .choice button{flex:1;padding:5px 4px;font-size:15px}
 .settings .choice button[aria-pressed=true]{background:#2a6df4}
-.settings .actions{display:flex;gap:10px;justify-content:center;margin-top:10px}
+.settings .actions{display:flex;gap:10px;justify-content:center;margin-top:6px}
 .settings .actions button{padding:9px 18px}
 @media (max-height:700px){.settings{font-size:16px;padding:10px 18px}.settings .row{min-height:29px}}`;
 
 export class SettingsView {
   readonly element: HTMLElement;
   private readonly stats: HTMLElement;
+  private readonly inVr: HTMLElement[] = [];
   private readonly updates: Array<() => void> = [];
 
   constructor(private readonly doc: Document, private readonly app: Tab2VR, onClose: () => void) {
     this.element = this.make('div', 'settings');
     this.stats = this.make('div', 'stats');
-    this.element.append(this.stats, ...CONTROLS.map((c) => this.row(c)));
+    const help = this.make('div', 'help');
+    help.textContent = 'Trigger: press · stick: scroll, move the slider under the ray · B: close · hold left stick: recenter · hold Y: exit VR';
+    this.element.append(this.stats, help, ...CONTROLS.map((c) => this.row(c)));
     const actions = this.make('div', 'actions');
+    const point = this.button('Point at the page', () => app.pointAtPage());
+    this.inVr.push(point, help);
     actions.append(
       this.button('Restart VR', () => app.restart(), 'main'),
+      point,
+      this.button('Reset view', () => app.resetView()),
       this.button('Defaults', () => app.resetSettings()),
       this.button('Close', onClose),
     );
@@ -93,6 +102,7 @@ export class SettingsView {
     this.stats.textContent = app.presenting && interval
       ? `${Math.round(1000 / interval)} fps · ${interval.toFixed(1)} ms per frame, scripts ${js.toFixed(1)} ms · ${app.xrInfo?.width}×${app.xrInfo?.height}`
       : 'Not in VR';
+    for (const el of this.inVr) el.hidden = !app.presenting;
     for (const u of this.updates) u();
   }
 

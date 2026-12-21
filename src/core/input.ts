@@ -12,7 +12,7 @@ export const DEFAULT_BUTTONS: ButtonMap = {
   10: ['left', 3], 11: ['right', 3],
 };
 
-type Pads = Partial<Record<Hand, Gamepad>>;
+export type Pads = Partial<Record<Hand, Gamepad>>;
 
 export function readHands(sources: Iterable<XRInputSource> | undefined): Pads {
   const out: Pads = {};
@@ -20,13 +20,37 @@ export function readHands(sources: Iterable<XRInputSource> | undefined): Pads {
   return out;
 }
 
-export function buildGamepad(hands: Pads, map: ButtonMap, timestamp: number): Gamepad {
+/** Hides from the page what is meant for the screen in VR. A button hidden once stays hidden until it is released. */
+export class InputGate {
+  /** The page gets nothing at all. */
+  all = false;
+  private readonly held = new Set<string>();
+
+  capture(hand: Hand, button: number): void { this.held.add(hand + button); }
+
+  /** Once per frame, before anything is captured. */
+  update(hands: Pads): void {
+    for (const hand of ['left', 'right'] as const) {
+      const pad = hands[hand];
+      for (let i = 0; i < 8; i++) this.track(hand + i, !!pad?.buttons[i]?.pressed);
+      this.track(hand + 'stick', Math.hypot(pad?.axes[2] ?? 0, pad?.axes[3] ?? 0) > 0.3);
+    }
+  }
+  hides(hand: Hand, what: number | 'stick'): boolean { return this.all || this.held.has(hand + what); }
+
+  private track(key: string, active: boolean): void {
+    if (!active) this.held.delete(key);
+    else if (this.all) this.held.add(key);
+  }
+}
+
+export function buildGamepad(hands: Pads, map: ButtonMap, timestamp: number, gate?: InputGate): Gamepad {
   const buttons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
   for (const [std, [hand, i]] of Object.entries(map)) {
     const b = hands[hand]?.buttons[i];
-    if (b) buttons[+std] = { pressed: b.pressed, touched: b.touched, value: b.value || (b.pressed ? 1 : 0) };
+    if (b && !gate?.hides(hand, i)) buttons[+std] = { pressed: b.pressed, touched: b.touched, value: b.value || (b.pressed ? 1 : 0) };
   }
-  const ax = (hand: Hand, i: number) => hands[hand]?.axes[i] ?? 0;
+  const ax = (hand: Hand, i: number) => (gate?.hides(hand, 'stick') ? 0 : hands[hand]?.axes[i] ?? 0);
   return {
     id: 'tab2vr (STANDARD GAMEPAD)', index: 0, connected: true, mapping: 'standard', timestamp, buttons,
     axes: [ax('left', 2), ax('left', 3), ax('right', 2), ax('right', 3)],
@@ -47,6 +71,7 @@ export class HoldButton {
 }
 
 export class VirtualGamepad {
+  readonly gate = new InputGate();
   private readonly map: ButtonMap;
   constructor(private readonly win: Window, private readonly session: () => XRSession | null, overrides: ButtonMap = {}) {
     this.map = { ...DEFAULT_BUTTONS, ...overrides };
@@ -55,7 +80,7 @@ export class VirtualGamepad {
     nav.getGamepads = () => (this.session() ? [this.read(), null, null, null] : native());
   }
   read(): Gamepad {
-    return buildGamepad(readHands(this.session()?.inputSources), this.map, this.win.performance.now());
+    return buildGamepad(readHands(this.session()?.inputSources), this.map, this.win.performance.now(), this.gate);
   }
   /** Many games start polling only after this event. */
   announce(connected: boolean): void {

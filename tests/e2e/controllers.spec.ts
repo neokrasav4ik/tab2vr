@@ -1,0 +1,135 @@
+import { expect, test, type Page } from '@playwright/test';
+import { aim, aimAt, button, enterVr, frames, pull } from './helpers';
+
+const events = (page: Page) => page.evaluate(() => window.__fixture!.events);
+const pressed = (page: Page) => page.evaluate(() => window.__fixture!.pressed);
+const settings = (page: Page) => page.evaluate(() => window.__tab2vr.settings);
+const mode = (page: Page) => page.evaluate(() => (window.__tab2vr.report() as { pointer: { mode: string } }).pointer.mode);
+const errors = (page: Page) => page.evaluate(() => window.__tab2vr.log.lines.filter((l) => /error|no menu/i.test(l) && !/GL error: 0/.test(l)));
+const stick = (page: Page, x: number, y: number) => page.evaluate(([a, b]) => window.__xrDevice.controllers.right!.updateAxes('thumbstick', a, b), [x, y] as const);
+
+async function open(page: Page, query: string): Promise<void> {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?' + query);
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+  await page.evaluate(() => { window.__fixture!.events.length = 0; });
+}
+async function openSettings(page: Page): Promise<void> {
+  await button(page, 'thumbstick', 1);
+  await expect.poll(() => mode(page)).toBe('settings');
+  await button(page, 'thumbstick', 0);
+  await page.waitForTimeout(400);
+}
+
+for (const three of ['three', 'three-r150']) {
+  test(`${three}: the page's menu works with a ray and the trigger`, async ({ page }, info) => {
+    await open(page, `three=${three}&ui=form`);
+    await expect.poll(() => mode(page)).toBe('menu');
+    await aimAt(page, page.locator('#start'));
+    await info.attach('ray', { body: await page.screenshot(), contentType: 'image/png' });
+    await button(page, 'trigger', 1);
+    await page.waitForTimeout(150);
+    expect(await pressed(page), 'the game does not see a press on a button').toEqual([]);
+    await button(page, 'trigger', 0);
+    await expect.poll(() => events(page)).toEqual(['click start']);
+
+    await aimAt(page, page.locator('#level'), 'left');
+    await aim(page, -900, 300, 'right');
+    await pull(page, 'left');
+    await expect(page.locator('#level')).toHaveValue('Normal');
+
+    // Away from the buttons the trigger belongs to the game.
+    await aim(page, 1100, 600, 'left');
+    await button(page, 'trigger', 1, 'left');
+    await expect.poll(() => pressed(page)).toEqual([6]);
+    // ...even if the ray then slides over a button.
+    await aimAt(page, page.locator('#start'), 'left');
+    expect(await pressed(page)).toEqual([6]);
+    await button(page, 'trigger', 0, 'left');
+    expect((await events(page)).filter((e) => e === 'click start')).toHaveLength(1);
+    expect(await errors(page)).toEqual([]);
+  });
+}
+
+test('dragging a slider of the page', async ({ page }) => {
+  await open(page, 'ui=form');
+  const b = (await page.locator('#volume').boundingBox())!;
+  await aim(page, b.x + b.width * 0.5, b.y + b.height / 2);
+  await button(page, 'trigger', 1);
+  await page.waitForTimeout(100);
+  await aim(page, b.x + b.width * 0.8, b.y + b.height / 2);
+  await button(page, 'trigger', 0);
+  await expect.poll(() => events(page)).toContain('change volume');
+  expect(Math.abs(+(await page.locator('#volume').inputValue()) - 80)).toBeLessThan(4);
+});
+
+test('everything in the settings can be done from a controller', async ({ page }, info) => {
+  await open(page, 'ui=hud');
+  await openSettings(page);
+  await aimAt(page, page.getByLabel('HUD during play'));
+  await info.attach('settings', { body: await page.screenshot(), contentType: 'image/png' });
+  await pull(page);
+  expect((await settings(page)).hud).toBe(true);
+  await aimAt(page, page.getByLabel('View from behind'));
+  await pull(page);
+  expect((await settings(page)).chase).toBe(true);
+  await aimAt(page, page.getByRole('button', { name: '1 of 3' }));
+  await pull(page);
+  expect((await settings(page)).shadowEvery).toBe(3);
+
+  // The stick moves the slider under the ray step by step, and the game doesn't notice.
+  await aimAt(page, page.getByLabel('View up'));
+  for (const x of [1, 0, 1, 0]) { await stick(page, x, 0); await page.waitForTimeout(100); }
+  expect((await settings(page)).up).toBeCloseTo(0.1);
+  await stick(page, 1, 0);
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => window.__fixture!.axes)).toEqual([0, 0, 0, 0]);
+  await stick(page, 0, 0);
+
+  await aimAt(page, page.getByRole('button', { name: 'Reset view' }));
+  await pull(page);
+  expect(await settings(page)).toMatchObject({ up: 0, chase: false });
+
+  // B closes the settings, and the game doesn't see that press.
+  await button(page, 'b-button', 1);
+  await expect(page.getByRole('button', { name: 'Reset view' })).toBeHidden();
+  await page.waitForTimeout(100);
+  expect(await pressed(page)).toEqual([]);
+  await button(page, 'b-button', 0);
+  await page.waitForTimeout(100); // the release has to last a frame
+  await button(page, 'b-button', 1);
+  await expect.poll(() => pressed(page), 'the next one is for the game').toEqual([1]);
+  await button(page, 'b-button', 0);
+
+  await openSettings(page);
+  await aimAt(page, page.getByRole('button', { name: 'Restart VR' }));
+  await pull(page);
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.log.lines.filter((l) => /first headset frame/.test(l)).length)).toBe(2);
+  await page.waitForTimeout(600);
+  await aimAt(page, page.getByRole('button', { name: 'Exit VR' }));
+  await pull(page);
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+  expect(await errors(page)).toEqual([]);
+});
+
+test('pointing at the page: a click anywhere, scrolling, B returns to the game', async ({ page }) => {
+  await open(page, 'ui=form');
+  await openSettings(page);
+  await aimAt(page, page.getByRole('button', { name: 'Point at the page' }));
+  await pull(page);
+  await expect.poll(() => mode(page)).toBe('page');
+  await page.evaluate(() => { window.__fixture!.events.length = 0; });
+  await aim(page, 1100, 600);
+  await pull(page);
+  expect(await events(page)).toHaveLength(1);
+  await aimAt(page, page.locator('#list'));
+  await stick(page, 0, 1);
+  await expect.poll(() => page.locator('#list').evaluate((e) => e.scrollTop)).toBeGreaterThan(50);
+  await stick(page, 0, 0);
+  await button(page, 'b-button', 1);
+  await expect.poll(() => mode(page)).toBe('menu');
+  await button(page, 'b-button', 0);
+  expect(await errors(page)).toEqual([]);
+});

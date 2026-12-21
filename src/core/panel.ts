@@ -113,9 +113,13 @@ export class Panel {
       area.select();
       const ok = doc.execCommand('copy');
       area.remove();
-      if (!ok) return this.app.log.info('could not copy diagnostics');
+      if (!ok) {
+        this.app.say('Could not copy: press Copy diagnostics with the mouse');
+        return this.app.log.info('could not copy diagnostics');
+      }
     }
     this.app.log.info('diagnostics copied');
+    this.app.say('Diagnostics copied');
   }
 
   private onKey(e: KeyboardEvent): void {

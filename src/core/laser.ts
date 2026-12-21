@@ -1,0 +1,168 @@
+// Controller rays pointing at the screen in VR: trigger = mouse button, stick = scrolling and sliders, B = close.
+import { InputGate, type Hand, type Pads } from './input';
+import { PagePointer } from './page-pointer';
+import type { Ray, ScreenHit, VrScreen } from './vr-screen';
+
+/**
+ * off: the game has the controllers; menu: the page shows a menu, only presses on its buttons are taken from the game;
+ * page: the ray is a mouse for the whole page; settings: only our own settings can be pressed.
+ */
+export type LaserMode = 'off' | 'menu' | 'page' | 'settings';
+export interface Laser { hit: ScreenHit; pressed: boolean }
+
+const LOOK_MS = 50; // how often to check what is under the ray
+const REPEAT_FIRST_MS = 350, REPEAT_MS = 70;
+const SCROLL_SPEED = 900; // px per second
+const DEAD_ZONE = 0.5;
+const TRIGGER = 0, STICK = 3, B = 5;
+
+/** Turns a held stick into steps: one at once, then a pause, then a quick series. */
+export class Repeater {
+  private direction = 0;
+  private next = 0;
+  /** After reset the stick has to return to the centre first. */
+  private armed = false;
+  reset(): void { this.armed = false; this.direction = 0; }
+  poll(value: number, now: number): number {
+    const d = Math.abs(value) > DEAD_ZONE ? Math.sign(value) : 0;
+    if (!d) { this.armed = true; this.direction = 0; return 0; }
+    if (!this.armed) return 0;
+    if (d !== this.direction) { this.direction = d; this.next = now + REPEAT_FIRST_MS; return d; }
+    if (now < this.next) return 0;
+    this.next = now + REPEAT_MS;
+    return d;
+  }
+}
+
+export function rayOf(frame: XRFrame, source: XRInputSource, space: XRReferenceSpace): Ray | null {
+  const m = frame.getPose(source.targetRaySpace, space)?.transform.matrix;
+  return m ? { origin: [m[12]!, m[13]!, m[14]!], dir: [-m[8]!, -m[9]!, -m[10]!] } : null;
+}
+
+export class LaserPointer {
+  mode: LaserMode = 'off';
+  clicks = 0;
+  private hand: Hand = 'right';
+  private readonly page: PagePointer;
+  private readonly held: Record<Hand, boolean> = { left: false, right: false };
+  private closeHeld = false;
+  private at: { x: number; y: number } | null = null;
+  private under: Element | null = null;
+  private control: Element | null = null;
+  private lookedAt = -Infinity;
+  private polledAt = 0;
+  private readonly steps = new Repeater();
+
+  constructor(private readonly win: Window & typeof globalThis, private readonly gate: InputGate, private readonly on: { close(): void; changed(): void }) {
+    this.page = new PagePointer(win);
+  }
+
+  reset(): void {
+    this.page.cancel();
+    this.mode = 'off';
+    this.at = this.under = this.control = null;
+    this.lookedAt = -Infinity;
+    this.gate.all = false;
+    this.steps.reset();
+  }
+
+  /** Once per headset frame, before the page reads its gamepad. */
+  poll(mode: LaserMode, screen: VrScreen | null, rays: Partial<Record<Hand, Ray>>, pads: Pads, now: number): Laser | null {
+    if (mode !== this.mode) { this.reset(); this.mode = mode; }
+    const full = mode === 'page' || mode === 'settings';
+    this.gate.all = full;
+
+    const down = { left: isDown(pads.left, TRIGGER), right: isDown(pads.right, TRIGGER) };
+    const pressed = (h: Hand) => down[h] && !this.held[h];
+    const close = isDown(pads.right, B);
+    const closing = close && !this.closeHeld;
+    const edges = { left: pressed('left'), right: pressed('right') };
+    Object.assign(this.held, down);
+    this.closeHeld = close;
+    const dt = Math.min(100, now - this.polledAt) / 1000;
+    this.polledAt = now;
+    if (mode === 'off' || !screen) return null;
+    if (full && closing) { this.on.close(); return null; }
+
+    const hits = { left: rays.left && screen.hit(rays.left), right: rays.right && screen.hit(rays.right) };
+    if (!this.page.pressed) {
+      // The hand that pulls the trigger takes over; so does the only one that points at the screen.
+      const other: Hand = this.hand === 'left' ? 'right' : 'left';
+      if (hits[other] && ((edges[other] && hits[other].inside) || !hits[this.hand] || (hits[other].inside && !hits[this.hand]!.inside))) {
+        this.hand = other;
+        this.at = null;
+      }
+    }
+    const { hand } = this;
+    const hit = hits[hand];
+    if (!hit) { if (this.page.pressed) this.page.cancel(); this.at = null; return null; }
+    this.smooth(hit, screen);
+    const x = hit.x * this.win.innerWidth, y = hit.y * this.win.innerHeight;
+
+    if (this.page.pressed) {
+      if (down[hand]) this.page.move(null, x, y);
+      else {
+        this.look(hit, x, y, now);
+        this.page.up(this.under, x, y);
+        this.clicks++;
+        this.pulse(pads[hand], 0.5);
+      }
+      this.on.changed();
+    } else {
+      if (edges[hand] || now - this.lookedAt >= LOOK_MS) {
+        const before = this.control;
+        this.look(hit, x, y, now);
+        if (this.control && this.control !== before) this.pulse(pads[hand], 0.15);
+        // In a menu, moves over the scene itself would turn the game's camera.
+        this.page.move(mode === 'menu' && !this.control ? null : this.under, x, y);
+      }
+      // A trigger pulled before the ray came to a button belongs to the game.
+      if (edges[hand] && this.under && (this.control || mode === 'page')) {
+        this.gate.capture(hand, TRIGGER);
+        this.page.down(this.under, x, y);
+        this.on.changed();
+      }
+    }
+    if (full) this.stick(pads, x, y, now, dt);
+    return { hit, pressed: this.page.pressed };
+  }
+
+  private look(hit: ScreenHit, x: number, y: number, now: number): void {
+    this.lookedAt = now;
+    this.under = hit.inside ? this.page.pick(x, y, this.mode === 'settings') : null;
+    this.control = this.page.clickable(this.under);
+  }
+
+  private stick(pads: Pads, x: number, y: number, now: number, dt: number): void {
+    let sx = 0, sy = 0;
+    for (const p of [pads.left, pads.right]) {
+      if (!p || isDown(p, STICK)) continue; // pressing the stick tilts it a little
+      const [px, py] = [p.axes[2] ?? 0, p.axes[3] ?? 0];
+      if (Math.hypot(px, py) > Math.hypot(sx, sy)) [sx, sy] = [px, py];
+    }
+    const sideways = Math.abs(sx) > Math.abs(sy);
+    const step = this.steps.poll(sideways ? sx : 0, now);
+    const slider = step ? this.page.slider(this.under) : null;
+    if (slider) { this.page.nudge(slider, step); this.on.changed(); }
+    if (!sideways && Math.abs(sy) > DEAD_ZONE && this.under) { this.page.scroll(this.under, x, y, sy * SCROLL_SPEED * dt); this.on.changed(); }
+  }
+
+  /** Takes the tremble out of the hand; quick moves are followed at once. */
+  private smooth(hit: ScreenHit, screen: VrScreen): void {
+    const { at } = this;
+    if (at) {
+      const k = Math.min(1, 0.25 + Math.hypot(hit.x - at.x, hit.y - at.y) * 15);
+      hit.x = at.x + (hit.x - at.x) * k;
+      hit.y = at.y + (hit.y - at.y) * k;
+      if (hit.inside) hit.to = screen.point(hit.x, hit.y);
+    }
+    this.at = { x: hit.x, y: hit.y };
+  }
+
+  private pulse(pad: Gamepad | undefined, strength: number): void {
+    const motor = (pad as unknown as { hapticActuators?: Array<{ pulse?(v: number, ms: number): Promise<unknown> }> } | undefined)?.hapticActuators?.[0];
+    try { motor?.pulse?.(strength, 15)?.catch?.(() => {}); } catch { /* no vibration */ }
+  }
+}
+
+function isDown(pad: Gamepad | undefined, i: number): boolean { return !!pad?.buttons[i]?.pressed; }

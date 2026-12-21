@@ -177,15 +177,19 @@ export function chooseContent(l: Layout, o: { hud: boolean; settingsOpen: boolea
   return { state: 'hud', items, boxes: l.boxes.filter((b) => !b.own) };
 }
 
-export function drawPageUi(ctx: CanvasRenderingContext2D, pageWidth: number, content: Content, message: string, backdrop: boolean): void {
+export function drawPageUi(ctx: CanvasRenderingContext2D, pageWidth: number, content: Content, message: string, backdrop: 'none' | 'frame' | 'solid'): void {
   const { width, height } = ctx.canvas;
   const s = width / pageWidth;
   const pad = 10 * s;
   const shape = (x: number, y: number, w: number, h: number, r: number) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
   ctx.globalAlpha = 1;
   ctx.clearRect(0, 0, width, height);
-  if (backdrop) { ctx.fillStyle = 'rgba(10,12,16,0.88)'; shape(0, 0, width, height, 24); ctx.fill(); }
+  if (backdrop === 'solid') { ctx.fillStyle = 'rgba(10,12,16,0.88)'; shape(0, 0, width, height, 24); ctx.fill(); }
   else {
+    if (backdrop === 'frame') { // the edges of the page: there may be nothing else to aim at
+      ctx.fillStyle = 'rgba(10,12,16,0.25)'; ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 3;
+      shape(2, 2, width - 4, height - 4, 20); ctx.fill(); ctx.stroke();
+    }
     // A backing behind each text, like subtitles. One big backing would turn a HUD in the corners into a grey window.
     for (const i of content.items) {
       ctx.fillStyle = isDark(i.color) ? 'rgba(255,255,255,0.75)' : 'rgba(0,0,0,0.55)';

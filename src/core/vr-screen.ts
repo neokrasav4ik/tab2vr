@@ -1,11 +1,36 @@
 // A flat screen in front of the player, drawn over the finished VR picture. Built from the page's own three.js classes.
 import type { BufferAttribute, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Texture, Vector3 } from 'three';
+import type { Laser } from './laser';
 import type { Rig } from './rig';
 import { baseCtor, type Object3D, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 
 const CANVAS_WIDTH = 1280;
 const WIDTH = 1.5, DISTANCE = 1.6, DOWN = 0.12, CURSOR = 0.04; // meters
-const LINEAR_FILTER = 1006, SRGB_ENCODING = 3001;
+const RAY_WIDTH = 0.004, RAY_LENGTH = 1.2, DOT = 0.024; // meters
+const LINEAR_FILTER = 1006, SRGB_ENCODING = 3001, DOUBLE_SIDE = 2;
+
+type Vec = [number, number, number];
+/** In the headset's reference space. */
+export interface Ray { origin: Vec; dir: Vec }
+/** x, y: fractions of the page; from, to: the visible part of the ray, relative to the screen's group. */
+export interface ScreenHit { x: number; y: number; inside: boolean; from: Vec; to: Vec }
+/** Where the screen's group stands: at the head, turned by yaw, scaled by k. */
+export interface Placement { pos: { x: number; y: number; z: number }; yaw: number; k: number; aspect: number }
+
+/** Null when the ray looks away from the screen's plane. */
+export function hitScreen({ origin: o, dir }: Ray, { pos, yaw, k, aspect }: Placement): ScreenHit | null {
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  const turn = (x: number, y: number, z: number): Vec => [c * x - s * z, y, s * x + c * z];
+  const from = turn((o[0] - pos.x) / k, (o[1] - pos.y) / k, (o[2] - pos.z) / k);
+  const d = turn(...dir);
+  const t = (-DISTANCE - from[2]) / d[2];
+  if (!(d[2] < 0 && t > 0)) return null;
+  const along = (n: number): Vec => [from[0] + d[0] * n, from[1] + d[1] * n, from[2] + d[2] * n];
+  const p = along(t);
+  const x = p[0] / WIDTH + 0.5, y = 0.5 - (p[1] + DOWN) / (WIDTH * aspect);
+  const inside = x >= 0 && x <= 1 && y >= 0 && y <= 1;
+  return { x, y, inside, from, to: inside ? p : along(Math.min(t, RAY_LENGTH / k)) };
+}
 
 /** Turns after the head only when it looks well away, like the menus of the headset itself. */
 export class YawFollower {
@@ -30,6 +55,9 @@ export class VrScreen {
   private readonly plane: Mesh;
   private readonly cursor: Mesh;
   private readonly texture: Texture;
+  private readonly ray: Mesh;
+  private readonly dot: Mesh;
+  private k = 1;
   private readonly follower = new YawFollower();
   private readonly head: { pos: Vector3; quat: Quaternion; scl: Vector3 };
   private readonly pos: Vector3;
@@ -62,7 +90,7 @@ export class VrScreen {
       texture.generateMipmaps = false;
       texture.minFilter = LINEAR_FILTER;
       texture.needsUpdate = true;
-      Object.assign(mesh.material, { map: texture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false });
+      Object.assign(mesh.material, { map: texture, transparent: true, depthTest: false, depthWrite: false, side: DOUBLE_SIDE, toneMapped: false, fog: false });
       mesh.frustumCulled = false;
       mesh.renderOrder = order;
       return [mesh, texture];
@@ -73,12 +101,16 @@ export class VrScreen {
     this.ctx = main.getContext('2d', { willReadFrequently: true })!;
     main.width = CANVAS_WIDTH;
     main.height = 1;
-    [this.plane, this.texture] = quad(main, 1, [[-0.5, 0.5], [0.5, 0.5], [-0.5, -0.5], [0.5, -0.5]]);
+    const unit = [[-0.5, 0.5], [0.5, 0.5], [-0.5, -0.5], [0.5, -0.5]];
+    [this.plane, this.texture] = quad(main, 1, unit);
     [this.cursor] = quad(drawArrow(canvas()), 2, [[0, 0], [CURSOR, 0], [0, -CURSOR], [CURSOR, -CURSOR]]);
+    [this.ray] = quad(drawRay(canvas()), 3, unit);
+    this.ray.matrixAutoUpdate = false;
+    [this.dot] = quad(drawDot(canvas()), 4, unit);
     this.scene = new SceneC();
     this.group = new GroupC();
     this.group.matrixAutoUpdate = false;
-    this.group.add(this.plane, this.cursor);
+    this.group.add(this.plane, this.cursor, this.ray, this.dot);
     this.scene.add(this.group);
 
     const { position: p, quaternion: q, matrix: m } = this.group;
@@ -98,11 +130,18 @@ export class VrScreen {
 
   changed(): void { this.texture.needsUpdate = true; }
 
+  /** Where a controller's ray meets the screen, as it stood in the last frame. */
+  hit(ray: Ray): ScreenHit | null { return hitScreen(ray, { pos: this.pos, yaw: this.follower.yaw, k: this.k, aspect: this.aspect || 1 }); }
+
+  /** A point of the page → its place on the screen. */
+  point(x: number, y: number): Vec { return [(x - 0.5) * WIDTH, (0.5 - y) * WIDTH * this.aspect - DOWN, -DISTANCE]; }
+
   /** `cursor`: mouse position as fractions of the page, or null. Call after the main scene has been drawn. */
-  draw(render: WebGLRenderer['render'], rig: Rig, cursor: { x: number; y: number } | null): void {
+  draw(render: WebGLRenderer['render'], rig: Rig, cursor: { x: number; y: number } | null, laser: Laser | null): void {
     this.place(rig);
     this.cursor.visible = !!cursor;
-    if (cursor) this.cursor.position.set((cursor.x - 0.5) * WIDTH, (0.5 - cursor.y) * WIDTH * this.aspect - DOWN, 0.002 - DISTANCE);
+    if (cursor) this.cursor.position.set(...this.point(cursor.x, cursor.y));
+    this.aim(laser);
     this.plane.position.set(0, -DOWN, -DISTANCE);
     const r = this.renderer;
     const { autoClear, clippingPlanes } = r;
@@ -114,6 +153,23 @@ export class VrScreen {
     }
   }
 
+  private aim(laser: Laser | null): void {
+    this.ray.visible = !!laser;
+    this.dot.visible = !!laser?.hit.inside;
+    if (!laser) return;
+    const { from: a, to: b } = laser.hit;
+    this.dot.position.set(...b);
+    this.dot.scale.setScalar(laser.pressed ? DOT * 0.65 : DOT);
+    // A flat strip along the ray, turned to face the eyes (which are at the group's origin).
+    const mid: Vec = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+    const d: Vec = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let w = cross(d, mid);
+    if (Math.hypot(...w) < 1e-6) w = cross(d, [1, 0, 0]);
+    const n = RAY_WIDTH / (Math.hypot(...w) || 1);
+    this.ray.matrix.set(d[0], w[0] * n, 0, mid[0], d[1], w[1] * n, 0, mid[1], d[2], w[2] * n, 1, mid[2], 0, 0, 0, 1);
+    this.ray.matrixWorldNeedsUpdate = true;
+  }
+
   private place(rig: Rig): void {
     const { pos, quat, scl } = this.head;
     rig.eye.matrix.decompose(pos, quat, scl);
@@ -123,7 +179,7 @@ export class VrScreen {
     const yaw = this.follower.step(heading);
     quat.set(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2));
     // A scene with a distant near plane would cut the screen off: move it away, keeping its apparent size.
-    const k = Math.max(1, (rig.eye.near * 1.2) / DISTANCE);
+    const k = this.k = Math.max(1, (rig.eye.near * 1.2) / DISTANCE);
     this.local.compose(this.pos, quat, scl.set(k, k, k));
     this.group.matrix.multiplyMatrices(rig.world, this.local);
     this.group.matrixWorldNeedsUpdate = true;
@@ -135,6 +191,29 @@ export class VrScreen {
     if ('colorSpace' in t) t.colorSpace = r.outputColorSpace === 'srgb-linear' ? 'srgb-linear' : 'srgb';
     else (t as { encoding: number }).encoding = r.outputEncoding ?? SRGB_ENCODING; // before r152
   }
+}
+
+const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+/** Fades out towards the hand. */
+function drawRay(c: HTMLCanvasElement): HTMLCanvasElement {
+  c.width = 64; c.height = 4;
+  const g = c.getContext('2d')!;
+  const fill = g.createLinearGradient(0, 0, 64, 0);
+  fill.addColorStop(0, 'rgba(120,170,255,0.1)');
+  fill.addColorStop(1, 'rgba(225,235,255,0.9)');
+  g.fillStyle = fill;
+  g.fillRect(0, 0, 64, 4);
+  return c;
+}
+
+function drawDot(c: HTMLCanvasElement): HTMLCanvasElement {
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  g.beginPath(); g.arc(32, 32, 26, 0, Math.PI * 2);
+  g.fillStyle = '#fff'; g.fill();
+  g.lineWidth = 7; g.strokeStyle = '#2a6df4'; g.stroke();
+  return c;
 }
 
 function drawArrow(c: HTMLCanvasElement): HTMLCanvasElement {

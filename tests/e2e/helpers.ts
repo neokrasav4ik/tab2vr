@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import type { XRDevice } from 'iwer';
 import type { Tab2VR } from '../../src/core';
 
@@ -6,7 +6,7 @@ declare global {
   interface Window {
     __tab2vr: Tab2VR;
     __xrDevice: XRDevice;
-    __fixture?: { frames: number; connected: number; pressed: number[]; axes: number[] };
+    __fixture?: { frames: number; connected: number; pressed: number[]; axes: number[]; events: string[] };
   }
 }
 
@@ -52,4 +52,38 @@ export async function eyes(page: Page, color: 'red' | 'yellow' | 'magenta' | 'cy
     for (const o of out) if (o.count) o.x /= o.count;
     return { left: out[0]!, right: out[1]! };
   }, [png, color] as const);
+}
+
+type Hand = 'left' | 'right';
+export const button = (page: Page, id: string, value: number, hand: Hand = 'right') =>
+  page.evaluate(([h, i, v]) => window.__xrDevice.controllers[h]!.updateButtonValue(i, v), [hand, id, value] as const);
+
+/** Aims a controller at a point of the page, as it is shown on the screen in VR. The head must look straight ahead. */
+export async function aim(page: Page, x: number, y: number, hand: Hand = 'right'): Promise<void> {
+  await page.evaluate(([h, px, py]) => {
+    const c = window.__xrDevice.controllers[h]!;
+    const head = window.__xrDevice.position;
+    const width = 1.5, aspect = innerHeight / innerWidth;
+    const side = h === 'left' ? -0.2 : 0.2;
+    // three.js reports the head where the left eye is, and the screen hangs in front of that point.
+    const eye = (window.__tab2vr as unknown as { ui: { screen: { pos: { x: number } } } }).ui.screen.pos.x;
+    const d = [(px / innerWidth - 0.5) * width + eye - side, (0.5 - py / innerHeight) * width * aspect - 0.12 + 0.3, -1.6] as const;
+    c.position.set(head.x + side, head.y - 0.3, head.z);
+    const yaw = Math.atan2(-d[0], -d[2]), pitch = Math.atan2(d[1], Math.hypot(d[0], d[2]));
+    const [sy, cy, sp, cp] = [Math.sin(yaw / 2), Math.cos(yaw / 2), Math.sin(pitch / 2), Math.cos(pitch / 2)];
+    c.quaternion.set(cy * sp, sy * cp, -sy * sp, cy * cp);
+  }, [hand, x, y] as const);
+  await page.waitForTimeout(400); // the ray is smoothed
+}
+
+export async function aimAt(page: Page, target: Locator, hand: Hand = 'right'): Promise<void> {
+  const b = (await target.boundingBox())!;
+  await aim(page, b.x + b.width / 2, b.y + b.height / 2, hand);
+}
+
+export async function pull(page: Page, hand: Hand = 'right'): Promise<void> {
+  await button(page, 'trigger', 1, hand);
+  await page.waitForTimeout(100);
+  await button(page, 'trigger', 0, hand);
+  await page.waitForTimeout(100);
 }

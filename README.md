@@ -17,16 +17,20 @@ Early development: expect many sites not to work yet.
 
 | Action | Keyboard | Controllers |
 |---|---|---|
-| Enter / exit VR | Alt+V / Alt+X | hold Y for 1.5 s to exit |
+| Enter VR | Alt+V | aim at **Enter VR** on the PC desktop shown in the headset |
+| Exit VR | Alt+X | hold Y for 1.5 s, or **Exit VR** in the settings |
 | Recenter | Alt+R | hold the left stick for 0.8 s |
-| Settings | Alt+S | hold the right stick for 0.8 s |
-| Move the view | Alt+I / K forward, back; Alt+O / L up, down (with Shift: bigger steps); Alt+0 reset | |
-| View from behind | Alt+C | |
-| Page menus in VR | Alt+M | |
-| HUD during play | Alt+U | |
-| Hide the panel | Alt+H | |
+| Settings | Alt+S | hold the right stick for 0.8 s; B closes them |
+| Press things on the screen | mouse | aim the ray, pull the trigger |
+| Move a slider | mouse | drag it with the trigger, or tilt a stick left / right for small steps |
+| Move the view | Alt+I / K forward, back; Alt+O / L up, down (with Shift: bigger steps); Alt+0 reset | settings: View forward, View up, Reset view |
+| View from behind | Alt+C | settings |
+| Page menus in VR | Alt+M | settings |
+| HUD during play | Alt+U | settings |
+| Use any part of the page | mouse | settings: **Point at the page**, then trigger: click, stick: scroll, B: back to the game |
+| Hide the panel | Alt+H | × on the panel; the settings bring it back |
 
-Controllers act as a standard gamepad. The page's menus appear on a screen in front of you; use the mouse to press things on it, including the settings.
+During play the controllers act as a standard gamepad. The page's menus appear on a screen in front of you: press things on it with a controller or with the mouse.
 Settings are remembered for each site. If the picture stutters, lower **Resolution** (then press **Restart VR**) or make shadows cheaper. If something goes wrong, press **Copy diagnostics** and attach the text to an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
 ## Build
