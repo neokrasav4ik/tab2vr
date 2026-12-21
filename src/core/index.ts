@@ -1,12 +1,14 @@
 import { installCapture } from './capture';
 import { FrameStats, gpuName, hints } from './diag';
+import { Film, findUniform, needsFilm } from './film';
 import { Graphics } from './graphics';
 import { HoldButton, readHands, VirtualGamepad, type Hand } from './input';
+import { KeySender } from './keys';
 import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
 import { capturePageErrors, Log } from './log';
 import { FrameQueue } from './loop';
 import { Panel } from './panel';
-import { classifyPass, isViewSized, SceneSelector, type PassKind } from './passes';
+import { CameraSelector, classifyPass, isViewSized, SceneSelector, type PassKind } from './passes';
 import type { Profile } from './profile';
 import { findProfile } from './profile';
 import { Rig } from './rig';
@@ -27,6 +29,7 @@ interface View {
   /** the page's own setAnimationLoop callback */
   pageLoop: XRFrameRequestCallback | null;
   selector: SceneSelector<Scene>;
+  cameras: CameraSelector<PerspectiveCamera>;
   camera: PerspectiveCamera | null;
   /** canvas width outside VR (three.js resizes the canvas during a session) */
   canvasWidth: number;
@@ -48,6 +51,12 @@ export class Tab2VR {
   private active: View | null = null;
   private frames: FrameQueue;
   private gamepad: VirtualGamepad;
+  private keys: KeySender;
+  private film: Film | null = null;
+  private filmFailed = false;
+  private pageExposure: { value: unknown } | null = null;
+  /** where the page itself draws the main scene */
+  private pageTarget: WebGLRenderTarget | null = null;
   private panel: Panel;
   private ui: UiMirror;
   private pointer: LaserPointer;
@@ -72,6 +81,7 @@ export class Tab2VR {
     this.log.info('tab2vr ' + version + ', profile: ' + (this.profile?.id ?? 'auto') + ', page state: ' + win.document.readyState);
     this.frames = new FrameQueue(win, (e) => this.log.error('page frame error', e));
     this.gamepad = new VirtualGamepad(win, () => this.session, this.profile?.buttons);
+    this.keys = new KeySender(win, this.profile?.keys);
     this.holds = [
       new HoldButton('left', 3, 800, () => this.recenter()),
       new HoldButton('left', 5, 1500, () => this.exit()),
@@ -98,7 +108,7 @@ export class Tab2VR {
     if (this.views.some((v) => v.renderer === renderer)) return;
     const v: View = {
       renderer, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
-      pageLoop: null, selector: new SceneSelector(), camera: null,
+      pageLoop: null, selector: new SceneSelector(), cameras: new CameraSelector(), camera: null,
       canvasWidth: renderer.domElement.width, warmedUp: null, depth: 0, graphics: new Graphics(renderer),
     };
     this.views.push(v);
@@ -136,18 +146,24 @@ export class Tab2VR {
       viewSized: isViewSized(target, v.canvasWidth), afterMain: this.mainDrawn,
     };
     const candidate = info.isScene && info.isPerspective && !info.nested && info.viewSized;
+    const width = target && target !== this.xrTarget ? target.width : v.canvasWidth;
+    const name = this.profile?.exposureUniform;
+    if (name && !this.pageExposure && info.isScene && !info.isPerspective) this.pageExposure = findUniform(scene, name);
 
     if (!inVr) {
       const before = r.info.autoReset ? 0 : r.info.render.triangles;
       v.render.apply(r, args);
-      if (candidate) this.noteCandidate(v, scene, camera, r.info.render.triangles - before);
+      if (candidate) this.noteCandidate(v, scene, camera, width, r.info.render.triangles - before);
       return;
     }
 
-    if (candidate) info.isMainScene = this.noteCandidate(v, scene, camera, null);
+    if (candidate) info.isMainScene = this.noteCandidate(v, scene, camera, width, null);
     const kind: PassKind = classifyPass(info);
     this.stats[kind]++;
-    if (kind === 'main') this.drawXr(v, scene, camera);
+    if (kind === 'main') {
+      this.pageTarget = target === this.xrTarget ? null : target;
+      this.drawXr(v, scene, camera);
+    }
     else if (kind === 'aux') {
       const enabled = r.xr.enabled;
       r.xr.enabled = false;
@@ -155,10 +171,12 @@ export class Tab2VR {
     }
   }
 
-  private noteCandidate(v: View, scene: Scene, camera: PerspectiveCamera, triangles: number | null): boolean {
+  private noteCandidate(v: View, scene: Scene, camera: PerspectiveCamera, width: number, triangles: number | null): boolean {
     const prev = v.selector.main;
     const isMain = v.selector.seen(scene, this.win.performance.now(), triangles);
     if (!isMain) return false;
+    if (prev !== scene) v.cameras.reset();
+    if (!v.cameras.seen(camera, width, this.win.performance.now())) return false;
     v.camera = camera;
     if (prev !== scene) {
       this.log.info(prev ? 'main scene switched' : 'main scene found');
@@ -347,6 +365,10 @@ export class Tab2VR {
 
   private onEnd(v: View): void {
     this.pointer.reset();
+    this.keys.release();
+    this.film?.dispose();
+    this.film = this.pageTarget = null;
+    this.filmFailed = false;
     this.laser = null;
     if (this.session) this.gamepad.announce(false);
     this.session = null;
@@ -385,6 +407,7 @@ export class Tab2VR {
       for (const h of this.holds) h.poll(hands, now());
       this.placeEyes(v, frame);
       try { this.pollLaser(v, frame); } catch (e) { this.log.error('controller pointer', e); }
+      this.keys.poll(hands, this.gamepad.gate);
       let ran = this.frames.flush(time);
       if (v.pageLoop) {
         ran++;
@@ -428,11 +451,29 @@ export class Tab2VR {
     const prev = r.getRenderTarget();
     r.setRenderTarget(this.xrTarget);
     v.depth++; // whatever the scene renders from inside (mirrors) is a helper pass
-    try { v.graphics.draw(this.frameStats.frames, settings, () => v.render.call(r, scene, rig.eye)); } finally {
+    const film = this.filmFor(v, scene);
+    try {
+      const world = () => v.graphics.draw(this.frameStats.frames, settings, () => v.render.call(r, scene, rig.eye));
+      if (film) {
+        const page = this.pageExposure?.value;
+        film.draw(v.render, rig.eye, this.xrTarget, settings.exposure * (typeof page === 'number' ? page : 1), world);
+      } else world();
+    } finally {
       v.depth--;
       r.setRenderTarget(prev);
     }
     this.mainDrawn = true;
+  }
+
+  private filmFor(v: View, scene: Scene): Film | null {
+    if (!this.settings.filmColors || this.filmFailed || !this.xrInfo?.width || !needsFilm(this.pageTarget, v.renderer.toneMapping)) return null;
+    try {
+      return (this.film ??= new Film(v.renderer, scene, this.pageTarget, this.xrTarget, this.xrInfo.width, this.xrInfo.height));
+    } catch (e) {
+      this.filmFailed = true;
+      this.log.error('no film colours', e);
+      return null;
+    }
   }
 
   /** The page's menus and HUD, over the finished picture. */

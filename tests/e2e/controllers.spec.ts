@@ -268,3 +268,19 @@ test('pointing at the page: a click anywhere, scrolling, B returns to the game',
   await button(page, 'b-button', 0);
   expect(await errors(page)).toEqual([]);
 });
+
+test('the panel does not cover the buttons of the page', async ({ page }) => {
+  await open(page, 'ui=form');
+  // Where the panel shows its last message, there is nothing of ours to press.
+  await page.evaluate(() => {
+    const host = document.querySelector('tab2vr-panel')!;
+    const last = host.shadowRoot!.querySelector('.bar > span')!.getBoundingClientRect();
+    const b = Object.assign(document.createElement('button'), { id: 'under', textContent: 'X' });
+    b.style.cssText = `position:fixed;z-index:1001;left:${last.left + 5}px;top:${last.top}px;width:40px;height:${last.height}px`;
+    document.body.append(b);
+  });
+  await aimAt(page, page.locator('#under'));
+  await pull(page);
+  await expect.poll(() => events(page)).toContain('click under');
+  expect(await errors(page)).toEqual([]);
+});

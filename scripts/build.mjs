@@ -13,6 +13,7 @@ const header = `// ==UserScript==
 // @version      ${version}
 // @description  Open three.js websites and games in PCVR via WebXR
 // @match        https://ridgeline-mtb.vercel.app/*
+// @match        https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/*
 // @run-at       document-start
 // @grant        none
 // ==/UserScript==`;

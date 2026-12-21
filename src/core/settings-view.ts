@@ -43,6 +43,7 @@ const CONTROLS: Control[] = [
     note: (app) => (app.settings.drawDistance ? app.settings.drawDistance + ' m' : 'as on the page'),
   },
   { kind: 'range', key: 'exposure', label: 'Brightness', min: 0.5, max: 2, step: 0.05, note: (app) => '×' + app.settings.exposure.toFixed(2) },
+  { kind: 'check', key: 'filmColors', label: 'Film colours', note: () => 'if the picture is dark and harsh' },
   { kind: 'range', key: 'forward', label: 'View forward', min: -5, max: 5, step: 0.05, note: meters('forward') },
   { kind: 'range', key: 'up', label: 'View up', min: -3, max: 3, step: 0.05, note: meters('up') },
   {

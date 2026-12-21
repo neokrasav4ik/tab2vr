@@ -1,5 +1,6 @@
 {
   "id": "ridgeline-mtb",
   "match": ["https://ridgeline-mtb.vercel.app/*"],
-  "settings": { "levelHorizon": true }
+  "settings": { "levelHorizon": true },
+  "buttons": { "3": null, "9": ["left", 5] }
 }

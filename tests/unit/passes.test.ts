@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { classifyPass, isViewSized, SceneSelector, type PassInfo } from '../../src/core/passes';
+import { needsFilm } from '../../src/core/film';
+import { CameraSelector, classifyPass, isViewSized, SceneSelector, type PassInfo } from '../../src/core/passes';
 
 const pass = (p: Partial<PassInfo>): PassInfo => ({
   isScene: true, isPerspective: true, isMainScene: false, nested: false, toScreen: false, viewSized: true, afterMain: false, ...p,
@@ -49,4 +50,36 @@ describe('SceneSelector', () => {
     expect(run(50_000)).toBe(b);
     expect(run(null)).toBe(a);
   });
+});
+
+describe('CameraSelector', () => {
+  const player = {}, reflection = {}, cutscene = {};
+  it('a reflection in a smaller buffer is not the player, even when drawn first', () => {
+    const c = new CameraSelector<object>();
+    c.seen(reflection, 700, 0);
+    expect(c.seen(player, 1000, 1)).toBe(true);
+    expect(c.seen(reflection, 700, 16)).toBe(false);
+    expect(c.seen(player, 1000, 17)).toBe(true);
+  });
+  it('follows the page to another camera', () => {
+    const c = new CameraSelector<object>();
+    c.seen(player, 1000, 0);
+    expect(c.seen(cutscene, 1000, 16), 'same size: at once').toBe(true);
+    expect(c.seen(player, 500, 100), 'smaller: when the old one is gone').toBe(false);
+    expect(c.seen(player, 500, 600)).toBe(true);
+  });
+  it('the page may lower its resolution', () => {
+    const c = new CameraSelector<object>();
+    c.seen(player, 1000, 0);
+    expect(c.seen(player, 600, 16)).toBe(true);
+    expect(c.seen(cutscene, 700, 17)).toBe(true);
+  });
+});
+
+it('needsFilm: only an HDR buffer the page tone-maps itself', () => {
+  const target = (type: number) => ({ texture: { type } }) as never;
+  expect(needsFilm(target(1016), 0)).toBe(true);
+  expect(needsFilm(target(1009), 0), '8 bits').toBe(false);
+  expect(needsFilm(target(1016), 4), 'three.js tone mapping').toBe(false);
+  expect(needsFilm(null, 0), 'straight to the screen').toBe(false);
 });

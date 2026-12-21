@@ -1,5 +1,5 @@
 // Test scene that behaves like a typical three.js game.
-//   ?mode=raf | animloop | composer     how it draws its frames
+//   ?mode=raf | animloop | composer | hdr   how it draws its frames (hdr: a reflection, an HDR buffer, its own final shader)
 //   ?ui=menu | hud | form               HTML interface over the canvas
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -49,6 +49,29 @@ if (mode === 'composer') {
   composer.addPass(new ShaderPass(CopyShader));
 }
 
+// The same grey as on the wall comes out of the page's own shaders too, which know nothing about colour spaces.
+let hdr: { world: THREE.WebGLRenderTarget; reflection: THREE.WebGLRenderTarget; below: THREE.PerspectiveCamera; quad: THREE.Mesh } | null = null;
+if (mode === 'hdr') {
+  const grey = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShaderMaterial({
+    vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'void main() { gl_FragColor = vec4(vec3(0.18), 1.0); }',
+  }));
+  grey.position.set(0, 0, -10);
+  scene.add(grey);
+  const buffer = (k: number) => new THREE.WebGLRenderTarget(Math.round(innerWidth * k), Math.round(innerHeight * k), { type: THREE.HalfFloatType });
+  const world = buffer(1);
+  const below = camera.clone();
+  below.position.y = -5;
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    uniforms: { map: { value: world.texture }, gain: { value: 1 } },
+    vertexShader: 'varying vec2 st; void main() { st = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: 'uniform sampler2D map; uniform float gain; varying vec2 st; void main() { gl_FragColor = vec4(pow(texture2D(map, st).rgb * gain, vec3(0.4545)), 1.0); }',
+    depthTest: false,
+  }));
+  quad.frustumCulled = false;
+  hdr = { world, reflection: buffer(0.7), below, quad };
+}
+
 // Cyan blocks are easy to find in a screenshot. The menu is in the middle, the HUD in the corner.
 const ui = document.createElement('div');
 ui.style.cssText = 'position:fixed;inset:0;pointer-events:none;font:40px monospace;color:#0ff';
@@ -92,6 +115,14 @@ function frame(): void {
   state.axes = pad ? [...pad.axes] : [];
   spinner.rotation.y += 0.02;
   if (composer) composer.render();
+  else if (hdr) {
+    renderer.setRenderTarget(hdr.reflection);
+    renderer.render(scene, hdr.below);
+    renderer.setRenderTarget(hdr.world);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    renderer.render(hdr.quad, hudCamera);
+  }
   else renderer.render(scene, camera);
   renderer.autoClear = false;
   renderer.render(hud, hudCamera);

@@ -1,5 +1,6 @@
 import type { Settings } from './settings';
 import type { ButtonMap } from './input';
+import type { KeyMap } from './keys';
 
 /** A site profile is pure data. Everything is optional: most sites should work without one. */
 export interface Profile {
@@ -9,6 +10,10 @@ export interface Profile {
   settings?: Partial<Settings>;
   /** Overrides for the controller → standard gamepad mapping. */
   buttons?: ButtonMap;
+  /** Controls of the headset → keyboard, for pages that don't read gamepads. */
+  keys?: KeyMap;
+  /** With `filmColors`: the uniform of the page's final shader that holds its current exposure. */
+  exposureUniform?: string;
 }
 
 export function matchesUrl(pattern: string, url: string): boolean {

@@ -1,13 +1,13 @@
 // Headset controllers → a standard gamepad the page can read through navigator.getGamepads().
 
 export type Hand = 'left' | 'right';
-/** standard gamepad button index → [hand, xr-standard button index] */
-export type ButtonMap = Record<string, [Hand, number]>;
+/** standard gamepad button index → [hand, xr-standard button index]; null: nothing presses it */
+export type ButtonMap = Record<string, [Hand, number] | null>;
 
 // standard: 0=A 1=B 2=X 3=Y 4=LB 5=RB 6=LT 7=RT 8=Back 9=Start 10=L3 11=R3 12-15=D-pad
 // xr-standard, per hand: 0=trigger 1=grip 3=stick press 4=A/X 5=B/Y
 export const DEFAULT_BUTTONS: ButtonMap = {
-  0: ['right', 4], 1: ['right', 5], 2: ['left', 4], 9: ['left', 5],
+  0: ['right', 4], 1: ['right', 5], 2: ['left', 4], 3: ['left', 5],
   6: ['left', 0], 7: ['right', 0], 4: ['left', 1], 5: ['right', 1],
   10: ['left', 3], 11: ['right', 3],
 };
@@ -46,7 +46,9 @@ export class InputGate {
 
 export function buildGamepad(hands: Pads, map: ButtonMap, timestamp: number, gate?: InputGate): Gamepad {
   const buttons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
-  for (const [std, [hand, i]] of Object.entries(map)) {
+  for (const [std, from] of Object.entries(map)) {
+    if (!from) continue;
+    const [hand, i] = from;
     const b = hands[hand]?.buttons[i];
     if (b && !gate?.hides(hand, i)) buttons[+std] = { pressed: b.pressed, touched: b.touched, value: b.value || (b.pressed ? 1 : 0) };
   }

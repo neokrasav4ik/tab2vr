@@ -21,6 +21,8 @@ export interface Settings {
   drawDistance: number;
   /** Brightness multiplier (works on pages that use tone mapping). */
   exposure: number;
+  /** Finish the picture with a film curve, on pages that do it in their own full-screen shader. */
+  filmColors: boolean;
 
   /** Take only position and heading from the page's camera, keeping the horizon level. */
   levelHorizon: boolean;
@@ -45,7 +47,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
   framebufferScale: 1, frameRate: 0, hideLayers: true, antialias: false,
-  shadows: true, softShadows: true, shadowSize: 0, shadowEvery: 1, drawDistance: 0, exposure: 1,
+  shadows: true, softShadows: true, shadowSize: 0, shadowEvery: 1, drawDistance: 0, exposure: 1, filmColors: false,
   levelHorizon: true, forward: 0, up: 0, worldScale: 1, chase: false, chaseBack: 2.6, chaseUp: 0.9,
   menuScreen: true, menuWidth: 2.4, menuDistance: 1.6, hud: false,
 };

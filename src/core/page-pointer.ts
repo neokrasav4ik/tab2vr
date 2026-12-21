@@ -37,7 +37,10 @@ export class PagePointer {
   pick(x: number, y: number, ownOnly: boolean): Element | null {
     let el = this.win.document.elementFromPoint(x, y);
     for (let inner; el?.shadowRoot && (inner = el.shadowRoot.elementFromPoint(x, y)) && inner !== el;) el = inner;
-    return el && (!ownOnly || isOwn(el)) ? el : null;
+    if (!el || ownOnly) return el && isOwn(el) ? el : null;
+    // Our panel may lie over the page's buttons (a small dialog's close button): only its own buttons are in the way.
+    if (!isOwn(el) || this.clickable(el)) return el;
+    return this.win.document.elementsFromPoint(x, y).find((e) => !isOwn(e)) ?? el;
   }
 
   /** The control `el` belongs to, or null if there is nothing to press. */

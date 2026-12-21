@@ -35,8 +35,27 @@ export function isViewSized(target: { width: number; height: number; isWebGLCube
   return target.width >= canvasWidth * 0.4;
 }
 
-const STALE_MS = 500;      // the main scene hasn't been drawn for this long → another one takes over
+const STALE_MS = 500;      // the main scene (or its camera) hasn't been drawn for this long → another one takes over
 const TAKEOVER_FRAMES = 30; // a clearly heavier scene takes over after this many draws in a row
+
+/**
+ * The page may draw the main scene from several cameras: the player's and, into a smaller buffer, a reflection's.
+ * The one with the biggest picture is the player's; among equal ones, the last.
+ */
+export class CameraSelector<C extends object> {
+  private main: C | null = null;
+  private width = 0;
+  private lastSeen = 0;
+  /** `width`: of the picture this camera draws. Returns true if it is (now) the player's camera. */
+  seen(camera: C, width: number, now: number): boolean {
+    if (camera !== this.main && width < this.width && now - this.lastSeen <= STALE_MS) return false;
+    this.main = camera;
+    this.width = width;
+    this.lastSeen = now;
+    return true;
+  }
+  reset(): void { this.main = null; this.width = 0; }
+}
 
 /** Picks the main scene among the perspective scenes the page draws. */
 export class SceneSelector<S extends object> {

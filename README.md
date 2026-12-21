@@ -32,8 +32,8 @@ Early development: expect many sites not to work yet.
 | Use any part of the page | mouse | settings: **Point at the page**, then trigger: click, stick: scroll, B: back to the game |
 | Hide the panel | Alt+H | × on the panel; the settings bring it back |
 
-During play the controllers act as a standard gamepad. The page's menus appear on a screen in front of you: press things on it with a controller or with the mouse.
-Settings are remembered for each site. If the picture stutters, lower **Resolution** (then press **Restart VR**) or make shadows cheaper. If something goes wrong, press **Copy diagnostics** and attach the text to an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
+During play the controllers act as a standard gamepad. For some games that only know the keyboard, the controllers press keys instead: the sticks walk and turn, the buttons do what the game's keys do. The page's menus appear on a screen in front of you: press things on it with a controller or with the mouse.
+Settings are remembered for each site. If the picture stutters, lower **Resolution** (then press **Restart VR**) or make shadows cheaper. If the picture is dark and harsh compared with the page, try **Film colours**. If something goes wrong, press **Copy diagnostics** and attach the text to an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
 ## Stuck at about 65 fps on Windows 11?
 

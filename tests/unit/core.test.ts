@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { profiles } from '../../profiles';
 import { hints } from '../../src/core/diag';
-import { buildGamepad, DEFAULT_BUTTONS, HoldButton } from '../../src/core/input';
+import { buildGamepad, DEFAULT_BUTTONS, HoldButton, type ButtonMap } from '../../src/core/input';
 import { Log } from '../../src/core/log';
 import { FrameQueue } from '../../src/core/loop';
 import { findProfile, matchesUrl } from '../../src/core/profile';
@@ -61,6 +61,11 @@ describe('input', () => {
     expect(g.buttons.flatMap((b, i) => (b.pressed ? [i] : []))).toEqual([0, 6]);
     expect(g.axes).toEqual([-1, 0.5, 0, 0]);
     expect(g.buttons).toHaveLength(17);
+  });
+  it('has a standard layout by default; Ridgeline pauses with Y', () => {
+    const y = (map: ButtonMap) => buildGamepad({ left: pad([5]) }, map, 0).buttons.flatMap((b, i) => (b.pressed ? [i] : []));
+    expect(y(DEFAULT_BUTTONS)).toEqual([3]);
+    expect(y({ ...DEFAULT_BUTTONS, ...findProfile(profiles, 'https://ridgeline-mtb.vercel.app/')!.buttons })).toEqual([9]);
   });
   it('HoldButton fires once per long press', () => {
     const act = vi.fn();
