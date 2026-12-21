@@ -1,6 +1,6 @@
 # tab2vr
 
-Open three.js websites and games in PCVR. A browser extension for Chrome and Edge that puts you inside the page's 3D scene through WebXR.
+Open three.js and webgpu websites and games in PCVR. A browser extension for Chrome and Edge that puts you inside the page's 3D scene through WebXR.
 
 Early development: expect many sites not to work yet.
 
