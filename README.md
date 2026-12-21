@@ -12,7 +12,7 @@ These sites have been tried with tab2vr and have their own settings built in:
 - [Old London Bridge](https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/)
 - [LightCone](https://edge2.uk/lc)
 - [Shopify BFCM](https://bfcm.shopify.com/): the globe and the skateboarding game. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)
-- [Voltane](https://playvoltane.com/play/): racing with radio-controlled cars. It draws with WebGPU and needs the same flag. Until you choose a graphics preset in the game, tab2vr sets one without motion blur and most other flat-screen effects; it stays when you play without a headset
+- [Voltane](https://playvoltane.com/play/): racing with radio-controlled cars. **Unstable for now:** on a real headset it crashed after pressing PLAY, and once Windows had to be restarted, so better wait for a fix. It draws with WebGPU and needs the same flag. Until you choose a graphics preset in the game, tab2vr sets one without motion blur and most other flat-screen effects; it stays when you play without a headset
 - [Sundown Trails](https://sundowntrails.com/): a quiet drive through a valley. Triggers: gas and brake, left stick: steer, press it to pause; left grip: map, B: camera, Y: recover the car, right grip: headlights
 - [What the water keeps](https://what-the-water-keeps.vercel.app/): a slow boat ride by lantern light. Left stick or triggers: steer and paddle, right stick: look around, B: pause and resume
 - [SKYFLARE](https://skyflare-game.vercel.app/): jet combat over a coast. Left stick: steer, right trigger: guns, right grip: missile, A: drift, X: boost, left trigger: brake, left grip: special weapon, B: look back, Y: next target, press the left stick to pause
