@@ -1,5 +1,6 @@
 import type { Profile } from '../src/core/profile';
 import bfcm from './bfcm.json';
+import glider from './glider.json';
 import goldenLine from './golden-line.json';
 import lightcone from './lightcone.json';
 import oldLondonBridge from './old-london-bridge.json';
@@ -11,4 +12,4 @@ import voltane from './voltane.json';
 import waterKeeps from './what-the-water-keeps.json';
 
 // JSON has no tuples, so its button pairs are typed as plain arrays.
-export const profiles = [ridgeline, oldLondonBridge, lightcone, bfcm, voltane, sundownTrails, waterKeeps, skyflare, goldenLine, tailfin] as unknown as Profile[];
+export const profiles = [ridgeline, oldLondonBridge, lightcone, bfcm, voltane, sundownTrails, waterKeeps, skyflare, goldenLine, tailfin, glider] as unknown as Profile[];
