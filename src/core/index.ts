@@ -57,6 +57,8 @@ export class Tab2VR {
   private restarting = false;
   private recenterPending = false;
   private xrTarget: WebGLRenderTarget | null = null;
+  /** Distance between the eyes as the headset reports it, mm. */
+  eyeDistance: number | null = null;
   private inXrFrame = false;
   private mainDrawn = false;
   private idleFrames = 0;
@@ -278,7 +280,7 @@ export class Tab2VR {
     this.sayView();
   }
   resetView(): void {
-    this.change({ forward: 0, up: 0, chase: false });
+    this.change({ forward: 0, up: 0, chase: false, worldScale: this.profile?.settings?.worldScale ?? 1 });
     this.sayView();
   }
   toggleChase(): void {
@@ -319,7 +321,7 @@ export class Tab2VR {
     this.gamepad.gate.update(pads);
     const rays: Partial<Record<Hand, Ray>> = {};
     if (space) for (const s of sources) {
-      const ray = s.handedness !== 'none' && rayOf(frame, s, space);
+      const ray = s.handedness !== 'none' && rayOf(frame, s, space, this.rig?.meter ?? 1);
       if (ray) rays[s.handedness as Hand] = ray;
     }
     this.laser = this.pointer.poll(this.laserMode(), this.ui.visible, rays, pads, this.win.performance.now());
@@ -381,6 +383,7 @@ export class Tab2VR {
     try {
       const hands = readHands(this.session.inputSources);
       for (const h of this.holds) h.poll(hands, now());
+      this.placeEyes(v, frame);
       try { this.pollLaser(v, frame); } catch (e) { this.log.error('controller pointer', e); }
       let ran = this.frames.flush(time);
       if (v.pageLoop) {
@@ -402,6 +405,15 @@ export class Tab2VR {
       this.inXrFrame = false;
       this.frameStats.end(now());
     }
+  }
+
+  private placeEyes(v: View, frame: XRFrame): void {
+    const space = v.renderer.xr.getReferenceSpace();
+    const views = space && frame.getViewerPose(space)?.views;
+    if (!views || !this.rig) return;
+    const [a, b] = views.map((e) => e.transform.position);
+    if (a && b) this.eyeDistance = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) * 1000;
+    this.rig.scaleEyes(v.renderer.xr.getCamera(), views, this.settings.worldScale);
   }
 
   private drawXr(v: View, scene: Scene, camera: PerspectiveCamera): void {
@@ -446,6 +458,7 @@ export class Tab2VR {
       version: this.version, url: origin + pathname, browser: this.win.navigator.userAgent,
       three: threeRevision(this.win), gpu, renderers: this.views.length, sceneFound: this.ready, inVr: this.presenting,
       profile: this.profile?.id ?? null, settings: this.settings, xr: this.xrInfo,
+      eyeDistanceMm: this.eyeDistance && +this.eyeDistance.toFixed(1),
       frames: { count: f.frames, intervalMs: +f.interval.toFixed(2), jsMs: +f.js.toFixed(2), headsetHz: hz },
       menuScreen: { state: this.ui.state, texts: this.ui.texts, updateMs: +this.ui.cost.toFixed(1) },
       controllers: [...(this.session?.inputSources ?? [])].map((s) => s.handedness + ' ' + (s.profiles[0] ?? '?')),

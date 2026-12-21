@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { aim, aimAt, button, enterVr, frames, pull } from './helpers';
+import { aim, aimAt, button, enterVr, eyes, frames, pull } from './helpers';
 
 const events = (page: Page) => page.evaluate(() => window.__fixture!.events);
 const pressed = (page: Page) => page.evaluate(() => window.__fixture!.pressed);
@@ -155,6 +155,62 @@ test('menu size and distance: the screen waits until the slider is let go', asyn
   await expect.poll(() => events(page)).toContain('click start');
   expect(await errors(page)).toEqual([]);
 });
+
+for (const three of ['three', 'three-r150']) {
+  test(`${three}: world scale changes the world, not the menu`, async ({ page }, info) => {
+    await open(page, `three=${three}&ui=form`);
+    const depth = async () => { const e = await eyes(page, 'red'); return { shift: e.left.x - e.right.x, size: e.left.count }; };
+    // As drawn: between the cameras three.js has made for the two eyes, scene units.
+    const eyeGap = () => page.evaluate(() => {
+      type Cam = { matrixWorld: { elements: number[] } };
+      const { views } = window.__tab2vr as unknown as { views: Array<{ renderer: { xr: { getCamera(): { cameras: Cam[] } } } }> };
+      const [a, b] = views[0]!.renderer.xr.getCamera().cameras.map((c) => c.matrixWorld.elements);
+      return Math.hypot(a![12]! - b![12]!, a![13]! - b![13]!, a![14]! - b![14]!);
+    });
+    const menu = () => page.evaluate(() => {
+      const t = window.__tab2vr as unknown as { ui: { screen: { k: number } }; rig: { meter: number } };
+      return t.ui.screen.k / t.rig.meter;
+    });
+    const setScale = async (worldScale: number) => {
+      await page.evaluate((k) => window.__tab2vr.change({ worldScale: k }), worldScale);
+      await page.waitForTimeout(500);
+    };
+    const one = await depth();
+    const gap = await eyeGap();
+    expect(gap).toBeCloseTo(0.063, 3);
+    await setScale(0.5);
+    await info.attach('small world', { body: await page.screenshot(), contentType: 'image/png' });
+    const small = await depth();
+    expect(await eyeGap(), 'eyes twice as far apart').toBeCloseTo(gap * 2, 4);
+    expect(small.shift / one.shift, 'more depth in the picture').toBeGreaterThan(1.8); // the menu covers a part of the box: not exactly 2
+    expect(await menu()).toBeCloseTo(1);
+    await setScale(4);
+    await info.attach('big world', { body: await page.screenshot(), contentType: 'image/png' });
+    expect(await eyeGap()).toBeCloseTo(gap / 4, 4);
+    expect((await depth()).shift / one.shift).toBeLessThan(0.35);
+    expect(await menu()).toBeCloseTo(1);
+
+    // Head movements are scaled too: half a meter towards the box is an eighth of a meter here.
+    await page.evaluate(() => { window.__xrDevice.position.z -= 0.5; });
+    await page.waitForTimeout(300);
+    const near = (await depth()).size;
+    await page.evaluate(() => { window.__xrDevice.position.z += 0.5; });
+    expect(near / one.size).toBeGreaterThan(1.1);
+    expect(near / one.size).toBeLessThan(1.6);
+
+    // The ray still works, the slider moves in both directions, and "Reset view" brings it all back.
+    await openSettings(page);
+    await aimAt(page, page.getByLabel('World scale'));
+    await info.attach('settings', { body: await page.screenshot(), contentType: 'image/png' });
+    for (const x of [-1, 0, -1, 0]) { await stick(page, x, 0); await page.waitForTimeout(100); }
+    expect((await settings(page)).worldScale).toBeCloseTo(3.48);
+    await aimAt(page, page.getByRole('button', { name: 'Reset view' }));
+    await pull(page);
+    expect((await settings(page)).worldScale).toBe(1);
+    expect(await page.evaluate(() => (window.__tab2vr.report() as { eyeDistanceMm: number }).eyeDistanceMm)).toBeGreaterThan(50);
+    expect(await errors(page)).toEqual([]);
+  });
+}
 
 test('pointing at the page: a click anywhere, scrolling, B returns to the game', async ({ page }) => {
   await open(page, 'ui=form');

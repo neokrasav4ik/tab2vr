@@ -7,7 +7,7 @@ type Keys<T> = { [K in keyof Settings]: Settings[K] extends T ? K : never }[keyo
 interface Common { label: string; note?: (app: Tab2VR) => string }
 type Control =
   | (Common & { kind: 'check'; key: Keys<boolean>; invert?: boolean })
-  | (Common & { kind: 'range'; key: Keys<number>; min: number; max: number; step: number; maxIsOff?: boolean })
+  | (Common & { kind: 'range'; key: Keys<number>; min: number; max: number; step: number; maxIsOff?: boolean; /** the slider holds the binary logarithm */ log?: boolean })
   | (Common & { kind: 'choice'; key: Keys<number>; options: (app: Tab2VR) => Array<[number, string]> });
 
 const meters = (key: Keys<number>) => (app: Tab2VR) => app.settings[key].toFixed(2) + ' m';
@@ -45,6 +45,10 @@ const CONTROLS: Control[] = [
   { kind: 'range', key: 'exposure', label: 'Brightness', min: 0.5, max: 2, step: 0.05, note: (app) => '×' + app.settings.exposure.toFixed(2) },
   { kind: 'range', key: 'forward', label: 'View forward', min: -5, max: 5, step: 0.05, note: meters('forward') },
   { kind: 'range', key: 'up', label: 'View up', min: -3, max: 3, step: 0.05, note: meters('up') },
+  {
+    kind: 'range', key: 'worldScale', label: 'World scale', min: -4, max: 4, step: 0.1, log: true,
+    note: ({ settings: { worldScale: k }, eyeDistance: mm }) => '×' + k + (mm ? ` · eyes ${(mm / k).toFixed(mm / k < 10 ? 1 : 0)} mm` : ''),
+  },
   { kind: 'check', key: 'chase', label: 'View from behind' },
   { kind: 'check', key: 'levelHorizon', label: 'Level horizon' },
   { kind: 'check', key: 'menuScreen', label: 'Page menus in VR' },
@@ -71,7 +75,7 @@ export const SETTINGS_CSS = `
 .settings .choice button[aria-pressed=true]{background:#2a6df4}
 .settings .actions{display:flex;gap:10px;justify-content:center;margin-top:6px}
 .settings .actions button{padding:9px 18px}
-@media (max-height:780px){.settings{font-size:16px;padding:8px 18px}.settings .row{min-height:26px}.settings input[type=range]{height:24px}.settings input[type=checkbox]{width:22px;height:22px}
+@media (max-height:820px){.settings{font-size:16px;padding:8px 18px}.settings .row{min-height:26px}.settings input[type=range]{height:24px}.settings input[type=checkbox]{width:22px;height:22px}
   .settings .choice button{padding:3px 4px}.settings .actions button{padding:7px 18px}}`;
 
 export class SettingsView {
@@ -132,10 +136,10 @@ export class SettingsView {
       Object.assign(input, { type: 'range', min: String(c.min), max: String(c.max), step: String(c.step) });
       input.addEventListener('input', () => {
         const v = +input.value;
-        app.change({ [c.key]: c.maxIsOff && v >= c.max ? 0 : v });
+        app.change({ [c.key]: c.log ? +(2 ** v).toPrecision(3) : c.maxIsOff && v >= c.max ? 0 : v });
       });
       input.addEventListener('change', () => input.blur()); // or the arrow keys would move it during play
-      this.updates.push(() => { input.value = String((c.maxIsOff && !app.settings[c.key] ? c.max : app.settings[c.key])); });
+      this.updates.push(() => { const v = app.settings[c.key]; input.value = String(c.log ? Math.log2(v) : c.maxIsOff && !v ? c.max : v); });
     }
     return input;
   }

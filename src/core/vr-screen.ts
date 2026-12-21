@@ -13,14 +13,14 @@ const RAY_WIDTH = 0.004, RAY_LENGTH = 1.2; // meters
 const LINEAR_FILTER = 1006, SRGB_ENCODING = 3001, DOUBLE_SIDE = 2;
 
 type Vec = [number, number, number];
-/** In the headset's reference space. */
+/** In the headset's reference space, scene units. */
 export interface Ray { origin: Vec; dir: Vec }
 /** x, y: fractions of the page; from, to: the visible part of the ray, relative to the screen's group. */
 export interface ScreenHit { x: number; y: number; inside: boolean; from: Vec; to: Vec }
 /** Size and distance of the screen, meters; view: the part of the page on it, fractions of the page. */
 export interface Shape { width: number; height: number; distance: number; view: Rect }
-/** Where the screen's group stands: at the head, turned by yaw, scaled by k. */
-export interface Placement { pos: { x: number; y: number; z: number }; yaw: number; k: number; shape: Shape }
+/** Where the screen's group stands: at the head, turned by yaw, scaled by k. meter: scene units in a real meter. */
+export interface Placement { pos: { x: number; y: number; z: number }; yaw: number; k: number; shape: Shape; meter?: number }
 
 /** `view`: px of the page. */
 export function shapeOf(size: { width: number; distance: number }, page: { width: number; height: number }, view: Rect): Shape {
@@ -33,7 +33,7 @@ export function shapeOf(size: { width: number; distance: number }, page: { width
 }
 
 /** Null when the ray looks away from the screen's plane. */
-export function hitScreen({ origin: o, dir }: Ray, { pos, yaw, k, shape: { width, height, distance, view } }: Placement): ScreenHit | null {
+export function hitScreen({ origin: o, dir }: Ray, { pos, yaw, k, meter = 1, shape: { width, height, distance, view } }: Placement): ScreenHit | null {
   const c = Math.cos(yaw), s = Math.sin(yaw);
   const turn = (x: number, y: number, z: number): Vec => [c * x - s * z, y, s * x + c * z];
   const from = turn((o[0] - pos.x) / k, (o[1] - pos.y) / k, (o[2] - pos.z) / k);
@@ -44,7 +44,7 @@ export function hitScreen({ origin: o, dir }: Ray, { pos, yaw, k, shape: { width
   const p = along(t);
   const x = p[0] / width + 0.5, y = 0.5 - (p[1] + DOWN * distance) / height;
   const inside = x >= 0 && x <= 1 && y >= 0 && y <= 1;
-  return { x: view.x + x * view.w, y: view.y + y * view.h, inside, from, to: inside ? p : along(Math.min(t, RAY_LENGTH / k)) };
+  return { x: view.x + x * view.w, y: view.y + y * view.h, inside, from, to: inside ? p : along(Math.min(t, (RAY_LENGTH * meter) / k)) };
 }
 
 /** Turns after the head only when it looks well away, like the menus of the headset itself. */
@@ -74,6 +74,7 @@ export class VrScreen {
   private readonly ray: Mesh;
   private readonly dot: Mesh;
   private k = 1;
+  private meter = 1;
   private readonly follower = new YawFollower();
   private readonly head: { pos: Vector3; quat: Quaternion; scl: Vector3 };
   private readonly pos: Vector3;
@@ -150,7 +151,7 @@ export class VrScreen {
   changed(): void { this.texture.needsUpdate = true; }
 
   /** Where a controller's ray meets the screen, as it stood in the last frame. */
-  hit(ray: Ray): ScreenHit | null { return hitScreen(ray, { pos: this.pos, yaw: this.follower.yaw, k: this.k, shape: this.shape }); }
+  hit(ray: Ray): ScreenHit | null { return hitScreen(ray, { pos: this.pos, yaw: this.follower.yaw, k: this.k, meter: this.meter, shape: this.shape }); }
 
   /** A point of the page → its place on the screen. */
   point(x: number, y: number): Vec {
@@ -204,7 +205,9 @@ export class VrScreen {
     const yaw = this.follower.step(heading, Math.max(0.6, Math.atan(width / 2 / distance))); // a wide screen can be looked over
     quat.set(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2));
     // A scene with a distant near plane would cut the screen off: move it away, keeping its apparent size.
-    const k = this.k = Math.max(1, (rig.eye.near * 1.2) / distance);
+    // It is made for real meters, whatever the scale of the world.
+    this.meter = rig.meter;
+    const k = this.k = Math.max(rig.meter, (rig.eye.near * 1.2) / distance);
     this.local.compose(this.pos, quat, scl.set(k, k, k));
     this.group.matrix.multiplyMatrices(rig.world, this.local);
     this.group.matrixWorldNeedsUpdate = true;

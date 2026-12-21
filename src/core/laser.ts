@@ -35,9 +35,9 @@ export class Repeater {
   }
 }
 
-export function rayOf(frame: XRFrame, source: XRInputSource, space: XRReferenceSpace): Ray | null {
+export function rayOf(frame: XRFrame, source: XRInputSource, space: XRReferenceSpace, meter: number): Ray | null {
   const m = frame.getPose(source.targetRaySpace, space)?.transform.matrix;
-  return m ? { origin: [m[12]!, m[13]!, m[14]!], dir: [-m[8]!, -m[9]!, -m[10]!] } : null;
+  return m ? { origin: [m[12]! * meter, m[13]! * meter, m[14]! * meter], dir: [-m[8]!, -m[9]!, -m[10]!] } : null;
 }
 
 export class LaserPointer {

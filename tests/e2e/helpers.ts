@@ -65,9 +65,9 @@ export async function aim(page: Page, x: number, y: number, hand: Hand = 'right'
     const head = window.__xrDevice.position;
     const side = h === 'left' ? -0.2 : 0.2;
     // three.js reports the head where the left eye is, and the screen hangs in front of that point.
-    const { screen } = (window.__tab2vr as unknown as { ui: { screen: { pos: { x: number }; point(x: number, y: number): [number, number, number] } } }).ui;
+    const { ui: { screen }, rig: { meter } } = window.__tab2vr as unknown as { rig: { meter: number }; ui: { screen: { pos: { x: number }; point(x: number, y: number): [number, number, number] } } };
     const p = screen.point(px / innerWidth, py / innerHeight);
-    const d = [p[0] + screen.pos.x - side, p[1] + 0.3, p[2]] as const;
+    const d = [p[0] + screen.pos.x / meter - side, p[1] + 0.3, p[2]] as const;
     c.position.set(head.x + side, head.y - 0.3, head.z);
     const yaw = Math.atan2(-d[0], -d[2]), pitch = Math.atan2(d[1], Math.hypot(d[0], d[2]));
     const [sy, cy, sp, cp] = [Math.sin(yaw / 2), Math.cos(yaw / 2), Math.sin(pitch / 2), Math.cos(pitch / 2)];

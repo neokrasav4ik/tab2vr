@@ -24,6 +24,7 @@ Early development: expect many sites not to work yet.
 | Press things on the screen | mouse | aim the ray, pull the trigger |
 | Move a slider | mouse | drag it with the trigger, or tilt a stick left / right for small steps |
 | Move the view | Alt+I / K forward, back; Alt+O / L up, down (with Shift: bigger steps); Alt+0 reset | settings: View forward, View up, Reset view |
+| Make the world look bigger or smaller | | settings: **World scale** (also changes the distance between the eyes) |
 | View from behind | Alt+C | settings |
 | Page menus in VR | Alt+M | settings |
 | Size of the menus in VR | | settings: **Menu size**, **Menu distance** |

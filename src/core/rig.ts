@@ -1,11 +1,13 @@
 // Page camera + head. The rig stands where the page's camera is; the headset pose is applied on top of it.
-import type { Euler, Matrix4, Quaternion, Vector3 } from 'three';
+import type { ArrayCamera, Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import type { Settings } from './settings';
 import { cloneCamera, type PerspectiveCamera } from './three';
 
 export class Rig {
   /** Camera to render with: three.js replaces it with the stereo pair, relative to its parent (the rig). */
   readonly eye: PerspectiveCamera;
+  /** Scene units in a real meter: the headset's positions are multiplied by it. */
+  meter = 1;
   private readonly body: PerspectiveCamera;
   private readonly pos: Vector3;
   private readonly scl: Vector3;
@@ -15,6 +17,9 @@ export class Rig {
   private readonly mat: Matrix4;
   private readonly tmp: Matrix4;
   private readonly recenterInv: Matrix4;
+  /** Recentering point, real meters. */
+  private readonly center: Vector3;
+  private readonly centerQuat: Quaternion;
 
   constructor(cam: PerspectiveCamera) {
     this.body = cloneCamera(cam);
@@ -24,7 +29,9 @@ export class Rig {
     const V = cam.position.constructor as new (x?: number, y?: number, z?: number) => Vector3;
     const M = cam.matrix.constructor as new () => Matrix4;
     this.pos = new V(); this.scl = new V(); this.one = new V(1, 1, 1);
+    this.center = new V();
     this.quat = new (cam.quaternion.constructor as new () => Quaternion)();
+    this.centerQuat = this.quat.clone();
     this.eul = new (cam.rotation.constructor as new () => Euler)();
     this.mat = new M(); this.tmp = new M(); this.recenterInv = new M();
   }
@@ -40,19 +47,36 @@ export class Rig {
     const up = s.up + (s.chase ? s.chaseUp : 0);
     const back = (s.chase ? s.chaseBack : 0) - s.forward;
     if (up || back) this.mat.multiply(this.tmp.makeTranslation(0, up, back));
-    this.mat.multiply(this.recenterInv);
+    this.pos.copy(this.center).multiplyScalar(this.meter);
+    this.mat.multiply(this.recenterInv.compose(this.pos, this.centerQuat, this.one).invert());
     this.body.matrix.copy(this.mat);
     this.body.matrixWorld.copy(this.mat);
-    this.eye.near = cam.near;
+    this.eye.near = cam.near * Math.min(1, this.meter); // in a bigger world the same things come closer to the eyes
     this.eye.far = s.drawDistance ? Math.min(cam.far, s.drawDistance) : cam.far;
     this.eye.layers.mask = cam.layers.mask;
+  }
+
+  /**
+   * Scales positions of the eyes, not the whole view: fog, lights and draw distance stay as the page made them.
+   * three.js has just filled the eye cameras for this frame and will put them on the rig when it draws.
+   */
+  scaleEyes(eyes: ArrayCamera, views: readonly XRView[], worldScale: number): void {
+    this.meter = 1 / worldScale;
+    const set = (m: Matrix4, view: XRView | undefined) => {
+      if (!view) return;
+      const { x, y, z } = view.transform.position;
+      m.setPosition(x * this.meter, y * this.meter, z * this.meter);
+    };
+    set(eyes.matrix, views[0]);
+    eyes.cameras.forEach((c, i) => set(c.matrix, views[i]));
   }
 
   /** The current head position and heading become "straight ahead". */
   recenter(): void {
     this.eye.matrix.decompose(this.pos, this.quat, this.scl);
     this.keepYaw();
-    this.recenterInv.compose(this.pos, this.quat, this.one).invert();
+    this.center.copy(this.pos).divideScalar(this.meter);
+    this.centerQuat.copy(this.quat);
   }
 
   private keepYaw(): void {

@@ -27,6 +27,8 @@ export interface Settings {
   /** View offset along the body axes, meters. */
   forward: number;
   up: number;
+  /** How big the world looks: 2 = twice as big. Scales the distance between the eyes and head movements together. */
+  worldScale: number;
   /** Look from behind the page's camera, shifted by chaseBack / chaseUp. */
   chase: boolean;
   chaseBack: number;
@@ -44,7 +46,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
   framebufferScale: 1, frameRate: 0, hideLayers: true, antialias: false,
   shadows: true, softShadows: true, shadowSize: 0, shadowEvery: 1, drawDistance: 0, exposure: 1,
-  levelHorizon: true, forward: 0, up: 0, chase: false, chaseBack: 2.6, chaseUp: 0.9,
+  levelHorizon: true, forward: 0, up: 0, worldScale: 1, chase: false, chaseBack: 2.6, chaseUp: 0.9,
   menuScreen: true, menuWidth: 2.4, menuDistance: 1.6, hud: false,
 };
 
