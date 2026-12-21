@@ -113,7 +113,7 @@ export class UiMirror {
         menu: this.page.menus ? anyVisible(this.win.document, this.page.menus) : undefined,
       });
       if (content.state === 'menu' && this.state !== 'menu') screen.snap = true;
-      if (this.page.pictures && content.state === 'menu' && !settingsOpen) content.pictures = readPictures(this.win.document, this.page.pictures);
+      if (this.page.pictures && content.state !== 'empty' && !settingsOpen) content.pictures = readPictures(this.win.document, this.page.pictures);
       this.state = content.state;
       this.texts = content.items.length;
       const message = t0 < this.message.until ? this.message.text : '';

@@ -122,3 +122,16 @@ it('ShaderPatches: things the page adds later are changed too, and patches for t
   patches.restore();
   expect(material.fragmentShader).toBe('late = 1;');
 });
+
+it('a level horizon can keep a part of looking up, but never the tilt to the side', () => {
+  const cam = new PerspectiveCamera();
+  cam.rotation.set(0.8, 0.5, 0.3, 'YXZ');
+  for (const [share, pitch] of [[0, 0], [0.75, 0.6]] as const) {
+    const rig = new Rig(cam, share);
+    rig.follow(cam, DEFAULT_SETTINGS);
+    const e = new Euler().setFromRotationMatrix(rig.world, 'YXZ');
+    expect(e.x).toBeCloseTo(pitch);
+    expect(e.y).toBeCloseTo(0.5);
+    expect(e.z).toBeCloseTo(0);
+  }
+});

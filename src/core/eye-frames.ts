@@ -1,0 +1,201 @@
+// WebGL pages that finish their picture themselves (sky, clouds, haze, glow, colours): the page's whole frame runs
+// once for each eye, straight into that eye's half of the headset's picture. The page's own camera stands in for the eye.
+// Both runs get the same time, so the second one moves nothing: the page must count its steps from the time of the frame.
+import type { Matrix4, Quaternion, Vector2, Vector3 } from 'three';
+import { withSize } from './eye-pipeline';
+import { drawMarks, type Mark } from './marks';
+import type { Rig } from './rig';
+import type { Settings } from './settings';
+import type { PerspectiveCamera, WebGLRenderer, WebGLRenderTarget } from './three';
+
+/** Before the page places its camera, it may already look for what the camera sees: a little more than the eye does. */
+const MARGIN = 1.1;
+
+type EyeCamera = PerspectiveCamera & { viewport?: { x: number; y: number; z: number; w: number } };
+
+/** A projection of the headset with the page's own near and far: the page's shaders read distances from its depth. */
+export function withDepthRange(projection: Matrix4, near: number, far: number): void {
+  const e = projection.elements;
+  e[10] = -(far + near) / (far - near);
+  e[14] = (-2 * far * near) / (far - near);
+}
+
+export class EyeFrames {
+  /** Size of one eye's picture, pixels. */
+  width = 0;
+  height = 0;
+  /** The page's picture goes here instead of its canvas. */
+  target: WebGLRenderTarget | null = null;
+  private eye: EyeCamera | null = null;
+  private applied = false;
+  private placed = false;
+  /** The page has been told the size of an eye. */
+  private sized = false;
+  private resizing = false;
+  private readonly update: PerspectiveCamera['updateMatrixWorld'];
+  private readonly project: PerspectiveCamera['updateProjectionMatrix'];
+  private readonly own: Array<[string, PropertyDescriptor | undefined]>;
+  private readonly pos: Vector3;
+  private readonly quat: Quaternion;
+  /** What the page's camera had before the page placed it in this run. */
+  private readonly early: { pos: Vector3; quat: Quaternion };
+  private posed = false;
+  private followed = false;
+  private readonly scl: Vector3;
+  private readonly mat: Matrix4;
+  private readonly onResize = () => { if (!this.resizing) this.sized = false; };
+
+  constructor(
+    private readonly win: Window & typeof globalThis, private readonly renderer: WebGLRenderer, readonly camera: PerspectiveCamera,
+    private readonly rig: Rig, private readonly settings: Settings, private readonly marks: readonly Mark[],
+  ) {
+    this.pos = camera.position.clone();
+    this.quat = camera.quaternion.clone();
+    this.scl = camera.scale.clone();
+    this.early = { pos: this.pos.clone(), quat: this.quat.clone() };
+    this.mat = camera.matrixWorld.clone();
+    this.own = ['updateMatrixWorld', 'updateProjectionMatrix'].map((k) => [k, Object.getOwnPropertyDescriptor(camera, k)]);
+    this.update = camera.updateMatrixWorld;
+    this.project = camera.updateProjectionMatrix;
+    const self = this;
+    // The page has just placed its camera: from here to the end of the frame it is the eye.
+    camera.updateMatrixWorld = function (this: PerspectiveCamera, force?: boolean) {
+      if (self.eye && !self.applied) self.apply();
+      self.update.call(this, force);
+    };
+    camera.updateProjectionMatrix = function (this: PerspectiveCamera) {
+      if (self.eye) self.setProjection();
+      else self.project.call(this);
+    };
+    win.addEventListener('resize', this.onResize);
+  }
+
+  /** `page` runs the page's frame. Returns what its first run returned. */
+  run(target: WebGLRenderTarget, page: () => number): number {
+    const eyes = this.renderer.xr.getCamera().cameras as EyeCamera[];
+    if (!eyes.length || !eyes[0]!.viewport) return page();
+    const { viewport, scissor, scissorTest } = target;
+    const full = viewport.clone(), cut = scissor.clone();
+    const { shadowMap, xr } = this.renderer;
+    const { enabled } = xr, { autoUpdate } = shadowMap;
+    this.width = eyes[0]!.viewport.z;
+    this.height = eyes[0]!.viewport.w;
+    this.target = target;
+    this.placed = false;
+    if (this.followed) xr.updateCamera(this.rig.eye);
+    xr.enabled = false; // for the page these are usual flat pictures
+    let ran = 0;
+    try {
+      withSize(this.renderer as never, this.width, this.height, () => {
+        if (!this.sized) this.resize({ innerWidth: this.width, innerHeight: this.height, devicePixelRatio: 1 });
+        eyes.forEach((eye, i) => {
+          const { x, y, z, w } = eye.viewport!;
+          viewport.set(x, y, z, w);
+          scissor.set(x, y, z, w);
+          target.scissorTest = true;
+          this.eye = eye;
+          if (i) shadowMap.autoUpdate = false; // shadows don't depend on the eye
+          if (this.followed) this.pose();
+          try {
+            const n = page();
+            if (!i) ran = n;
+            if (this.applied) drawMarks(this.win.document, this.renderer, target, eye.viewport!, eye.projectionMatrix, this.marks);
+          } finally {
+            this.restore();
+            shadowMap.autoUpdate = autoUpdate;
+          }
+        });
+      });
+    } finally {
+      viewport.copy(full);
+      scissor.copy(cut);
+      target.scissorTest = scissorTest;
+      xr.enabled = enabled;
+      this.target = null;
+    }
+    return ran;
+  }
+
+  dispose(): void {
+    this.restore();
+    this.win.removeEventListener('resize', this.onResize);
+    for (const [k, d] of this.own) {
+      if (d) Object.defineProperty(this.camera, k, d);
+      else delete (this.camera as unknown as Record<string, unknown>)[k];
+    }
+  }
+
+  /** After the session, when three.js has its canvas back: the page takes the size of its window again. */
+  leave(): void { this.dispatch(); }
+
+  /** Pages look for visible things with the camera of the last frame: it already looks where the head looks now. */
+  private pose(): void {
+    const { camera: c, early } = this;
+    this.pos.copy(c.position);
+    this.quat.copy(c.quaternion);
+    this.posed = true;
+    this.toEye(MARGIN);
+    early.pos.copy(c.position);
+    early.quat.copy(c.quaternion);
+    this.update.call(c, true);
+  }
+
+  private apply(): void {
+    const { camera: c, rig, early } = this;
+    // What the page hasn't touched is what it left there itself, not the head: or the head would push the camera away, frame by frame.
+    if (this.posed && c.position.equals(early.pos)) c.position.copy(this.pos);
+    if (this.posed && c.quaternion.equals(early.quat)) c.quaternion.copy(this.quat);
+    this.pos.copy(c.position);
+    this.quat.copy(c.quaternion);
+    if (!this.placed) { // both eyes look from the same place
+      this.placed = this.followed = true;
+      rig.follow(c, this.settings);
+      this.renderer.xr.updateCamera(rig.eye);
+    }
+    this.applied = true;
+    this.toEye(1);
+  }
+
+  private toEye(margin: number): void {
+    const { camera: c } = this;
+    this.mat.copy(this.eye!.matrixWorld);
+    if (c.parent) this.mat.premultiply(c.parent.matrixWorld.clone().invert());
+    this.mat.decompose(c.position, c.quaternion, this.scl);
+    this.setProjection(margin);
+  }
+
+  private setProjection(margin = 1): void {
+    const { camera: c } = this;
+    c.projectionMatrix.copy(this.eye!.projectionMatrix);
+    withDepthRange(c.projectionMatrix, c.near, c.far);
+    const e = c.projectionMatrix.elements;
+    for (const i of [0, 5, 8, 9]) e[i]! /= margin;
+    c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
+  }
+
+  private restore(): void {
+    this.eye = null;
+    if (!this.applied && !this.posed) return;
+    this.applied = this.posed = false;
+    const { camera: c } = this;
+    c.position.copy(this.pos);
+    c.quaternion.copy(this.quat);
+    this.project.call(c);
+    this.update.call(c, true);
+  }
+
+  /** The page sizes its buffers when its window changes: let it think that the window is one eye. */
+  private resize(fake: Record<string, number>): void {
+    const own = Object.keys(fake).map((k) => [k, Object.getOwnPropertyDescriptor(this.win, k)] as const);
+    for (const [k, value] of Object.entries(fake)) Object.defineProperty(this.win, k, { value, configurable: true, writable: true });
+    try { this.dispatch(); } finally {
+      for (const [k, d] of own) if (d) Object.defineProperty(this.win, k, d);
+    }
+    this.sized = true;
+  }
+
+  private dispatch(): void {
+    this.resizing = true;
+    try { this.win.dispatchEvent(new this.win.Event('resize')); } finally { this.resizing = false; }
+  }
+}

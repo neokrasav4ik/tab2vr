@@ -1,5 +1,6 @@
 import { installCapture } from './capture';
 import { FrameStats, gpuName, hints } from './diag';
+import { EyeFrames } from './eye-frames';
 import { EyePipeline } from './eye-pipeline';
 import { Film, findUniform, needsFilm, type PageQuad } from './film';
 import { Graphics } from './graphics';
@@ -82,6 +83,7 @@ export class Tab2VR {
   private patches: ShaderPatches | null = null;
   private readonly parts = new LayerParts();
   private eyePipeline: EyePipeline | null = null;
+  private eyeFrames: EyeFrames | null = null;
   private readonly scenePasses = new ScenePasses();
   private readonly devices: GpuDevices;
   /** WebGPU: layers of the main scene, which the page draws through a pipeline that can't run in VR */
@@ -216,6 +218,7 @@ export class Tab2VR {
     }
 
     if (candidate) info.isMainScene = this.noteCandidate(v, scene, camera, width, null);
+    if (this.eyeFrames?.target) { this.drawEyeFrame(v, args, target, info.isMainScene); return; }
     // With the pipeline for each eye, the world comes from the pipeline: other draws of it are the page's preparations.
     if (this.eyePipeline && !info.toScreen) info.isMainScene = false;
     if (this.profile?.depthPrepass && target?.depthTexture) info.isMainScene = false;
@@ -248,6 +251,17 @@ export class Tab2VR {
     for (const p of this.scenePasses.of(quad)) {
       if (this.noteCandidate(v, p.scene, p.camera, v.canvasWidth, null)) this.pipelineLayers |= p.mask;
     }
+  }
+
+  /** Everything the page draws for one eye. Its canvas is that eye's part of the headset's picture. */
+  private drawEyeFrame(v: View, args: Parameters<RenderFn>, target: WebGLRenderTarget | null, main: boolean): void {
+    const r = v.renderer;
+    const toScreen = target === null || target === this.xrTarget;
+    const draw = () => { v.render.apply(r, args); };
+    this.stats[main ? 'main' : toScreen ? 'post' : 'aux']++;
+    if (this.patches && !(args[1] as PerspectiveCamera).isPerspectiveCamera) this.patches.apply(args[0] as Scene); // the page's full-screen shaders
+    if (toScreen) { r.setRenderTarget(this.eyeFrames!.target); this.mainDrawn = true; }
+    try { if (main) v.graphics.draw(this.frameStats.frames, this.settings, draw); else draw(); } finally { if (toScreen) r.setRenderTarget(target); }
   }
 
   /** The page's own pipeline, once for each eye. */
@@ -335,14 +349,15 @@ export class Tab2VR {
       session.addEventListener('end', () => { ended = true; });
       session.addEventListener('visibilitychange', () => this.log.info('session visibility: ' + session?.visibilityState));
       this.log.info('step 2/4: session granted, connecting three.js');
-      this.rig = new Rig(v.camera!);
+      this.rig = new Rig(v.camera!, this.profile?.followPitch);
       this.frameStats = new FrameStats();
       this.idleFrames = 0;
       this.active = v;
       v.graphics.apply(v.selector.main!, this.settings);
       if (v.gpu && this.profile?.eyePipeline) this.eyePipeline = new EyePipeline(v.renderer, v.gpu, v.render, v.selector.main!);
       if (this.profile?.headCamera) this.followHead(v, v.camera!);
-      const view = this.headCamera?.viewProjection;
+      if (this.profile?.eyeFrames && !v.gpu) this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig, this.settings, this.profile.marks ?? []);
+      const view = this.headCamera?.viewProjection ?? (this.eyeFrames ? v.camera!.matrixWorldInverse : undefined);
       if (this.profile?.shaders && view && !v.gpu) this.patches = new ShaderPatches(this.profile.shaders, view);
       this.patchShaders(v.selector.main!);
       v.setAnimationLoop.call(v.renderer, (t, f) => this.onFrame(v, t, f));
@@ -493,6 +508,9 @@ export class Tab2VR {
     this.xrTarget = null;
     this.rig = null;
     this.headCamera?.dispose();
+    const { eyeFrames } = this;
+    eyeFrames?.dispose();
+    this.eyeFrames = null;
     this.patches?.restore();
     this.eyePipeline?.dispose();
     this.headCamera = this.patches = this.eyePipeline = null;
@@ -503,6 +521,7 @@ export class Tab2VR {
     this.restoreXrLoop?.();
     this.restoreXrLoop = v.xrLoop = null;
     v.setAnimationLoop.call(v.renderer, v.pageLoop);
+    if (eyeFrames) this.win.setTimeout(() => eyeFrames.leave()); // three.js gives the canvas its size back in its own handler
     this.frames.release();
     this.log.info('VR off, frames shown: ' + this.frameStats.frames);
     this.panel.refresh();
@@ -540,16 +559,8 @@ export class Tab2VR {
       this.keys.poll(hands, this.gamepad.gate);
       if (this.patches && v.selector.main && this.frameStats.frames % PATCH_EVERY === 0) this.patches.apply(v.selector.main);
       this.headCamera?.beginFrame();
-      let ran = this.frames.flush(time);
-      if (v.pageLoop) {
-        ran++;
-        try { v.pageLoop(time, undefined as unknown as XRFrame); } catch (e) { this.log.error('page frame error', e); }
-      }
-      // Some versions of React Three Fiber keep their usual loop running as well: one drawing a frame is enough.
-      if (v.xrLoop && !this.mainDrawn && !this.pipelineLayers) {
-        ran++;
-        try { v.xrLoop(time, undefined as unknown as XRFrame); } catch (e) { this.log.error('page frame error', e); }
-      }
+      if (this.eyeFrames) this.recenterIfAsked();
+      const ran = this.eyeFrames && this.xrTarget ? this.eyeFrames.run(this.xrTarget, () => this.runPage(v, time)) : this.runPage(v, time);
       this.idleFrames = ran ? 0 : this.idleFrames + 1;
       if (this.idleFrames === 120) this.log.info('the page has stopped drawing frames: it is loading, or it started before tab2vr');
       this.headCamera?.endFrame();
@@ -571,6 +582,21 @@ export class Tab2VR {
       this.parts.endFrame();
       this.frameStats.end(now());
     }
+  }
+
+  /** The page's own frame. Returns how many of its callbacks ran. */
+  private runPage(v: View, time: number): number {
+    let ran = this.frames.flush(time);
+    if (v.pageLoop) {
+      ran++;
+      try { v.pageLoop(time, undefined as unknown as XRFrame); } catch (e) { this.log.error('page frame error', e); }
+    }
+    // Some versions of React Three Fiber keep their usual loop running as well: one drawing a frame is enough.
+    if (v.xrLoop && !this.mainDrawn && !this.pipelineLayers) {
+      ran++;
+      try { v.xrLoop(time, undefined as unknown as XRFrame); } catch (e) { this.log.error('page frame error', e); }
+    }
+    return ran;
   }
 
   private placeEyes(v: View, frame: XRFrame): void {

@@ -19,6 +19,7 @@ const header = `// ==UserScript==
 // @match        https://playvoltane.com/play/*
 // @match        https://sundowntrails.com/*
 // @match        https://what-the-water-keeps.vercel.app/*
+// @match        https://skyflare-game.vercel.app/*
 // @run-at       document-start
 // @grant        none
 // ==/UserScript==`;

@@ -1,0 +1,60 @@
+import { expect, test, type Page } from '@playwright/test';
+import { enterVr, eyes, frames, xrFrames } from './helpers';
+
+interface Game { frames: number; game: { steps: number; sizes: string[] }; camera: { position: { x: number; y: number; z: number }; aspect: number } }
+const game = (page: Page) => page.evaluate(() => {
+  const { frames, game: { steps, sizes }, camera: { position: p, aspect } } = window.__fixture as unknown as Game;
+  return { frames, steps, sizes: [...sizes], position: [p.x, p.y, p.z], aspect };
+});
+
+for (const three of ['three', 'three-r150']) {
+  test(`${three}: the page draws its own finished picture for each eye`, async ({ page }) => {
+    await page.addInitScript({ path: 'dist/test/emulator.js' });
+    await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`/?three=${three}&mode=game`);
+    await page.evaluate(() => {
+      (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyeFrames: true, marks: [{ at: '#mark', shape: 'box', size: 6, color: [0, 1, 1] }] };
+    });
+    await expect.poll(() => frames(page)).toBeGreaterThan(5);
+    const before = await game(page);
+
+    await enterVr(page);
+    await page.waitForTimeout(500);
+    const red = await eyes(page, 'red'), mark = await eyes(page, 'cyan');
+    expect(red.left.count).toBeGreaterThan(100);
+    expect(red.left.x - red.right.x, 'stereo').toBeGreaterThan(0.01);
+    for (const eye of ['left', 'right'] as const) {
+      expect(mark[eye].count, 'the mark is drawn').toBeGreaterThan(20);
+      expect(Math.abs(mark[eye].x - red[eye].x), 'the mark is on the box').toBeLessThan(0.03);
+    }
+
+    await page.evaluate(() => window.__xrDevice.position.set(0.2, 1.6, 0)); // the head moves aside: the camera of the page must not
+    const a = await game(page), xrA = await xrFrames(page);
+    await page.waitForTimeout(500);
+    const b = await game(page), xrB = await xrFrames(page);
+    expect((b.frames - a.frames) / (b.steps - a.steps), 'two pictures, one step').toBeCloseTo(2, 1);
+    expect(Math.abs(b.steps - a.steps - (xrB - xrA))).toBeLessThanOrEqual(3);
+    expect(b.sizes, 'told once').toHaveLength(1);
+    expect(b.sizes[0]).toBe('640x720');
+    expect(b.position, 'the head does not push the camera of the page').toEqual(before.position);
+
+    // Behind the player.
+    await page.evaluate(() => window.__xrDevice.quaternion.set(0, 1, 0, 0));
+    await page.waitForTimeout(300);
+    const yellow = await eyes(page, 'yellow');
+    expect(yellow.left.count).toBeGreaterThan(100);
+    expect(yellow.right.count).toBeGreaterThan(100);
+
+    const r = await page.evaluate(() => window.__tab2vr.report() as { log: string[] });
+    expect(r.log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
+    await page.getByRole('button', { name: 'Exit VR' }).click();
+    await expect(page.getByRole('button', { name: 'Enter VR' })).toBeVisible();
+    await expect.poll(async () => (await game(page)).sizes.at(-1), 'the page fills its window again').toBe('1280x720');
+    expect((await game(page)).aspect).toBeCloseTo(1280 / 720);
+    expect(await page.evaluate(() => [innerWidth, Object.hasOwn((window.__fixture as unknown as Game).camera, 'updateMatrixWorld')])).toEqual([1280, false]);
+    await enterVr(page);
+    expect(errors).toEqual([]);
+  });
+}

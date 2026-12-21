@@ -22,7 +22,8 @@ export class Rig {
   private readonly center: Vector3;
   private readonly centerQuat: Quaternion;
 
-  constructor(cam: PerspectiveCamera) {
+  /** `pitch`: with a level horizon, how much of the page camera's looking up and down to keep, 0..1. */
+  constructor(cam: PerspectiveCamera, private readonly pitch = 0) {
     this.body = cloneCamera(cam);
     this.body.matrixAutoUpdate = false;
     this.eye = cloneCamera(cam);
@@ -43,7 +44,7 @@ export class Rig {
   follow(cam: PerspectiveCamera, s: Settings): void {
     cam.updateWorldMatrix(true, false);
     cam.matrixWorld.decompose(this.pos, this.quat, this.scl);
-    if (s.levelHorizon) this.keepYaw();
+    if (s.levelHorizon) this.keepYaw(this.pitch);
     this.mat.compose(this.pos, this.quat, this.one);
     const up = s.up + (s.chase ? s.chaseUp : 0);
     const back = (s.chase ? s.chaseBack : 0) - s.forward;
@@ -88,9 +89,9 @@ export class Rig {
     this.centerQuat.copy(this.quat);
   }
 
-  private keepYaw(): void {
+  private keepYaw(pitch = 0): void {
     this.eul.setFromQuaternion(this.quat, 'YXZ');
-    this.eul.set(0, this.eul.y, 0, 'YXZ');
+    this.eul.set(this.eul.x * pitch, this.eul.y, 0, 'YXZ');
     this.quat.setFromEuler(this.eul);
   }
 }
