@@ -321,7 +321,7 @@ export class Tab2VR {
     this.gamepad.gate.update(pads);
     const rays: Partial<Record<Hand, Ray>> = {};
     if (space) for (const s of sources) {
-      const ray = s.handedness !== 'none' && rayOf(frame, s, space, this.rig?.meter ?? 1);
+      const ray = s.handedness !== 'none' && rayOf(frame, s, space);
       if (ray) rays[s.handedness as Hand] = ray;
     }
     this.laser = this.pointer.poll(this.laserMode(), this.ui.visible, rays, pads, this.win.performance.now());
@@ -413,7 +413,9 @@ export class Tab2VR {
     if (!views || !this.rig) return;
     const [a, b] = views.map((e) => e.transform.position);
     if (a && b) this.eyeDistance = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) * 1000;
-    this.rig.scaleEyes(v.renderer.xr.getCamera(), views, this.settings.worldScale);
+    // The world jumping around while its slider is being dragged would be hard on the eyes: wait until it is let go.
+    if (!this.pointer.adjusting) this.rig.meter = 1 / this.settings.worldScale;
+    this.rig.scaleEyes(v.renderer.xr.getCamera(), views);
   }
 
   private drawXr(v: View, scene: Scene, camera: PerspectiveCamera): void {

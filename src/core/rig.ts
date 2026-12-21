@@ -60,8 +60,7 @@ export class Rig {
    * Scales positions of the eyes, not the whole view: fog, lights and draw distance stay as the page made them.
    * three.js has just filled the eye cameras for this frame and will put them on the rig when it draws.
    */
-  scaleEyes(eyes: ArrayCamera, views: readonly XRView[], worldScale: number): void {
-    this.meter = 1 / worldScale;
+  scaleEyes(eyes: ArrayCamera, views: readonly XRView[]): void {
     const set = (m: Matrix4, view: XRView | undefined) => {
       if (!view) return;
       const { x, y, z } = view.transform.position;

@@ -35,9 +35,9 @@ export class Repeater {
   }
 }
 
-export function rayOf(frame: XRFrame, source: XRInputSource, space: XRReferenceSpace, meter: number): Ray | null {
+export function rayOf(frame: XRFrame, source: XRInputSource, space: XRReferenceSpace): Ray | null {
   const m = frame.getPose(source.targetRaySpace, space)?.transform.matrix;
-  return m ? { origin: [m[12]! * meter, m[13]! * meter, m[14]! * meter], dir: [-m[8]!, -m[9]!, -m[10]!] } : null;
+  return m ? { origin: [m[12]!, m[13]!, m[14]!], dir: [-m[8]!, -m[9]!, -m[10]!] } : null;
 }
 
 export class LaserPointer {
@@ -59,7 +59,7 @@ export class LaserPointer {
     this.page = new PagePointer(win);
   }
 
-  /** Something is being pressed or moved: the screen must keep its size, or it would slip from under the ray. */
+  /** Something is being pressed or moved: the screen must keep its size and the world its scale, or the slider would slip from under the ray. */
   get adjusting(): boolean { return this.page.pressed || this.win.performance.now() - this.nudgedAt < SETTLE_MS; }
 
   reset(): void {

@@ -168,8 +168,9 @@ for (const three of ['three', 'three-r150']) {
       return Math.hypot(a![12]! - b![12]!, a![13]! - b![13]!, a![14]! - b![14]!);
     });
     const menu = () => page.evaluate(() => {
-      const t = window.__tab2vr as unknown as { ui: { screen: { k: number } }; rig: { meter: number } };
-      return t.ui.screen.k / t.rig.meter;
+      const { ui: { screen: { group } }, rig: { meter } } = window.__tab2vr as unknown as { ui: { screen: { group: { matrix: { elements: number[] } } } }; rig: { meter: number } };
+      const [x, y, z] = group.matrix.elements;
+      return Math.hypot(x!, y!, z!) / meter;
     });
     const setScale = async (worldScale: number) => {
       await page.evaluate((k) => window.__tab2vr.change({ worldScale: k }), worldScale);
@@ -208,6 +209,42 @@ for (const three of ['three', 'three-r150']) {
     await pull(page);
     expect((await settings(page)).worldScale).toBe(1);
     expect(await page.evaluate(() => (window.__tab2vr.report() as { eyeDistanceMm: number }).eyeDistanceMm)).toBeGreaterThan(50);
+    expect(await errors(page)).toEqual([]);
+  });
+}
+
+for (const side of [0, 0.5, -0.5]) {
+  test(`dragging the world scale, head at ${side} m: the world waits until the slider is let go`, async ({ page }) => {
+    await open(page, 'ui=form');
+    await page.evaluate((x) => { window.__xrDevice.position.x += x; }, side);
+    await openSettings(page);
+    await page.waitForTimeout(600); // the screen comes after the head
+    const state = () => page.evaluate(() => {
+      const { settings, rig, ui: { screen } } = window.__tab2vr as unknown as { settings: { worldScale: number }; rig: { meter: number }; ui: { screen: { pos: { x: number; y: number; z: number } } } };
+      return { scale: settings.worldScale, meter: rig.meter, pos: [screen.pos.x, screen.pos.y, screen.pos.z] };
+    });
+    const b = (await page.getByLabel('World scale').boundingBox())!;
+    const y = b.y + b.height / 2;
+    let applied = 1;
+    for (const f of [0.375, 0.6, 0.2, 0.8]) {
+      const before = await state();
+      // The slider jumps to the ray at once; the hand then moves to the target and stays there.
+      await aim(page, b.x + b.width / 2, y);
+      await button(page, 'trigger', 1);
+      await page.waitForTimeout(100);
+      await aim(page, b.x + b.width * f, y);
+      const held = await state();
+      expect(Math.abs(Math.log2(held.scale) - (-4 + 8 * f)), `x${held.scale} at ${f} of the slider`).toBeLessThan(0.25);
+      await page.waitForTimeout(300);
+      expect((await state()).scale, 'the hand is still, and so is the slider').toBe(held.scale);
+      expect((await state()).meter, 'the world waits').toBeCloseTo(1 / applied, 6);
+      await button(page, 'trigger', 0);
+      await expect.poll(async () => (await state()).meter).toBeCloseTo(1 / held.scale, 6);
+      const after = await state();
+      expect(after.scale).toBe(held.scale);
+      after.pos.forEach((v, i) => expect(v, 'the menu stays where it was').toBeCloseTo(before.pos[i]!, 2));
+      applied = held.scale;
+    }
     expect(await errors(page)).toEqual([]);
   });
 }
