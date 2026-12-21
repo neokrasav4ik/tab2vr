@@ -1,12 +1,14 @@
 // Test scene on WebGPURenderer.
-//   ?mode=raf | animloop | pipeline | closed | r3f
+//   ?mode=raf | animloop | pipeline | closed | r3f | ball
 //       pipeline: the page draws through a RenderPipeline with bloom; closed: the same, with a transparent sky,
 //       a camera on its own layer and a pipeline that hides its nodes in a function; r3f: like React Three Fiber,
-//       hands its loop to renderer.xr when a session starts, and keeps the usual one
+//       hands its loop to renderer.xr when a session starts, and keeps the usual one; ball: the pipeline draws a ball
+//       over the red box itself, with matrices of the camera that the page copies once a frame
+//   ?fire                               the red box leaves a transparent hole in the picture, as fire may do
 //   ?ui=menu | hud | form               HTML interface over the canvas
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
-import { Fn, pass, reflector, vec4 } from 'three/tsl';
+import { Fn, float, getViewPosition, length, normalize, pass, reflector, screenUV, uniform, vec4 } from 'three/tsl';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { mountPage, readPad } from './page';
 
@@ -30,7 +32,13 @@ const box = (color: number, x: number, y: number, z: number) => {
   return m;
 };
 // Red is straight ahead and close: its position differs between the eyes. Tone mapping makes pure red pinkish, hence the darker ones.
-box(0xc00000, 0, 1.6, 1.8);
+const red = box(0xc00000, 0, 1.6, 1.8);
+if (params.has('fire')) {
+  Object.assign(red.material, {
+    transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+  });
+}
 const spinner = box(0x00c000, -1.5, 1.6, 0);
 spinner.castShadow = true;
 // Yellow is behind the player: visible only after turning the head.
@@ -58,6 +66,16 @@ if (mode === 'pipeline' || mode === 'closed') {
   const picture = world.add(bloom(world, 0.3));
   pipeline = new THREE.RenderPipeline(renderer, mode === 'closed' ? Fn(() => vec4(picture.rgb, world.a))() : picture);
 }
+const copied = { projectionInverse: uniform(new THREE.Matrix4()), world: uniform(new THREE.Matrix4()), position: uniform(new THREE.Vector3()) };
+if (mode === 'ball') {
+  const world = pass(scene, camera).getTextureNode();
+  pipeline = new THREE.RenderPipeline(renderer, Fn(() => {
+    const ray = normalize(copied.world.mul(vec4(getViewPosition(screenUV, float(0.5), copied.projectionInverse), 0)).xyz);
+    const to = uniform(new THREE.Vector3(0, 2.2, 1.8)).sub(copied.position);
+    const miss = length(to.sub(ray.mul(to.dot(ray))));
+    return miss.lessThan(0.2).and(to.dot(ray).greaterThan(0)).select(vec4(0.8, 0, 0.8, 1), world);
+  })());
+}
 if (mode === 'closed') {
   scene.background = null;
   renderer.setClearColor(0, 0);
@@ -77,6 +95,10 @@ function frame(time?: number): void {
   readPad(state);
   if (state.loading) return;
   spinner.rotation.y += 0.02;
+  camera.updateMatrixWorld();
+  copied.projectionInverse.value.copy(camera.projectionMatrixInverse);
+  copied.world.value.copy(camera.matrixWorld);
+  camera.getWorldPosition(copied.position.value);
   if (pipeline) pipeline.render();
   else renderer.render(scene, camera);
 }

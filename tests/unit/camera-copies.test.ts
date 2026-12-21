@@ -1,0 +1,79 @@
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { Matrix4, Object3D, PerspectiveCamera, Scene, Vector3 } from 'three';
+import { CameraCopies } from '../../src/core/camera-copies';
+import { lookThrough } from '../../src/core/eye-pipeline';
+
+const originals = [Matrix4.prototype.copy, Matrix4.prototype.multiplyMatrices, Vector3.prototype.setFromMatrixPosition];
+let camera: PerspectiveCamera, scene: Scene, copies: CameraCopies;
+const eye = (x: number) => ({ matrixWorld: new Matrix4().makeTranslation(x, 0, 0), projectionMatrix: new Matrix4().makeScale(2, 2, 1) });
+
+beforeEach(() => {
+  camera = new PerspectiveCamera(70, 1.5, 0.1, 100);
+  camera.position.set(1, 2, 3);
+  camera.updateMatrixWorld(true);
+  scene = new Scene();
+  copies = new CameraCopies(camera);
+});
+afterEach(() => { copies.dispose(); });
+
+/** One frame of the page, then what `look` sees in each eye. */
+function frame<T>(page: () => void, look: () => T): T[] {
+  copies.watch(camera);
+  page();
+  const seen = [-1, 1].map((x) => {
+    const back = lookThrough(camera, eye(x)), copiesBack = copies.toEye(camera, scene);
+    const s = look();
+    copiesBack(); back();
+    return s;
+  });
+  copies.pause();
+  return seen;
+}
+
+it('copies of the camera hold the eye while it is drawn, and then the page\'s numbers', () => {
+  const world = new Matrix4(), inverse = new Matrix4(), both = new Matrix4(), place = new Vector3();
+  const page = () => {
+    world.copy(camera.matrixWorld);
+    inverse.copy(camera.projectionMatrixInverse);
+    both.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    camera.getWorldPosition(place);
+  };
+  const look = () => [world.elements[12], inverse.elements[0], both.elements[12], place.x];
+  frame(page, look);
+  expect(frame(page, look)).toEqual([[-1, 0.5, 2, -1], [1, 0.5, -2, 1]]);
+  expect(world.toArray()).toEqual(camera.matrixWorld.toArray());
+  expect(place.toArray()).toEqual([1, 2, 3]);
+});
+
+it('the previous view is the one drawn last: the other eye', () => {
+  const current = new Matrix4(), previous = new Matrix4(), uniform = new Matrix4();
+  const page = () => {
+    previous.copy(current);
+    current.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    uniform.copy(previous);
+  };
+  const look = () => uniform.elements[12];
+  frame(page, look); frame(page, look);
+  expect(frame(page, look)).toEqual([-2, 2]);
+});
+
+it('a matrix the page has gone on calculating with stays as it is', () => {
+  const m = new Matrix4();
+  const page = () => { m.copy(camera.matrixWorld); m.elements[12]! += 5; };
+  frame(page, () => 0);
+  expect(frame(page, () => m.elements[12])).toEqual([6, 6]);
+});
+
+it('objects that follow the camera stay with the head', () => {
+  const cockpit = new Object3D();
+  scene.add(cockpit);
+  const page = () => { cockpit.matrixWorld.copy(camera.matrixWorld); cockpit.position.setFromMatrixPosition(camera.matrixWorld); };
+  frame(page, () => 0);
+  expect(frame(page, () => [cockpit.matrixWorld.elements[12], cockpit.position.x])).toEqual([[1, 1], [1, 1]]);
+});
+
+it('three.js gets its own methods back', () => {
+  expect(Matrix4.prototype.copy).not.toBe(originals[0]);
+  copies.dispose();
+  expect([Matrix4.prototype.copy, Matrix4.prototype.multiplyMatrices, Vector3.prototype.setFromMatrixPosition]).toEqual(originals);
+});

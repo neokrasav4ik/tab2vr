@@ -1,3 +1,4 @@
+import { CameraCopies } from './camera-copies';
 import { installCapture } from './capture';
 import { FrameStats, gpuName, hints } from './diag';
 import { EyeFrames } from './eye-frames';
@@ -20,6 +21,7 @@ import { Rig } from './rig';
 import { bindSession, sessionOptions, takeXrLoop, type XrInfo } from './session';
 import { clearSettings, loadSettings, saveSettings, type Settings } from './settings';
 import { ShaderPatches } from './shader-patches';
+import { SolidPicture } from './solid-picture';
 import { threeRevision, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 import { UiMirror } from './ui-mirror';
 import type { Ray } from './vr-screen';
@@ -86,7 +88,10 @@ export class Tab2VR {
   private headCamera: HeadCamera | null = null;
   private patches: ShaderPatches | null = null;
   private readonly parts = new LayerParts();
+  /** WebGPU, when the bare scene goes to the headset */
+  private solid: SolidPicture | null = null;
   private eyePipeline: EyePipeline | null = null;
+  private copies: CameraCopies | null = null;
   /** the headset's buffer that the page's pipeline draws to */
   private eyeSize: WebGLRenderTarget | null = null;
   private eyeFrames: EyeFrames | null = null;
@@ -366,7 +371,10 @@ export class Tab2VR {
       this.idleFrames = 0;
       this.active = v;
       v.graphics.apply(v.selector.main!, this.settings);
-      if (v.gpu && this.profile?.eyePipeline) this.eyePipeline = new EyePipeline(v.renderer, v.gpu, v.render, v.selector.main!);
+      if (v.gpu && this.profile?.eyePipeline) {
+        this.copies = new CameraCopies(v.camera!);
+        this.eyePipeline = new EyePipeline(v.renderer, v.gpu, v.render, () => v.selector.main, this.copies);
+      }
       if (this.profile?.headCamera) this.followHead(v, v.camera!);
       if (this.profile?.eyeFrames && !v.gpu) this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig, this.settings, this.profile.marks ?? []);
       const view = this.headCamera?.viewProjection ?? (this.eyeFrames ? v.camera!.matrixWorldInverse : undefined);
@@ -524,8 +532,11 @@ export class Tab2VR {
     eyeFrames?.dispose();
     this.eyeFrames = null;
     this.patches?.restore();
+    this.solid?.dispose();
+    this.solid = null;
     this.eyePipeline?.dispose();
-    this.headCamera = this.patches = this.eyePipeline = this.eyeSize = null;
+    this.copies?.dispose();
+    this.headCamera = this.patches = this.eyePipeline = this.copies = this.eyeSize = null;
     this.parts.reset();
     this.ui.stop();
     v.graphics.restore();
@@ -571,8 +582,10 @@ export class Tab2VR {
       this.keys.poll(hands, this.gamepad.gate);
       if (this.patches && v.selector.main && this.frameStats.frames % PATCH_EVERY === 0) this.patches.apply(v.selector.main);
       this.headCamera?.beginFrame();
+      if (v.camera) this.copies?.watch(v.camera);
       if (this.eyeFrames) this.recenterIfAsked();
       const ran = this.eyeFrames && this.xrTarget ? this.eyeFrames.run(this.xrTarget, () => this.runPage(v, time)) : this.runPage(v, time);
+      this.copies?.pause();
       this.idleFrames = ran ? 0 : this.idleFrames + 1;
       if (this.idleFrames === 120) this.log.info('the page has stopped drawing frames: it is loading, or it started before tab2vr');
       this.headCamera?.endFrame();
@@ -636,7 +649,9 @@ export class Tab2VR {
     try {
       const world = () => v.graphics.draw(this.frameStats.frames, settings, () => withEyeLayers(scene, layers, () => {
         const draw = () => { v.render.call(r, scene, rig.eye); };
-        if (v.gpu) withOnePicture(v.gpu, draw); else draw();
+        if (!v.gpu) return draw();
+        this.solid ??= SolidPicture.for(scene);
+        withOnePicture(v.gpu, () => { if (this.solid) this.solid.draw(scene, rig.eye, layers, rig.meter, draw); else draw(); });
       }));
       if (film) {
         const page = this.pageQuad?.exposure.value;

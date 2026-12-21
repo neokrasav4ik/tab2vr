@@ -19,7 +19,7 @@ These sites have been tried with tab2vr and have their own settings built in.
 
 **Flying**
 
-- [Tailfin](https://github.com/felixpy/tailfin): fly over the real Earth, from the Alps to Manhattan, in a small plane, an airliner or on a dragon. It runs on your own PC, see [how to start it](#tailfin). Left stick: climb, dive and turn, right stick: look around, triggers: faster and slower, A: autopilot, B: the game's menu (places, planes, weather), Y: next view, the first one is the cockpit, X: view from outside, left grip: time of day, right grip: what the aircraft can do (drop cargo, launch the shuttle, breathe fire). It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Not right in VR yet: the big clouds and the rain on the glass are missing, and fire and rocket flames look black
+- [Tailfin](https://github.com/felixpy/tailfin): fly over the real Earth, from the Alps to Manhattan, in a small plane, an airliner or on a dragon. It runs on your own PC, see [how to start it](#tailfin). Left stick: climb, dive and turn, right stick: look around, triggers: faster and slower, A: autopilot, B: the game's menu (places, planes, weather), Y: next view, the first one is the cockpit, X: view from outside, left grip: time of day, right grip: what the aircraft can do (drop cargo, launch the shuttle, breathe fire). It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu).
 
 **Calm rides and walks**
 

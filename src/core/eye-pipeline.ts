@@ -2,6 +2,7 @@
 // The page's own camera stands in for the eye, so every shader stays as the page made it. For three.js's pair of eyes
 // the shaders are built anew, and some of the page's do not survive that.
 import type { Color, Matrix4, Vector2 } from 'three';
+import type { CameraCopies } from './camera-copies';
 import { baseCtor, type Material, type Mesh, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 import type { GpuRenderer } from './webgpu';
 
@@ -64,9 +65,9 @@ export class EyePipeline {
   /** three.js wipes the picture before anything that is not in a scene. */
   private readonly stage: Scene;
 
-  constructor(private readonly renderer: WebGLRenderer, private readonly gpu: GpuRenderer, private readonly render: WebGLRenderer['render'], scene: Scene) {
+  constructor(private readonly renderer: WebGLRenderer, private readonly gpu: GpuRenderer, private readonly render: WebGLRenderer['render'], private readonly world: () => Scene | null, private readonly copies: CameraCopies) {
     // Scene → Object3D → EventDispatcher → Object
-    this.stage = new (baseCtor(scene, 3) as new () => Scene)();
+    this.stage = new (baseCtor(world()!, 3) as new () => Scene)();
   }
 
   /** Can this full-screen quad be drawn for each eye? */
@@ -92,13 +93,13 @@ export class EyePipeline {
     const background = this.background();
     this.toEyes(eyes, target, (eye) => {
       if (this.frame) this.frame.frameId++; // what the page draws once a frame is drawn for every eye
-      const back = lookThrough(camera, eye);
+      const back = lookThrough(camera, eye), copiesBack = this.copies.toEye(camera, this.world());
       try {
         this.clear(background);
         r.autoClear = false;
         this.stage.children = [quad]; // not add(): the quad stays the page's
         this.render.call(r, this.stage, quadCamera);
-      } finally { r.autoClear = autoClear; back(); }
+      } finally { r.autoClear = autoClear; copiesBack(); back(); }
     });
   }
 

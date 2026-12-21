@@ -113,6 +113,40 @@ test("the page's own pipeline for each eye", async ({ page }, info) => {
   expect(errors).toEqual([]);
 });
 
+test("effects that the page draws with copies of its camera's matrices are in their place for each eye", async ({ page }, info) => {
+  const errors = await open(page, 'mode=ball');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  // The ball is right above the red box.
+  const apart = async () => {
+    const box = await eyes(page, 'red'), ball = await eyes(page, 'magenta');
+    if (Math.min(box.left.count, box.right.count, ball.left.count, ball.right.count) < 100) return 1;
+    return Math.max(Math.abs(box.left.x - ball.left.x), Math.abs(box.right.x - ball.right.x));
+  };
+  await expect.poll(apart).toBeLessThan(0.01);
+  const ball = await eyes(page, 'magenta');
+  await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
+  expect(ball.left.x - ball.right.x, 'and has depth').toBeGreaterThan(0.01);
+  await page.evaluate(() => { window.__xrDevice.position.set(0.3, 1.6, 0); });
+  await expect.poll(async () => (await eyes(page, 'magenta')).left.x).toBeLessThan(ball.left.x - 0.05);
+  await expect.poll(apart, 'from the side the box shows another face').toBeLessThan(0.05);
+  await page.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('fire that leaves the picture transparent is not black', async ({ page }, info) => {
+  const errors = await open(page, 'mode=raf&fire');
+  await enterVr(page);
+  await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
+  const red = await eyes(page, 'red');
+  expect(Math.min(red.left.count, red.right.count)).toBeGreaterThan(100);
+  await page.evaluate(() => { window.__xrDevice.quaternion.set(0, 1, 0, 0); });
+  await expect.poll(async () => (await eyes(page, 'yellow')).left.count, 'the rest looks as usual').toBeGreaterThan(2000);
+  expect(errors).toEqual([]);
+});
+
 test('a page that loads in VR: darkness instead of its half-ready scene, and its preparations go through', async ({ page }, info) => {
   const errors = await open(page, 'mode=closed');
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
