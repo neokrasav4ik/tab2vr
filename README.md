@@ -11,6 +11,7 @@ These sites have been tried with tab2vr and have their own settings built in:
 - [Ridgeline](https://ridgeline-mtb.vercel.app/)
 - [Old London Bridge](https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/)
 - [LightCone](https://edge2.uk/lc)
+- [Shopify BFCM](https://bfcm.shopify.com/): the globe and the skateboarding game. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)
 
 Other three.js sites that draw with WebGL may work too. Sites that draw with WebGPU are at an early stage: they need three.js r185 or newer and [a browser flag](#sites-that-draw-with-webgpu).
 
@@ -60,7 +61,7 @@ If `xrGpuBinding` is `false`, the flag is not on: look at it again and restart t
 
 To undo: set the same flag back to **Default** and press **Relaunch**. Sites that draw with WebGL do not need the flag.
 
-What to expect in VR for now: the page's own effects over the picture (glow, blur, clouds drawn as an effect) are not shown, and **Film colours**, **WebXR Layers** and **MSAA 4×** are not in the settings, because they are for WebGL only.
+What to expect in VR for now: the page's own effects over the picture (glow, blur, clouds drawn as an effect) are shown only on sites from the list above, and **Film colours**, **WebXR Layers** and **MSAA 4×** are not in the settings, because they are for WebGL only.
 
 ## Stuck at about 65 fps on Windows 11?
 

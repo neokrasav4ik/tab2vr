@@ -1,5 +1,5 @@
 // Test scene that behaves like a typical three.js game.
-//   ?mode=raf | animloop | composer | hdr | layers   how it draws its frames (hdr: a reflection, an HDR buffer, its own final shader;
+//   ?mode=raf | animloop | composer | hdr | layers | r3f   how it draws its frames (hdr: a reflection, an HDR buffer, its own final shader;
 //                                               layers: the world in two parts, by layers)
 //   ?ui=menu | hud | form               HTML interface over the canvas
 import * as THREE from 'three';
@@ -121,6 +121,11 @@ function frame(): void {
 
 if (mode === 'animloop') renderer.setAnimationLoop(frame);
 else {
-  const tick = () => { requestAnimationFrame(tick); frame(); };
+  // r3f: like React Three Fiber, which hands its loop to renderer.xr for the time of a session.
+  const tick = () => { requestAnimationFrame(tick); if (mode !== 'r3f' || !renderer.xr.isPresenting) frame(); };
   tick();
+}
+if (mode === 'r3f') {
+  renderer.xr.addEventListener('sessionstart', () => renderer.xr.setAnimationLoop(frame));
+  renderer.xr.addEventListener('sessionend', () => renderer.xr.setAnimationLoop(null));
 }

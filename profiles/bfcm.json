@@ -1,0 +1,7 @@
+{
+  "id": "bfcm",
+  "match": ["https://bfcm.shopify.com/*"],
+  "eyePipeline": true,
+  "buttons": { "3": null, "4": null },
+  "keys": { "y": "Escape", "left-grip": "KeyE" }
+}

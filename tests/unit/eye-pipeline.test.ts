@@ -1,0 +1,62 @@
+import { describe, expect, it, vi } from 'vitest';
+import { Matrix4, PerspectiveCamera, Vector2 } from 'three';
+import { profiles } from '../../profiles';
+import { lookThrough, solidColor, withSize } from '../../src/core/eye-pipeline';
+import { findProfile } from '../../src/core/profile';
+import { takeXrLoop } from '../../src/core/session';
+
+it('the page background counts only when it is solid', () => {
+  expect(solidColor('rgb(255, 0, 51)')).toEqual({ r: 1, g: 0, b: 0.2 });
+  expect(solidColor('rgba(0, 0, 0, 0)')).toBeNull();
+  expect(solidColor('rgba(0, 0, 0, 0.5)')).toBeNull();
+  expect(solidColor('oklch(1 0 0)')).toBeNull();
+});
+
+describe('the camera looks through an eye', () => {
+  it('and then is exactly as the page left it', () => {
+    const cam = new PerspectiveCamera(70, 1.5, 0.1, 100);
+    cam.position.set(1, 2, 3);
+    cam.updateMatrixWorld(true);
+    const before = [cam.matrixWorld, cam.matrixWorldInverse, cam.projectionMatrix, cam.projectionMatrixInverse].map((m) => m.toArray());
+    const eye = { matrixWorld: new Matrix4().makeTranslation(5, 6, 7), projectionMatrix: new Matrix4().makeScale(2, 3, 1) };
+    const back = lookThrough(cam, eye);
+    cam.updateMatrixWorld(true); // the scene does it when it is drawn
+    expect(cam.matrixWorld.elements.slice(12, 15)).toEqual([5, 6, 7]);
+    expect(cam.matrixWorldInverse.elements.slice(12, 15)).toEqual([-5, -6, -7]);
+    expect(cam.projectionMatrix.elements[0]).toBe(2);
+    back();
+    expect([cam.matrixWorld, cam.matrixWorldInverse, cam.projectionMatrix, cam.projectionMatrixInverse].map((m) => m.toArray())).toEqual(before);
+    expect(Object.hasOwn(cam, 'updateMatrixWorld')).toBe(false);
+  });
+});
+
+it('the renderer has the size of an eye only while drawing', () => {
+  class Renderer {
+    getDrawingBufferSize(v: Vector2) { return v.set(10, 10); }
+    getSize(v: Vector2) { return v.set(5, 5); }
+    getPixelRatio() { return 2; }
+  }
+  const r = new Renderer();
+  withSize(r, 300, 400, () => {
+    expect(r.getDrawingBufferSize(new Vector2()).toArray()).toEqual([300, 400]);
+    expect(r.getPixelRatio()).toBe(1);
+  });
+  expect(() => withSize(r, 1, 1, () => { throw new Error('x'); })).toThrow();
+  expect(r.getSize(new Vector2()).toArray()).toEqual([5, 5]);
+  expect(Object.keys(r)).toEqual([]);
+});
+
+it('takes the loop that the page gives to renderer.xr, with or without such a method', () => {
+  for (const xr of [{}, { setAnimationLoop: vi.fn() }] as Array<{ setAnimationLoop?: (f: unknown) => void }>) {
+    const original = xr.setAnimationLoop, got = vi.fn(), loop = () => {};
+    const back = takeXrLoop({ xr } as never, got);
+    xr.setAnimationLoop!(loop);
+    expect(got).toHaveBeenCalledWith(loop);
+    back();
+    expect(xr.setAnimationLoop).toBe(original);
+  }
+});
+
+it('BFCM has a profile, on the globe and in the game', () => {
+  for (const path of ['', 'skate']) expect(findProfile(profiles, 'https://bfcm.shopify.com/' + path)).toMatchObject({ id: 'bfcm', eyePipeline: true });
+});

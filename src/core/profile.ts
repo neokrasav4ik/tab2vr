@@ -20,6 +20,8 @@ export interface Profile {
   film?: FilmOptions;
   /** The page draws only what its camera sees: its camera must follow the head. */
   headCamera?: boolean;
+  /** WebGPU: the page's own pipeline (outlines, glow, colours) runs for each eye, instead of the bare scene for both. */
+  eyePipeline?: boolean;
   /** Changes in the page's shaders while in VR. */
   shaders?: ShaderPatch[];
 }

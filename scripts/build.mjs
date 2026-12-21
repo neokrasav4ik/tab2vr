@@ -15,6 +15,7 @@ const header = `// ==UserScript==
 // @match        https://ridgeline-mtb.vercel.app/*
 // @match        https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/*
 // @match        https://edge2.uk/lc*
+// @match        https://bfcm.shopify.com/*
 // @run-at       document-start
 // @grant        none
 // ==/UserScript==`;

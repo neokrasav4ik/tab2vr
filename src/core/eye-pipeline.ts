@@ -1,0 +1,159 @@
+// WebGPU pages that finish their picture themselves (outlines, glow, colours): the page's whole pipeline runs for each eye.
+// The page's own camera stands in for the eye, so every shader stays as the page made it. For three.js's pair of eyes
+// the shaders are built anew, and some of the page's do not survive that.
+import type { Color, Matrix4, Vector2 } from 'three';
+import { baseCtor, type Material, type Mesh, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
+import type { GpuRenderer } from './webgpu';
+
+/** What three.js tells a node before a draw. Nodes that work once a frame look at the frame's number. */
+interface NodeFrame { frameId: number }
+/** Base class of three.js's nodes. three.js asks every node that has work before a draw when to do it, and names the frame. */
+interface NodeClass { getUpdateBeforeType(frame?: NodeFrame): unknown }
+interface SizedRenderer {
+  getDrawingBufferSize(size: Vector2): Vector2;
+  getSize(size: Vector2): Vector2;
+  getPixelRatio(): number;
+}
+export interface Rgb { r: number; g: number; b: number }
+export interface Eye { matrixWorld: Matrix4; projectionMatrix: Matrix4 }
+
+/** The colour behind the page's canvas, which is seen where the picture is transparent. Null: nothing solid. */
+export function solidColor(css: string): Rgb | null {
+  const m = /^rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:[ ,/]+([\d.]+))?\s*\)$/.exec(css);
+  return m && (m[4] === undefined || Number(m[4]) === 1) ? { r: Number(m[1]) / 255, g: Number(m[2]) / 255, b: Number(m[3]) / 255 } : null;
+}
+
+/** The camera looks through an eye until the returned function is called. Scenes may update its matrices meanwhile: they stay. */
+export function lookThrough(camera: PerspectiveCamera, eye: Eye): () => void {
+  const matrices = ['matrixWorld', 'matrixWorldInverse', 'projectionMatrix', 'projectionMatrixInverse'] as const;
+  const saved = matrices.map((k) => camera[k].clone());
+  const own = Object.getOwnPropertyDescriptor(camera, 'updateMatrixWorld');
+  camera.matrixWorld.copy(eye.matrixWorld);
+  camera.matrixWorldInverse.copy(eye.matrixWorld).invert();
+  camera.projectionMatrix.copy(eye.projectionMatrix);
+  camera.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
+  camera.updateMatrixWorld = () => { for (const c of camera.children) c.updateMatrixWorld(true); };
+  return () => {
+    if (own) Object.defineProperty(camera, 'updateMatrixWorld', own);
+    else delete (camera as Partial<PerspectiveCamera>).updateMatrixWorld;
+    matrices.forEach((k, i) => camera[k].copy(saved[i]!));
+  };
+}
+
+/** Everything that asks the renderer how big the picture is gets the size of one eye. */
+export function withSize(r: SizedRenderer, width: number, height: number, draw: () => void): void {
+  const names = ['getDrawingBufferSize', 'getSize', 'getPixelRatio'] as const;
+  const own = names.map((n) => Object.getOwnPropertyDescriptor(r, n));
+  r.getDrawingBufferSize = r.getSize = (size) => size.set(width, height);
+  r.getPixelRatio = () => 1;
+  try { draw(); } finally {
+    names.forEach((n, i) => { if (own[i]) Object.defineProperty(r, n, own[i]!); else delete (r as Partial<SizedRenderer>)[n]; });
+  }
+}
+
+export class EyePipeline {
+  private frame: NodeFrame | null = null;
+  private readonly watched = new WeakSet<object>();
+  private last: { quad: Object3D; camera: Parameters<WebGLRenderer['render']>[1] } | null = null;
+  private readonly restore: Array<() => void> = [];
+  /** three.js wipes the picture before anything that is not in a scene. */
+  private readonly stage: Scene;
+
+  constructor(private readonly renderer: WebGLRenderer, private readonly gpu: GpuRenderer, private readonly render: WebGLRenderer['render'], scene: Scene) {
+    // Scene → Object3D → EventDispatcher → Object
+    this.stage = new (baseCtor(scene, 3) as new () => Scene)();
+  }
+
+  /** Can this full-screen quad be drawn for each eye? */
+  takes(quad: Object3D): boolean {
+    const output = ((quad as Mesh).material as unknown as { fragmentNode?: object | null } | undefined)?.fragmentNode;
+    if (!output) return false;
+    if (!this.watched.has(output)) {
+      this.watched.add(output);
+      this.showBehind(quad as Mesh);
+      if (!this.frame) this.watchFrame(output);
+    }
+    return true;
+  }
+
+  draw(quad: Object3D, quadCamera: Parameters<WebGLRenderer['render']>[1], camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): void {
+    this.last = { quad, camera: quadCamera };
+    const r = this.renderer, { gpu } = this;
+    const { autoClear } = r, { enabled } = r.xr, { samples, depthBuffer } = target;
+    const previous = r.getRenderTarget(), output = gpu.getOutputRenderTarget();
+    const background = this.background();
+    r.xr.enabled = false;
+    gpu.setOutputRenderTarget(null); // or the page's scene passes would take the headset's cameras
+    Object.assign(target, { samples: 0, depthBuffer: false });
+    try {
+      withSize(r as unknown as SizedRenderer, target.width, target.height, () => eyes.forEach((eye, i) => {
+        if (this.frame) this.frame.frameId++; // what the page draws once a frame is drawn for every eye
+        const back = lookThrough(camera, eye);
+        try {
+          r.setRenderTarget(target, i);
+          this.clear(background);
+          r.autoClear = false;
+          this.stage.children = [quad]; // not add(): the quad stays the page's
+          this.render.call(r, this.stage, quadCamera);
+        } finally { r.autoClear = autoClear; back(); }
+      }));
+    } finally {
+      Object.assign(target, { samples, depthBuffer });
+      gpu.setOutputRenderTarget(output);
+      r.setRenderTarget(previous);
+      r.xr.enabled = enabled;
+    }
+  }
+
+  /** The page has skipped a frame. False: there is nothing to repeat yet. */
+  repeat(camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): boolean {
+    if (!this.last) return false;
+    this.draw(this.last.quad, this.last.camera, camera, eyes, target);
+    return true;
+  }
+
+  dispose(): void {
+    for (const f of this.restore.splice(0)) f();
+    this.last = this.frame = null;
+  }
+
+  /** Gets hold of three.js's frame as soon as any node is asked, and lets go of the class at once. */
+  private watchFrame(node: object): void {
+    let proto: object | null = node;
+    while (proto && !Object.hasOwn(proto, 'getUpdateBeforeType')) proto = Object.getPrototypeOf(proto) as object | null;
+    if (!proto) return;
+    const base = proto as NodeClass, original = base.getUpdateBeforeType;
+    const release = () => { base.getUpdateBeforeType = original; };
+    const self = this;
+    base.getUpdateBeforeType = function (this: NodeClass, frame) {
+      if (typeof frame?.frameId === 'number') { self.frame = frame; release(); }
+      return original.call(this, frame);
+    };
+    this.restore.push(release);
+  }
+
+  private background(): Rgb | null {
+    const { domElement } = this.renderer;
+    const view = domElement.ownerDocument.defaultView;
+    return view && solidColor(view.getComputedStyle(domElement).backgroundColor);
+  }
+
+  /** The buffer holds finished colours, so the numbers go there as they are, past three.js's conversion of CSS colours. */
+  private clear(color: Rgb | null): void {
+    const r = this.renderer;
+    const alpha = r.getClearAlpha();
+    const before = { isColor: true, r: 0, g: 0, b: 0, copy(c: Rgb) { this.r = c.r; this.g = c.g; this.b = c.b; return this; } };
+    r.getClearColor(before as unknown as Color);
+    r.setClearColor({ isColor: true, r: 0, g: 0, b: 0, ...color } as unknown as Color, 1);
+    try { r.clear(); } finally { r.setClearColor(before as unknown as Color, alpha); }
+  }
+
+  /** The headset ignores transparency: the picture is blended with the page's background here, as the browser does it. */
+  private showBehind(quad: Mesh): void {
+    const m = quad.material as Material;
+    const { transparent, premultipliedAlpha, blending, blendSrc, blendDst, blendEquation } = m;
+    // The browser takes the colours as already multiplied by alpha: custom blending, one + (1 - alpha).
+    Object.assign(m, { transparent: true, premultipliedAlpha: false, blending: 5, blendEquation: 100, blendSrc: 201, blendDst: 205, needsUpdate: true });
+    this.restore.push(() => { Object.assign(m, { transparent, premultipliedAlpha, blending, blendSrc, blendDst, blendEquation, needsUpdate: true }); });
+  }
+}

@@ -15,6 +15,8 @@ export interface GpuRenderer {
   dithering?: boolean;
   getOutputRenderTarget(): WebGLRenderTarget | null;
   setOutputRenderTarget(target: WebGLRenderTarget | null): void;
+  getMRT(): object | null;
+  setMRT(mrt: object | null): void;
 }
 interface GpuDevice extends EventTarget {
   lost: Promise<{ reason: string; message: string }>;
@@ -88,6 +90,13 @@ export function scaleProjectionLayer(win: Window, scaleFactor: number): () => vo
   return () => { proto.createProjectionLayer = createProjectionLayer; };
 }
 
+/** The headset takes one picture. A page that draws several at once (colours, outlines…) may leave the renderer set up for that. */
+export function withOnePicture(r: GpuRenderer, draw: () => void): void {
+  const mrt = r.getMRT();
+  r.setMRT(null);
+  try { draw(); } finally { r.setMRT(mrt); }
+}
+
 /**
  * Draws over the finished picture with colours that go to the headset as they are: three.js tone-maps
  * the whole picture, not single materials. The render target must be the headset's buffer.
@@ -99,7 +108,7 @@ export function withPlainOutput(r: GpuRenderer, draw: () => void): void {
   Object.assign(r, { toneMapping: NO_TONE_MAPPING, outputColorSpace: 'srgb-linear', dithering: false });
   // three.js takes the eyes one by one only when there is a depth buffer; it had none if the picture came from another buffer.
   if (target) target.depthBuffer = true;
-  try { draw(); } finally {
+  try { withOnePicture(r, draw); } finally {
     Object.assign(r, { toneMapping, outputColorSpace, dithering });
     if (target) target.depthBuffer = depthBuffer!;
   }

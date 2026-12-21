@@ -38,3 +38,17 @@ export async function bindSession(win: Window, renderer: WebGLRenderer, session:
   const height = l?.framebufferHeight ?? l?.textureHeight ?? 0;
   return { width, height, scale: s.framebufferScale, layer: l?.constructor.name ?? '?', frameRate: session.frameRate ?? null };
 }
+
+/**
+ * React Three Fiber hands its loop to `renderer.xr` when a session starts. With WebGL that would replace ours,
+ * and WebGPURenderer has no such method at all, so the page's error would stop the session.
+ */
+export function takeXrLoop(renderer: WebGLRenderer, onLoop: (loop: XRFrameRequestCallback | null) => void): () => void {
+  const xr = renderer.xr as { setAnimationLoop?: (loop: XRFrameRequestCallback | null) => void };
+  const own = Object.getOwnPropertyDescriptor(xr, 'setAnimationLoop');
+  xr.setAnimationLoop = onLoop;
+  return () => {
+    if (own) Object.defineProperty(xr, 'setAnimationLoop', own);
+    else delete xr.setAnimationLoop;
+  };
+}

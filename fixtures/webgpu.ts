@@ -1,9 +1,12 @@
 // Test scene on WebGPURenderer.
-//   ?mode=raf | animloop | pipeline     pipeline: the page draws through a RenderPipeline with bloom
+//   ?mode=raf | animloop | pipeline | closed | r3f
+//       pipeline: the page draws through a RenderPipeline with bloom; closed: the same, with a transparent sky,
+//       a camera on its own layer and a pipeline that hides its nodes in a function; r3f: like React Three Fiber,
+//       hands its loop to renderer.xr when a session starts, and keeps the usual one
 //   ?ui=menu | hud | form               HTML interface over the canvas
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
-import { pass, reflector } from 'three/tsl';
+import { Fn, pass, reflector, vec4 } from 'three/tsl';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { mountPage, readPad } from './page';
 
@@ -50,9 +53,17 @@ mirror.position.set(1.5, 0.6, -1);
 scene.add(mirror);
 
 let pipeline: THREE.RenderPipeline | null = null;
-if (mode === 'pipeline') {
+if (mode === 'pipeline' || mode === 'closed') {
   const world = pass(scene, camera).getTextureNode();
-  pipeline = new THREE.RenderPipeline(renderer, world.add(bloom(world, 0.3)));
+  const picture = world.add(bloom(world, 0.3));
+  pipeline = new THREE.RenderPipeline(renderer, mode === 'closed' ? Fn(() => vec4(picture.rgb, world.a))() : picture);
+}
+if (mode === 'closed') {
+  scene.background = null;
+  renderer.setClearColor(0, 0);
+  renderer.domElement.style.backgroundColor = 'rgb(0, 255, 255)';
+  camera.layers.set(3);
+  scene.traverse((o) => o.layers.enable(3));
 }
 
 const state = mountPage(params);
@@ -69,4 +80,9 @@ if (mode === 'animloop') void renderer.setAnimationLoop(frame);
 else {
   const tick = () => { requestAnimationFrame(tick); frame(); };
   tick();
+}
+if (mode === 'r3f') {
+  const xr = renderer.xr as unknown as THREE.EventDispatcher<{ sessionstart: object; sessionend: object }> & { setAnimationLoop(f: (() => void) | null): void };
+  xr.addEventListener('sessionstart', () => xr.setAnimationLoop(frame));
+  xr.addEventListener('sessionend', () => xr.setAnimationLoop(null));
 }

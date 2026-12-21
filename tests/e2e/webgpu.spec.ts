@@ -22,7 +22,7 @@ async function open(page: Page, query: string, binding = true): Promise<string[]
   return errors;
 }
 
-for (const mode of ['raf', 'animloop', 'pipeline']) {
+for (const mode of ['raf', 'animloop', 'pipeline', 'r3f']) {
   test(`${mode}: stereo in, page keeps running, clean exit`, async ({ page }, info) => {
     const errors = await open(page, 'mode=' + mode);
     const flat = await eyes(page, 'red');
@@ -63,6 +63,54 @@ for (const mode of ['raf', 'animloop', 'pipeline']) {
     expect(errors).toEqual([]);
   });
 }
+
+test("the page's own pipeline for each eye", async ({ page }, info) => {
+  const errors = await open(page, 'mode=closed&ui=menu');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  const flat = await eyes(page, 'cyan');
+  expect(flat.left.count, 'the background of the page is seen through the canvas').toBeGreaterThan(50_000);
+  await enterVr(page);
+  await page.waitForTimeout(800);
+  await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
+
+  const red = await eyes(page, 'red');
+  expect(red.left.count).toBeGreaterThan(100);
+  expect(red.left.x - red.right.x, 'a near object is further right for the left eye').toBeGreaterThan(0.01);
+  const behind = await eyes(page, 'cyan');
+  expect(Math.min(behind.left.count, behind.right.count), "the page's background, in both eyes").toBeGreaterThan(50_000);
+  await page.evaluate(() => { window.__xrDevice.position.set(0.3, 1.6, 0); });
+  await expect.poll(async () => (await eyes(page, 'red')).left.x, 'the head moves the camera').toBeLessThan(red.left.x - 0.05);
+  await page.evaluate(() => { window.__xrDevice.position.set(0, 1.6, 0); window.__xrDevice.quaternion.set(0, 1, 0, 0); });
+  await expect.poll(async () => (await eyes(page, 'yellow')).right.count, 'the head turns the camera').toBeGreaterThan(2000);
+  await button(page, 'thumbstick', 1, 'left'); // recenter: red is ahead again
+  await expect.poll(async () => (await eyes(page, 'red')).left.count).toBeGreaterThan(100);
+  await button(page, 'thumbstick', 0, 'left');
+
+  await page.evaluate(() => { window.__xrDevice.quaternion.set(0, 0, 0, 1); });
+  await button(page, 'thumbstick', 1);
+  await expect(page.locator('input[data-key=shadows]')).toBeVisible();
+  await button(page, 'thumbstick', 0);
+  await page.waitForTimeout(1000);
+  await info.attach('settings', { body: await page.screenshot(), contentType: 'image/png' });
+  await aimAt(page, page.locator('input[data-key=shadows]'));
+  await pull(page);
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.settings.shadows), 'the menu is seen by a camera on a layer of its own').toBe(false);
+
+  await button(page, 'b-button', 1);
+  await expect(page.locator('input[data-key=shadows]')).toBeHidden();
+  await button(page, 'b-button', 0);
+  const r = await report(page);
+  expect(r.passes['main']).toBeGreaterThanOrEqual(r.frames.count - 2);
+  expect(r.log.filter((l) => /error/i.test(l))).toEqual([]);
+  await page.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+  await page.waitForTimeout(500);
+  const back = await eyes(page, 'red');
+  expect(back.left.count + back.right.count, 'the page looks as before').toBeGreaterThan(100);
+  await page.evaluate(() => { void window.__tab2vr.enter(); });
+  await expect.poll(async () => (await eyes(page, 'red')).right.count, 'a second entry works too').toBeGreaterThan(100);
+  expect(errors).toEqual([]);
+});
 
 test('resolution, menu and settings from the controllers', async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem('tab2vr.settings', JSON.stringify({ framebufferScale: 0.5 })));

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { enterVr, eyes, frames, xrFrames } from './helpers';
 
 for (const three of ['three', 'three-r150']) {
-  for (const mode of ['raf', 'animloop', 'composer']) {
+  for (const mode of ['raf', 'animloop', 'composer', 'r3f']) {
     test(`${three}, ${mode}: stereo in, page keeps running, clean exit`, async ({ page }, info) => {
       await page.addInitScript({ path: 'dist/test/emulator.js' });
       await page.addInitScript({ path: 'dist/tab2vr.user.js' });

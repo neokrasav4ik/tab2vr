@@ -1,5 +1,6 @@
 import { installCapture } from './capture';
 import { FrameStats, gpuName, hints } from './diag';
+import { EyePipeline } from './eye-pipeline';
 import { Film, findUniform, needsFilm } from './film';
 import { Graphics } from './graphics';
 import { HeadCamera } from './head-camera';
@@ -14,13 +15,13 @@ import { CameraSelector, classifyPass, isViewSized, SceneSelector, type PassKind
 import type { Profile } from './profile';
 import { findProfile } from './profile';
 import { Rig } from './rig';
-import { bindSession, sessionOptions, type XrInfo } from './session';
+import { bindSession, sessionOptions, takeXrLoop, type XrInfo } from './session';
 import { clearSettings, loadSettings, saveSettings, type Settings } from './settings';
 import { ShaderPatches } from './shader-patches';
 import { threeRevision, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 import { UiMirror } from './ui-mirror';
 import type { Ray } from './vr-screen';
-import { asGpu, gpuDescription, GpuDevices, gpuProblem, hasGpuBinding, keepPicture, ScenePasses, withoutHeadset, type GpuRenderer } from './webgpu';
+import { asGpu, gpuDescription, GpuDevices, gpuProblem, hasGpuBinding, keepPicture, ScenePasses, withOnePicture, withoutHeadset, type GpuRenderer } from './webgpu';
 
 type RenderFn = WebGLRenderer['render'];
 type Win = Window & typeof globalThis;
@@ -34,6 +35,8 @@ interface View {
   setAnimationLoop: WebGLRenderer['setAnimationLoop'];
   /** the page's own setAnimationLoop callback */
   pageLoop: XRFrameRequestCallback | null;
+  /** the loop that the page wants to run in VR instead of its usual one */
+  xrLoop: XRFrameRequestCallback | null;
   selector: SceneSelector<Scene>;
   cameras: CameraSelector<PerspectiveCamera>;
   camera: PerspectiveCamera | null;
@@ -74,10 +77,13 @@ export class Tab2VR {
   private headCamera: HeadCamera | null = null;
   private patches: ShaderPatches | null = null;
   private readonly parts = new LayerParts();
+  private eyePipeline: EyePipeline | null = null;
   private readonly scenePasses = new ScenePasses();
   private readonly devices: GpuDevices;
   /** WebGPU: layers of the main scene, which the page draws through a pipeline that can't run in VR */
   private pipelineLayers = 0;
+  private drawingEyes = false;
+  private restoreXrLoop: (() => void) | null = null;
   private entering = false;
   private restarting = false;
   private recenterPending = false;
@@ -127,7 +133,7 @@ export class Tab2VR {
     const gpu = asGpu(renderer);
     const v: View = {
       renderer, gpu, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
-      pageLoop: null, selector: new SceneSelector(), cameras: new CameraSelector(), camera: null,
+      pageLoop: null, xrLoop: null, selector: new SceneSelector(), cameras: new CameraSelector(), camera: null,
       canvasWidth: renderer.domElement.width, warmedUp: null, depth: 0, scenes: 0, device: null, graphics: new Graphics(renderer),
     };
     this.views.push(v);
@@ -174,6 +180,7 @@ export class Tab2VR {
   }
 
   private onRender(v: View, args: Parameters<RenderFn>): void {
+    if (this.drawingEyes) { v.render.apply(v.renderer, args); return; }
     const [scene, camera] = args as [Scene, PerspectiveCamera];
     const r = v.renderer;
     const target = r.getRenderTarget() as WebGLRenderTarget | null;
@@ -201,6 +208,8 @@ export class Tab2VR {
     }
 
     if (candidate) info.isMainScene = this.noteCandidate(v, scene, camera, width, null);
+    // With the pipeline for each eye, the world comes from the pipeline: other draws of it are the page's preparations.
+    if (this.eyePipeline && !info.toScreen) info.isMainScene = false;
     const kind: PassKind = classifyPass(info);
     this.stats[kind]++;
     if (kind === 'main') {
@@ -215,7 +224,10 @@ export class Tab2VR {
       r.xr.enabled = false;
       try { if (v.gpu) withoutHeadset(v.gpu, draw); else draw(); } finally { r.xr.enabled = enabled; }
     }
-    else if (v.gpu && info.toScreen && !info.isScene) this.notePipeline(v, scene);
+    else if (v.gpu && info.toScreen && !info.isScene) {
+      if (this.eyePipeline?.takes(scene)) { this.stats.post--; this.stats.main++; this.drawEyes(v, (p, cam, eyes, to) => { p.draw(scene, camera, cam, eyes, to); return true; }); }
+      else this.notePipeline(v, scene);
+    }
   }
 
   /**
@@ -226,6 +238,19 @@ export class Tab2VR {
     for (const p of this.scenePasses.of(quad)) {
       if (this.noteCandidate(v, p.scene, p.camera, v.canvasWidth, null)) this.pipelineLayers |= p.mask;
     }
+  }
+
+  /** The page's own pipeline, once for each eye. */
+  private drawEyes(v: View, draw: (p: EyePipeline, camera: PerspectiveCamera, eyes: PerspectiveCamera[], target: WebGLRenderTarget) => boolean): void {
+    const target = v.gpu?.getOutputRenderTarget();
+    if (!this.inXrFrame || !this.rig || !this.eyePipeline || !v.camera || !target) return;
+    this.recenterIfAsked();
+    this.rig.follow(v.camera, this.settings);
+    v.renderer.xr.updateCamera(this.rig.eye);
+    this.drawingEyes = true;
+    try {
+      if (draw(this.eyePipeline, v.camera, v.renderer.xr.getCamera().cameras, target)) this.mainDrawn = true;
+    } finally { this.drawingEyes = false; }
   }
 
   private noteCandidate(v: View, scene: Scene, camera: PerspectiveCamera, width: number, triangles: number | null): boolean {
@@ -300,11 +325,13 @@ export class Tab2VR {
       this.idleFrames = 0;
       this.active = v;
       v.graphics.apply(v.selector.main!, this.settings);
+      if (v.gpu && this.profile?.eyePipeline) this.eyePipeline = new EyePipeline(v.renderer, v.gpu, v.render, v.selector.main!);
       if (this.profile?.headCamera) this.followHead(v, v.camera!);
       const view = this.headCamera?.viewProjection;
       if (this.profile?.shaders && view && !v.gpu) this.patches = new ShaderPatches(this.profile.shaders, view);
       this.patchShaders(v.selector.main!);
       v.setAnimationLoop.call(v.renderer, (t, f) => this.onFrame(v, t, f));
+      this.restoreXrLoop = takeXrLoop(v.renderer, (cb) => { v.xrLoop = cb; });
       this.xrInfo = await bindSession(this.win, v.renderer, session, this.settings, this.log);
       if (ended) throw new Error('the session ended while starting');
       session.addEventListener('end', () => this.onEnd(v));
@@ -452,11 +479,14 @@ export class Tab2VR {
     this.rig = null;
     this.headCamera?.dispose();
     this.patches?.restore();
-    this.headCamera = this.patches = null;
+    this.eyePipeline?.dispose();
+    this.headCamera = this.patches = this.eyePipeline = null;
     this.parts.reset();
     this.ui.stop();
     v.graphics.restore();
     v.renderer.xr.enabled = false;
+    this.restoreXrLoop?.();
+    this.restoreXrLoop = v.xrLoop = null;
     v.setAnimationLoop.call(v.renderer, v.pageLoop);
     this.frames.release();
     this.log.info('VR off, frames shown: ' + this.frameStats.frames);
@@ -495,11 +525,17 @@ export class Tab2VR {
         ran++;
         try { v.pageLoop(time, undefined as unknown as XRFrame); } catch (e) { this.log.error('page frame error', e); }
       }
+      // Some versions of React Three Fiber keep their usual loop running as well: one drawing a frame is enough.
+      if (v.xrLoop && !this.mainDrawn && !this.pipelineLayers) {
+        ran++;
+        try { v.xrLoop(time, undefined as unknown as XRFrame); } catch (e) { this.log.error('page frame error', e); }
+      }
       this.idleFrames = ran ? 0 : this.idleFrames + 1;
       if (this.idleFrames === 120) this.log.info('the page has stopped drawing frames: it is loading, or it started before tab2vr');
       this.headCamera?.endFrame();
       // The page skipped this frame (e.g. a menu drawn now and then): repeat the view, or the headset goes black.
-      if (!this.mainDrawn && v.selector.main && v.camera) {
+      if (!this.mainDrawn && this.eyePipeline) this.drawEyes(v, (p, cam, eyes, to) => { this.stats.repeated++; return p.repeat(cam, eyes, to); });
+      else if (!this.mainDrawn && v.selector.main && v.camera) {
         this.stats[this.pipelineLayers ? 'main' : 'repeated']++;
         const { autoClear } = v.renderer;
         if (this.pipelineLayers) v.renderer.autoClear = true; // as in the pipeline, whatever the page set for its own draws
@@ -530,8 +566,7 @@ export class Tab2VR {
 
   private drawXr(v: View, scene: Scene, camera: PerspectiveCamera, layers: number): void {
     if (!this.inXrFrame || !this.rig) return;
-    // The head pose is known only after the first draw, hence recentering from the second frame on.
-    if (this.recenterPending && this.frameStats.frames > 2) { this.rig.recenter(); this.ui.snap(); this.recenterPending = false; }
+    this.recenterIfAsked();
     const { rig, settings } = this;
     if (!this.headCamera?.applied || this.headCamera.camera !== camera) rig.follow(camera, settings);
     rig.eye.layers.mask = layers;
@@ -541,7 +576,10 @@ export class Tab2VR {
     v.depth++; // whatever the scene renders from inside (mirrors) is a helper pass
     const film = this.filmFor(v, scene);
     try {
-      const world = () => v.graphics.draw(this.frameStats.frames, settings, () => withEyeLayers(scene, layers, () => v.render.call(r, scene, rig.eye)));
+      const world = () => v.graphics.draw(this.frameStats.frames, settings, () => withEyeLayers(scene, layers, () => {
+        const draw = () => { v.render.call(r, scene, rig.eye); };
+        if (v.gpu) withOnePicture(v.gpu, draw); else draw();
+      }));
       if (film) {
         const page = this.pageExposure?.value;
         film.draw(v.render, rig.eye, this.xrTarget, settings.exposure * (typeof page === 'number' ? page : 1), world);
@@ -551,6 +589,14 @@ export class Tab2VR {
       r.setRenderTarget(prev);
     }
     this.mainDrawn = true;
+  }
+
+  /** The head pose is known only after the first draw, hence recentering from the second frame on. */
+  private recenterIfAsked(): void {
+    if (!this.recenterPending || this.frameStats.frames <= 2) return;
+    this.rig!.recenter();
+    this.ui.snap();
+    this.recenterPending = false;
   }
 
   private filmFor(v: View, scene: Scene): Film | null {

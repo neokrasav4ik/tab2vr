@@ -174,8 +174,11 @@ export class VrScreen {
     r.autoClear = false;
     r.clippingPlanes = [];
     const gpu = asGpu(r);
+    const { layers } = rig.eye, { mask } = layers;
+    layers.enable(0); // the page's camera may look only at layers of its own
     const draw = () => { render.call(r, this.scene, rig.eye); };
     try { if (gpu) withPlainOutput(gpu, draw); else draw(); } finally {
+      layers.mask = mask;
       r.autoClear = autoClear;
       r.clippingPlanes = clippingPlanes;
     }

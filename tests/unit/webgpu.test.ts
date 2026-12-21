@@ -69,16 +69,18 @@ it('finds the scenes of a pipeline, with the camera they have now', () => {
 
 it('the renderer gets its settings back even when a draw fails', () => {
   const target = { depthBuffer: false };
-  let output: unknown = target;
+  let output: unknown = target, mrt: unknown = 'several';
   const r = {
     toneMapping: 4, outputColorSpace: 'srgb', dithering: true,
+    getMRT: () => mrt, setMRT: (m: unknown) => { mrt = m; },
     getOutputRenderTarget: () => output, setOutputRenderTarget: (t: unknown) => { output = t; },
   } as unknown as GpuRenderer;
   const fail = () => { throw new Error('x'); };
-  withPlainOutput(r, () => { expect(r.toneMapping).toBe(0); expect(target.depthBuffer).toBe(true); });
+  withPlainOutput(r, () => { expect(r.toneMapping).toBe(0); expect(mrt).toBeNull(); expect(target.depthBuffer).toBe(true); });
   expect(() => withPlainOutput(r, fail)).toThrow();
   expect(() => withoutHeadset(r, () => { expect(output).toBeNull(); fail(); })).toThrow();
   expect(r).toMatchObject({ toneMapping: 4, outputColorSpace: 'srgb', dithering: true });
   expect(target.depthBuffer).toBe(false);
   expect(output).toBe(target);
+  expect(mrt).toBe('several');
 });
