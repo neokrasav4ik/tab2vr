@@ -1,13 +1,14 @@
 // Keeps the screen in VR in step with the page's menus and HUD.
 import type { Laser } from './laser';
 import type { Log } from './log';
-import { chooseContent, drawPageUi, readPageUi, type ScreenState } from './page-ui';
+import { chooseContent, drawPageUi, readPageUi, viewOf, type ScreenState } from './page-ui';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
 import type { Scene, WebGLRenderer, WebGLRenderTarget } from './three';
-import { VrScreen } from './vr-screen';
+import { shapeOf, VrScreen } from './vr-screen';
 
 const UPDATE_MS = 200;
+const HUD_PIXELS = 1280; // it changes all the time: keep the uploads small
 const MOUSE_MS = 3000;
 const MESSAGE_MS = 2000;
 
@@ -23,6 +24,7 @@ export class UiMirror {
   private screen: VrScreen | null = null;
   private timer: number | null = null;
   private drawn = '';
+  private size = { width: 0, distance: 0 };
   private message = { text: '', until: 0 };
   private mouse = { x: 0, y: 0, at: -Infinity };
   private failed: Scene | null = null;
@@ -30,7 +32,7 @@ export class UiMirror {
 
   constructor(
     private readonly win: Window & typeof globalThis, private readonly log: Log, private readonly settings: Settings,
-    private readonly settingsOpen: () => boolean,
+    private readonly settingsRect: () => DOMRect | null, private readonly adjusting: () => boolean,
   ) {
     // Trusted: not the events our own pointer sends.
     win.addEventListener('mousemove', (e) => { if (e.isTrusted) this.mouse = { x: e.clientX, y: e.clientY, at: this.now() }; }, true);
@@ -50,6 +52,7 @@ export class UiMirror {
     this.pointing = false;
     this.screen = null;
     this.failed = null;
+    this.size = { width: 0, distance: 0 };
     this.state = 'empty';
     this.texts = 0;
   }
@@ -100,7 +103,9 @@ export class UiMirror {
     const t0 = this.now();
     try {
       const layout = readPageUi(this.win);
-      const settingsOpen = this.settingsOpen();
+      const settingsRect = this.settingsRect();
+      const settingsOpen = !!settingsRect;
+      if (!this.size.width || !this.adjusting()) this.size = { width: settings.menuWidth, distance: settings.menuDistance };
       const content = chooseContent(layout, { hud: settings.hud, settingsOpen, mouseActive: this.mouseActive() || this.pointing });
       if (content.state === 'menu' && this.state !== 'menu') screen.snap = true;
       this.state = content.state;
@@ -109,12 +114,13 @@ export class UiMirror {
       const pointing = this.pointing && !settingsOpen;
       const visible = content.items.length > 0 || !!message || pointing;
       const { width, height } = layout;
-      const next = visible ? JSON.stringify([width, height, content, message, settingsOpen, pointing]) : '';
+      const view = viewOf(layout, settingsRect);
+      const next = visible ? JSON.stringify([width, height, view, this.size, content, message, settingsOpen, pointing]) : '';
       if (next !== this.drawn) {
         this.drawn = next;
         if (visible) {
-          screen.fit(height / width);
-          drawPageUi(screen.ctx, width, content, message, settingsOpen ? 'solid' : pointing ? 'frame' : 'none');
+          screen.fit(shapeOf(this.size, { width, height }, view), content.state === 'hud' ? HUD_PIXELS : undefined);
+          drawPageUi(screen.ctx, view, content, message, settingsOpen ? 'solid' : pointing ? 'frame' : 'none');
           screen.changed();
         }
       }
@@ -126,7 +132,7 @@ export class UiMirror {
   }
 
   /** Our own settings are always shown, or there would be no way to turn the screen back on from VR. */
-  private enabled(): boolean { return this.settings.menuScreen || this.pointing || this.settingsOpen(); }
+  private enabled(): boolean { return this.settings.menuScreen || this.pointing || !!this.settingsRect(); }
   private mouseActive(): boolean { return this.now() - this.mouse.at < MOUSE_MS; }
   private now(): number { return this.win.performance.now(); }
 }

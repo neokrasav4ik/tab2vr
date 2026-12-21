@@ -77,7 +77,7 @@ export class Tab2VR {
     ];
     installCapture({ win, log: this.log, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how) });
     this.panel = new Panel(win, this);
-    this.ui = new UiMirror(win, this.log, this.settings, () => this.panel.settingsOpen);
+    this.ui = new UiMirror(win, this.log, this.settings, () => this.panel.settingsRect, () => this.pointer.adjusting);
     this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => this.ui.refreshSoon() });
     this.log.onLine(() => this.panel.refresh());
     win.navigator.xr?.isSessionSupported('immersive-vr').then(

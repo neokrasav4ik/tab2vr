@@ -14,6 +14,7 @@ const LOOK_MS = 50; // how often to check what is under the ray
 const REPEAT_FIRST_MS = 350, REPEAT_MS = 70;
 const SCROLL_SPEED = 900; // px per second
 const DEAD_ZONE = 0.5;
+const SETTLE_MS = 700; // after the last step of a slider
 const TRIGGER = 0, STICK = 3, B = 5;
 
 /** Turns a held stick into steps: one at once, then a pause, then a quick series. */
@@ -52,12 +53,17 @@ export class LaserPointer {
   private lookedAt = -Infinity;
   private polledAt = 0;
   private readonly steps = new Repeater();
+  private nudgedAt = -Infinity;
 
   constructor(private readonly win: Window & typeof globalThis, private readonly gate: InputGate, private readonly on: { close(): void; changed(): void }) {
     this.page = new PagePointer(win);
   }
 
+  /** Something is being pressed or moved: the screen must keep its size, or it would slip from under the ray. */
+  get adjusting(): boolean { return this.page.pressed || this.win.performance.now() - this.nudgedAt < SETTLE_MS; }
+
   reset(): void {
+    this.nudgedAt = -Infinity;
     this.page.cancel();
     this.mode = 'off';
     this.at = this.under = this.control = null;
@@ -143,7 +149,7 @@ export class LaserPointer {
     const sideways = Math.abs(sx) > Math.abs(sy);
     const step = this.steps.poll(sideways ? sx : 0, now);
     const slider = step ? this.page.slider(this.under) : null;
-    if (slider) { this.page.nudge(slider, step); this.on.changed(); }
+    if (slider) { this.page.nudge(slider, step); this.nudgedAt = now; this.on.changed(); }
     if (!sideways && Math.abs(sy) > DEAD_ZONE && this.under) { this.page.scroll(this.under, x, y, sy * SCROLL_SPEED * dt); this.on.changed(); }
   }
 

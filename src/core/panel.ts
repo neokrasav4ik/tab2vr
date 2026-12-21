@@ -74,6 +74,9 @@ export class Panel {
     if (this.host && this.host.parentElement !== parent) parent.append(this.host);
   }
 
+  /** Where the open settings are on the page. */
+  get settingsRect(): DOMRect | null { return this.settingsOpen && this.host ? this.host.getBoundingClientRect() : null; }
+
   refresh(): void {
     if (!this.host) return;
     this.vr.textContent = this.app.presenting ? 'Exit VR' : 'Enter VR';

@@ -114,6 +114,48 @@ test('everything in the settings can be done from a controller', async ({ page }
   expect(await errors(page)).toEqual([]);
 });
 
+test('menu size and distance: the screen waits until the slider is let go', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await open(page, 'ui=form');
+  const shape = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { screen: { shape: { width: number; distance: number; view: { w: number } } } } }).ui.screen.shape);
+  await expect.poll(async () => (await shape()).width).toBeCloseTo(2.4);
+  await openSettings(page);
+  await expect.poll(async () => (await shape()).view.w, 'the settings fill the screen').toBeLessThan(0.7);
+  const before = await shape();
+  await info.attach('settings', { body: await page.screenshot(), contentType: 'image/png' });
+
+  const b = (await page.getByLabel('Menu size').boundingBox())!;
+  await aim(page, b.x + b.width / 2, b.y + b.height / 2);
+  await button(page, 'trigger', 1);
+  await page.waitForTimeout(100);
+  await aim(page, b.x + b.width * 0.9, b.y + b.height / 2);
+  const width = (await settings(page)).menuWidth;
+  expect(width).toBeGreaterThan(3);
+  expect(await shape()).toEqual(before);
+  await button(page, 'trigger', 0);
+  await expect.poll(async () => (await shape()).width / before.width).toBeCloseTo(width / 2.4);
+
+  await aimAt(page, page.getByLabel('Menu distance'));
+  const { menuDistance } = await settings(page);
+  for (const x of [1, 0, 1, 0]) { await stick(page, x, 0); await page.waitForTimeout(100); }
+  expect((await settings(page)).menuDistance).toBeCloseTo(menuDistance + 0.2);
+  expect((await shape()).distance).toBeCloseTo(menuDistance);
+  await expect.poll(async () => (await shape()).distance).toBeCloseTo(menuDistance + 0.2);
+
+  // The ray still finds what it points at.
+  await aimAt(page, page.getByRole('button', { name: 'Defaults' }));
+  await pull(page);
+  await expect.poll(async () => (await shape()).width).toBeCloseTo(before.width);
+  await button(page, 'b-button', 1);
+  await button(page, 'b-button', 0);
+  await expect.poll(async () => (await shape()).view.w).toBe(1);
+  await aimAt(page, page.locator('#start'));
+  await info.attach('menu', { body: await page.screenshot(), contentType: 'image/png' });
+  await pull(page);
+  await expect.poll(() => events(page)).toContain('click start');
+  expect(await errors(page)).toEqual([]);
+});
+
 test('pointing at the page: a click anywhere, scrolling, B returns to the game', async ({ page }) => {
   await open(page, 'ui=form');
   await openSettings(page);

@@ -26,6 +26,7 @@ Early development: expect many sites not to work yet.
 | Move the view | Alt+I / K forward, back; Alt+O / L up, down (with Shift: bigger steps); Alt+0 reset | settings: View forward, View up, Reset view |
 | View from behind | Alt+C | settings |
 | Page menus in VR | Alt+M | settings |
+| Size of the menus in VR | | settings: **Menu size**, **Menu distance** |
 | HUD during play | Alt+U | settings |
 | Use any part of the page | mouse | settings: **Point at the page**, then trigger: click, stick: scroll, B: back to the game |
 | Hide the panel | Alt+H | × on the panel; the settings bring it back |

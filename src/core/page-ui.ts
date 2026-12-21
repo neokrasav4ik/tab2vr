@@ -3,7 +3,7 @@
 
 export const PANEL_TAG = 'tab2vr-panel';
 
-interface Rect { x: number; y: number; w: number; h: number }
+export interface Rect { x: number; y: number; w: number; h: number }
 export interface TextItem extends Rect {
   text: string;
   color: string;
@@ -166,6 +166,16 @@ function isDark(color: string): boolean {
 export type ScreenState = 'menu' | 'hud' | 'empty';
 export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[] }
 
+const VIEW_PAD = 12;
+/** The part of the page to show, px: the settings fill the whole screen, however large the window is. */
+export function viewOf(l: Layout, settings: { left: number; top: number; width: number; height: number } | null): Rect {
+  if (!settings?.width || !settings.height) return { x: 0, y: 0, w: l.width, h: l.height };
+  return {
+    x: Math.round(settings.left) - VIEW_PAD, y: Math.round(settings.top) - VIEW_PAD,
+    w: Math.round(settings.width) + VIEW_PAD * 2, h: Math.round(settings.height) + VIEW_PAD * 2,
+  };
+}
+
 /** Is the page showing a menu, or is it the HUD during play? */
 export function chooseContent(l: Layout, o: { hud: boolean; settingsOpen: boolean; mouseActive: boolean }): Content {
   if (o.settingsOpen) return { state: 'menu', items: l.items.filter((i) => i.own), boxes: l.boxes.filter((b) => b.own) };
@@ -177,11 +187,13 @@ export function chooseContent(l: Layout, o: { hud: boolean; settingsOpen: boolea
   return { state: 'hud', items, boxes: l.boxes.filter((b) => !b.own) };
 }
 
-export function drawPageUi(ctx: CanvasRenderingContext2D, pageWidth: number, content: Content, message: string, backdrop: 'none' | 'frame' | 'solid'): void {
+export function drawPageUi(ctx: CanvasRenderingContext2D, view: Rect, content: Content, message: string, backdrop: 'none' | 'frame' | 'solid'): void {
   const { width, height } = ctx.canvas;
-  const s = width / pageWidth;
+  const s = width / view.w;
   const pad = 10 * s;
   const shape = (x: number, y: number, w: number, h: number, r: number) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
+  const toView = () => ctx.setTransform(1, 0, 0, 1, -view.x * s, -view.y * s);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1;
   ctx.clearRect(0, 0, width, height);
   if (backdrop === 'solid') { ctx.fillStyle = 'rgba(10,12,16,0.88)'; shape(0, 0, width, height, 24); ctx.fill(); }
@@ -190,6 +202,7 @@ export function drawPageUi(ctx: CanvasRenderingContext2D, pageWidth: number, con
       ctx.fillStyle = 'rgba(10,12,16,0.25)'; ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 3;
       shape(2, 2, width - 4, height - 4, 20); ctx.fill(); ctx.stroke();
     }
+    toView();
     // A backing behind each text, like subtitles. One big backing would turn a HUD in the corners into a grey window.
     for (const i of content.items) {
       ctx.fillStyle = isDark(i.color) ? 'rgba(255,255,255,0.75)' : 'rgba(0,0,0,0.55)';
@@ -197,6 +210,7 @@ export function drawPageUi(ctx: CanvasRenderingContext2D, pageWidth: number, con
       ctx.fill();
     }
   }
+  toView();
   const order: Box['kind'][] = ['button', 'range', 'selected', 'check'];
   for (const b of [...content.boxes].sort((a, c) => order.indexOf(a.kind) - order.indexOf(c.kind))) {
     const [x, y, w, h] = [b.x * s, b.y * s, b.w * s, b.h * s];
@@ -225,6 +239,7 @@ export function drawPageUi(ctx: CanvasRenderingContext2D, pageWidth: number, con
     ctx.fillText(i.text, i.x * s, (i.y + i.h / 2) * s, i.w * s * 1.08 + 4);
   }
   if (message) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
     ctx.letterSpacing = '0px';
     ctx.font = `600 ${width * 0.018}px system-ui, sans-serif`;

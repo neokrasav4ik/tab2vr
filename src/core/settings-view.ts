@@ -48,6 +48,8 @@ const CONTROLS: Control[] = [
   { kind: 'check', key: 'chase', label: 'View from behind' },
   { kind: 'check', key: 'levelHorizon', label: 'Level horizon' },
   { kind: 'check', key: 'menuScreen', label: 'Page menus in VR' },
+  { kind: 'range', key: 'menuWidth', label: 'Menu size', min: 1, max: 4, step: 0.1, note: meters('menuWidth') },
+  { kind: 'range', key: 'menuDistance', label: 'Menu distance', min: 1, max: 4, step: 0.1, note: meters('menuDistance') },
   { kind: 'check', key: 'hud', label: 'HUD during play' },
   { kind: 'check', key: 'hideLayers', invert: true, label: 'WebXR Layers', note: () => 'experimental, needs restart' },
   { kind: 'check', key: 'antialias', label: 'MSAA 4×', note: () => 'after a page reload' },
@@ -69,7 +71,8 @@ export const SETTINGS_CSS = `
 .settings .choice button[aria-pressed=true]{background:#2a6df4}
 .settings .actions{display:flex;gap:10px;justify-content:center;margin-top:6px}
 .settings .actions button{padding:9px 18px}
-@media (max-height:700px){.settings{font-size:16px;padding:10px 18px}.settings .row{min-height:29px}}`;
+@media (max-height:780px){.settings{font-size:16px;padding:8px 18px}.settings .row{min-height:26px}.settings input[type=range]{height:24px}.settings input[type=checkbox]{width:22px;height:22px}
+  .settings .choice button{padding:3px 4px}.settings .actions button{padding:7px 18px}}`;
 
 export class SettingsView {
   readonly element: HTMLElement;

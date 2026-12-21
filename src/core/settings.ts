@@ -34,6 +34,9 @@ export interface Settings {
 
   /** Show the page's menus on a screen in VR. */
   menuScreen: boolean;
+  /** Width of that screen (the settings are shown on it too) and how far away it hangs, meters. */
+  menuWidth: number;
+  menuDistance: number;
   /** Show the page's text there during play too (timer, speed): every change is a texture upload. */
   hud: boolean;
 }
@@ -42,7 +45,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   framebufferScale: 1, frameRate: 0, hideLayers: true, antialias: false,
   shadows: true, softShadows: true, shadowSize: 0, shadowEvery: 1, drawDistance: 0, exposure: 1,
   levelHorizon: true, forward: 0, up: 0, chase: false, chaseBack: 2.6, chaseUp: 0.9,
-  menuScreen: true, hud: false,
+  menuScreen: true, menuWidth: 2.4, menuDistance: 1.6, hud: false,
 };
 
 const KEY = 'tab2vr.settings';
