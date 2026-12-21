@@ -1,0 +1,72 @@
+// Decides what each renderer.render() call is for.
+//   main — the world as the player sees it: drawn into the headset
+//   aux  — helper passes (reflections, simulations, previews): drawn as usual, with XR off
+//   post — the page's own full-screen effects and flat overlays: skipped in VR
+
+export type PassKind = 'main' | 'aux' | 'post';
+
+export interface PassInfo {
+  isScene: boolean;
+  isPerspective: boolean;
+  isMainScene: boolean;
+  /** render() called from inside another render() (e.g. Reflector) */
+  nested: boolean;
+  /** the pass is drawn to the screen, not into a render target */
+  toScreen: boolean;
+  /** the target can hold the player's view: the screen, or a buffer of comparable size */
+  viewSized: boolean;
+  /** the main scene has already been drawn in this frame */
+  afterMain: boolean;
+}
+
+export function classifyPass(p: PassInfo): PassKind {
+  if (p.nested) return 'aux';
+  if (p.isMainScene && p.isPerspective && p.viewSized) return 'main';
+  if (p.toScreen) return 'post';
+  // Full-screen quads before the main scene are simulations (GPGPU); after it, post-processing.
+  if (!p.isScene) return p.afterMain ? 'post' : 'aux';
+  return 'aux';
+}
+
+/** Is a render target big enough to be the player's view rather than a mirror or a minimap? */
+export function isViewSized(target: { width: number; height: number; isWebGLCubeRenderTarget?: boolean } | null, canvasWidth: number): boolean {
+  if (!target) return true;
+  if (target.isWebGLCubeRenderTarget) return false;
+  return target.width >= canvasWidth * 0.4;
+}
+
+const STALE_MS = 500;      // the main scene hasn't been drawn for this long → another one takes over
+const TAKEOVER_FRAMES = 30; // a clearly heavier scene takes over after this many draws in a row
+
+/** Picks the main scene among the perspective scenes the page draws. */
+export class SceneSelector<S extends object> {
+  main: S | null = null;
+  private lastSeen = 0;
+  private mainWeight = 0;
+  private rival: S | null = null;
+  private rivalCount = 0;
+
+  /**
+   * Call for every candidate scene. Returns true if it is (now) the main one.
+   * `weight` is the triangle count of its last draw; pass null while in VR, so the view doesn't jump.
+   */
+  seen(scene: S, now: number, weight: number | null): boolean {
+    if (scene === this.main) {
+      this.lastSeen = now;
+      if (weight !== null) this.mainWeight = weight;
+      return true;
+    }
+    if (!this.main || now - this.lastSeen > STALE_MS) return this.take(scene, now, weight ?? 0);
+    if (weight === null || weight <= this.mainWeight * 2) {
+      if (this.rival === scene) this.rival = null;
+      return false;
+    }
+    if (this.rival !== scene) { this.rival = scene; this.rivalCount = 0; }
+    return ++this.rivalCount >= TAKEOVER_FRAMES && this.take(scene, now, weight);
+  }
+
+  private take(scene: S, now: number, weight: number): true {
+    this.main = scene; this.lastSeen = now; this.mainWeight = weight; this.rival = null;
+    return true;
+  }
+}

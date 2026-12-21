@@ -1,0 +1,327 @@
+import { installCapture } from './capture';
+import { FrameStats, gpuName, hints } from './diag';
+import { HoldButton, readHands, VirtualGamepad } from './input';
+import { capturePageErrors, Log } from './log';
+import { FrameQueue } from './loop';
+import { Panel } from './panel';
+import { classifyPass, isViewSized, SceneSelector, type PassKind } from './passes';
+import type { Profile } from './profile';
+import { findProfile } from './profile';
+import { Rig } from './rig';
+import { bindSession, type XrInfo } from './session';
+import { loadSettings, type Settings } from './settings';
+import { threeRevision, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
+
+type RenderFn = WebGLRenderer['render'];
+type Win = Window & typeof globalThis;
+
+/** Everything we know about one renderer of the page. */
+interface View {
+  renderer: WebGLRenderer;
+  render: RenderFn;
+  setAnimationLoop: WebGLRenderer['setAnimationLoop'];
+  /** the page's own setAnimationLoop callback */
+  pageLoop: XRFrameRequestCallback | null;
+  selector: SceneSelector<Scene>;
+  camera: PerspectiveCamera | null;
+  /** canvas width outside VR (three.js resizes the canvas during a session) */
+  canvasWidth: number;
+  warmedUp: Scene | null;
+  depth: number;
+}
+
+export class Tab2VR {
+  readonly log: Log;
+  readonly settings: Settings;
+  readonly profile: Profile | null;
+  readonly stats = { main: 0, aux: 0, post: 0, repeated: 0 };
+  frameStats = new FrameStats();
+  session: XRSession | null = null;
+  xrInfo: XrInfo | null = null;
+
+  private views: View[] = [];
+  private active: View | null = null;
+  private frames: FrameQueue;
+  private gamepad: VirtualGamepad;
+  private panel: Panel;
+  private rig: Rig | null = null;
+  private entering = false;
+  private recenterPending = false;
+  private xrTarget: WebGLRenderTarget | null = null;
+  private inXrFrame = false;
+  private mainDrawn = false;
+  private idleFrames = 0;
+  private holds: HoldButton[];
+
+  constructor(private readonly win: Win, profiles: readonly Profile[], readonly version: string) {
+    this.log = new Log('tab2vr.log');
+    capturePageErrors(win, this.log);
+    this.profile = findProfile(profiles, win.location.href);
+    this.settings = loadSettings(this.profile?.settings);
+    this.log.info('tab2vr ' + version + ', profile: ' + (this.profile?.id ?? 'auto') + ', page state: ' + win.document.readyState);
+    this.frames = new FrameQueue(win, (e) => this.log.error('page frame error', e));
+    this.gamepad = new VirtualGamepad(win, () => this.session, this.profile?.buttons);
+    this.holds = [
+      new HoldButton('left', 3, 800, () => this.recenter()),
+      new HoldButton('left', 5, 1500, () => this.exit()),
+    ];
+    installCapture({ win, log: this.log, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how) });
+    this.panel = new Panel(win, this);
+    this.log.onLine(() => this.panel.refresh());
+    win.navigator.xr?.isSessionSupported('immersive-vr').then(
+      (ok) => this.log.info('headset: ' + (ok ? 'available' : 'not found')),
+      (e) => this.log.info('headset check failed: ' + (e as Error).message),
+    );
+  }
+
+  get presenting(): boolean { return this.session !== null; }
+  /** Is there a 3D view to go into? */
+  get ready(): boolean { return this.pickView() !== null; }
+
+  // ------------------------------------------------------------- the page's renderer
+
+  private attach(renderer: WebGLRenderer, how: string): void {
+    if (this.views.some((v) => v.renderer === renderer)) return;
+    const v: View = {
+      renderer, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
+      pageLoop: null, selector: new SceneSelector(), camera: null,
+      canvasWidth: renderer.domElement.width, warmedUp: null, depth: 0,
+    };
+    this.views.push(v);
+    this.log.info('renderer #' + this.views.length + ' found (' + how + '), three r' + threeRevision(this.win));
+    try {
+      const gl = renderer.getContext();
+      this.log.info('GPU: ' + gpuName(gl) + ', xrCompatible=' + gl.getContextAttributes()?.xrCompatible);
+    } catch (e) { this.log.error('GPU info', e); }
+    renderer.domElement.addEventListener('webglcontextlost', () => {
+      this.log.info('WebGL context lost (out of GPU memory?): reload the page');
+      if (this.active === v) this.exit();
+    });
+
+    const self = this;
+    renderer.render = function (this: WebGLRenderer, ...args: Parameters<RenderFn>) {
+      v.depth++;
+      try { self.onRender(v, args); } finally { v.depth--; }
+    };
+    renderer.setAnimationLoop = (cb) => {
+      v.pageLoop = cb;
+      if (this.active !== v) v.setAnimationLoop.call(renderer, cb);
+    };
+  }
+
+  private onRender(v: View, args: Parameters<RenderFn>): void {
+    const [scene, camera] = args as [Scene, PerspectiveCamera];
+    const r = v.renderer;
+    const target = r.getRenderTarget() as WebGLRenderTarget | null;
+    const inVr = this.active === v;
+    if (!inVr) v.canvasWidth = r.domElement.width;
+
+    const info = {
+      isScene: !!scene?.isScene, isPerspective: !!camera?.isPerspectiveCamera, isMainScene: false,
+      nested: v.depth > 1, toScreen: target === null || target === this.xrTarget,
+      viewSized: isViewSized(target, v.canvasWidth), afterMain: this.mainDrawn,
+    };
+    const candidate = info.isScene && info.isPerspective && !info.nested && info.viewSized;
+
+    if (!inVr) {
+      const before = r.info.autoReset ? 0 : r.info.render.triangles;
+      v.render.apply(r, args);
+      if (candidate) this.noteCandidate(v, scene, camera, r.info.render.triangles - before);
+      return;
+    }
+
+    if (candidate) info.isMainScene = this.noteCandidate(v, scene, camera, null);
+    const kind: PassKind = classifyPass(info);
+    this.stats[kind]++;
+    if (kind === 'main') this.drawXr(v, scene, camera);
+    else if (kind === 'aux') {
+      const enabled = r.xr.enabled;
+      r.xr.enabled = false;
+      try { v.render.apply(r, args); } finally { r.xr.enabled = enabled; }
+    }
+  }
+
+  private noteCandidate(v: View, scene: Scene, camera: PerspectiveCamera, triangles: number | null): boolean {
+    const prev = v.selector.main;
+    const isMain = v.selector.seen(scene, this.win.performance.now(), triangles);
+    if (!isMain) return false;
+    v.camera = camera;
+    if (prev !== scene) {
+      this.log.info(prev ? 'main scene switched' : 'main scene found');
+      this.win.setTimeout(() => void this.warmUp(v), 1500);
+    }
+    return true;
+  }
+
+  /** Drawing straight to the headset needs other shader variants than the page's own targets: compile them early. */
+  private async warmUp(v: View): Promise<void> {
+    const scene = v.selector.main;
+    if (this.presenting || this.entering || !scene || !v.camera || v.warmedUp === scene) return;
+    v.warmedUp = scene;
+    const r = v.renderer;
+    const prev = r.getRenderTarget();
+    try {
+      r.setRenderTarget(null);
+      // compileAsync picks the programs synchronously and only then waits for the GPU driver.
+      const done = r.compileAsync ? r.compileAsync(scene, v.camera) : r.compile(scene, v.camera);
+      r.setRenderTarget(prev);
+      await done;
+      this.log.info('shaders warmed up');
+    } catch (e) {
+      r.setRenderTarget(prev);
+      this.log.error('shader warm-up', e);
+    }
+  }
+
+  private pickView(): View | null {
+    let best: View | null = null;
+    for (const v of this.views) {
+      if (v.selector.main && v.camera && (!best || v.canvasWidth > best.canvasWidth)) best = v;
+    }
+    return best;
+  }
+
+  // ------------------------------------------------------------- VR session
+
+  /** Must be called from a user gesture. */
+  async enter(): Promise<void> {
+    if (this.entering || this.session) return;
+    const v = this.pickView();
+    if (!v) return this.log.info(this.views.length ? 'no 3D scene yet: start the game first' : 'no three.js renderer on this page yet');
+    if (!this.win.navigator.xr) return this.log.info('this browser has no WebXR');
+    if (v.renderer.xr.isPresenting) return this.log.info('the page is already in VR on its own');
+    if (v.renderer.getContext().isContextLost()) return this.log.info('WebGL context is lost: reload the page');
+    this.entering = true;
+    let session: XRSession | null = null;
+    let ended = false;
+    try {
+      this.log.info('step 1/4: asking for a VR session');
+      session = await this.win.navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
+      session.addEventListener('end', () => { ended = true; });
+      session.addEventListener('visibilitychange', () => this.log.info('session visibility: ' + session?.visibilityState));
+      this.log.info('step 2/4: session granted, connecting three.js');
+      this.rig = new Rig(v.camera!);
+      this.frameStats = new FrameStats();
+      this.idleFrames = 0;
+      this.active = v;
+      v.setAnimationLoop.call(v.renderer, (t, f) => this.onFrame(v, t, f));
+      this.xrInfo = await bindSession(this.win, v.renderer, session, this.settings, this.log);
+      if (ended) throw new Error('the session ended while starting');
+      session.addEventListener('end', () => this.onEnd(v));
+      this.log.info('step 3/4: connected, ' + this.xrInfo.layer + ' ' + this.xrInfo.width + 'x' + this.xrInfo.height);
+      this.session = session;
+      this.frames.redirect = true;
+      this.recenterPending = true;
+      this.gamepad.announce(true);
+      this.watchdog(session);
+    } catch (e) {
+      this.log.error('could not enter VR', e);
+      if (session && !ended) await session.end().catch(() => {});
+      if (this.active) this.onEnd(v);
+    } finally {
+      this.entering = false;
+      this.panel.refresh();
+    }
+  }
+
+  exit(): void {
+    this.session?.end().catch((e) => this.log.error('exit', e));
+  }
+
+  recenter(): void {
+    this.recenterPending = true;
+    this.log.info('recenter');
+  }
+
+  private onEnd(v: View): void {
+    if (this.session) this.gamepad.announce(false);
+    this.session = null;
+    this.active = null;
+    this.xrTarget = null;
+    this.rig = null;
+    v.renderer.xr.enabled = false;
+    v.setAnimationLoop.call(v.renderer, v.pageLoop);
+    this.frames.release();
+    this.log.info('VR off, frames shown: ' + this.frameStats.frames);
+    this.panel.refresh();
+  }
+
+  private watchdog(session: XRSession): void {
+    this.win.setTimeout(() => {
+      if (this.session === session && this.frameStats.frames === 0) {
+        this.log.info('no frames from the headset in 3 s (visibility: ' + session.visibilityState + ')');
+      }
+    }, 3000);
+  }
+
+  private onFrame(v: View, time: number, frame?: XRFrame): void {
+    if (!frame || !this.session) { v.pageLoop?.(time, undefined as unknown as XRFrame); return; }
+    const now = () => this.win.performance.now();
+    this.frameStats.begin(now());
+    if (this.frameStats.frames === 1) this.log.info('step 4/4: first headset frame');
+    this.xrTarget = v.renderer.getRenderTarget() as WebGLRenderTarget | null;
+    this.inXrFrame = true;
+    this.mainDrawn = false;
+    try {
+      const hands = readHands(this.session.inputSources);
+      for (const h of this.holds) h.poll(hands, now());
+      let ran = this.frames.flush(time);
+      if (v.pageLoop) {
+        ran++;
+        try { v.pageLoop(time, undefined as unknown as XRFrame); } catch (e) { this.log.error('page frame error', e); }
+      }
+      this.idleFrames = ran ? 0 : this.idleFrames + 1;
+      if (this.idleFrames === 120) this.log.info('the page draws no frames in VR: it may have started before tab2vr');
+      // The page skipped this frame (e.g. a menu drawn now and then): repeat the view, or the headset goes black.
+      if (!this.mainDrawn && v.selector.main && v.camera) {
+        this.stats.repeated++;
+        this.drawXr(v, v.selector.main, v.camera);
+      }
+      if (this.frameStats.frames === 1) this.log.info('first frame drawn, GL error: ' + v.renderer.getContext().getError());
+    } catch (e) {
+      this.log.error('VR frame error', e);
+    } finally {
+      this.inXrFrame = false;
+      this.frameStats.end(now());
+    }
+  }
+
+  private drawXr(v: View, scene: Scene, camera: PerspectiveCamera): void {
+    if (!this.inXrFrame || !this.rig) return;
+    // The head pose is known only after the first draw, hence recentering from the second frame on.
+    if (this.recenterPending && this.frameStats.frames > 2) { this.rig.recenter(); this.recenterPending = false; }
+    this.rig.follow(camera, this.settings);
+    const r = v.renderer;
+    const prev = r.getRenderTarget();
+    r.setRenderTarget(this.xrTarget);
+    v.depth++; // whatever the scene renders from inside (mirrors) is a helper pass
+    try { v.render.call(r, scene, this.rig.eye); } finally {
+      v.depth--;
+      r.setRenderTarget(prev);
+    }
+    this.mainDrawn = true;
+  }
+
+  // ------------------------------------------------------------- diagnostics
+
+  report(): object {
+    const f = this.frameStats;
+    const hz = this.session?.frameRate ?? this.xrInfo?.frameRate ?? null;
+    let gpu = '?';
+    try { const v = this.active ?? this.views[0]; if (v) gpu = gpuName(v.renderer.getContext()); } catch { /* lost context */ }
+    const { origin, pathname } = this.win.location;
+    return {
+      version: this.version, url: origin + pathname, browser: this.win.navigator.userAgent,
+      three: threeRevision(this.win), gpu, renderers: this.views.length, sceneFound: this.ready, inVr: this.presenting,
+      profile: this.profile?.id ?? null, settings: this.settings, xr: this.xrInfo,
+      frames: { count: f.frames, intervalMs: +f.interval.toFixed(2), jsMs: +f.js.toFixed(2), headsetHz: hz },
+      passes: this.stats, hints: hints(f, hz), log: this.log.lines, previousLog: this.log.previous,
+    };
+  }
+}
+
+/** Starts once per page, however many copies are injected. */
+export function start(win: Win, profiles: readonly Profile[], version: string): Tab2VR {
+  const w = win as unknown as { __tab2vr?: Tab2VR };
+  return (w.__tab2vr ??= new Tab2VR(win, profiles, version));
+}

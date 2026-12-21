@@ -1,0 +1,66 @@
+// Headset controllers → a standard gamepad the page can read through navigator.getGamepads().
+
+export type Hand = 'left' | 'right';
+/** standard gamepad button index → [hand, xr-standard button index] */
+export type ButtonMap = Record<string, [Hand, number]>;
+
+// standard: 0=A 1=B 2=X 3=Y 4=LB 5=RB 6=LT 7=RT 8=Back 9=Start 10=L3 11=R3 12-15=D-pad
+// xr-standard, per hand: 0=trigger 1=grip 3=stick press 4=A/X 5=B/Y
+export const DEFAULT_BUTTONS: ButtonMap = {
+  0: ['right', 4], 1: ['right', 5], 2: ['left', 4], 9: ['left', 5],
+  6: ['left', 0], 7: ['right', 0], 4: ['left', 1], 5: ['right', 1],
+  10: ['left', 3], 11: ['right', 3],
+};
+
+type Pads = Partial<Record<Hand, Gamepad>>;
+
+export function readHands(sources: Iterable<XRInputSource> | undefined): Pads {
+  const out: Pads = {};
+  for (const s of sources ?? []) if (s.gamepad && s.handedness !== 'none') out[s.handedness] = s.gamepad;
+  return out;
+}
+
+export function buildGamepad(hands: Pads, map: ButtonMap, timestamp: number): Gamepad {
+  const buttons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
+  for (const [std, [hand, i]] of Object.entries(map)) {
+    const b = hands[hand]?.buttons[i];
+    if (b) buttons[+std] = { pressed: b.pressed, touched: b.touched, value: b.value || (b.pressed ? 1 : 0) };
+  }
+  const ax = (hand: Hand, i: number) => hands[hand]?.axes[i] ?? 0;
+  return {
+    id: 'tab2vr (STANDARD GAMEPAD)', index: 0, connected: true, mapping: 'standard', timestamp, buttons,
+    axes: [ax('left', 2), ax('left', 3), ax('right', 2), ax('right', 3)],
+    vibrationActuator: null,
+  } as unknown as Gamepad;
+}
+
+/** Fires once when a button has been held for `ms`. A short press still goes to the page. */
+export class HoldButton {
+  private since: number | null = null;
+  private fired = false;
+  constructor(private readonly hand: Hand, private readonly index: number, private readonly ms: number, private readonly action: () => void) {}
+  poll(hands: Pads, now: number): void {
+    if (!hands[this.hand]?.buttons[this.index]?.pressed) { this.since = null; this.fired = false; return; }
+    this.since ??= now;
+    if (!this.fired && now - this.since >= this.ms) { this.fired = true; this.action(); }
+  }
+}
+
+export class VirtualGamepad {
+  private readonly map: ButtonMap;
+  constructor(private readonly win: Window, private readonly session: () => XRSession | null, overrides: ButtonMap = {}) {
+    this.map = { ...DEFAULT_BUTTONS, ...overrides };
+    const nav = win.navigator;
+    const native = nav.getGamepads?.bind(nav) ?? (() => []);
+    nav.getGamepads = () => (this.session() ? [this.read(), null, null, null] : native());
+  }
+  read(): Gamepad {
+    return buildGamepad(readHands(this.session()?.inputSources), this.map, this.win.performance.now());
+  }
+  /** Many games start polling only after this event. */
+  announce(connected: boolean): void {
+    const e = new Event(connected ? 'gamepadconnected' : 'gamepaddisconnected');
+    Object.defineProperty(e, 'gamepad', { value: { ...this.read(), connected } });
+    this.win.dispatchEvent(e);
+  }
+}

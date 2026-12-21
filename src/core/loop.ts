@@ -1,0 +1,43 @@
+// Animation frames: page ↔ headset. While VR is on, requestAnimationFrame callbacks are run on headset frames.
+
+const FAKE_BASE = 1e9;
+
+export class FrameQueue {
+  /** true while the headset drives the frames */
+  redirect = false;
+  private queue = new Map<number, FrameRequestCallback>();
+  private nextId = FAKE_BASE;
+  readonly nativeRAF: typeof requestAnimationFrame;
+
+  constructor(win: Window, private readonly onError: (e: unknown) => void) {
+    this.nativeRAF = win.requestAnimationFrame.bind(win);
+    const nativeCAF = win.cancelAnimationFrame.bind(win);
+    win.requestAnimationFrame = (cb) => {
+      if (!this.redirect) return this.nativeRAF(cb);
+      this.queue.set(++this.nextId, cb);
+      return this.nextId;
+    };
+    win.cancelAnimationFrame = (id) => { if (!this.queue.delete(id)) nativeCAF(id); };
+  }
+
+  /** Run everything requested before this frame; callbacks added meanwhile wait for the next one. */
+  flush(time: number): number {
+    const ids = [...this.queue.keys()];
+    let ran = 0;
+    for (const id of ids) {
+      const cb = this.queue.get(id);
+      if (!cb) continue; // cancelled by an earlier callback of the same frame
+      this.queue.delete(id);
+      ran++;
+      try { cb(time); } catch (e) { this.onError(e); }
+    }
+    return ran;
+  }
+
+  /** VR is over: hand the pending callbacks back to the browser. */
+  release(): void {
+    this.redirect = false;
+    // Through the queue, so that ids the page already holds can still be cancelled.
+    if (this.queue.size) this.nativeRAF((t) => { this.flush(t); });
+  }
+}

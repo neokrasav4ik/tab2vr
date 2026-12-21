@@ -1,0 +1,63 @@
+// Finds the page's WebGLRenderer(s) through three.js's own devtools hook.
+// Fallback for a late start: catch scenes in WeakMap.get, then the renderer in scene.onBeforeRender.
+import type { Log } from './log';
+import type { Scene, WebGLRenderer } from './three';
+
+export interface CaptureOptions {
+  win: Window & typeof globalThis;
+  log: Log;
+  antialias: boolean;
+  onRenderer(renderer: WebGLRenderer, how: 'devtools' | 'late'): void;
+}
+
+export function installCapture({ win, log, antialias, onRenderer }: CaptureOptions): void {
+  let found = false;
+  const report = (r: WebGLRenderer, how: 'devtools' | 'late') => { found = true; onRenderer(r, how); };
+
+  const w = win as unknown as { __THREE_DEVTOOLS__?: EventTarget };
+  const hub = (w.__THREE_DEVTOOLS__ ??= new EventTarget());
+  hub.addEventListener('observe', (e) => {
+    const o = (e as CustomEvent).detail as { isWebGLRenderer?: boolean; isWebGPURenderer?: boolean } | null;
+    if (o?.isWebGPURenderer) log.info('WebGPU renderer found: not supported');
+    // Older versions have no isWebGLRenderer flag.
+    else if (o && (o.isWebGLRenderer || ('xr' in o && 'render' in o && 'getContext' in o))) {
+      report(o as unknown as WebGLRenderer, 'devtools');
+    }
+  });
+
+  const proto = win.HTMLCanvasElement.prototype;
+  const origGetContext = proto.getContext as (this: HTMLCanvasElement, type: string, attrs?: object) => RenderingContext | null;
+  proto.getContext = function (this: HTMLCanvasElement, type: string, attrs?: object) {
+    if (type !== 'webgl2' && type !== 'webgl') return origGetContext.call(this, type, attrs);
+    return origGetContext.call(this, type, { ...attrs, xrCompatible: true, ...(antialias ? { antialias: true } : {}) });
+  } as typeof proto.getContext;
+
+  let attempts = 0;
+  const late = () => {
+    if (found || ++attempts > 60) return;
+    const scenes = new Set<Scene>();
+    const WM = win.WeakMap.prototype;
+    const origGet = WM.get;
+    WM.get = function (k) {
+      if ((k as Partial<Scene>)?.isScene) scenes.add(k as unknown as Scene);
+      return origGet.call(this, k);
+    };
+    win.setTimeout(() => {
+      WM.get = origGet;
+      if (!found) {
+        for (const scene of scenes) {
+          const own = Object.getOwnPropertyDescriptor(scene, 'onBeforeRender');
+          scene.onBeforeRender = function (this: Scene, ...args: Parameters<Scene['onBeforeRender']>) {
+            if (own) Object.defineProperty(scene, 'onBeforeRender', own);
+            else delete (scene as Partial<Scene>).onBeforeRender;
+            if (!found) report(args[0] as WebGLRenderer, 'late');
+            scene.onBeforeRender.apply(this, args);
+          };
+        }
+      }
+      win.setTimeout(late, 1000);
+    }, 300);
+  };
+  if (win.document.readyState === 'complete') win.setTimeout(late, 100);
+  else win.addEventListener('load', () => win.setTimeout(late, 500));
+}

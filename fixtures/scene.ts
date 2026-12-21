@@ -1,0 +1,71 @@
+// Test scene that behaves like a typical three.js game.
+//   ?mode=raf | animloop | composer     how it draws its frames
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { CopyShader } from 'three/examples/jsm/shaders/CopyShader.js';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+
+const mode = new URLSearchParams(location.search).get('mode') ?? 'raf';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.append(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x4060a0);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 1.6, 3);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x404040, 3));
+
+const box = (color: number, x: number, y: number, z: number) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshStandardMaterial({ color }));
+  m.position.set(x, y, z);
+  scene.add(m);
+  return m;
+};
+// Red is straight ahead and close: its position differs between the eyes.
+box(0xff0000, 0, 1.6, 1.8);
+const spinner = box(0x00ff00, -1.5, 1.6, 0);
+// Yellow is behind the player: visible only after turning the head.
+box(0xffff00, 0, 1.6, 4.5);
+const mirror = new Reflector(new THREE.PlaneGeometry(3, 1), { textureWidth: 128, textureHeight: 128 });
+mirror.position.set(0, 0.6, -1);
+scene.add(mirror);
+
+// A flat overlay drawn over the finished picture.
+const hud = new THREE.Scene();
+const hudCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const badge = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), new THREE.MeshBasicMaterial({ color: 0xff00ff }));
+badge.position.set(-0.85, -0.85, 0);
+hud.add(badge);
+
+let composer: EffectComposer | null = null;
+if (mode === 'composer') {
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new ShaderPass(CopyShader));
+}
+
+const state = { frames: 0, connected: 0, pressed: [] as number[], axes: [] as number[] };
+Object.assign(window, { __fixture: state });
+addEventListener('gamepadconnected', () => { state.connected++; });
+
+function frame(): void {
+  state.frames++;
+  const pad = navigator.getGamepads()[0];
+  state.pressed = pad ? pad.buttons.flatMap((b, i) => (b.pressed ? [i] : [])) : [];
+  state.axes = pad ? [...pad.axes] : [];
+  spinner.rotation.y += 0.02;
+  if (composer) composer.render();
+  else renderer.render(scene, camera);
+  renderer.autoClear = false;
+  renderer.render(hud, hudCamera);
+  renderer.autoClear = true;
+}
+
+if (mode === 'animloop') renderer.setAnimationLoop(frame);
+else {
+  const tick = () => { requestAnimationFrame(tick); frame(); };
+  tick();
+}

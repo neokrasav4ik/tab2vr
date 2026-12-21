@@ -1,0 +1,28 @@
+{
+  "name": "tab2vr",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open three.js websites and games in PCVR via WebXR — a browser extension",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "node scripts/build.mjs && playwright test",
+    "check": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.63.0",
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "@types/webxr": "^0.5.24",
+    "esbuild": "^0.28.2",
+    "iwer": "^2.9.2",
+    "three": "^0.188.0",
+    "three-r150": "npm:three@^0.150.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

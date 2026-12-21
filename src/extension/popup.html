@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>tab2vr</title>
+<style>
+  :root { color-scheme: light dark }
+  body { width: 260px; margin: 0; padding: 16px; font: 14px/1.45 system-ui, sans-serif }
+  h1 { font-size: 16px; margin: 0 0 2px }
+  #site { opacity: .7; margin: 0 0 12px; overflow-wrap: anywhere }
+  button { width: 100%; font: inherit; font-weight: 600; padding: 9px; border: 0; border-radius: 8px; cursor: pointer; background: #2a6df4; color: #fff }
+  button.on { background: #6b7280 }
+  button:disabled { opacity: .5; cursor: default }
+  #hint { margin: 12px 0 0; font-size: 12px; opacity: .8 }
+</style>
+<h1>tab2vr</h1>
+<p id="site"></p>
+<button id="toggle" disabled></button>
+<p id="hint"></p>
+<script type="module" src="popup.js"></script>
+</html>

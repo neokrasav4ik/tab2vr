@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "tab2vr",
+  "description": "Open three.js websites and games in PCVR",
+  "minimum_chrome_version": "120",
+  "permissions": ["scripting", "storage", "activeTab"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "tab2vr", "default_popup": "popup.html" }
+}

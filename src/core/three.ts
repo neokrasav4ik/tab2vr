@@ -1,0 +1,33 @@
+// Helpers for working with the page's own copy of three.js.
+// three.js is never imported at runtime: classes are taken from objects the page has already created.
+import type { Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from 'three';
+
+export type { Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget };
+
+type Ctor<T> = new () => T;
+
+/**
+ * Base class from a prototype chain, addressed by its distance from Object.prototype.
+ * Lets us skip the page's subclasses, whose constructors may need arguments or have side effects.
+ */
+export function baseCtor(obj: object, depth: number): Function | null {
+  const chain: object[] = [];
+  for (let p: object | null = Object.getPrototypeOf(obj); p && p !== Object.prototype; p = Object.getPrototypeOf(p)) chain.push(p);
+  return chain[chain.length - depth]?.constructor ?? null;
+}
+
+/** A plain PerspectiveCamera with the same parameters, without the original's children. */
+export function cloneCamera(cam: PerspectiveCamera): PerspectiveCamera {
+  // PerspectiveCamera → Camera → Object3D → EventDispatcher → Object
+  for (const C of [baseCtor(cam, 4), cam.constructor] as Array<Ctor<PerspectiveCamera> | null>) {
+    try {
+      const c = C && new C();
+      if (c && c.isPerspectiveCamera) return c.copy(cam, false);
+    } catch { /* try the next one */ }
+  }
+  throw new Error('cannot clone the page camera');
+}
+
+export function threeRevision(win: Window): string {
+  return String((win as unknown as { __THREE__?: string }).__THREE__ ?? '?');
+}
