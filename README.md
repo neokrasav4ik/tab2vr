@@ -11,7 +11,7 @@ These sites have been tried with tab2vr and have their own settings built in.
 **Racing and sports**
 
 - [Ridgeline](https://ridgeline-mtb.vercel.app/): mountain bike runs down rocky trails, against the clock. Tricks, several trails and an online leaderboard
-- [Voltane](https://playvoltane.com/play/): racing with radio-controlled cars. **Unstable for now:** on a real headset it crashed after pressing PLAY, and once Windows had to be restarted, so better wait for a fix. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a graphics preset in the game, tab2vr sets one without motion blur and most other flat-screen effects; it stays when you play without a headset
+- [Voltane](https://playvoltane.com/play/): racing with radio-controlled cars. **Unstable for now:** on a real headset it crashed after pressing PLAY, and once Windows had to be restarted, so better wait for a fix that is confirmed there. Version 0.12.1 has a likely one, not yet tried on a headset: if you test it, save your open work and restart the browser first. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a graphics preset in the game, tab2vr sets one without motion blur and most other flat-screen effects; it stays when you play without a headset
 
 **Action**
 
