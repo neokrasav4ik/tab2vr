@@ -2,6 +2,7 @@ import type { Settings } from './settings';
 import type { ButtonMap } from './input';
 import type { KeyMap } from './keys';
 import type { FilmOptions } from './film';
+import type { PageSetting } from './page-settings';
 import type { ShaderPatch } from './shader-patches';
 
 /** A site profile is pure data. Everything is optional: most sites should work without one. */
@@ -24,6 +25,8 @@ export interface Profile {
   eyePipeline?: boolean;
   /** Changes in the page's shaders while in VR. */
   shaders?: ShaderPatch[];
+  /** First values for the page's own settings, for pages whose usual ones don't suit VR. */
+  pageSettings?: PageSetting[];
 }
 
 export function matchesUrl(pattern: string, url: string): boolean {

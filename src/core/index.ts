@@ -10,6 +10,7 @@ import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
 import { LayerParts, withEyeLayers } from './layers';
 import { capturePageErrors, Log } from './log';
 import { FrameQueue } from './loop';
+import { applyPageSettings } from './page-settings';
 import { Panel } from './panel';
 import { CameraSelector, classifyPass, isViewSized, SceneSelector, type PassKind } from './passes';
 import type { Profile } from './profile';
@@ -101,6 +102,7 @@ export class Tab2VR {
     this.profile = findProfile(profiles, win.location.href);
     this.settings = loadSettings(this.profile?.settings);
     this.log.info('tab2vr ' + version + ', profile: ' + (this.profile?.id ?? 'auto') + ', page state: ' + win.document.readyState);
+    if (this.profile?.pageSettings) applyPageSettings(win.localStorage, this.profile.pageSettings, this.log);
     this.frames = new FrameQueue(win, (e) => this.log.error('page frame error', e));
     this.gamepad = new VirtualGamepad(win, () => this.session, this.profile?.buttons);
     this.keys = new KeySender(win, this.profile?.keys);
@@ -245,12 +247,17 @@ export class Tab2VR {
     const target = v.gpu?.getOutputRenderTarget();
     if (!this.inXrFrame || !this.rig || !this.eyePipeline || !v.camera || !target) return;
     this.recenterIfAsked();
-    this.rig.follow(v.camera, this.settings);
+    this.followPage(v.camera);
     v.renderer.xr.updateCamera(this.rig.eye);
     this.drawingEyes = true;
     try {
       if (draw(this.eyePipeline, v.camera, v.renderer.xr.getCamera().cameras, target)) this.mainDrawn = true;
     } finally { this.drawingEyes = false; }
+  }
+
+  /** A camera that already follows the head has moved the rig itself. */
+  private followPage(camera: PerspectiveCamera): void {
+    if (!this.headCamera?.applied || this.headCamera.camera !== camera) this.rig!.follow(camera, this.settings);
   }
 
   private noteCandidate(v: View, scene: Scene, camera: PerspectiveCamera, width: number, triangles: number | null): boolean {
@@ -504,7 +511,11 @@ export class Tab2VR {
   }
 
   private onFrame(v: View, time: number, frame?: XRFrame): void {
-    if (!frame || !this.session) { v.pageLoop?.(time, undefined as unknown as XRFrame); return; }
+    if (!frame || !this.session) {
+      // When a session ends, WebGPURenderer calls the loop once without a time, and pages count their next positions from it.
+      if (typeof time === 'number') v.pageLoop?.(time, undefined as unknown as XRFrame);
+      return;
+    }
     const now = () => this.win.performance.now();
     this.frameStats.begin(now());
     if (this.frameStats.frames === 1) this.log.info('step 4/4: first headset frame');
@@ -568,7 +579,7 @@ export class Tab2VR {
     if (!this.inXrFrame || !this.rig) return;
     this.recenterIfAsked();
     const { rig, settings } = this;
-    if (!this.headCamera?.applied || this.headCamera.camera !== camera) rig.follow(camera, settings);
+    this.followPage(camera);
     rig.eye.layers.mask = layers;
     const r = v.renderer;
     const prev = r.getRenderTarget();

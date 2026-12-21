@@ -67,8 +67,9 @@ if (mode === 'closed') {
 }
 
 const state = mountPage(params);
-function frame(): void {
+function frame(time?: number): void {
   state.frames++;
+  if (typeof time !== 'number') state.events.push('a frame without a time');
   readPad(state);
   spinner.rotation.y += 0.02;
   if (pipeline) pipeline.render();
@@ -78,11 +79,11 @@ function frame(): void {
 await renderer.init();
 if (mode === 'animloop') void renderer.setAnimationLoop(frame);
 else {
-  const tick = () => { requestAnimationFrame(tick); frame(); };
-  tick();
+  const tick = (time: number) => { requestAnimationFrame(tick); frame(time); };
+  requestAnimationFrame(tick);
 }
 if (mode === 'r3f') {
-  const xr = renderer.xr as unknown as THREE.EventDispatcher<{ sessionstart: object; sessionend: object }> & { setAnimationLoop(f: (() => void) | null): void };
+  const xr = renderer.xr as unknown as THREE.EventDispatcher<{ sessionstart: object; sessionend: object }> & { setAnimationLoop(f: ((time: number) => void) | null): void };
   xr.addEventListener('sessionstart', () => xr.setAnimationLoop(frame));
   xr.addEventListener('sessionend', () => xr.setAnimationLoop(null));
 }

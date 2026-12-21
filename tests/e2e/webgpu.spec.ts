@@ -60,6 +60,7 @@ for (const mode of ['raf', 'animloop', 'pipeline', 'r3f']) {
     expect(Math.abs(back.left.count + back.right.count - flat.left.count - flat.right.count), 'the page looks as before').toBeLessThan(flat.left.count * 0.05);
 
     await enterVr(page); // a second entry works too
+    expect(await page.evaluate(() => window.__fixture!.events.filter((e) => /without a time/.test(e))), 'the page can count its movement').toEqual([]);
     expect(errors).toEqual([]);
   });
 }

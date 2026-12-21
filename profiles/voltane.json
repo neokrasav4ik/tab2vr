@@ -1,0 +1,20 @@
+{
+  "id": "voltane",
+  "match": ["https://playvoltane.com/play/*"],
+  "eyePipeline": true,
+  "headCamera": true,
+  "buttons": { "5": null, "8": ["right", 1], "9": ["left", 3], "10": null },
+  "pageSettings": [
+    {
+      "key": "tiny-torque.graphics",
+      "when": { "preset": "auto" },
+      "set": {
+        "preset": "custom",
+        "custom": {
+          "level": "medium", "antialiasing": "fxaa", "sharpness": 0, "motionBlur": 0, "farBlurStrength": 0, "chromaticAberration": false,
+          "vignette": false, "filmGrain": false, "lensFlare": false, "hdrOutput": false, "dynamicResolution": false, "resolution": { "min": 1, "max": 1 }
+        }
+      }
+    }
+  ]
+}
