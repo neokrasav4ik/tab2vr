@@ -11,6 +11,7 @@ const CSS = `
 button{font:inherit;color:#fff;background:#3a3f4b;border:0;border-radius:7px;padding:5px 10px;cursor:pointer;white-space:nowrap}
 button.main{background:#2a6df4}
 button:disabled{opacity:.5;cursor:default}
+.bar span.long{white-space:normal;max-width:480px;opacity:1}
 .bar span{opacity:.8;max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 ${SETTINGS_CSS}`;
 
@@ -82,7 +83,9 @@ export class Panel {
     this.vr.textContent = this.app.presenting ? 'Exit VR' : 'Enter VR';
     this.vr.disabled = !this.app.presenting && !this.app.ready;
     this.center.hidden = !this.app.presenting;
-    this.status.textContent = this.app.log.last();
+    const text = this.app.log.last();
+    this.status.textContent = text;
+    this.status.classList.toggle('long', !this.app.presenting && text.length > 60); // why VR can't start must be readable in full
     if (this.settingsOpen) this.settings.refresh();
   }
 

@@ -1,6 +1,7 @@
 // Lighter (or brighter) graphics for VR. The page's own values come back when VR ends.
 import type { Settings } from './settings';
 import type { Light, Material, Mesh, Scene, WebGLRenderer } from './three';
+import { asGpu } from './webgpu';
 
 type ShadowType = WebGLRenderer['shadowMap']['type'];
 const PCF = 1; // PCFShadowMap; larger numbers are the softer, slower kinds
@@ -10,7 +11,10 @@ export class Graphics {
   private readonly sizes = new Map<Light, number>();
   private readonly scenes = new Set<Scene>();
 
-  constructor(private readonly renderer: WebGLRenderer) {}
+  /** WebGPURenderer rebuilds materials and shadow maps itself, and keeps the update flags on the lights. */
+  private readonly gpu: boolean;
+
+  constructor(private readonly renderer: WebGLRenderer) { this.gpu = !!asGpu(renderer); }
 
   /** Call when VR starts, when the main scene changes, and when a shadow setting changes. */
   apply(scene: Scene, s: Settings): void {
@@ -23,7 +27,7 @@ export class Graphics {
       const light = o as Light;
       if (!light.isLight || !light.castShadow || !light.shadow) return;
       if (!this.sizes.has(light)) this.sizes.set(light, light.shadow.mapSize.x);
-      resize(light, s.shadowSize || this.sizes.get(light)!);
+      this.resize(light, s.shadowSize || this.sizes.get(light)!);
     });
     map.needsUpdate = true;
   }
@@ -31,7 +35,7 @@ export class Graphics {
   restore(): void {
     if (!this.original) return;
     this.set(this.original.enabled, this.original.type);
-    for (const [light, size] of this.sizes) resize(light, size);
+    for (const [light, size] of this.sizes) this.resize(light, size);
     this.renderer.shadowMap.needsUpdate = true;
     this.original = null;
     this.sizes.clear();
@@ -44,14 +48,20 @@ export class Graphics {
     const { toneMappingExposure, shadowMap } = r;
     const { autoUpdate } = shadowMap;
     r.toneMappingExposure = toneMappingExposure * s.exposure;
+    const lights = this.gpu && s.shadowEvery > 1 ? [...this.sizes.keys()].map((l) => l.shadow!).filter((sh) => sh.autoUpdate) : [];
+    for (const shadow of lights) {
+      shadow.autoUpdate = false;
+      if (frame < 3 || frame % s.shadowEvery === 0) shadow.needsUpdate = true;
+    }
     // A page that updates its shadows by hand already does it as rarely as it can.
-    if (autoUpdate && s.shadowEvery > 1) {
+    if (!this.gpu && autoUpdate && s.shadowEvery > 1) {
       shadowMap.autoUpdate = false;
       if (frame < 3 || frame % s.shadowEvery === 0) shadowMap.needsUpdate = true;
     }
     try { render(); } finally {
       r.toneMappingExposure = toneMappingExposure;
-      shadowMap.autoUpdate = autoUpdate;
+      if (!this.gpu) shadowMap.autoUpdate = autoUpdate;
+      for (const shadow of lights) shadow.autoUpdate = true;
     }
   }
 
@@ -61,6 +71,7 @@ export class Graphics {
     const typeChanged = map.type !== type;
     map.enabled = enabled;
     map.type = type;
+    if (this.gpu) return;
     for (const scene of this.scenes) {
       scene.traverse((o) => {
         const { material } = o as Mesh;
@@ -69,13 +80,13 @@ export class Graphics {
       });
     }
   }
-}
 
-function resize(light: Light, size: number): void {
-  const { mapSize } = light.shadow!;
-  if (mapSize.x === size) return;
-  mapSize.set(size, size * (mapSize.y / mapSize.x));
-  dropMap(light);
+  private resize(light: Light, size: number): void {
+    const { mapSize } = light.shadow!;
+    if (mapSize.x === size) return;
+    mapSize.set(size, size * (mapSize.y / mapSize.x));
+    if (!this.gpu) dropMap(light);
+  }
 }
 
 function dropMap(light: Light): void {

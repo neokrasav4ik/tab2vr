@@ -1,0 +1,136 @@
+import { expect, test, type Page } from '@playwright/test';
+import { aimAt, button, enterVr, eyes, frames, pull } from './helpers';
+
+// WebGPU on the processor: works on any machine, slowly.
+test.use({ launchOptions: { args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } });
+test.describe.configure({ timeout: 90_000 });
+
+interface Gpu { __xrGpu: { layers: Array<{ width: number; height: number; scaleFactor: number }> } }
+interface Report { api: string; xrGpuBinding: boolean; webGpuSession: boolean; gpu: string; passes: Record<string, number>; frames: { count: number }; xr: { width: number }; log: string[] }
+const report = (page: Page) => page.evaluate(() => window.__tab2vr.report()) as Promise<Report>;
+const enter = (page: Page) => page.getByRole('button', { name: 'Enter VR' });
+
+async function open(page: Page, query: string, binding = true): Promise<string[]> {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  if (binding) await page.addInitScript({ path: 'dist/test/emulator-webgpu.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) errors.push(m.text()); });
+  await page.goto('/?three=webgpu&' + query);
+  await expect.poll(() => frames(page), { timeout: 30_000 }).toBeGreaterThan(5);
+  return errors;
+}
+
+for (const mode of ['raf', 'animloop', 'pipeline']) {
+  test(`${mode}: stereo in, page keeps running, clean exit`, async ({ page }, info) => {
+    const errors = await open(page, 'mode=' + mode);
+    const flat = await eyes(page, 'red');
+    expect(flat.left.count + flat.right.count, 'the page before VR').toBeGreaterThan(100);
+
+    await enterVr(page);
+    await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
+    const before = await frames(page);
+    await expect.poll(() => frames(page), 'page logic runs in VR').toBeGreaterThan(before + 5);
+
+    const red = await eyes(page, 'red');
+    expect(red.left.count).toBeGreaterThan(100);
+    expect(red.right.count).toBeGreaterThan(100);
+    expect(red.left.x - red.right.x, 'a near object is further right for the left eye').toBeGreaterThan(0.01);
+
+    await page.evaluate(() => { window.__xrDevice.position.set(0.3, 1.6, 0); });
+    await expect.poll(async () => (await eyes(page, 'red')).left.x, 'the head moves the camera').toBeLessThan(red.left.x - 0.05);
+    expect((await eyes(page, 'yellow')).left.count, 'only its reflection in the mirror').toBeLessThan(200);
+    await page.evaluate(() => { window.__xrDevice.quaternion.set(0, 1, 0, 0); });
+    await expect.poll(async () => (await eyes(page, 'yellow')).left.count, 'the head turns the camera').toBeGreaterThan(2000);
+
+    const r = await report(page);
+    expect(r).toMatchObject({ api: 'WebGPU', xrGpuBinding: true, webGpuSession: true });
+    expect(r.gpu).toContain('WebGPU');
+    expect(r.passes['main'], 'every headset frame is a frame of the page').toBeGreaterThanOrEqual(r.frames.count - 2);
+    expect(r.passes['main'], 'the lamp and the mirror are not the player').toBeLessThanOrEqual(r.frames.count + 1);
+    expect(r.passes['repeated']).toBeLessThanOrEqual(1);
+    expect(r.log.filter((l) => /error/i.test(l))).toEqual([]);
+
+    await page.getByRole('button', { name: 'Exit VR' }).click();
+    await expect(enter(page)).toBeVisible();
+    const after = await frames(page);
+    await expect.poll(() => frames(page), 'page runs on after VR').toBeGreaterThan(after + 5);
+    const back = await eyes(page, 'red');
+    expect(Math.abs(back.left.count + back.right.count - flat.left.count - flat.right.count), 'the page looks as before').toBeLessThan(flat.left.count * 0.05);
+
+    await enterVr(page); // a second entry works too
+    expect(errors).toEqual([]);
+  });
+}
+
+test('resolution, menu and settings from the controllers', async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem('tab2vr.settings', JSON.stringify({ framebufferScale: 0.5 })));
+  const errors = await open(page, 'mode=pipeline&ui=form');
+  await enterVr(page);
+  expect(await page.evaluate(() => (window as unknown as Gpu).__xrGpu.layers)).toEqual([{ width: 320, height: 360, scaleFactor: 0.5 }]);
+  expect((await report(page)).xr.width).toBe(320);
+
+  await page.waitForTimeout(1000);
+  await aimAt(page, page.locator('#start'));
+  await info.attach('menu', { body: await page.screenshot(), contentType: 'image/png' });
+  await pull(page);
+  await expect.poll(() => page.evaluate(() => window.__fixture!.events)).toContain('click start');
+
+  await button(page, 'thumbstick', 1);
+  await expect(page.locator('input[data-key=shadows]')).toBeVisible();
+  await button(page, 'thumbstick', 0);
+  await expect(page.locator('input[data-key=filmColors]'), 'WebGL only').toBeHidden();
+  await page.waitForTimeout(1000);
+  await aimAt(page, page.locator('input[data-key=shadows]'));
+  await info.attach('settings', { body: await page.screenshot(), contentType: 'image/png' });
+  await pull(page);
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.settings.shadows)).toBe(false);
+  await page.waitForTimeout(500);
+  await info.attach('no shadows', { body: await page.screenshot(), contentType: 'image/png' });
+  expect(errors).toEqual([]);
+});
+
+const status = (page: Page) => page.locator('.bar span').innerText();
+
+test('no flag: says what to do, the page keeps running', async ({ page }) => {
+  const errors = await open(page, 'mode=raf', false);
+  await enter(page).click();
+  await expect.poll(() => status(page)).toContain('chrome://flags/#webxr-webgpu-binding');
+  expect(await report(page)).toMatchObject({ api: 'WebGPU', xrGpuBinding: false, webGpuSession: false });
+  const n = await frames(page);
+  await expect.poll(() => frames(page)).toBeGreaterThan(n + 5);
+  expect(errors).toEqual([]);
+});
+
+test('old three.js: says which one is needed', async ({ page }) => {
+  await page.addInitScript(() => { (window as unknown as { __THREE__: string }).__THREE__ = '184'; });
+  await open(page, 'mode=raf');
+  await enter(page).click();
+  await expect.poll(() => status(page)).toContain('needs r185');
+});
+
+test('no headset: the page still gets its WebGPU, and an explanation', async ({ page }) => {
+  await page.addInitScript(() => { (window as unknown as { __noXrAdapter: boolean }).__noXrAdapter = true; });
+  const errors = await open(page, 'mode=raf');
+  await enter(page).click();
+  await expect.poll(() => status(page)).toContain('connect it and reload');
+  const n = await frames(page);
+  await expect.poll(() => frames(page)).toBeGreaterThan(n + 5);
+  expect(errors).toEqual([]);
+});
+
+test('the headset refuses WebGPU: an explanation, the page keeps running', async ({ page }) => {
+  await open(page, 'mode=pipeline');
+  await page.evaluate(() => { navigator.xr!.requestSession = () => Promise.reject(new DOMException('no', 'NotSupportedError')); });
+  await enter(page).click();
+  await expect.poll(() => status(page)).toContain('no VR for WebGPU here');
+  const n = await frames(page);
+  await expect.poll(() => frames(page)).toBeGreaterThan(n + 5);
+});
+
+test('WebGPURenderer without WebGPU is not supported yet', async ({ page }) => {
+  await open(page, 'mode=raf&webgl');
+  await enter(page).click();
+  await expect.poll(() => status(page)).toContain('without WebGPU');
+});

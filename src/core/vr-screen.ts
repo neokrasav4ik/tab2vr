@@ -4,6 +4,7 @@ import type { Laser } from './laser';
 import type { Rect } from './page-ui';
 import type { Rig } from './rig';
 import { baseCtor, type Object3D, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
+import { asGpu, withPlainOutput } from './webgpu';
 
 const SHARPNESS = 1365; // canvas pixels per meter of the screen at a distance of 1 m
 const MAX_PIXELS = 2048;
@@ -172,7 +173,9 @@ export class VrScreen {
     const { autoClear, clippingPlanes } = r;
     r.autoClear = false;
     r.clippingPlanes = [];
-    try { render.call(r, this.scene, rig.eye); } finally {
+    const gpu = asGpu(r);
+    const draw = () => { render.call(r, this.scene, rig.eye); };
+    try { if (gpu) withPlainOutput(gpu, draw); else draw(); } finally {
       r.autoClear = autoClear;
       r.clippingPlanes = clippingPlanes;
     }
@@ -217,7 +220,8 @@ export class VrScreen {
   /** Colours must come out as on the page, whatever output colour space it uses. */
   private matchOutput(t: Texture): void {
     const r = this.renderer as unknown as { outputColorSpace?: string; outputEncoding?: number };
-    if ('colorSpace' in t) t.colorSpace = r.outputColorSpace === 'srgb-linear' ? 'srgb-linear' : 'srgb';
+    if (asGpu(this.renderer)) (t as { colorSpace: string }).colorSpace = ''; // drawn with plain output
+    else if ('colorSpace' in t) t.colorSpace = r.outputColorSpace === 'srgb-linear' ? 'srgb-linear' : 'srgb';
     else (t as { encoding: number }).encoding = r.outputEncoding ?? SRGB_ENCODING; // before r152
   }
 }

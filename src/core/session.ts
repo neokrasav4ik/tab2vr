@@ -2,6 +2,7 @@
 import type { Log } from './log';
 import type { Settings } from './settings';
 import type { WebGLRenderer } from './three';
+import { asGpu, scaleProjectionLayer } from './webgpu';
 
 /**
  * three.js picks WebXR Layers when XRWebGLBinding has createProjectionLayer. On Windows/Chromium that path
@@ -18,6 +19,11 @@ export function hideLayers(win: Window, log: Log): () => void {
 
 export interface XrInfo { width: number; height: number; scale: number; layer: string; frameRate: number | null }
 
+/** A WebGPU page can only be shown in a session that was asked for it. */
+export function sessionOptions(gpu: boolean): XRSessionInit {
+  return gpu ? { requiredFeatures: ['webgpu'], optionalFeatures: ['local-floor', 'layers'] } : { optionalFeatures: ['local-floor'] };
+}
+
 /** Hands the session to three.js. Throws if three.js refuses it. */
 export async function bindSession(win: Window, renderer: WebGLRenderer, session: XRSession, s: Settings, log: Log): Promise<XrInfo> {
   const xr = renderer.xr;
@@ -25,7 +31,7 @@ export async function bindSession(win: Window, renderer: WebGLRenderer, session:
   xr.cameraAutoUpdate = true;
   xr.setReferenceSpaceType('local');
   xr.setFramebufferScaleFactor(s.framebufferScale);
-  const restore = s.hideLayers ? hideLayers(win, log) : () => {};
+  const restore = asGpu(renderer) ? scaleProjectionLayer(win, s.framebufferScale) : s.hideLayers ? hideLayers(win, log) : () => {};
   try { await xr.setSession(session); } finally { restore(); }
   const l = xr.getBaseLayer?.() as (XRWebGLLayer & Partial<XRProjectionLayer>) | null | undefined;
   const width = l?.framebufferWidth ?? l?.textureWidth ?? 0;

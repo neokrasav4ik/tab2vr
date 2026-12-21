@@ -1,16 +1,14 @@
-// Finds the page's WebGLRenderer(s) through three.js's own devtools hook.
+// Finds the page's WebGLRenderer(s) and WebGPURenderer(s) through three.js's own devtools hook.
 // Fallback for a late start: catch scenes in WeakMap.get, then the renderer in scene.onBeforeRender.
-import type { Log } from './log';
 import type { Scene, WebGLRenderer } from './three';
 
 export interface CaptureOptions {
   win: Window & typeof globalThis;
-  log: Log;
   antialias: boolean;
   onRenderer(renderer: WebGLRenderer, how: 'devtools' | 'late'): void;
 }
 
-export function installCapture({ win, log, antialias, onRenderer }: CaptureOptions): void {
+export function installCapture({ win, antialias, onRenderer }: CaptureOptions): void {
   let found = false;
   const report = (r: WebGLRenderer, how: 'devtools' | 'late') => { found = true; onRenderer(r, how); };
 
@@ -18,9 +16,8 @@ export function installCapture({ win, log, antialias, onRenderer }: CaptureOptio
   const hub = (w.__THREE_DEVTOOLS__ ??= new EventTarget());
   hub.addEventListener('observe', (e) => {
     const o = (e as CustomEvent).detail as { isWebGLRenderer?: boolean; isWebGPURenderer?: boolean } | null;
-    if (o?.isWebGPURenderer) log.info('WebGPU renderer found: not supported');
     // Older versions have no isWebGLRenderer flag.
-    else if (o && (o.isWebGLRenderer || ('xr' in o && 'render' in o && 'getContext' in o))) {
+    if (o && (o.isWebGLRenderer || o.isWebGPURenderer || ('xr' in o && 'render' in o && 'getContext' in o))) {
       report(o as unknown as WebGLRenderer, 'devtools');
     }
   });

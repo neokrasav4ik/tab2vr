@@ -12,7 +12,7 @@ These sites have been tried with tab2vr and have their own settings built in:
 - [Old London Bridge](https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/)
 - [LightCone](https://edge2.uk/lc)
 
-Other three.js sites that draw with WebGL may work too. Sites that only run on WebGPU do not work.
+Other three.js sites that draw with WebGL may work too. Sites that draw with WebGPU are at an early stage: they need three.js r185 or newer and [a browser flag](#sites-that-draw-with-webgpu).
 
 ## Install
 
@@ -44,6 +44,23 @@ Other three.js sites that draw with WebGL may work too. Sites that only run on W
 
 During play the controllers act as a standard gamepad. For some games that only know the keyboard, the controllers press keys instead: the sticks walk and turn, the buttons do what the game's keys do. The page's menus appear on a screen in front of you: press things on it with a controller or with the mouse.
 Settings are remembered for each site. If the picture stutters, lower **Resolution** (then press **Restart VR**) or make shadows cheaper. If the picture is dark and harsh compared with the page, try **Film colours**. If something goes wrong, press **Copy diagnostics** and attach the text to an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
+
+## Sites that draw with WebGPU
+
+Chrome and Edge on Windows can show WebGPU in a headset, but this is experimental and turned off. If the panel says that WebGPU in VR is off in this browser, turn it on:
+
+1. Open `chrome://flags/#webxr-webgpu-binding` (in Edge: `edge://flags/#webxr-webgpu-binding`).
+2. Set **WebXR/WebGPU Binding** to **Enabled**.
+3. Press **Relaunch**: all browser windows close and open again.
+4. Connect the headset first, then open the site: a page that was opened without the headset has to be reloaded.
+
+To check: open the site and press **Copy diagnostics**. The text must have `"api": "WebGPU"` and `"xrGpuBinding": true`; in VR also `"webGpuSession": true`.
+
+If `xrGpuBinding` is `false`, the flag is not on: look at it again and restart the browser. If VR still does not start, make sure that `chrome://flags/#webxr-projection-layers` is not set to **Disabled**.
+
+To undo: set the same flag back to **Default** and press **Relaunch**. Sites that draw with WebGL do not need the flag.
+
+What to expect in VR for now: the page's own effects over the picture (glow, blur, clouds drawn as an effect) are not shown, and **Film colours**, **WebXR Layers** and **MSAA 4×** are not in the settings, because they are for WebGL only.
 
 ## Stuck at about 65 fps on Windows 11?
 

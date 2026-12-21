@@ -4,7 +4,7 @@ import type { Tab2VR } from './index';
 import type { Settings } from './settings';
 
 type Keys<T> = { [K in keyof Settings]: Settings[K] extends T ? K : never }[keyof Settings];
-interface Common { label: string; note?: (app: Tab2VR) => string }
+interface Common { label: string; note?: (app: Tab2VR) => string; /** does nothing on WebGPU pages */ webgl?: boolean }
 type Control =
   | (Common & { kind: 'check'; key: Keys<boolean>; invert?: boolean })
   | (Common & { kind: 'range'; key: Keys<number>; min: number; max: number; step: number; maxIsOff?: boolean; /** the slider holds the binary logarithm */ log?: boolean })
@@ -43,7 +43,7 @@ const CONTROLS: Control[] = [
     note: (app) => (app.settings.drawDistance ? app.settings.drawDistance + ' m' : 'as on the page'),
   },
   { kind: 'range', key: 'exposure', label: 'Brightness', min: 0.5, max: 2, step: 0.05, note: (app) => '×' + app.settings.exposure.toFixed(2) },
-  { kind: 'check', key: 'filmColors', label: 'Film colours', note: () => 'if the picture is dark and harsh' },
+  { kind: 'check', key: 'filmColors', webgl: true, label: 'Film colours', note: () => 'if the picture is dark and harsh' },
   { kind: 'range', key: 'forward', label: 'View forward', min: -5, max: 5, step: 0.05, note: meters('forward') },
   { kind: 'range', key: 'up', label: 'View up', min: -3, max: 3, step: 0.05, note: meters('up') },
   {
@@ -56,8 +56,8 @@ const CONTROLS: Control[] = [
   { kind: 'range', key: 'menuWidth', label: 'Menu size', min: 1, max: 4, step: 0.1, note: meters('menuWidth') },
   { kind: 'range', key: 'menuDistance', label: 'Menu distance', min: 1, max: 4, step: 0.1, note: meters('menuDistance') },
   { kind: 'check', key: 'hud', label: 'HUD during play' },
-  { kind: 'check', key: 'hideLayers', invert: true, label: 'WebXR Layers', note: () => 'experimental, needs restart' },
-  { kind: 'check', key: 'antialias', label: 'MSAA 4×', note: () => 'after a page reload' },
+  { kind: 'check', key: 'hideLayers', webgl: true, invert: true, label: 'WebXR Layers', note: () => 'experimental, needs restart' },
+  { kind: 'check', key: 'antialias', webgl: true, label: 'MSAA 4×', note: () => 'after a page reload' },
 ];
 
 export const SETTINGS_CSS = `
@@ -122,6 +122,7 @@ export class SettingsView {
     const note = this.make('span', 'note');
     row.append(name, c.kind === 'choice' ? this.choice(c) : this.input(c), note);
     this.updates.push(() => setText(note, c.note?.(app) ?? ''));
+    if (c.webgl) this.updates.push(() => { row.hidden = app.usesWebGpu; });
     return row;
   }
 
