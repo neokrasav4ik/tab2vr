@@ -21,7 +21,7 @@ export async function enterVr(page: Page): Promise<void> {
 export interface Blob { count: number; x: number }
 
 /** Where a colour is in each half of the screen: x is the average position within the half, 0…1. */
-export async function eyes(page: Page, color: 'red' | 'yellow' | 'magenta'): Promise<{ left: Blob; right: Blob }> {
+export async function eyes(page: Page, color: 'red' | 'yellow' | 'magenta' | 'cyan'): Promise<{ left: Blob; right: Blob }> {
   const png = (await page.screenshot()).toString('base64');
   return page.evaluate(async ([data, name]) => {
     const img = new Image();
@@ -41,6 +41,7 @@ export async function eyes(page: Page, color: 'red' | 'yellow' | 'magenta'): Pro
         const low = (v: number) => v < 60;
         const hit = name === 'red' ? r && low(px[i + 1]!) && low(px[i + 2]!)
           : name === 'yellow' ? r && g && low(px[i + 2]!)
+          : name === 'cyan' ? px[i + 1]! > 180 && px[i + 2]! > 180 && low(px[i]!) // not the panel's blue
           : r && b && low(px[i + 1]!);
         if (!hit) continue;
         const o = out[x < half ? 0 : 1]!;

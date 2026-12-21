@@ -3,19 +3,46 @@ import { readJson, safeLocalStorage } from './log';
 export interface Settings {
   /** XR buffer resolution multiplier, applied on the next VR entry. */
   framebufferScale: number;
+  /** Headset frame rate, Hz. 0 = whatever the headset starts with. */
+  frameRate: number;
   /** Hide WebXR Layers from three.js: on Windows/Chromium that path may deliver no frames. */
   hideLayers: boolean;
   /** Force MSAA. Off by default: 4x MSAA on a headset-sized buffer can run the GPU out of memory. Needs a reload. */
   antialias: boolean;
+
+  /** Graphics in VR only; "true" / 0 / 1 mean "as on the page". */
+  shadows: boolean;
+  softShadows: boolean;
+  /** Shadow map size, pixels. */
+  shadowSize: number;
+  /** Redraw shadows every N-th frame. */
+  shadowEvery: number;
+  /** Draw distance, scene units. */
+  drawDistance: number;
+  /** Brightness multiplier (works on pages that use tone mapping). */
+  exposure: number;
+
   /** Take only position and heading from the page's camera, keeping the horizon level. */
   levelHorizon: boolean;
   /** View offset along the body axes, meters. */
   forward: number;
   up: number;
+  /** Look from behind the page's camera, shifted by chaseBack / chaseUp. */
+  chase: boolean;
+  chaseBack: number;
+  chaseUp: number;
+
+  /** Show the page's menus on a screen in VR. */
+  menuScreen: boolean;
+  /** Show the page's text there during play too (timer, speed): every change is a texture upload. */
+  hud: boolean;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
-  framebufferScale: 1, hideLayers: true, antialias: false, levelHorizon: true, forward: 0, up: 0,
+  framebufferScale: 1, frameRate: 0, hideLayers: true, antialias: false,
+  shadows: true, softShadows: true, shadowSize: 0, shadowEvery: 1, drawDistance: 0, exposure: 1,
+  levelHorizon: true, forward: 0, up: 0, chase: false, chaseBack: 2.6, chaseUp: 0.9,
+  menuScreen: true, hud: false,
 };
 
 const KEY = 'tab2vr.settings';
@@ -28,4 +55,14 @@ export function loadSettings(profile: Partial<Settings> = {}, storage = safeLoca
     if (typeof saved[k] === typeof DEFAULT_SETTINGS[k]) (out as Record<string, unknown>)[k] = saved[k];
   }
   return out;
+}
+
+/** Remembers only what the user has changed, so that later profile updates still reach the rest. */
+export function saveSettings(changed: Partial<Settings>, storage = safeLocalStorage()): void {
+  const saved = readJson<Partial<Settings>>(storage, KEY) ?? {};
+  try { storage?.setItem(KEY, JSON.stringify({ ...saved, ...changed })); } catch { /* quota / disabled */ }
+}
+
+export function clearSettings(storage = safeLocalStorage()): void {
+  try { storage?.removeItem(KEY); } catch { /* disabled */ }
 }

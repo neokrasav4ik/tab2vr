@@ -1,5 +1,6 @@
 // Test scene that behaves like a typical three.js game.
 //   ?mode=raf | animloop | composer     how it draws its frames
+//   ?ui=menu | hud                      HTML interface over the canvas
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -7,7 +8,8 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { CopyShader } from 'three/examples/jsm/shaders/CopyShader.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 
-const mode = new URLSearchParams(location.search).get('mode') ?? 'raf';
+const params = new URLSearchParams(location.search);
+const mode = params.get('mode') ?? 'raf';
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
 document.body.append(renderer.domElement);
@@ -46,6 +48,25 @@ if (mode === 'composer') {
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(new ShaderPass(CopyShader));
 }
+
+// Cyan blocks are easy to find in a screenshot. The menu is in the middle, the HUD in the corner.
+const ui = document.createElement('div');
+ui.style.cssText = 'position:fixed;inset:0;pointer-events:none;font:40px monospace;color:#0ff';
+const place = (css: string, text: string, className = '') => {
+  const el = document.createElement('div');
+  el.style.cssText = 'position:absolute;' + css;
+  el.className = className;
+  el.textContent = text;
+  ui.append(el);
+};
+if (params.get('ui') === 'menu') {
+  place('left:560px;top:300px', '██████', 'selected');
+  place('left:560px;top:400px;opacity:.2', 'fading');
+  place('left:560px;top:450px;width:100px;height:0;overflow:hidden', 'clipped');
+  place('left:560px;top:500px;display:none', 'hidden');
+}
+if (params.get('ui') === 'hud') place('left:300px;top:200px', '██████');
+document.body.append(ui);
 
 const state = { frames: 0, connected: 0, pressed: [] as number[], axes: [] as number[] };
 Object.assign(window, { __fixture: state });

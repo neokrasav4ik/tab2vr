@@ -1,0 +1,115 @@
+// Keeps the screen in VR in step with the page's menus and HUD.
+import type { Log } from './log';
+import { chooseContent, drawPageUi, readPageUi, type ScreenState } from './page-ui';
+import type { Rig } from './rig';
+import type { Settings } from './settings';
+import type { Scene, WebGLRenderer, WebGLRenderTarget } from './three';
+import { VrScreen } from './vr-screen';
+
+const UPDATE_MS = 200;
+const MOUSE_MS = 3000;
+const MESSAGE_MS = 2000;
+
+export class UiMirror {
+  state: ScreenState = 'empty';
+  texts = 0;
+  /** cost of one update, ms (smoothed) */
+  cost = 0;
+  private readonly screens = new WeakMap<WebGLRenderer, VrScreen>();
+  private screen: VrScreen | null = null;
+  private timer: number | null = null;
+  private drawn = '';
+  private message = { text: '', until: 0 };
+  private mouse = { x: 0, y: 0, at: -Infinity };
+  private failed: Scene | null = null;
+  private errors = 0;
+
+  constructor(
+    private readonly win: Window & typeof globalThis, private readonly log: Log, private readonly settings: Settings,
+    private readonly settingsOpen: () => boolean,
+  ) {
+    win.addEventListener('mousemove', (e) => { this.mouse = { x: e.clientX, y: e.clientY, at: this.now() }; }, true);
+  }
+
+  start(): void {
+    this.stop();
+    this.drawn = '';
+    // Reading the page is slow, so it runs between headset frames, not inside them.
+    this.timer = this.win.setInterval(() => this.update(), UPDATE_MS);
+  }
+
+  stop(): void {
+    if (this.timer !== null) this.win.clearInterval(this.timer);
+    this.timer = null;
+    this.screen = null;
+    this.failed = null;
+    this.state = 'empty';
+    this.texts = 0;
+  }
+
+  /** Short message in front of the eyes. */
+  say(text: string): void { this.message = { text, until: this.now() + MESSAGE_MS }; }
+
+  /** The screen returns to where the player looks. */
+  snap(): void { if (this.screen) this.screen.snap = true; }
+
+  /** Call once per headset frame, after the scene has been drawn. */
+  draw(renderer: WebGLRenderer, render: WebGLRenderer['render'], scene: Scene, target: WebGLRenderTarget | null, rig: Rig): void {
+    this.screen ??= this.create(renderer, scene, target);
+    if (!this.screen || !this.enabled() || !this.drawn) return;
+    const x = this.mouse.x / this.win.innerWidth, y = this.mouse.y / this.win.innerHeight;
+    const cursor = this.mouseActive() && x >= 0 && y >= 0 && x <= 1 && y <= 1 ? { x, y } : null;
+    this.screen.draw(render, rig, cursor);
+  }
+
+  private create(renderer: WebGLRenderer, scene: Scene, target: WebGLRenderTarget | null): VrScreen | null {
+    const known = this.screens.get(renderer);
+    if (known) { known.snap = true; return known; }
+    if (this.failed === scene) return null;
+    try {
+      const s = new VrScreen(this.win.document, renderer, scene, target);
+      this.screens.set(renderer, s);
+      this.log.info('menu screen ready');
+      return s;
+    } catch (e) {
+      this.failed = scene; // another scene may do
+      this.log.error('no menu screen in VR', e);
+      return null;
+    }
+  }
+
+  private update(): void {
+    const { screen, settings } = this;
+    if (!screen || !this.enabled()) return;
+    const t0 = this.now();
+    try {
+      const layout = readPageUi(this.win);
+      const settingsOpen = this.settingsOpen();
+      const content = chooseContent(layout, { hud: settings.hud, settingsOpen, mouseActive: this.mouseActive() });
+      if (content.state === 'menu' && this.state !== 'menu') screen.snap = true;
+      this.state = content.state;
+      this.texts = content.items.length;
+      const message = t0 < this.message.until ? this.message.text : '';
+      const visible = content.items.length > 0 || !!message;
+      const { width, height } = layout;
+      const next = visible ? JSON.stringify([width, height, content, message, settingsOpen]) : '';
+      if (next !== this.drawn) {
+        this.drawn = next;
+        if (visible) {
+          screen.fit(height / width);
+          drawPageUi(screen.ctx, width, content, message, settingsOpen);
+          screen.changed();
+        }
+      }
+    } catch (e) {
+      if (++this.errors <= 3) this.log.error('menu screen', e);
+    }
+    const ms = this.now() - t0;
+    this.cost = this.cost ? this.cost * 0.8 + ms * 0.2 : ms;
+  }
+
+  /** Our own settings are always shown, or there would be no way to turn the screen back on from VR. */
+  private enabled(): boolean { return this.settings.menuScreen || this.settingsOpen(); }
+  private mouseActive(): boolean { return this.now() - this.mouse.at < MOUSE_MS; }
+  private now(): number { return this.win.performance.now(); }
+}

@@ -1,8 +1,11 @@
 // Helpers for working with the page's own copy of three.js.
 // three.js is never imported at runtime: classes are taken from objects the page has already created.
-import type { Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from 'three';
+import type { Light as BaseLight, LightShadow, Material, Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from 'three';
 
-export type { Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget };
+export type { Material, Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget };
+
+/** Lights that cast shadows also have `shadow`. */
+export type Light = BaseLight & { shadow?: LightShadow };
 
 type Ctor<T> = new () => T;
 

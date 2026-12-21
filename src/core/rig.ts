@@ -29,17 +29,22 @@ export class Rig {
     this.mat = new M(); this.tmp = new M(); this.recenterInv = new M();
   }
 
+  /** Where the body stands in the scene. */
+  get world(): Matrix4 { return this.body.matrixWorld; }
+
   follow(cam: PerspectiveCamera, s: Settings): void {
     cam.updateWorldMatrix(true, false);
     cam.matrixWorld.decompose(this.pos, this.quat, this.scl);
     if (s.levelHorizon) this.keepYaw();
     this.mat.compose(this.pos, this.quat, this.one);
-    if (s.up || s.forward) this.mat.multiply(this.tmp.makeTranslation(0, s.up, -s.forward));
+    const up = s.up + (s.chase ? s.chaseUp : 0);
+    const back = (s.chase ? s.chaseBack : 0) - s.forward;
+    if (up || back) this.mat.multiply(this.tmp.makeTranslation(0, up, back));
     this.mat.multiply(this.recenterInv);
     this.body.matrix.copy(this.mat);
     this.body.matrixWorld.copy(this.mat);
     this.eye.near = cam.near;
-    this.eye.far = cam.far;
+    this.eye.far = s.drawDistance ? Math.min(cam.far, s.drawDistance) : cam.far;
     this.eye.layers.mask = cam.layers.mask;
   }
 

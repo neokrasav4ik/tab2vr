@@ -19,9 +19,15 @@ Early development: expect many sites not to work yet.
 |---|---|---|
 | Enter / exit VR | Alt+V / Alt+X | hold Y for 1.5 s to exit |
 | Recenter | Alt+R | hold the left stick for 0.8 s |
+| Settings | Alt+S | hold the right stick for 0.8 s |
+| Move the view | Alt+I / K forward, back; Alt+O / L up, down (with Shift: bigger steps); Alt+0 reset | |
+| View from behind | Alt+C | |
+| Page menus in VR | Alt+M | |
+| HUD during play | Alt+U | |
 | Hide the panel | Alt+H | |
 
-Controllers act as a standard gamepad. If something goes wrong, press **Copy diagnostics** and attach the text to an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
+Controllers act as a standard gamepad. The page's menus appear on a screen in front of you; use the mouse to press things on it, including the settings.
+Settings are remembered for each site. If the picture stutters, lower **Resolution** (then press **Restart VR**) or make shadows cheaper. If something goes wrong, press **Copy diagnostics** and attach the text to an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
 ## Build
 

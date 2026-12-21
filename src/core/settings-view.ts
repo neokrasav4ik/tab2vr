@@ -1,0 +1,164 @@
+// The settings part of the panel. It is also shown on the screen in VR, where the mouse is the only pointer
+// and native drop-down lists are invisible: hence big controls and no <select>.
+import type { Tab2VR } from './index';
+import type { Settings } from './settings';
+
+type Keys<T> = { [K in keyof Settings]: Settings[K] extends T ? K : never }[keyof Settings];
+interface Common { label: string; note?: (app: Tab2VR) => string }
+type Control =
+  | (Common & { kind: 'check'; key: Keys<boolean>; invert?: boolean })
+  | (Common & { kind: 'range'; key: Keys<number>; min: number; max: number; step: number; maxIsOff?: boolean })
+  | (Common & { kind: 'choice'; key: Keys<number>; options: (app: Tab2VR) => Array<[number, string]> });
+
+const meters = (key: Keys<number>) => (app: Tab2VR) => app.settings[key].toFixed(2) + ' m';
+
+const CONTROLS: Control[] = [
+  {
+    kind: 'range', key: 'framebufferScale', label: 'Resolution', min: 0.4, max: 1.5, step: 0.05,
+    note: ({ settings: { framebufferScale: k }, xrInfo, presenting }) => {
+      const size = xrInfo ? ` ≈ ${Math.round((xrInfo.width / xrInfo.scale) * k)}×${Math.round((xrInfo.height / xrInfo.scale) * k)}` : '';
+      return '×' + k.toFixed(2) + size + (presenting && xrInfo && xrInfo.scale !== k ? ', needs restart' : '');
+    },
+  },
+  {
+    kind: 'choice', key: 'frameRate', label: 'Headset frame rate',
+    options: (app) => {
+      const rates = new Set([...app.frameRates, ...(app.settings.frameRate ? [app.settings.frameRate] : [])]);
+      return [[0, 'Default'], ...[...rates].sort((a, b) => a - b).map((r): [number, string] => [r, String(r)])];
+    },
+    note: (app) => (app.session?.frameRate ? 'now ' + app.session.frameRate + ' Hz' : app.presenting ? '' : 'more in VR'),
+  },
+  { kind: 'check', key: 'shadows', label: 'Shadows' },
+  { kind: 'check', key: 'softShadows', label: 'Soft shadows' },
+  {
+    kind: 'choice', key: 'shadowSize', label: 'Shadow detail',
+    options: () => [[0, 'Page'], [512, '512'], [1024, '1024'], [2048, '2048'], [4096, '4096']],
+  },
+  {
+    kind: 'choice', key: 'shadowEvery', label: 'Update shadows',
+    options: () => [[1, 'Every frame'], [2, '1 of 2'], [3, '1 of 3'], [4, '1 of 4']],
+  },
+  {
+    kind: 'range', key: 'drawDistance', label: 'Draw distance', min: 50, max: 2500, step: 50, maxIsOff: true,
+    note: (app) => (app.settings.drawDistance ? app.settings.drawDistance + ' m' : 'as on the page'),
+  },
+  { kind: 'range', key: 'exposure', label: 'Brightness', min: 0.5, max: 2, step: 0.05, note: (app) => '×' + app.settings.exposure.toFixed(2) },
+  { kind: 'range', key: 'forward', label: 'View forward', min: -5, max: 5, step: 0.05, note: meters('forward') },
+  { kind: 'range', key: 'up', label: 'View up', min: -3, max: 3, step: 0.05, note: meters('up') },
+  { kind: 'check', key: 'chase', label: 'View from behind' },
+  { kind: 'check', key: 'levelHorizon', label: 'Level horizon' },
+  { kind: 'check', key: 'menuScreen', label: 'Page menus in VR' },
+  { kind: 'check', key: 'hud', label: 'HUD during play' },
+  { kind: 'check', key: 'hideLayers', invert: true, label: 'WebXR Layers', note: () => 'experimental, needs restart' },
+  { kind: 'check', key: 'antialias', label: 'MSAA 4×', note: () => 'after a page reload' },
+];
+
+export const SETTINGS_CSS = `
+.settings{margin-top:8px;padding:16px 20px;border-radius:14px;background:rgba(10,12,16,.94);color:#fff;
+  font:18px/1.2 system-ui,sans-serif;max-height:calc(100vh - 80px);box-sizing:border-box;overflow:auto;user-select:none}
+.settings .row{display:grid;grid-template-columns:190px 380px 230px;gap:14px;align-items:center;min-height:33px}
+.settings .stats{color:#ffd36b;font-size:15px;margin-bottom:8px;font-variant-numeric:tabular-nums}
+.settings .note{opacity:.8;font-size:15px}
+.settings input{margin:0;accent-color:#2a6df4;cursor:pointer}
+.settings input[type=range]{width:100%;height:28px}
+.settings input[type=checkbox]{width:25px;height:25px}
+.settings .choice{display:flex;gap:6px}
+.settings .choice button{flex:1;padding:5px 4px;font-size:15px}
+.settings .choice button[aria-pressed=true]{background:#2a6df4}
+.settings .actions{display:flex;gap:10px;justify-content:center;margin-top:10px}
+.settings .actions button{padding:9px 18px}
+@media (max-height:700px){.settings{font-size:16px;padding:10px 18px}.settings .row{min-height:29px}}`;
+
+export class SettingsView {
+  readonly element: HTMLElement;
+  private readonly stats: HTMLElement;
+  private readonly updates: Array<() => void> = [];
+
+  constructor(private readonly doc: Document, private readonly app: Tab2VR, onClose: () => void) {
+    this.element = this.make('div', 'settings');
+    this.stats = this.make('div', 'stats');
+    this.element.append(this.stats, ...CONTROLS.map((c) => this.row(c)));
+    const actions = this.make('div', 'actions');
+    actions.append(
+      this.button('Restart VR', () => app.restart(), 'main'),
+      this.button('Defaults', () => app.resetSettings()),
+      this.button('Close', onClose),
+    );
+    this.element.append(actions);
+  }
+
+  refresh(): void {
+    const { app } = this;
+    const { interval, js } = app.frameStats;
+    this.stats.textContent = app.presenting && interval
+      ? `${Math.round(1000 / interval)} fps · ${interval.toFixed(1)} ms per frame, scripts ${js.toFixed(1)} ms · ${app.xrInfo?.width}×${app.xrInfo?.height}`
+      : 'Not in VR';
+    for (const u of this.updates) u();
+  }
+
+  private row(c: Control): HTMLElement {
+    const { app } = this;
+    const row = this.make(c.kind === 'choice' ? 'div' : 'label', 'row'); // a label would press the first button
+    const name = this.make('span', '');
+    name.textContent = c.label;
+    const note = this.make('span', 'note');
+    row.append(name, c.kind === 'choice' ? this.choice(c) : this.input(c), note);
+    this.updates.push(() => setText(note, c.note?.(app) ?? ''));
+    return row;
+  }
+
+  private input(c: Control & { kind: 'check' | 'range' }): HTMLElement {
+    const { app } = this;
+    const input = this.make('input', '');
+    input.dataset['key'] = c.key;
+    if (c.kind === 'check') {
+      input.type = 'checkbox';
+      input.addEventListener('change', () => { app.change({ [c.key]: input.checked !== !!c.invert }); input.blur(); });
+      this.updates.push(() => { input.checked = app.settings[c.key] !== !!c.invert; });
+    } else {
+      Object.assign(input, { type: 'range', min: String(c.min), max: String(c.max), step: String(c.step) });
+      input.addEventListener('input', () => {
+        const v = +input.value;
+        app.change({ [c.key]: c.maxIsOff && v >= c.max ? 0 : v });
+      });
+      input.addEventListener('change', () => input.blur()); // or the arrow keys would move it during play
+      this.updates.push(() => { input.value = String((c.maxIsOff && !app.settings[c.key] ? c.max : app.settings[c.key])); });
+    }
+    return input;
+  }
+
+  private choice(c: Control & { kind: 'choice' }): HTMLElement {
+    const { app } = this;
+    const box = this.make('span', 'choice');
+    let shown = '';
+    this.updates.push(() => {
+      const options = c.options(app);
+      if (shown !== String(options)) {
+        shown = String(options);
+        box.replaceChildren(...options.map(([value, label]) => {
+          const b = this.button(label, () => app.change({ [c.key]: value }));
+          b.dataset['value'] = String(value);
+          return b;
+        }));
+      }
+      for (const b of box.children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset['value'] === String(app.settings[c.key])));
+    });
+    return box;
+  }
+
+  private button(text: string, act: () => void, className = ''): HTMLButtonElement {
+    const b = this.make('button', className);
+    b.type = 'button';
+    b.textContent = text;
+    b.addEventListener('click', () => { b.blur(); act(); });
+    return b;
+  }
+
+  private make<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
+    const el = this.doc.createElement(tag);
+    if (className) el.className = className;
+    return el;
+  }
+}
+
+function setText(el: HTMLElement, text: string): void { if (el.textContent !== text) el.textContent = text; }

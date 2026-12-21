@@ -1,5 +1,6 @@
 import { installCapture } from './capture';
 import { FrameStats, gpuName, hints } from './diag';
+import { Graphics } from './graphics';
 import { HoldButton, readHands, VirtualGamepad } from './input';
 import { capturePageErrors, Log } from './log';
 import { FrameQueue } from './loop';
@@ -9,8 +10,9 @@ import type { Profile } from './profile';
 import { findProfile } from './profile';
 import { Rig } from './rig';
 import { bindSession, type XrInfo } from './session';
-import { loadSettings, type Settings } from './settings';
+import { clearSettings, loadSettings, saveSettings, type Settings } from './settings';
 import { threeRevision, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
+import { UiMirror } from './ui-mirror';
 
 type RenderFn = WebGLRenderer['render'];
 type Win = Window & typeof globalThis;
@@ -28,6 +30,7 @@ interface View {
   canvasWidth: number;
   warmedUp: Scene | null;
   depth: number;
+  graphics: Graphics;
 }
 
 export class Tab2VR {
@@ -44,8 +47,10 @@ export class Tab2VR {
   private frames: FrameQueue;
   private gamepad: VirtualGamepad;
   private panel: Panel;
+  private ui: UiMirror;
   private rig: Rig | null = null;
   private entering = false;
+  private restarting = false;
   private recenterPending = false;
   private xrTarget: WebGLRenderTarget | null = null;
   private inXrFrame = false;
@@ -64,9 +69,11 @@ export class Tab2VR {
     this.holds = [
       new HoldButton('left', 3, 800, () => this.recenter()),
       new HoldButton('left', 5, 1500, () => this.exit()),
+      new HoldButton('right', 3, 800, () => this.panel.toggleSettings()),
     ];
     installCapture({ win, log: this.log, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how) });
     this.panel = new Panel(win, this);
+    this.ui = new UiMirror(win, this.log, this.settings, () => this.panel.settingsOpen);
     this.log.onLine(() => this.panel.refresh());
     win.navigator.xr?.isSessionSupported('immersive-vr').then(
       (ok) => this.log.info('headset: ' + (ok ? 'available' : 'not found')),
@@ -85,7 +92,7 @@ export class Tab2VR {
     const v: View = {
       renderer, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: null, selector: new SceneSelector(), camera: null,
-      canvasWidth: renderer.domElement.width, warmedUp: null, depth: 0,
+      canvasWidth: renderer.domElement.width, warmedUp: null, depth: 0, graphics: new Graphics(renderer),
     };
     this.views.push(v);
     this.log.info('renderer #' + this.views.length + ' found (' + how + '), three r' + threeRevision(this.win));
@@ -148,6 +155,7 @@ export class Tab2VR {
     v.camera = camera;
     if (prev !== scene) {
       this.log.info(prev ? 'main scene switched' : 'main scene found');
+      if (this.active === v) v.graphics.apply(scene, this.settings);
       this.win.setTimeout(() => void this.warmUp(v), 1500);
     }
     return true;
@@ -204,6 +212,7 @@ export class Tab2VR {
       this.frameStats = new FrameStats();
       this.idleFrames = 0;
       this.active = v;
+      v.graphics.apply(v.selector.main!, this.settings);
       v.setAnimationLoop.call(v.renderer, (t, f) => this.onFrame(v, t, f));
       this.xrInfo = await bindSession(this.win, v.renderer, session, this.settings, this.log);
       if (ended) throw new Error('the session ended while starting');
@@ -214,6 +223,8 @@ export class Tab2VR {
       this.recenterPending = true;
       this.gamepad.announce(true);
       this.watchdog(session);
+      this.applyFrameRate();
+      this.ui.start();
     } catch (e) {
       this.log.error('could not enter VR', e);
       if (session && !ended) await session.end().catch(() => {});
@@ -228,9 +239,67 @@ export class Tab2VR {
     this.session?.end().catch((e) => this.log.error('exit', e));
   }
 
+  /** Some settings only take effect in a new session. Must be called from a user gesture. */
+  restart(): void {
+    if (!this.session) return void this.enter();
+    this.restarting = true;
+    this.exit();
+  }
+
+  change(changed: Partial<Settings>): void {
+    Object.assign(this.settings, changed);
+    saveSettings(changed);
+    this.settingsChanged(Object.keys(changed));
+  }
+
+  resetSettings(): void {
+    clearSettings();
+    Object.assign(this.settings, loadSettings(this.profile?.settings));
+    this.settingsChanged(Object.keys(this.settings));
+  }
+
+  private settingsChanged(keys: string[]): void {
+    const v = this.active;
+    if (v?.selector.main && keys.some((k) => /shadow/i.test(k))) v.graphics.apply(v.selector.main, this.settings);
+    if (keys.includes('frameRate')) this.applyFrameRate();
+    this.panel.refresh();
+  }
+
+  /** Moves the view, meters. */
+  moveView(forward: number, up: number): void {
+    const round = (n: number) => Math.round(n * 100) / 100;
+    this.change({ forward: round(this.settings.forward + forward), up: round(this.settings.up + up) });
+    this.sayView();
+  }
+  resetView(): void {
+    this.change({ forward: 0, up: 0, chase: false });
+    this.sayView();
+  }
+  toggleChase(): void {
+    this.change({ chase: !this.settings.chase });
+    this.sayView();
+  }
+  private sayView(): void {
+    const { chase, forward, up } = this.settings;
+    this.ui.say(`View: ${chase ? 'behind, ' : ''}forward ${forward.toFixed(2)} m, up ${up.toFixed(2)} m`);
+  }
+
+  get frameRates(): number[] { return [...(this.session?.supportedFrameRates ?? [])]; }
+
+  private applyFrameRate(): void {
+    const s = this.session, hz = this.settings.frameRate;
+    if (!s || !hz || !s.updateTargetFrameRate) return;
+    if (!this.frameRates.includes(hz)) return this.log.info('the headset does not support ' + hz + ' Hz');
+    s.updateTargetFrameRate(hz).then(
+      () => this.log.info('headset frame rate: ' + hz + ' Hz'),
+      (e) => this.log.error('headset frame rate', e),
+    );
+  }
+
   recenter(): void {
     this.recenterPending = true;
     this.log.info('recenter');
+    this.ui.say('Recentered');
   }
 
   private onEnd(v: View): void {
@@ -239,11 +308,15 @@ export class Tab2VR {
     this.active = null;
     this.xrTarget = null;
     this.rig = null;
+    this.ui.stop();
+    v.graphics.restore();
     v.renderer.xr.enabled = false;
     v.setAnimationLoop.call(v.renderer, v.pageLoop);
     this.frames.release();
     this.log.info('VR off, frames shown: ' + this.frameStats.frames);
     this.panel.refresh();
+    if (this.restarting) this.win.setTimeout(() => void this.enter(), 400);
+    this.restarting = false;
   }
 
   private watchdog(session: XRSession): void {
@@ -271,12 +344,13 @@ export class Tab2VR {
         try { v.pageLoop(time, undefined as unknown as XRFrame); } catch (e) { this.log.error('page frame error', e); }
       }
       this.idleFrames = ran ? 0 : this.idleFrames + 1;
-      if (this.idleFrames === 120) this.log.info('the page draws no frames in VR: it may have started before tab2vr');
+      if (this.idleFrames === 120) this.log.info('the page has stopped drawing frames: it is loading, or it started before tab2vr');
       // The page skipped this frame (e.g. a menu drawn now and then): repeat the view, or the headset goes black.
       if (!this.mainDrawn && v.selector.main && v.camera) {
         this.stats.repeated++;
         this.drawXr(v, v.selector.main, v.camera);
       }
+      if (this.mainDrawn) this.drawScreen(v);
       if (this.frameStats.frames === 1) this.log.info('first frame drawn, GL error: ' + v.renderer.getContext().getError());
     } catch (e) {
       this.log.error('VR frame error', e);
@@ -289,17 +363,31 @@ export class Tab2VR {
   private drawXr(v: View, scene: Scene, camera: PerspectiveCamera): void {
     if (!this.inXrFrame || !this.rig) return;
     // The head pose is known only after the first draw, hence recentering from the second frame on.
-    if (this.recenterPending && this.frameStats.frames > 2) { this.rig.recenter(); this.recenterPending = false; }
-    this.rig.follow(camera, this.settings);
+    if (this.recenterPending && this.frameStats.frames > 2) { this.rig.recenter(); this.ui.snap(); this.recenterPending = false; }
+    const { rig, settings } = this;
+    rig.follow(camera, settings);
     const r = v.renderer;
     const prev = r.getRenderTarget();
     r.setRenderTarget(this.xrTarget);
     v.depth++; // whatever the scene renders from inside (mirrors) is a helper pass
-    try { v.render.call(r, scene, this.rig.eye); } finally {
+    try { v.graphics.draw(this.frameStats.frames, settings, () => v.render.call(r, scene, rig.eye)); } finally {
       v.depth--;
       r.setRenderTarget(prev);
     }
     this.mainDrawn = true;
+  }
+
+  /** The page's menus and HUD, over the finished picture. */
+  private drawScreen(v: View): void {
+    if (!this.rig || !v.selector.main) return;
+    const r = v.renderer;
+    const prev = r.getRenderTarget();
+    r.setRenderTarget(this.xrTarget);
+    v.depth++;
+    try { this.ui.draw(r, v.render, v.selector.main, this.xrTarget, this.rig); } finally {
+      v.depth--;
+      r.setRenderTarget(prev);
+    }
   }
 
   // ------------------------------------------------------------- diagnostics
@@ -315,6 +403,7 @@ export class Tab2VR {
       three: threeRevision(this.win), gpu, renderers: this.views.length, sceneFound: this.ready, inVr: this.presenting,
       profile: this.profile?.id ?? null, settings: this.settings, xr: this.xrInfo,
       frames: { count: f.frames, intervalMs: +f.interval.toFixed(2), jsMs: +f.js.toFixed(2), headsetHz: hz },
+      menuScreen: { state: this.ui.state, texts: this.ui.texts, updateMs: +this.ui.cost.toFixed(1) },
       passes: this.stats, hints: hints(f, hz), log: this.log.lines, previousLog: this.log.previous,
     };
   }

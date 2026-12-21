@@ -1,0 +1,231 @@
+// Reads the page's HTML interface (menus, HUD) as a list of texts and boxes, and draws it on a canvas.
+// Browsers can't render HTML into a texture, so this is a simplified copy: text, buttons, form controls, selection.
+
+export const PANEL_TAG = 'tab2vr-panel';
+
+interface Rect { x: number; y: number; w: number; h: number }
+export interface TextItem extends Rect {
+  text: string;
+  color: string;
+  style: string; weight: string; size: number; family: string; spacing: number;
+  opacity: number;
+  /** belongs to the tab2vr panel, not to the page */
+  own: boolean;
+}
+export interface Box extends Rect {
+  kind: 'button' | 'selected' | 'check' | 'range';
+  own: boolean;
+  color?: string;
+  /** checkbox: 0 / 1; slider: 0…1 */
+  value?: number;
+}
+export interface Layout { width: number; height: number; items: TextItem[]; boxes: Box[]; dialog: boolean }
+
+/** Elements that are fading in or out are left out: they flickered. */
+const MIN_OPACITY = 0.5;
+const SELECTED = '.selected,[aria-selected="true"],[aria-current]:not([aria-current="false"])';
+const SKIP = new Set(['script', 'style', 'noscript', 'template', 'option', 'iframe', 'canvas', 'video']);
+
+interface Clip { left: number; top: number; right: number; bottom: number }
+/** What an element gets from its ancestors. `absClip` is for its absolutely positioned descendants. */
+interface Inherited { opacity: number; clip: Clip | null; absClip: Clip | null }
+
+export function readPageUi(win: Window & typeof globalThis): Layout {
+  const doc = win.document;
+  const width = win.innerWidth, height = win.innerHeight;
+  const out: Layout = { width, height, items: [], boxes: [], dialog: false };
+  const range = doc.createRange();
+  const memo = new Map<Element, Inherited>();
+  const root: Inherited = { opacity: 1, clip: null, absClip: null };
+
+  const inherited = (el: Element | null): Inherited => {
+    if (!el || el === doc.body || el === doc.documentElement) return root;
+    let v = memo.get(el);
+    if (v) return v;
+    const node = el.getRootNode();
+    const p = inherited(el.parentElement ?? (node instanceof win.ShadowRoot ? node.host : null));
+    const cs = win.getComputedStyle(el);
+    let clip = cs.position === 'fixed' ? null : cs.position === 'absolute' ? p.absClip : p.clip;
+    if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+      const r = el.getBoundingClientRect();
+      clip = {
+        left: Math.max(r.left, clip?.left ?? -Infinity), top: Math.max(r.top, clip?.top ?? -Infinity),
+        right: Math.min(r.right, clip?.right ?? Infinity), bottom: Math.min(r.bottom, clip?.bottom ?? Infinity),
+      };
+    }
+    const container = cs.position !== 'static' || cs.transform !== 'none';
+    v = { opacity: p.opacity * (parseFloat(cs.opacity) || 0), clip, absClip: container ? clip : p.absClip };
+    memo.set(el, v);
+    return v;
+  };
+  const shown = (r: DOMRect, clip: Clip | null): boolean => {
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    return r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < width && r.top < height &&
+      (!clip || (x >= clip.left && x <= clip.right && y >= clip.top && y <= clip.bottom));
+  };
+  const rect = (r: DOMRect): Rect => ({ x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) });
+
+  const addText = (r: DOMRect, text: string, cs: CSSStyleDeclaration, opacity: number, own: boolean) => {
+    // Gradient text is transparent text over a background: show it white.
+    const fill = cs.getPropertyValue('-webkit-text-fill-color') || cs.color;
+    out.items.push({
+      ...rect(r), text: cs.textTransform === 'uppercase' ? text.toUpperCase() : text,
+      color: alphaOf(fill) < 0.1 ? '#fff' : fill,
+      style: cs.fontStyle, weight: cs.fontWeight, size: Math.min(parseFloat(cs.fontSize), r.height), family: cs.fontFamily,
+      spacing: parseFloat(cs.letterSpacing) || 0, opacity: Math.round(opacity * 10) / 10, own,
+    });
+  };
+
+  const readText = (node: Text, own: boolean) => {
+    const raw = node.data;
+    const el = node.parentElement ?? ((node.getRootNode() as ShadowRoot).host as Element | undefined);
+    if (!raw.trim() || !el) return;
+    range.selectNodeContents(node);
+    const rects = range.getClientRects();
+    if (!rects.length) return;
+    const cs = win.getComputedStyle(el);
+    const { opacity, clip } = inherited(el);
+    if (cs.visibility !== 'visible' || opacity < MIN_OPACITY) return;
+    if (rects.length === 1) {
+      if (shown(rects[0]!, clip)) addText(rects[0]!, raw.replace(/\s+/g, ' ').trim(), cs, opacity, own);
+      return;
+    }
+    // Wrapped text: word by word.
+    for (const m of raw.matchAll(/\S+/g)) {
+      range.setStart(node, m.index);
+      range.setEnd(node, m.index + m[0].length);
+      const r = range.getBoundingClientRect();
+      if (shown(r, clip)) addText(r, m[0], cs, opacity, own);
+    }
+  };
+
+  const readElement = (el: Element, own: boolean) => {
+    const tag = el.localName;
+    const input = tag === 'input' ? (el as HTMLInputElement) : null;
+    const button = tag === 'button' || el.getAttribute('role') === 'button' || (input && /^(button|submit|reset)$/.test(input.type));
+    const selected = !own && (el.matches(SELECTED) || el === doc.activeElement);
+    if (!button && !selected && !input && tag !== 'select' && tag !== 'textarea') return;
+    const r = el.getBoundingClientRect();
+    const { opacity, clip } = inherited(el);
+    const cs = win.getComputedStyle(el);
+    if (cs.visibility !== 'visible' || opacity < MIN_OPACITY || !shown(r, clip)) return;
+    const box = (kind: Box['kind'], more: Partial<Box> = {}) => out.boxes.push({ ...rect(r), kind, own, ...more });
+
+    // A focused game container is not a selected menu item.
+    if (selected && r.width * r.height < width * height * 0.5 && tag !== 'canvas') box('selected');
+    if (button && alphaOf(cs.backgroundColor) > 0.1) box('button', { color: cs.backgroundColor });
+    if (input) {
+      if (input.type === 'checkbox' || input.type === 'radio') box('check', { value: +input.checked });
+      else if (input.type === 'range') {
+        const min = +input.min || 0, max = input.max === '' ? 100 : +input.max;
+        box('range', { value: Math.round(((+input.value - min) / (max - min || 1)) * 1000) / 1000 });
+      } else if (input.type !== 'hidden') {
+        const text = input.type === 'password' ? '•'.repeat(input.value.length) : input.value || input.placeholder;
+        if (text) addText(r, text, cs, opacity, own);
+      }
+    } else if (tag === 'select') {
+      addText(r, ((el as HTMLSelectElement).selectedOptions[0]?.text ?? '') + ' ▾', cs, opacity, own);
+    } else if (tag === 'textarea' && (el as HTMLTextAreaElement).value) addText(r, (el as HTMLTextAreaElement).value, cs, opacity, own);
+  };
+
+  const { SHOW_ELEMENT, SHOW_TEXT, FILTER_ACCEPT, FILTER_REJECT } = win.NodeFilter;
+  const walk = (start: Node, own: boolean) => {
+    const walker = doc.createTreeWalker(start, SHOW_ELEMENT | SHOW_TEXT, (n) => {
+      if (n.nodeType !== 1) return FILTER_ACCEPT;
+      const el = n as Element;
+      if (SKIP.has(el.localName)) return FILTER_REJECT;
+      // checkVisibility() is also false for display: contents, whose children are visible.
+      return el.checkVisibility() || win.getComputedStyle(el).display === 'contents' ? FILTER_ACCEPT : FILTER_REJECT;
+    });
+    for (let n: Node | null = start.nodeType === 1 ? start : walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.nodeType === 3) { readText(n as Text, own); continue; }
+      const el = n as Element;
+      readElement(el, own);
+      if (el.shadowRoot) walk(el.shadowRoot, own || el.localName === PANEL_TAG);
+    }
+  };
+
+  // A modal dialog covers the rest of the page (and holds our panel while it is open).
+  const dialogs = [...doc.querySelectorAll('dialog[open]')];
+  out.dialog = dialogs.length > 0;
+  walk(dialogs.filter((d) => d.matches(':modal')).at(-1) ?? doc.body, false);
+  return out;
+}
+
+export function alphaOf(color: string): number {
+  if (color === 'transparent') return 0;
+  const m = /^rgba\(.*,\s*([\d.]+)\)$/.exec(color) ?? /\/\s*([\d.]+)\)$/.exec(color);
+  return m ? +m[1]! : 1;
+}
+
+function isDark(color: string): boolean {
+  const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(color);
+  return !!m && 0.3 * +m[1]! + 0.6 * +m[2]! + 0.1 * +m[3]! < 90;
+}
+
+export type ScreenState = 'menu' | 'hud' | 'empty';
+export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[] }
+
+/** Is the page showing a menu, or is it the HUD during play? */
+export function chooseContent(l: Layout, o: { hud: boolean; settingsOpen: boolean; mouseActive: boolean }): Content {
+  if (o.settingsOpen) return { state: 'menu', items: l.items.filter((i) => i.own), boxes: l.boxes.filter((b) => b.own) };
+  const items = l.items.filter((i) => !i.own);
+  if (o.mouseActive || l.dialog || items.length > 10 || l.boxes.some((b) => b.kind === 'selected')) {
+    return { state: 'menu', items: l.items, boxes: l.boxes };
+  }
+  if (!o.hud || !items.length) return { state: 'empty', items: [], boxes: [] };
+  return { state: 'hud', items, boxes: l.boxes.filter((b) => !b.own) };
+}
+
+export function drawPageUi(ctx: CanvasRenderingContext2D, pageWidth: number, content: Content, message: string, backdrop: boolean): void {
+  const { width, height } = ctx.canvas;
+  const s = width / pageWidth;
+  const pad = 10 * s;
+  const shape = (x: number, y: number, w: number, h: number, r: number) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
+  ctx.globalAlpha = 1;
+  ctx.clearRect(0, 0, width, height);
+  if (backdrop) { ctx.fillStyle = 'rgba(10,12,16,0.88)'; shape(0, 0, width, height, 24); ctx.fill(); }
+  else {
+    // A backing behind each text, like subtitles. One big backing would turn a HUD in the corners into a grey window.
+    for (const i of content.items) {
+      ctx.fillStyle = isDark(i.color) ? 'rgba(255,255,255,0.75)' : 'rgba(0,0,0,0.55)';
+      shape(i.x * s - pad, i.y * s - pad / 2, i.w * s + pad * 2, i.h * s + pad, 12);
+      ctx.fill();
+    }
+  }
+  const order: Box['kind'][] = ['button', 'range', 'selected', 'check'];
+  for (const b of [...content.boxes].sort((a, c) => order.indexOf(a.kind) - order.indexOf(c.kind))) {
+    const [x, y, w, h] = [b.x * s, b.y * s, b.w * s, b.h * s];
+    const value = Math.max(0, Math.min(1, b.value ?? 0));
+    if (b.kind === 'button') { ctx.fillStyle = b.color ?? '#444'; shape(x, y, w, h, 8); ctx.fill(); }
+    else if (b.kind === 'range') {
+      const cy = y + h / 2, t = Math.max(4 * s, h * 0.18);
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'; shape(x, cy - t / 2, w, t, t / 2); ctx.fill();
+      ctx.fillStyle = '#2a6df4'; shape(x, cy - t / 2, w * value, t, t / 2); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x + w * value, cy, Math.max(7 * s, h * 0.32), 0, Math.PI * 2); ctx.fill();
+    } else if (b.kind === 'selected') {
+      ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.strokeStyle = 'rgba(255,200,90,0.95)'; ctx.lineWidth = 3 * s;
+      shape(x - pad / 2, y - pad / 2, w + pad, h + pad, 14); ctx.fill(); ctx.stroke();
+    } else {
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 * s;
+      shape(x, y, w, h, 6); ctx.stroke();
+      if (value) { ctx.fillStyle = '#ffc85a'; shape(x + w * 0.2, y + h * 0.2, w * 0.6, h * 0.6, 4); ctx.fill(); }
+    }
+  }
+  ctx.textBaseline = 'middle';
+  for (const i of content.items) {
+    ctx.globalAlpha = Math.min(1, i.opacity);
+    ctx.fillStyle = i.color;
+    ctx.font = `${i.style} ${i.weight} ${i.size * s}px ${i.family}`;
+    ctx.letterSpacing = i.spacing * s + 'px';
+    ctx.fillText(i.text, i.x * s, (i.y + i.h / 2) * s, i.w * s * 1.08 + 4);
+  }
+  if (message) {
+    ctx.globalAlpha = 1;
+    ctx.letterSpacing = '0px';
+    ctx.font = `600 ${width * 0.018}px system-ui, sans-serif`;
+    const w = ctx.measureText(message).width, h = width * 0.036, x = (width - w) / 2, y = height * 0.18;
+    ctx.fillStyle = 'rgba(20,60,160,0.85)'; shape(x - h / 2, y - h / 2, w + h, h, h / 3); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillText(message, x, y);
+  }
+}
