@@ -22,6 +22,7 @@ These sites have been tried with tab2vr and have their own settings built in.
 - [Sundown Trails](https://sundowntrails.com/): a quiet drive through a valley. Triggers: gas and brake, left stick: steer, press it to pause; left grip: map, B: camera, Y: recover the car, right grip: headlights
 - [What the water keeps](https://what-the-water-keeps.vercel.app/): a slow boat ride by lantern light. Left stick or triggers: steer and paddle, right stick: look around, B: pause and resume
 - [Old London Bridge](https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/): a walk across London Bridge as it was around 1600, with houses and shops on it. Left stick: walk, right stick: turn, trigger: run, A: walk by itself, B: a note about the place, X: view from above, Y: menu
+- [The Golden Line](https://starknightt.github.io/golden-line/): an endless steam train ride through the countryside, from golden hour into dusk. Right trigger: faster, left trigger: slower, A: driver's cab and back, B: window seat, X: view of the train, Y: beside the track, left grip: viaduct, right grip: tunnel. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)
 
 **Worlds to look at**
 

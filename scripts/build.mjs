@@ -20,6 +20,7 @@ const header = `// ==UserScript==
 // @match        https://sundowntrails.com/*
 // @match        https://what-the-water-keeps.vercel.app/*
 // @match        https://skyflare-game.vercel.app/*
+// @match        https://starknightt.github.io/golden-line/*
 // @run-at       document-start
 // @grant        none
 // ==/UserScript==`;
