@@ -177,12 +177,36 @@ test('the graphics device is lost in VR: out of VR, and it says to reload', asyn
   expect(await page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
 });
 
+test("resolution: the page's own buffers change at once, the headset's buffer never", async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem('tab2vr.settings', JSON.stringify({ framebufferScale: 0.5 })));
+  await page.addInitScript(() => {
+    const sizes = ((window as unknown as { __sizes: Set<string> }).__sizes = new Set());
+    const { createTexture } = GPUDevice.prototype;
+    GPUDevice.prototype.createTexture = function (d) { const t = createTexture.call(this, d); sizes.add(t.width + 'x' + t.height); return t; };
+  });
+  const sizes = () => page.evaluate(() => [...(window as unknown as { __sizes: Set<string> }).__sizes]);
+  const errors = await open(page, 'mode=closed');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  await expect.poll(sizes).toContain('320x360');
+  const red = await eyes(page, 'red');
+  expect(Math.min(red.left.count, red.right.count)).toBeGreaterThan(100);
+  expect(Math.abs(red.left.count - red.right.count), 'whole in both eyes').toBeLessThan(red.left.count * 0.2);
+  expect(red.left.x - red.right.x, 'depth').toBeGreaterThan(0.01);
+  expect(red.left.x - red.right.x, 'and no more than that').toBeLessThan(0.2);
+  await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.evaluate(() => window.__tab2vr.change({ framebufferScale: 0.75 }));
+  await expect.poll(sizes).toContain('480x540');
+  expect(await page.evaluate(() => (window as unknown as Gpu).__xrGpu.layers)).toEqual([{ width: 640, height: 720 }]);
+  expect(errors).toEqual([]);
+});
+
 test('resolution, menu and settings from the controllers', async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem('tab2vr.settings', JSON.stringify({ framebufferScale: 0.5 })));
   const errors = await open(page, 'mode=pipeline&ui=form');
   await enterVr(page);
-  expect(await page.evaluate(() => (window as unknown as Gpu).__xrGpu.layers)).toEqual([{ width: 320, height: 360, scaleFactor: 0.5 }]);
-  expect((await report(page)).xr.width).toBe(320);
+  expect(await page.evaluate(() => (window as unknown as Gpu).__xrGpu.layers)).toEqual([{ width: 640, height: 720 }]);
+  expect((await report(page)).xr.width).toBe(640);
 
   await page.waitForTimeout(1000);
   await aimAt(page, page.locator('#start'));

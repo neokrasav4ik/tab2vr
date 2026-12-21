@@ -11,7 +11,7 @@ These sites have been tried with tab2vr and have their own settings built in.
 **Racing and sports**
 
 - [Ridgeline](https://ridgeline-mtb.vercel.app/): mountain bike runs down rocky trails, against the clock. Tricks, several trails and an online leaderboard
-- [Voltane](https://playvoltane.com/play/): racing with radio-controlled cars. **Unstable for now:** on a real headset it crashed after pressing PLAY, and once Windows had to be restarted, so better wait for a fix that is confirmed there. Version 0.12.1 has a likely one, not yet tried on a headset: if you test it, save your open work and restart the browser first. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a graphics preset in the game, tab2vr sets one without motion blur and most other flat-screen effects; it stays when you play without a headset
+- [Voltane](https://playvoltane.com/play/): racing with radio-controlled cars. **Unstable for now:** on a real headset it crashes, and once Windows had to be restarted, so better wait for a fix that is confirmed there. If you try it anyway, save your open work and restart the browser first. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a graphics preset in the game, tab2vr sets one without motion blur and most other flat-screen effects; it stays when you play without a headset
 
 **Action**
 
@@ -64,7 +64,7 @@ Other three.js sites that draw with WebGL may work too. Sites that draw with Web
 | Hide the panel | Alt+H | × on the panel; the settings bring it back |
 
 During play the controllers act as a standard gamepad. For some games that only know the keyboard, the controllers press keys instead: the sticks walk and turn, the buttons do what the game's keys do. The page's menus appear on a screen in front of you: press things on it with a controller or with the mouse.
-Settings are remembered for each site. If the picture stutters, lower **Resolution** (then press **Restart VR**) or make shadows cheaper. If the picture is dark and harsh compared with the page, try **Film colours**. If something goes wrong, press **Copy diagnostics** and attach the text to an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
+Settings are remembered for each site. If the picture stutters, lower **Resolution** (then press **Restart VR**, if the panel asks for it) or make shadows cheaper. If the picture is dark and harsh compared with the page, try **Film colours**. If something goes wrong, press **Copy diagnostics** and attach the text to an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
 ## Sites that draw with WebGPU
 

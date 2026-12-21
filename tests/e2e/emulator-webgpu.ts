@@ -68,7 +68,10 @@ class Binding {
 }
 win['XRGPUBinding'] = Binding;
 
-/** Shows both eyes side by side over the page, as the emulator does with WebGL. */
+/**
+ * Shows both eyes side by side over the page, as the emulator does with WebGL. Does it like Chrome on Windows (crbug.com/529457611):
+ * the layers are put side by side into a buffer of the full size, which is then cut in the middle, whatever size the layers have.
+ */
 class Mirror {
   readonly canvas = Object.assign(document.createElement('canvas'), { width: innerWidth, height: innerHeight });
   private readonly context: GPUCanvasContext;
@@ -84,10 +87,11 @@ class Mirror {
         return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
       }
       @fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
-        let half = vec2f(${innerWidth / 2}.0, ${innerHeight}.0);
-        let right = i32(p.x >= half.x);
-        let uv = vec2f(p.x - f32(right) * half.x, p.y) / half;
-        return textureLoad(eyes, vec2i(uv * vec2f(textureDimensions(eyes))), right, 0);
+        let size = vec2i(textureDimensions(eyes));
+        let at = vec2i(p.xy);
+        let layer = at.x / size.x;
+        if (layer > 1 || at.y >= size.y) { return vec4f(0.0, 0.0, 0.0, 1.0); }
+        return textureLoad(eyes, vec2i(at.x - layer * size.x, at.y), layer, 0);
       }` });
     this.pipeline = layer.device.createRenderPipeline({ layout: 'auto', vertex: { module }, fragment: { module, targets: [{ format: layer.format }] } });
   }

@@ -65,7 +65,7 @@ export class EyePipeline {
   /** three.js wipes the picture before anything that is not in a scene. */
   private readonly stage: Scene;
 
-  constructor(private readonly renderer: WebGLRenderer, private readonly gpu: GpuRenderer, private readonly render: WebGLRenderer['render'], private readonly world: () => Scene | null, private readonly copies: CameraCopies) {
+  constructor(private readonly renderer: WebGLRenderer, private readonly gpu: GpuRenderer, private readonly render: WebGLRenderer['render'], private readonly world: () => Scene | null, private readonly copies: CameraCopies, private readonly scale: () => number) {
     // Scene → Object3D → EventDispatcher → Object
     this.stage = new (baseCtor(world()!, 3) as new () => Scene)();
   }
@@ -103,6 +103,12 @@ export class EyePipeline {
     });
   }
 
+  /** The page's own buffers may be smaller than the headset's, which always has its full size; the last step stretches the picture. */
+  private size(target: WebGLRenderTarget): [width: number, height: number] {
+    const k = this.scale();
+    return [Math.round(target.width * k), Math.round(target.height * k)];
+  }
+
   /** Draws into each eye's layer of the headset's buffer, with the headset itself out of three.js's sight. */
   private toEyes(eyes: readonly Eye[], target: WebGLRenderTarget, draw: (eye: Eye) => void): void {
     const r = this.renderer, { gpu } = this;
@@ -112,7 +118,7 @@ export class EyePipeline {
     gpu.setOutputRenderTarget(null); // or the page's scene passes would take the headset's cameras
     Object.assign(target, { samples: 0, depthBuffer: false });
     try {
-      withSize(r as unknown as SizedRenderer, target.width, target.height, () => eyes.forEach((eye, i) => {
+      withSize(r as unknown as SizedRenderer, ...this.size(target), () => eyes.forEach((eye, i) => {
         r.setRenderTarget(target, i);
         draw(eye);
       }));
@@ -135,7 +141,7 @@ export class EyePipeline {
     r.xr.enabled = false;
     gpu.setOutputRenderTarget(null);
     if (toScreen) r.setRenderTarget(null);
-    try { withSize(r as unknown as SizedRenderer, target.width, target.height, draw); } finally {
+    try { withSize(r as unknown as SizedRenderer, ...this.size(target), draw); } finally {
       gpu.setOutputRenderTarget(output);
       r.setRenderTarget(previous);
       r.xr.enabled = enabled;

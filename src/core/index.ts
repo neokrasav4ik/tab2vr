@@ -140,6 +140,8 @@ export class Tab2VR {
   }
 
   get presenting(): boolean { return this.session !== null; }
+  /** On WebGPU pages the headset's buffer has a fixed size: only pages that run their own pipeline can draw at another one. */
+  get scaling(): 'restart' | 'live' | 'none' { return !this.usesWebGpu ? 'restart' : this.profile?.eyePipeline ? 'live' : 'none'; }
   get usesWebGpu(): boolean { return !!(this.active ?? this.pickView() ?? this.views[0])?.gpu; }
   /** Is there a 3D view to go into? */
   get ready(): boolean { return this.pickView() !== null; }
@@ -373,7 +375,7 @@ export class Tab2VR {
       v.graphics.apply(v.selector.main!, this.settings);
       if (v.gpu && this.profile?.eyePipeline) {
         this.copies = new CameraCopies(v.camera!);
-        this.eyePipeline = new EyePipeline(v.renderer, v.gpu, v.render, () => v.selector.main, this.copies);
+        this.eyePipeline = new EyePipeline(v.renderer, v.gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale);
       }
       if (this.profile?.headCamera) this.followHead(v, v.camera!);
       if (this.profile?.eyeFrames && !v.gpu) this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig, this.settings, this.profile.marks ?? []);

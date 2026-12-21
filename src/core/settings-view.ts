@@ -15,9 +15,10 @@ const meters = (key: Keys<number>) => (app: Tab2VR) => app.settings[key].toFixed
 const CONTROLS: Control[] = [
   {
     kind: 'range', key: 'framebufferScale', label: 'Resolution', min: 0.4, max: 1.5, step: 0.05,
-    note: ({ settings: { framebufferScale: k }, xrInfo, presenting }) => {
+    note: ({ settings: { framebufferScale: k }, xrInfo, presenting, scaling }) => {
+      if (scaling === 'none') return 'always ×1 on this page';
       const size = xrInfo ? ` ≈ ${Math.round((xrInfo.width / xrInfo.scale) * k)}×${Math.round((xrInfo.height / xrInfo.scale) * k)}` : '';
-      return '×' + k.toFixed(2) + size + (presenting && xrInfo && xrInfo.scale !== k ? ', needs restart' : '');
+      return '×' + k.toFixed(2) + size + (scaling === 'restart' && presenting && xrInfo && xrInfo.scale !== k ? ', needs restart' : '');
     },
   },
   {

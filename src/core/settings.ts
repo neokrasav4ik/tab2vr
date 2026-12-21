@@ -1,7 +1,7 @@
 import { readJson, safeLocalStorage } from './log';
 
 export interface Settings {
-  /** XR buffer resolution multiplier, applied on the next VR entry. */
+  /** Resolution multiplier. WebGL: of the XR buffer, applied on the next VR entry. WebGPU: of the page's own pipeline, at once. */
   framebufferScale: number;
   /** Headset frame rate, Hz. 0 = whatever the headset starts with. */
   frameRate: number;

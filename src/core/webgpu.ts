@@ -83,14 +83,6 @@ export function gpuDescription(r: GpuRenderer): string {
   return ['WebGPU', i?.vendor, i?.architecture, i?.description].filter(Boolean).join(' ');
 }
 
-/** three.js doesn't pass its framebuffer scale on to WebGPU layers. */
-export function scaleProjectionLayer(win: Window, scaleFactor: number): () => void {
-  const proto = (win as unknown as { XRGPUBinding: { prototype: { createProjectionLayer(init?: object): unknown } } }).XRGPUBinding.prototype;
-  const { createProjectionLayer } = proto;
-  proto.createProjectionLayer = function (init) { return createProjectionLayer.call(this, { ...init, scaleFactor }); };
-  return () => { proto.createProjectionLayer = createProjectionLayer; };
-}
-
 /** The headset takes one picture. A page that draws several at once (colours, outlines…) may leave the renderer set up for that. */
 export function withOnePicture(r: GpuRenderer, draw: () => void): void {
   const mrt = r.getMRT();

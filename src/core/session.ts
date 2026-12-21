@@ -2,7 +2,7 @@
 import type { Log } from './log';
 import type { Settings } from './settings';
 import type { WebGLRenderer } from './three';
-import { asGpu, scaleProjectionLayer } from './webgpu';
+import { asGpu } from './webgpu';
 
 /**
  * three.js picks WebXR Layers when XRWebGLBinding has createProjectionLayer. On Windows/Chromium that path
@@ -30,13 +30,16 @@ export async function bindSession(win: Window, renderer: WebGLRenderer, session:
   xr.enabled = true;
   xr.cameraAutoUpdate = true;
   xr.setReferenceSpaceType('local');
-  xr.setFramebufferScaleFactor(s.framebufferScale);
-  const restore = asGpu(renderer) ? scaleProjectionLayer(win, s.framebufferScale) : s.hideLayers ? hideLayers(win, log) : () => {};
+  // Chrome on Windows gives a WebGPU page a buffer of the full size whatever scale it asks for, and then cuts it in the middle
+  // (crbug.com/529457611): with a smaller layer each eye sees parts of both pictures. EyePipeline applies the scale inside instead.
+  const gpu = asGpu(renderer), scale = gpu ? 1 : s.framebufferScale;
+  xr.setFramebufferScaleFactor(scale);
+  const restore = !gpu && s.hideLayers ? hideLayers(win, log) : () => {};
   try { await xr.setSession(session); } finally { restore(); }
   const l = xr.getBaseLayer?.() as (XRWebGLLayer & Partial<XRProjectionLayer>) | null | undefined;
   const width = l?.framebufferWidth ?? l?.textureWidth ?? 0;
   const height = l?.framebufferHeight ?? l?.textureHeight ?? 0;
-  return { width, height, scale: s.framebufferScale, layer: l?.constructor.name ?? '?', frameRate: session.frameRate ?? null };
+  return { width, height, scale, layer: l?.constructor.name ?? '?', frameRate: session.frameRate ?? null };
 }
 
 /**
