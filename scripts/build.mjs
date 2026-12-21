@@ -21,6 +21,7 @@ const header = `// ==UserScript==
 // @match        https://what-the-water-keeps.vercel.app/*
 // @match        https://skyflare-game.vercel.app/*
 // @match        https://starknightt.github.io/golden-line/*
+// @match        http://127.0.0.1:37269/*
 // @run-at       document-start
 // @grant        none
 // ==/UserScript==`;

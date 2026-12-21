@@ -6,8 +6,9 @@ import oldLondonBridge from './old-london-bridge.json';
 import ridgeline from './ridgeline-mtb.json';
 import skyflare from './skyflare.json';
 import sundownTrails from './sundown-trails.json';
+import tailfin from './tailfin.json';
 import voltane from './voltane.json';
 import waterKeeps from './what-the-water-keeps.json';
 
 // JSON has no tuples, so its button pairs are typed as plain arrays.
-export const profiles = [ridgeline, oldLondonBridge, lightcone, bfcm, voltane, sundownTrails, waterKeeps, skyflare, goldenLine] as unknown as Profile[];
+export const profiles = [ridgeline, oldLondonBridge, lightcone, bfcm, voltane, sundownTrails, waterKeeps, skyflare, goldenLine, tailfin] as unknown as Profile[];

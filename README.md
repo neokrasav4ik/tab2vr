@@ -17,6 +17,10 @@ These sites have been tried with tab2vr and have their own settings built in.
 
 - [SKYFLARE](https://skyflare-game.vercel.app/): jet combat over a coast. Left stick: steer, right trigger: guns, right grip: missile, A: drift, X: boost, left trigger: brake, left grip: special weapon, B: look back, Y: next target, press the left stick to pause
 
+**Flying**
+
+- [Tailfin](https://github.com/felixpy/tailfin): fly over the real Earth, from the Alps to Manhattan, in a small plane, an airliner or on a dragon. It runs on your own PC, see [how to start it](#tailfin). Left stick: climb, dive and turn, right stick: look around, triggers: faster and slower, A: autopilot, B: the game's menu (places, planes, weather), Y: next view, the first one is the cockpit, X: view from outside, left grip: time of day, right grip: what the aircraft can do (drop cargo, launch the shuttle, breathe fire). It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Not right in VR yet: the big clouds and the rain on the glass are missing, and fire and rocket flames look black
+
 **Calm rides and walks**
 
 - [Sundown Trails](https://sundowntrails.com/): a quiet drive through a valley. Triggers: gas and brake, left stick: steer, press it to pause; left grip: map, B: camera, Y: recover the car, right grip: headlights
@@ -78,6 +82,14 @@ If `xrGpuBinding` is `false`, the flag is not on: look at it again and restart t
 To undo: set the same flag back to **Default** and press **Relaunch**. Sites that draw with WebGL do not need the flag.
 
 What to expect in VR for now: the page's own effects over the picture (glow, blur, clouds drawn as an effect) are shown only on sites from the list above, and **Film colours**, **WebXR Layers** and **MSAA 4×** are not in the settings, because they are for WebGL only.
+
+## Tailfin
+
+Tailfin has no website to play on: the game runs on your PC and opens in the browser. Maps come from the internet.
+
+1. Download `Tailfin-Windows-x64.exe` from [its releases](https://github.com/felixpy/tailfin/releases/latest) and start it. The file is not signed, so Windows may warn about it. The game opens in a window of its own.
+2. Leave that window open, and open `http://127.0.0.1:37269` in a usual tab of the same browser. Click the tab2vr icon there and press **VR on this site**. This is needed only once.
+3. Close the game's own window and play in the tab. The game stops by itself when its last tab is closed.
 
 ## Stuck at about 65 fps on Windows 11?
 
