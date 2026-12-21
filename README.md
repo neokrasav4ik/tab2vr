@@ -19,6 +19,8 @@ These sites have been tried with tab2vr and have their own settings built in.
 - [SKYFLARE](https://skyflare-game.vercel.app/): jet combat over a coast. Left stick: steer, right trigger: guns, right grip: missile, A: drift, X: boost, left trigger: brake, left grip: special weapon, B: look back, Y: next target, press the left stick to pause
 - [Squadron X](https://x.danielfarina.com/): space combat from inside the cockpit of a star fighter, with missions from asteroid fields to canyons. Left stick: steer, right stick: roll, and up / down for more or less throttle, right trigger: guns, right grip: torpedo, left trigger: boost, A: next target, B: shield, X: cockpit or view from behind, Y: pause. The game sometimes turns your view towards an enemy by itself: press the left grip once after the page has loaded to stop that. There is no crosshair in VR yet: aim by your own shots, they fly straight ahead
 
+- [Dead Headway](https://dead-headway.vercel.app/): first-person shooter in a flooded subway station at night: restore the power, take the recorder off the train and get out alive. Your right hand aims, your head looks around freely. Right trigger: shoot, left trigger: aim down the sights, right grip: reload, B: other gun, left stick: walk (forward is where the gun points), left grip: run, right stick: turn, up to jump, down to crouch, A: use, X: flashlight, press the left stick: grenade, Y: pause. A small white cross shows where the shot goes. Scopes don't magnify in VR
+
 **Flying**
 
 - [Glider](https://glider.game/): a calm flight on a paper plane over low-poly valleys, canyons and islands. Fly freely, through gates against the clock, or for points close to the ground. Hold the right trigger and let go to launch, then hold it to boost. Left stick: steer, B: pause and back, A: fly, fly again and resume, X in the pause: finish the flight, grips in the main menu: choose a world. Keep the game's loop-the-loop setting off: in VR the view would jump at the top of a loop
@@ -66,7 +68,7 @@ Other three.js sites that draw with WebGL may work too. Sites that draw with Web
 | Use any part of the page | mouse | settings: **Point at the page**, then trigger: click, stick: scroll, B: back to the game |
 | Hide the panel | Alt+H | × on the panel. To bring it back: hold the right stick, or click the tab2vr icon and press **Show the panel** |
 
-During play the controllers act as a standard gamepad. For some games that only know the keyboard, the controllers press keys instead: the sticks walk and turn, the buttons do what the game's keys do. The page's menus appear on a screen in front of you: press things on it with a controller or with the mouse.
+During play the controllers act as a standard gamepad. For some games that only know the keyboard, the controllers press keys instead: the sticks walk and turn, the buttons do what the game's keys do. In shooters that need a mouse, the right controller aims. The page's menus appear on a screen in front of you: press things on it with a controller or with the mouse.
 Settings are remembered for each site. If the picture stutters, lower **Resolution** (then press **Restart VR**, if the panel asks for it) or make shadows cheaper. If the picture is dark and harsh compared with the page, try **Film colours**. If something goes wrong, press **Copy diagnostics** and attach the text to an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
 ## Sites that draw with WebGPU

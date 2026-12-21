@@ -1,0 +1,22 @@
+{
+  "id": "dead-headway",
+  "match": ["https://dead-headway.vercel.app/*"],
+  "settings": { "hud": true },
+  "eyeFrames": true,
+  "handCamera": true,
+  "drawsEvery": 6,
+  "pixelRatio": 1,
+  "mouse": { "turn": 0.0022 },
+  "keys": {
+    "left-stick-up": "KeyW", "left-stick-down": "KeyS", "left-stick-left": "KeyA", "left-stick-right": "KeyD", "left-stick-press": "KeyG",
+    "right-stick-up": "Space", "right-stick-down": "KeyC",
+    "right-trigger": "Mouse0", "left-trigger": "Mouse2", "left-grip": "ShiftLeft", "right-grip": "KeyR",
+    "a": "KeyE", "b": "Wheel", "x": "KeyF", "y": "KeyP"
+  },
+  "shaders": [
+    { "later": true, "find": "col *= 1.0 - r2 * (0.6 * (1.0 - uFlat * 0.4) + uHurt * 1.1);", "replace": "col *= 1.0 - r2 * uHurt * 1.1;" },
+    { "later": true, "find": "col += (h(gl_FragCoord.xy) - 0.5) * 0.016 * (1.0 - l * 0.7);", "replace": "" }
+  ],
+  "menus": ".screen.on",
+  "pictures": "#hud.on #map, #hud.on #compass"
+}
