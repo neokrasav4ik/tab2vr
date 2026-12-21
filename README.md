@@ -4,6 +4,15 @@ Open three.js websites and games in PCVR. A browser extension for Chrome and Edg
 
 Early development: expect many sites not to work yet.
 
+## Supported sites
+
+These sites have been tried with tab2vr and have their own settings built in:
+
+- [Ridgeline](https://ridgeline-mtb.vercel.app/)
+- [Old London Bridge](https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/)
+
+Other three.js sites that draw with WebGL may work too. Sites that only run on WebGPU do not work.
+
 ## Install
 
 1. Download `tab2vr-extension.zip` from [Releases](https://github.com/neokrasav4ik/tab2vr/releases) and unpack it.
