@@ -204,6 +204,37 @@ test('the graphics device is lost in VR: out of VR, and it says to reload', asyn
   expect(await page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
 });
 
+test('the graphics device breaks down: the panel tells about the memory, also before VR', async ({ page }) => {
+  await page.addInitScript(() => {
+    const own = Object.getOwnPropertyDescriptor(GPUDevice.prototype, 'lost')!;
+    const broken = new Promise((r) => { (window as unknown as { __break: () => void }).__break = () => r({ reason: 'unknown', message: 'Instance dropped' }); });
+    Object.defineProperty(GPUDevice.prototype, 'lost', { ...own, get(this: GPUDevice) { return Promise.race([own.get!.call(this), broken]); } });
+  });
+  await open(page, 'mode=pipeline');
+  await page.evaluate(() => (window as unknown as { __break: () => void }).__break());
+  await expect.poll(() => status(page)).toContain('paging file');
+  await enter(page).click();
+  expect(await page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+  expect(await status(page)).toContain('paging file');
+});
+
+test('in and out ten times', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = await open(page, 'mode=closed');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  const canvas = () => page.evaluate(() => { const c = document.querySelector('canvas')!; return [c.width, c.height]; });
+  const flat = await canvas();
+  for (let i = 1; i <= 10; i++) {
+    await enter(page).click();
+    await expect.poll(() => xrFrames(page)).toBeGreaterThan(3);
+    await page.getByRole('button', { name: 'Exit VR' }).click();
+    await expect(enter(page)).toBeVisible();
+  }
+  expect(await canvas()).toEqual(flat);
+  expect((await report(page)).log.filter((l) => /error|leaving VR/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("resolution: the page's own buffers change at once, the headset's buffer never", async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem('tab2vr.settings', JSON.stringify({ framebufferScale: 0.5 })));
   await page.addInitScript(() => {
