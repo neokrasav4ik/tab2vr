@@ -12,7 +12,7 @@ These sites have been tried with tab2vr and have their own settings built in:
 - [Old London Bridge](https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/)
 - [LightCone](https://edge2.uk/lc)
 - [Shopify BFCM](https://bfcm.shopify.com/): the globe and the skateboarding game. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)
-- [Voltane](https://playvoltane.com/play/): racing with radio-controlled cars. It draws with WebGPU and needs the same flag. Until you choose a graphics preset in the game, tab2vr sets one without motion blur and other flat-screen effects; it stays when you play without a headset
+- [Voltane](https://playvoltane.com/play/): racing with radio-controlled cars. It draws with WebGPU and needs the same flag. Until you choose a graphics preset in the game, tab2vr sets one without motion blur and most other flat-screen effects; it stays when you play without a headset
 
 Other three.js sites that draw with WebGL may work too. Sites that draw with WebGPU are at an early stage: they need three.js r185 or newer and [a browser flag](#sites-that-draw-with-webgpu).
 

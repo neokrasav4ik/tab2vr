@@ -16,6 +16,7 @@ const header = `// ==UserScript==
 // @match        https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/*
 // @match        https://edge2.uk/lc*
 // @match        https://bfcm.shopify.com/*
+// @match        https://playvoltane.com/play/*
 // @run-at       document-start
 // @grant        none
 // ==/UserScript==`;
