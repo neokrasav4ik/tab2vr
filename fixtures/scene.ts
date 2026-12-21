@@ -4,6 +4,8 @@
 //                                               layers: the world in two parts, by layers;
 //                                               shooter: game, looks around with the mouse only, holds a magenta box, draws every 3rd frame when it has no mouse;
 //                                               game: composer, moves by the time of the frame, follows the window's size, HTML mark on the red box)
+//   ?matrices=own                     shooter: composes the cameras' matrices itself, places the held box's camera from its own numbers,
+//                                               and takes a frame without any time for a whole step
 //   ?ui=menu | hud | form               HTML interface over the canvas
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -139,7 +141,9 @@ if (mode === 'game' || shooter) {
   });
   Object.assign(state, { game, camera });
 }
-const look = { yaw: 0, pitch: 0, shots: 0, skipped: 0 };
+const own = params.get('matrices') === 'own';
+if (own) camera.matrixAutoUpdate = handCamera.matrixAutoUpdate = false;
+const look = { clock: 0, yaw: 0, pitch: 0, shots: 0, skipped: 0 };
 if (shooter) {
   const canvas = renderer.domElement;
   Object.assign(state, { look });
@@ -154,15 +158,20 @@ if (shooter) {
   });
 }
 function play(time: number): void {
+  if (own) camera.position.set(0, 1.6, 3);
   if (shooter) {
     camera.rotation.set(look.pitch, look.yaw, 0, 'YXZ');
     held.position.set(0, 0, -0.6).applyEuler(camera.rotation).add(camera.position);
   }
+  look.clock += time - game.last || 1000;
   if (time > game.last) { game.last = time; game.steps++; }
   camera.position.x = 0; // y and z stay as they are
+  const eye = { position: camera.position.clone(), quaternion: camera.quaternion.clone() };
+  if (own) camera.updateMatrix();
   camera.updateMatrixWorld();
-  handCamera.position.copy(camera.position);
-  handCamera.quaternion.copy(camera.quaternion);
+  handCamera.position.copy(own ? eye.position : camera.position);
+  handCamera.quaternion.copy(own ? eye.quaternion : camera.quaternion);
+  if (own) handCamera.updateMatrix();
   handCamera.updateMatrixWorld();
   const p = red.position.clone().project(camera);
   const size = renderer.getSize(new THREE.Vector2());

@@ -247,7 +247,7 @@ export class Tab2VR {
       viewSized: isViewSized(target, v.canvasWidth), afterMain: this.mainDrawn,
     };
     // What the player holds must not take over from the world, however long the world takes to load.
-    const held = !!this.profile?.handCamera && !!v.camera && info.isPerspective && standsWith(camera, v.camera);
+    const held = !!this.profile?.handCamera && !!v.camera && info.isPerspective && (inVr && this.eyeFrames ? this.eyeFrames.holds(camera) : standsWith(camera, v.camera));
     const candidate = info.isScene && info.isPerspective && !info.nested && info.viewSized && !held;
     const width = target && target !== this.xrTarget ? target.width : v.canvasWidth;
     const name = this.profile?.exposureUniform;
@@ -427,7 +427,7 @@ export class Tab2VR {
       const { lock } = this;
       if (lock && this.profile?.mouse) this.mouseAim = new MouseAim(this.profile.mouse, (x, y) => lock.move(x, y));
       const view = this.headCamera?.viewProjection ?? (this.eyeFrames ? v.camera!.matrixWorldInverse : undefined);
-      if (this.profile?.shaders && view && !v.gpu) this.patches = new ShaderPatches(this.profile.shaders, view);
+      if (this.profile?.shaders && view && !v.gpu) this.patches = new ShaderPatches(this.profile.shaders, view, v.camera!.projectionMatrix);
       this.patchShaders(v.selector.main!);
       v.setAnimationLoop.call(v.renderer, (t, f) => this.onFrame(v, t, f));
       this.restoreXrLoop = takeXrLoop(v.renderer, (cb) => { v.xrLoop = cb; });
@@ -444,7 +444,7 @@ export class Tab2VR {
       this.frames.redirect = true;
       this.recenterPending = true;
       this.gamepad.announce(true);
-      this.lock?.start();
+      this.lock?.start(this.profile?.mouse?.takes);
       this.watchdog(session);
       this.applyFrameRate();
       this.ui.start();
@@ -683,7 +683,7 @@ export class Tab2VR {
       this.headCamera?.beginFrame();
       if (v.camera) this.copies?.watch(v.camera);
       if (this.eyeFrames) this.recenterIfAsked();
-      const ran = this.eyeFrames && this.xrTarget ? this.eyeFrames.run(this.xrTarget, () => this.runPage(v, time)) : this.runPage(v, time);
+      const ran = this.eyeFrames && this.xrTarget ? this.eyeFrames.run(this.xrTarget, (eye) => this.runPage(v, time + eye * (this.profile?.eyeDelay ?? 0))) : this.runPage(v, time);
       this.copies?.pause();
       this.idleFrames = ran ? 0 : this.idleFrames + 1;
       if (this.idleFrames === 120) this.log.info('the page has stopped drawing frames: it is loading, or it started before tab2vr');

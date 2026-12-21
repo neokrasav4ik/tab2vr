@@ -23,9 +23,12 @@ export function withDepthRange(projection: Matrix4, near: number, far: number): 
 }
 
 /** Another camera in the same place, looking the same way: the page draws with it what the player holds. */
-export function standsWith(camera: PerspectiveCamera, main: PerspectiveCamera): boolean {
-  return camera !== main && camera.isPerspectiveCamera && camera.matrixWorld.elements.every((n, i) => Math.abs(n - main.matrixWorld.elements[i]!) < 1e-4);
+export function standsWith(camera: PerspectiveCamera, main: PerspectiveCamera, place: Matrix4 = main.matrixWorld): boolean {
+  return camera !== main && camera.isPerspectiveCamera && camera.matrixWorld.elements.every((n, i) => Math.abs(n - place.elements[i]!) < 1e-4);
 }
+
+/** The camera and what follows it, however the page updates it: some set `matrixAutoUpdate` to false and compose the matrix themselves. */
+function recompose(c: PerspectiveCamera): void { if (!c.matrixAutoUpdate) c.updateMatrix(); }
 
 export class EyeFrames {
   /** Size of one eye's picture, pixels. */
@@ -54,6 +57,8 @@ export class EyeFrames {
   private followed = false;
   private readonly scl: Vector3;
   private readonly mat: Matrix4;
+  /** Where the page itself has put its camera in this run, world. */
+  private readonly pageWorld: Matrix4;
   private readonly onResize = () => { if (!this.resizing) this.sized = false; };
 
   constructor(
@@ -66,6 +71,7 @@ export class EyeFrames {
     this.scl = camera.scale.clone();
     this.early = { pos: this.pos.clone(), quat: this.quat.clone() };
     this.mat = camera.matrixWorld.clone();
+    this.pageWorld = camera.matrixWorld.clone();
     this.own = ['updateMatrixWorld', 'updateProjectionMatrix'].map((k) => [k, Object.getOwnPropertyDescriptor(camera, k)]);
     this.update = camera.updateMatrixWorld;
     this.project = camera.updateProjectionMatrix;
@@ -82,10 +88,10 @@ export class EyeFrames {
     win.addEventListener('resize', this.onResize);
   }
 
-  /** `page` runs the page's frame. Returns what its first run returned. */
-  run(target: WebGLRenderTarget, page: () => number): number {
+  /** `page` runs the page's frame for the given eye. Returns what its first run returned. */
+  run(target: WebGLRenderTarget, page: (eye: number) => number): number {
     const eyes = this.renderer.xr.getCamera().cameras as EyeCamera[];
-    if (!eyes.length || !eyes[0]!.viewport) return page();
+    if (!eyes.length || !eyes[0]!.viewport) return page(0);
     const { viewport, scissor, scissorTest } = target;
     const full = viewport.clone(), cut = scissor.clone();
     const { shadowMap, xr } = this.renderer;
@@ -111,7 +117,7 @@ export class EyeFrames {
           try {
             this.drawn = false;
             for (let k = 0; k < this.tries && !this.drawn; k++) {
-              const n = page();
+              const n = page(i);
               if (!i && !k) ran = n;
             }
             if (this.applied) drawMarks(this.win.document, this.renderer, target, eye.viewport!, eye.projectionMatrix, this.marks);
@@ -132,15 +138,36 @@ export class EyeFrames {
     return ran;
   }
 
-  /** A second camera of the page in the same place (for what the player holds) sees as wide as the eye does. */
+  /** Is this the page's second camera, for what the player holds? It stands with the eye, or where the page has put the first one. */
+  holds(camera: PerspectiveCamera): boolean {
+    return !!this.eye && this.applied && (standsWith(camera, this.camera) || standsWith(camera, this.camera, this.pageWorld));
+  }
+
+  /** That second camera sees from the eye and as wide as the eye does. */
   asEye(camera: PerspectiveCamera, draw: () => void): void {
-    if (!this.eye || !this.applied || !standsWith(camera, this.camera)) return draw();
+    if (!this.holds(camera)) return draw();
+    if (!standsWith(camera, this.camera)) return this.fromEye(camera, () => this.asEye(camera, draw));
     const { projectionMatrix: p, projectionMatrixInverse: inverse } = camera;
     const own = [p.clone(), inverse.clone()] as const;
     p.copy(this.eye!.projectionMatrix);
     withDepthRange(p, camera.near, camera.far);
     inverse.copy(p).invert();
     try { draw(); } finally { p.copy(own[0]); inverse.copy(own[1]); }
+  }
+
+  private fromEye(c: PerspectiveCamera, draw: () => void): void {
+    const own = { position: c.position.clone(), quaternion: c.quaternion.clone(), matrix: c.matrix.clone() };
+    this.mat.copy(this.eye!.matrixWorld);
+    if (c.parent) this.mat.premultiply(c.parent.matrixWorld.clone().invert());
+    this.mat.decompose(c.position, c.quaternion, this.scl);
+    c.updateMatrix();
+    c.updateMatrixWorld(true);
+    try { draw(); } finally {
+      c.position.copy(own.position);
+      c.quaternion.copy(own.quaternion);
+      c.matrix.copy(own.matrix);
+      c.updateMatrixWorld(true);
+    }
   }
 
   private aim(eye: EyeCamera): Vector3 {
@@ -186,6 +213,8 @@ export class EyeFrames {
       this.renderer.xr.updateCamera(rig.eye);
     }
     this.applied = true;
+    this.pageWorld.compose(this.pos, this.quat, c.scale);
+    if (c.parent) this.pageWorld.premultiply(c.parent.matrixWorld);
     this.toEye(1);
   }
 
@@ -194,6 +223,7 @@ export class EyeFrames {
     this.mat.copy(this.eye!.matrixWorld);
     if (c.parent) this.mat.premultiply(c.parent.matrixWorld.clone().invert());
     this.mat.decompose(c.position, c.quaternion, this.scl);
+    recompose(c);
     this.setProjection(margin);
   }
 
@@ -213,6 +243,7 @@ export class EyeFrames {
     const { camera: c } = this;
     c.position.copy(this.pos);
     c.quaternion.copy(this.quat);
+    recompose(c);
     this.project.call(c);
     this.update.call(c, true);
   }

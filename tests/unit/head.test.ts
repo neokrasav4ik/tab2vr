@@ -1,4 +1,4 @@
-import { Euler, Group, Mesh, PerspectiveCamera, Quaternion, Scene, ShaderMaterial, Vector3, type ArrayCamera } from 'three';
+import { BufferGeometry, Euler, Group, Mesh, PerspectiveCamera, Quaternion, Scene, ShaderMaterial, Vector3, type ArrayCamera } from 'three';
 import { describe, expect, it } from 'vitest';
 import { coverage, HeadCamera } from '../../src/core/head-camera';
 import { LayerParts, withEyeLayers } from '../../src/core/layers';
@@ -106,6 +106,18 @@ it('ShaderPatches: changes the shaders, reports what did not fit, puts everythin
   expect(material.uniforms['pageViewProjection']!.value).toBe(view);
   patches.restore();
   expect([material.vertexShader, Object.keys(material.uniforms)]).toEqual(['void main() { clip = own; }', []]);
+});
+
+it('ShaderPatches: a shader may use the projection of the eye', () => {
+  const material = new ShaderMaterial({ vertexShader: 'to = at;' });
+  const scene = new Scene().add(new Mesh(new BufferGeometry(), material));
+  const { matrixWorldInverse, projectionMatrix } = new PerspectiveCamera();
+  const patches = new ShaderPatches([{ find: 'to = at;', replace: 'to = at - pageProjection[2].xy;' }], matrixWorldInverse, projectionMatrix);
+  expect(patches.apply(scene)).toEqual([]);
+  expect(material.vertexShader).toBe('uniform mat4 pageProjection;\nto = at - pageProjection[2].xy;');
+  expect(material.uniforms['pageProjection']!.value).toBe(projectionMatrix);
+  patches.restore();
+  expect(Object.keys(material.uniforms)).toEqual([]);
 });
 
 it('ShaderPatches: things the page adds later are changed too, and patches for them are not reported', () => {

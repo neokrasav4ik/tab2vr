@@ -33,6 +33,8 @@ export interface Profile {
   eyeFrames?: boolean;
   /** With `eyeFrames`: what the player holds is drawn by a camera of its own, with a narrower view, from the same place. */
   handCamera?: boolean;
+  /** With `eyeFrames`: the page's second run gets a time this much later, ms, for pages that take no time at all for a whole step. */
+  eyeDelay?: number;
   /** With `eyeFrames`: at times (in a pause) the page draws only every n-th of its frames. They are run until one is drawn. */
   drawsEvery?: number;
   /** What the page is told about the density of the screen's pixels, for pages that change their resolution as they go. */

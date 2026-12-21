@@ -2,7 +2,7 @@
 import type { Matrix4, ShaderMaterial } from 'three';
 import type { Material, Mesh, Scene } from './three';
 
-/** `find` must be in the shader word for word. `replace` may use `pageViewProjection`: world → the picture of the page's camera. */
+/** `find` must be in the shader word for word. `replace` may use `pageViewProjection`: world → the picture of the page's camera (with `eyeFrames`: world → the eye), and `pageProjection`: the projection of the eye. */
 export interface ShaderPatch {
   find: string;
   replace: string;
@@ -10,7 +10,7 @@ export interface ShaderPatch {
   later?: boolean;
 }
 
-const UNIFORM = 'pageViewProjection';
+const VIEW = 'pageViewProjection', PROJECTION = 'pageProjection';
 interface Original { vertexShader: string; fragmentShader: string }
 
 export class ShaderPatches {
@@ -18,7 +18,7 @@ export class ShaderPatches {
   private readonly used = new Set<ShaderPatch>();
   private readonly checked = new WeakSet<Material>();
 
-  constructor(private readonly patches: readonly ShaderPatch[], private readonly view: Matrix4) {}
+  constructor(private readonly patches: readonly ShaderPatch[], private readonly view: Matrix4, private readonly projection: Matrix4 = view) {}
 
   /**
    * Returns the patches that found nothing to change: the site must have been updated.
@@ -36,7 +36,8 @@ export class ShaderPatches {
         const patched = { vertexShader: this.patch(original.vertexShader, unused), fragmentShader: this.patch(original.fragmentShader, unused) };
         if (patched.vertexShader === original.vertexShader && patched.fragmentShader === original.fragmentShader) continue;
         this.originals.set(s, original);
-        s.uniforms[UNIFORM] = { value: this.view };
+        s.uniforms[VIEW] = { value: this.view };
+        s.uniforms[PROJECTION] = { value: this.projection };
         Object.assign(s, patched, { needsUpdate: true });
       }
     });
@@ -46,7 +47,8 @@ export class ShaderPatches {
   restore(): void {
     for (const [m, original] of this.originals) {
       Object.assign(m, original, { needsUpdate: true });
-      delete m.uniforms[UNIFORM];
+      delete m.uniforms[VIEW];
+      delete m.uniforms[PROJECTION];
     }
     this.originals.clear();
   }
@@ -59,6 +61,7 @@ export class ShaderPatches {
       this.used.add(p);
       out = out.replaceAll(p.find, () => p.replace);
     }
-    return out !== source && out.includes(UNIFORM) ? `uniform mat4 ${UNIFORM};\n${out}` : out;
+    if (out === source) return out;
+    return [VIEW, PROJECTION].filter((n) => out.includes(n)).map((n) => `uniform mat4 ${n};\n`).join('') + out;
   }
 }

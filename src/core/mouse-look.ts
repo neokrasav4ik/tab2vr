@@ -8,6 +8,8 @@ export interface MouseLook {
   turn: number;
   /** One turn of the body with the stick, degrees. */
   step?: number;
+  /** CSS selector of what gets the mouse when VR starts, for pages without a menu, where a click on the picture starts the game. */
+  takes?: string;
 }
 
 const STEP = 30;
@@ -103,10 +105,13 @@ export class PointerLock {
     Object.defineProperty(doc, 'pointerLockElement', { configurable: true, get: () => (self.active ? self.element : self.native()) });
   }
 
-  start(): void {
-    this.element = this.native();
+  /** `takes`: what gets the mouse if nothing has it yet. */
+  start(takes?: string): void {
+    const own = this.native();
+    this.element = own ?? (takes ? this.win.document.querySelector(takes) : null);
     this.active = true;
-    if (this.element) this.win.Document.prototype.exitPointerLock.call(this.win.document); // the page keeps it, the mouse is free
+    if (this.element && !own) this.tell();
+    if (own) this.win.Document.prototype.exitPointerLock.call(this.win.document); // the page keeps it, the mouse is free
   }
 
   /** The page learns that it has lost the mouse, as after Escape. */

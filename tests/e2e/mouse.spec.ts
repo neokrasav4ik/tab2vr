@@ -76,3 +76,38 @@ for (const three of ['three', 'three-r150']) {
     expect(errors).toEqual([]);
   });
 }
+
+test('a page that composes its matrices itself and has no menu: the eyes differ, the mouse is taken at once, time does not jump', async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript(() => {
+    const find = Array.prototype.find;
+    Array.prototype.find = function (this: Array<{ id?: string }>, ...args: Parameters<typeof find>) {
+      if (!this.some((p) => p?.id === 'ridgeline-mtb')) return find.apply(this, args);
+      Array.prototype.find = find;
+      return { id: 'test', match: [], eyeFrames: true, eyeDelay: 0.01, handCamera: true, pixelRatio: 1, mouse: { turn: 0.002, takes: 'canvas' } };
+    } as typeof find;
+  });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?three=three&mode=shooter&matrices=own');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+  await point(page, 0);
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => document.pointerLockElement?.localName)).toBe('canvas');
+
+  const red = await eyes(page, 'red');
+  expect(red.left.x - red.right.x, 'each eye from its own place').toBeGreaterThan(0.01);
+  const held = await eyes(page, 'magenta');
+  expect(held.left.count).toBeGreaterThan(20);
+  // About half of the magenta is the flat badge, which is the same for both eyes: the box itself moves twice as much.
+  expect(held.left.x - held.right.x, 'what the page holds, too').toBeGreaterThan(0.02);
+
+  const clock = () => page.evaluate(() => [(window.__fixture as unknown as { look: { clock: number } }).look.clock, performance.now()] as const);
+  const a = await clock();
+  await page.waitForTimeout(600);
+  const b = await clock();
+  expect(Math.abs(b[0] - a[0] - (b[1] - a[1])), 'the second eye is not a step of its own').toBeLessThan(200);
+
+  await page.getByRole('button', { name: 'Exit VR' }).click();
+  await expect.poll(() => page.evaluate(() => document.pointerLockElement)).toBeNull();
+});
