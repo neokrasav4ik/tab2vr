@@ -1,0 +1,13 @@
+{
+  "id": "squadron-x",
+  "match": ["https://x.danielfarina.com/*"],
+  "settings": { "levelHorizon": false, "hud": true },
+  "menus": ".overlay:not(.hidden)",
+  "pictures": "#radar-canvas",
+  "keys": {
+    "left-stick-up": "KeyW", "left-stick-down": "KeyS", "left-stick-left": "KeyA", "left-stick-right": "KeyD",
+    "right-stick-left": "KeyQ", "right-stick-right": "KeyE", "right-stick-up": "Equal", "right-stick-down": "Minus",
+    "right-trigger": "Space", "right-grip": "KeyF", "left-trigger": "ShiftLeft", "left-grip": "KeyG",
+    "a": "KeyT", "b": "KeyB", "x": "KeyC", "y": "Escape"
+  }
+}
