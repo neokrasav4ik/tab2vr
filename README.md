@@ -10,6 +10,7 @@ These sites have been tried with tab2vr and have their own settings built in:
 
 - [Ridgeline](https://ridgeline-mtb.vercel.app/)
 - [Old London Bridge](https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/)
+- [LightCone](https://edge2.uk/lc)
 
 Other three.js sites that draw with WebGL may work too. Sites that only run on WebGPU do not work.
 

@@ -17,6 +17,7 @@ export class Rig {
   private readonly mat: Matrix4;
   private readonly tmp: Matrix4;
   private readonly recenterInv: Matrix4;
+  private readonly head: Matrix4;
   /** Recentering point, real meters. */
   private readonly center: Vector3;
   private readonly centerQuat: Quaternion;
@@ -33,7 +34,7 @@ export class Rig {
     this.quat = new (cam.quaternion.constructor as new () => Quaternion)();
     this.centerQuat = this.quat.clone();
     this.eul = new (cam.rotation.constructor as new () => Euler)();
-    this.mat = new M(); this.tmp = new M(); this.recenterInv = new M();
+    this.mat = new M(); this.tmp = new M(); this.recenterInv = new M(); this.head = new M();
   }
 
   /** Where the body stands in the scene. */
@@ -68,6 +69,15 @@ export class Rig {
     };
     set(eyes.matrix, views[0]);
     eyes.cameras.forEach((c, i) => set(c.matrix, views[i]));
+    this.head.copy(eyes.matrix);
+  }
+
+  /** Where the head is in this frame and where it looks, without its tilt to the side. Call after `follow`. */
+  headInWorld(position: Vector3, quaternion: Quaternion): void {
+    this.tmp.multiplyMatrices(this.body.matrixWorld, this.head).decompose(position, this.quat, this.scl);
+    this.eul.setFromQuaternion(this.quat, 'YXZ');
+    this.eul.set(this.eul.x, this.eul.y, 0, 'YXZ');
+    quaternion.setFromEuler(this.eul);
   }
 
   /** The current head position and heading become "straight ahead". */

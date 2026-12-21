@@ -4,13 +4,21 @@
 import type { Mesh, MeshBasicMaterial, Texture } from 'three';
 import { baseCtor, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 
-const HALF_FLOAT = 1016, FLOAT = 1015, NO_TONE_MAPPING = 0;
+const HALF_FLOAT = 1016, FLOAT = 1015, PACKED_FLOAT = 35899, NO_TONE_MAPPING = 0; // packed: R11F_G11F_B10F
+const LINEAR = 1006, LINEAR_MIPMAP_LINEAR = 1008;
 const MAX_SAMPLES = 2; // a headset-sized HDR buffer is big: 4 samples can run the GPU out of memory
+
+export interface FilmOptions {
+  /** The page adapts to light like an eye: its exposure is multiplied by (key / average brightness) ^ power, from min to max. */
+  adapt?: { key: number; power: number; min: number; max: number };
+  /** MSAA for a page that smooths edges in its own way, which doesn't work in VR. */
+  samples?: number;
+}
 
 /** Does the page finish the picture of this target itself? */
 export function needsFilm(target: WebGLRenderTarget | null, toneMapping: number): target is WebGLRenderTarget {
   const type = target?.texture?.type as number | undefined;
-  return toneMapping === NO_TONE_MAPPING && (type === HALF_FLOAT || type === FLOAT);
+  return toneMapping === NO_TONE_MAPPING && (type === HALF_FLOAT || type === FLOAT || type === PACKED_FLOAT);
 }
 
 /** Finds a number the page's own full-screen shader gets, by the name of its uniform. */
@@ -30,7 +38,7 @@ export class Film {
   private readonly exposure = { value: 1 };
 
   /** Throws if the page has nothing to take the classes from. */
-  constructor(private readonly renderer: WebGLRenderer, pageScene: Scene, pageTarget: WebGLRenderTarget, xrTarget: WebGLRenderTarget | null, readonly width: number, readonly height: number) {
+  constructor(private readonly renderer: WebGLRenderer, pageScene: Scene, pageTarget: WebGLRenderTarget, xrTarget: WebGLRenderTarget | null, readonly width: number, readonly height: number, options: FilmOptions = {}) {
     const meshes: Mesh[] = [];
     pageScene.traverse((o) => { if ((o as Mesh).isMesh) meshes.push(o as Mesh); });
     const sample = meshes[0];
@@ -38,7 +46,8 @@ export class Film {
     const SceneC = baseCtor(pageScene, 3) as (new () => Scene) | null;
     if (!MeshC || !SceneC) throw new Error('no mesh on the page to copy the classes from');
     const TargetC = (xrTarget ?? pageTarget).constructor as new (w: number, h: number, o: object) => WebGLRenderTarget;
-    this.buffer = new TargetC(width, height, { type: HALF_FLOAT, depthBuffer: true, samples: Math.min(pageTarget.samples ?? 0, MAX_SAMPLES) });
+    const { adapt } = options;
+    this.buffer = new TargetC(width, height, { type: HALF_FLOAT, depthBuffer: true, samples: Math.min(options.samples ?? pageTarget.samples ?? 0, MAX_SAMPLES), ...(adapt && { generateMipmaps: true, minFilter: LINEAR_MIPMAP_LINEAR, magFilter: LINEAR }) });
 
     const mesh = new MeshC(); // comes with an empty geometry and a MeshBasicMaterial
     // One triangle over the whole target.
@@ -50,11 +59,19 @@ export class Film {
     material.onBeforeCompile = (shader) => {
       shader.uniforms['filmExposure'] = exposure;
       shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position = vec4(position.xy, 0.0, 1.0);');
+      if (adapt) {
+        // The same for both eyes: the average is taken over the whole buffer, at the size where 14 x 10 pixels cover it.
+        shader.vertexShader = 'varying float filmAdapt;\nuniform sampler2D map;\n' + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+          float light = 0.0, lod = log2(${(width / 14).toFixed(1)});
+          for (int j = 0; j < 5; j++) for (int i = 0; i < 7; i++)
+            light += log2(0.004 + dot(min(textureLod(map, (vec2(i, j) + 0.5) / vec2(7.0, 5.0), lod).rgb, 60.0), vec3(0.2126, 0.7152, 0.0722)));
+          filmAdapt = clamp(pow(${adapt.key.toFixed(4)} / exp2(light / 35.0), ${adapt.power.toFixed(4)}), ${adapt.min.toFixed(4)}, ${adapt.max.toFixed(4)});`);
+      }
       // Like the page's own shader, it converts to sRGB itself: older versions of three.js don't unless told to.
-      shader.fragmentShader = 'uniform float filmExposure;\n' + shader.fragmentShader
+      shader.fragmentShader = (adapt ? 'varying float filmAdapt;\n' : '') + 'uniform float filmExposure;\n' + shader.fragmentShader
         .replace('#include <map_fragment>', '')
         .replace(/#include <(colorspace|encodings)_fragment>/, `
-          vec3 hdr = max(texelFetch(map, ivec2(gl_FragCoord.xy), 0).rgb, 0.0) * filmExposure;
+          vec3 hdr = max(texelFetch(map, ivec2(gl_FragCoord.xy), 0).rgb, 0.0) * filmExposure${adapt ? ' * filmAdapt' : ''};
           vec3 film = clamp((hdr * (2.51 * hdr + 0.03)) / (hdr * (2.43 * hdr + 0.59) + 0.14), 0.0, 1.0);
           gl_FragColor = vec4(mix(film * 12.92, 1.055 * pow(film, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, film)), 1.0);`);
     };

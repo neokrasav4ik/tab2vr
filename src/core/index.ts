@@ -2,9 +2,11 @@ import { installCapture } from './capture';
 import { FrameStats, gpuName, hints } from './diag';
 import { Film, findUniform, needsFilm } from './film';
 import { Graphics } from './graphics';
+import { HeadCamera } from './head-camera';
 import { HoldButton, readHands, VirtualGamepad, type Hand } from './input';
 import { KeySender } from './keys';
 import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
+import { LayerParts, withEyeLayers } from './layers';
 import { capturePageErrors, Log } from './log';
 import { FrameQueue } from './loop';
 import { Panel } from './panel';
@@ -14,6 +16,7 @@ import { findProfile } from './profile';
 import { Rig } from './rig';
 import { bindSession, type XrInfo } from './session';
 import { clearSettings, loadSettings, saveSettings, type Settings } from './settings';
+import { ShaderPatches } from './shader-patches';
 import { threeRevision, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 import { UiMirror } from './ui-mirror';
 import type { Ray } from './vr-screen';
@@ -62,6 +65,9 @@ export class Tab2VR {
   private pointer: LaserPointer;
   private laser: Laser | null = null;
   private rig: Rig | null = null;
+  private headCamera: HeadCamera | null = null;
+  private patches: ShaderPatches | null = null;
+  private readonly parts = new LayerParts();
   private entering = false;
   private restarting = false;
   private recenterPending = false;
@@ -161,8 +167,10 @@ export class Tab2VR {
     const kind: PassKind = classifyPass(info);
     this.stats[kind]++;
     if (kind === 'main') {
+      const layers = this.parts.next(camera.layers.mask);
+      if (layers === null) return;
       this.pageTarget = target === this.xrTarget ? null : target;
-      this.drawXr(v, scene, camera);
+      this.drawXr(v, scene, camera, layers);
     }
     else if (kind === 'aux') {
       const enabled = r.xr.enabled;
@@ -180,7 +188,7 @@ export class Tab2VR {
     v.camera = camera;
     if (prev !== scene) {
       this.log.info(prev ? 'main scene switched' : 'main scene found');
-      if (this.active === v) v.graphics.apply(scene, this.settings);
+      if (this.active === v) { v.graphics.apply(scene, this.settings); this.patchShaders(scene); }
       this.win.setTimeout(() => void this.warmUp(v), 1500);
     }
     return true;
@@ -238,6 +246,10 @@ export class Tab2VR {
       this.idleFrames = 0;
       this.active = v;
       v.graphics.apply(v.selector.main!, this.settings);
+      if (this.profile?.headCamera) this.followHead(v, v.camera!);
+      const view = this.headCamera?.viewProjection;
+      if (this.profile?.shaders && view) this.patches = new ShaderPatches(this.profile.shaders, view);
+      this.patchShaders(v.selector.main!);
       v.setAnimationLoop.call(v.renderer, (t, f) => this.onFrame(v, t, f));
       this.xrInfo = await bindSession(this.win, v.renderer, session, this.settings, this.log);
       if (ended) throw new Error('the session ended while starting');
@@ -259,6 +271,14 @@ export class Tab2VR {
       this.entering = false;
       this.panel.refresh();
     }
+  }
+
+  private followHead(v: View, camera: PerspectiveCamera): void {
+    this.headCamera = new HeadCamera(camera, this.rig!, this.settings, () => v.renderer.xr.getCamera().cameras.map((c) => c.projectionMatrix));
+  }
+
+  private patchShaders(scene: Scene): void {
+    for (const p of this.patches?.apply(scene) ?? []) this.log.info('the page has changed, a shader patch does not fit: ' + p.find.slice(0, 60));
   }
 
   exit(): void {
@@ -375,6 +395,10 @@ export class Tab2VR {
     this.active = null;
     this.xrTarget = null;
     this.rig = null;
+    this.headCamera?.dispose();
+    this.patches?.restore();
+    this.headCamera = this.patches = null;
+    this.parts.reset();
     this.ui.stop();
     v.graphics.restore();
     v.renderer.xr.enabled = false;
@@ -408,6 +432,7 @@ export class Tab2VR {
       this.placeEyes(v, frame);
       try { this.pollLaser(v, frame); } catch (e) { this.log.error('controller pointer', e); }
       this.keys.poll(hands, this.gamepad.gate);
+      this.headCamera?.beginFrame();
       let ran = this.frames.flush(time);
       if (v.pageLoop) {
         ran++;
@@ -415,10 +440,11 @@ export class Tab2VR {
       }
       this.idleFrames = ran ? 0 : this.idleFrames + 1;
       if (this.idleFrames === 120) this.log.info('the page has stopped drawing frames: it is loading, or it started before tab2vr');
+      this.headCamera?.endFrame();
       // The page skipped this frame (e.g. a menu drawn now and then): repeat the view, or the headset goes black.
       if (!this.mainDrawn && v.selector.main && v.camera) {
         this.stats.repeated++;
-        this.drawXr(v, v.selector.main, v.camera);
+        this.drawXr(v, v.selector.main, v.camera, this.parts.all(v.camera.layers.mask));
       }
       if (this.mainDrawn) this.drawScreen(v);
       if (this.frameStats.frames === 1) this.log.info('first frame drawn, GL error: ' + v.renderer.getContext().getError());
@@ -426,6 +452,8 @@ export class Tab2VR {
       this.log.error('VR frame error', e);
     } finally {
       this.inXrFrame = false;
+      this.headCamera?.endFrame();
+      this.parts.endFrame();
       this.frameStats.end(now());
     }
   }
@@ -441,19 +469,20 @@ export class Tab2VR {
     this.rig.scaleEyes(v.renderer.xr.getCamera(), views);
   }
 
-  private drawXr(v: View, scene: Scene, camera: PerspectiveCamera): void {
+  private drawXr(v: View, scene: Scene, camera: PerspectiveCamera, layers: number): void {
     if (!this.inXrFrame || !this.rig) return;
     // The head pose is known only after the first draw, hence recentering from the second frame on.
     if (this.recenterPending && this.frameStats.frames > 2) { this.rig.recenter(); this.ui.snap(); this.recenterPending = false; }
     const { rig, settings } = this;
-    rig.follow(camera, settings);
+    if (!this.headCamera?.applied || this.headCamera.camera !== camera) rig.follow(camera, settings);
+    rig.eye.layers.mask = layers;
     const r = v.renderer;
     const prev = r.getRenderTarget();
     r.setRenderTarget(this.xrTarget);
     v.depth++; // whatever the scene renders from inside (mirrors) is a helper pass
     const film = this.filmFor(v, scene);
     try {
-      const world = () => v.graphics.draw(this.frameStats.frames, settings, () => v.render.call(r, scene, rig.eye));
+      const world = () => v.graphics.draw(this.frameStats.frames, settings, () => withEyeLayers(scene, layers, () => v.render.call(r, scene, rig.eye)));
       if (film) {
         const page = this.pageExposure?.value;
         film.draw(v.render, rig.eye, this.xrTarget, settings.exposure * (typeof page === 'number' ? page : 1), world);
@@ -468,7 +497,7 @@ export class Tab2VR {
   private filmFor(v: View, scene: Scene): Film | null {
     if (!this.settings.filmColors || this.filmFailed || !this.xrInfo?.width || !needsFilm(this.pageTarget, v.renderer.toneMapping)) return null;
     try {
-      return (this.film ??= new Film(v.renderer, scene, this.pageTarget, this.xrTarget, this.xrInfo.width, this.xrInfo.height));
+      return (this.film ??= new Film(v.renderer, scene, this.pageTarget, this.xrTarget, this.xrInfo.width, this.xrInfo.height, this.profile?.film));
     } catch (e) {
       this.filmFailed = true;
       this.log.error('no film colours', e);

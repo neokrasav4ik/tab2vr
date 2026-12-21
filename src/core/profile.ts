@@ -1,6 +1,8 @@
 import type { Settings } from './settings';
 import type { ButtonMap } from './input';
 import type { KeyMap } from './keys';
+import type { FilmOptions } from './film';
+import type { ShaderPatch } from './shader-patches';
 
 /** A site profile is pure data. Everything is optional: most sites should work without one. */
 export interface Profile {
@@ -14,6 +16,12 @@ export interface Profile {
   keys?: KeyMap;
   /** With `filmColors`: the uniform of the page's final shader that holds its current exposure. */
   exposureUniform?: string;
+  /** With `filmColors`: more about how the page finishes its picture. */
+  film?: FilmOptions;
+  /** The page draws only what its camera sees: its camera must follow the head. */
+  headCamera?: boolean;
+  /** Changes in the page's shaders while in VR. */
+  shaders?: ShaderPatch[];
 }
 
 export function matchesUrl(pattern: string, url: string): boolean {

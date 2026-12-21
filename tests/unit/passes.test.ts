@@ -79,6 +79,7 @@ describe('CameraSelector', () => {
 it('needsFilm: only an HDR buffer the page tone-maps itself', () => {
   const target = (type: number) => ({ texture: { type } }) as never;
   expect(needsFilm(target(1016), 0)).toBe(true);
+  expect(needsFilm(target(35899), 0), 'R11F_G11F_B10F').toBe(true);
   expect(needsFilm(target(1009), 0), '8 bits').toBe(false);
   expect(needsFilm(target(1016), 4), 'three.js tone mapping').toBe(false);
   expect(needsFilm(null, 0), 'straight to the screen').toBe(false);

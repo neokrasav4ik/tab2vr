@@ -1,5 +1,6 @@
 // Test scene that behaves like a typical three.js game.
-//   ?mode=raf | animloop | composer | hdr   how it draws its frames (hdr: a reflection, an HDR buffer, its own final shader)
+//   ?mode=raf | animloop | composer | hdr | layers   how it draws its frames (hdr: a reflection, an HDR buffer, its own final shader;
+//                                               layers: the world in two parts, by layers)
 //   ?ui=menu | hud | form               HTML interface over the canvas
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -27,7 +28,7 @@ const box = (color: number, x: number, y: number, z: number) => {
   return m;
 };
 // Red is straight ahead and close: its position differs between the eyes.
-box(0xff0000, 0, 1.6, 1.8);
+const red = box(0xff0000, 0, 1.6, 1.8);
 const spinner = box(0x00ff00, -1.5, 1.6, 0);
 // Yellow is behind the player: visible only after turning the head.
 box(0xffff00, 0, 1.6, 4.5);
@@ -70,6 +71,23 @@ if (mode === 'hdr') {
   }));
   quad.frustumCulled = false;
   hdr = { world, reflection: buffer(0.7), below, quad };
+}
+
+// Red and what flies are on layers of their own; magenta is hidden from the camera. The second part goes over a flat copy of the first.
+if (mode === 'layers') {
+  camera.layers.enable(1);
+  red.layers.set(1);
+  box(0xff00ff, -0.4, 1.6, 1).layers.set(2);
+  box(0xffff00, 0.6, 1.6, 1).layers.set(3);
+  const flat = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: 'void main() { gl_FragColor = vec4(vec3(0.1), 1.0); }',
+    depthTest: false, depthWrite: false,
+  }));
+  flat.frustumCulled = false;
+  flat.renderOrder = -100;
+  flat.layers.set(3);
+  scene.add(flat);
 }
 
 // Cyan blocks are easy to find in a screenshot. The menu is in the middle, the HUD in the corner.
@@ -124,6 +142,13 @@ function frame(): void {
     renderer.render(hdr.quad, hudCamera);
   }
   else renderer.render(scene, camera);
+  if (mode === 'layers') {
+    const { mask } = camera.layers;
+    camera.layers.set(3);
+    renderer.autoClear = false;
+    renderer.render(scene, camera);
+    camera.layers.mask = mask;
+  }
   renderer.autoClear = false;
   renderer.render(hud, hudCamera);
   renderer.autoClear = true;

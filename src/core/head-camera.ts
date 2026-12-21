@@ -1,0 +1,78 @@
+// The page's own camera looks where the head looks, while the page prepares its frame.
+// For pages that draw only what their camera sees (trees, grass, reflections): turning the head would show holes.
+// The page finds its camera as it left it: the head is added when it updates the camera's matrix, and taken away after the frame.
+import type { Matrix4 } from 'three';
+import type { Rig } from './rig';
+import type { Settings } from './settings';
+import type { PerspectiveCamera } from './three';
+
+const MARGIN = 1.15; // for tilting the head and moving it between frames
+
+/** tan of the half-angles that hold everything these projections show. */
+export function coverage(projections: readonly { elements: ArrayLike<number> }[]): { x: number; y: number } {
+  let x = 0, y = 0;
+  for (const { elements: e } of projections) {
+    x = Math.max(x, (1 + Math.abs(e[8]!)) / e[0]!);
+    y = Math.max(y, (1 + Math.abs(e[9]!)) / e[5]!);
+  }
+  return { x, y };
+}
+
+export class HeadCamera {
+  /** The camera now stands at the head, and the rig has already been placed. */
+  applied = false;
+  /** World → the picture of the page's camera, for shaders of the page. */
+  readonly viewProjection: Matrix4;
+  private armed = false;
+  private readonly own: boolean;
+  private readonly update: PerspectiveCamera['updateMatrixWorld'];
+  private readonly saved;
+
+  constructor(readonly camera: PerspectiveCamera, private readonly rig: Rig, private readonly settings: Settings, private readonly projections: () => readonly Matrix4[]) {
+    this.viewProjection = camera.matrixWorld.clone();
+    this.saved = { pos: camera.position.clone(), quat: camera.quaternion.clone(), zoom: camera.zoom };
+    this.own = Object.hasOwn(camera, 'updateMatrixWorld');
+    this.update = camera.updateMatrixWorld;
+    const self = this;
+    camera.updateMatrixWorld = function (this: PerspectiveCamera, force?: boolean) {
+      if (self.armed && !self.applied) self.apply();
+      self.update.call(this, force);
+    };
+  }
+
+  beginFrame(): void { this.armed = !this.camera.parent; }
+
+  endFrame(): void {
+    this.armed = false;
+    if (!this.applied) return;
+    this.applied = false;
+    const { camera: c, saved } = this;
+    c.position.copy(saved.pos);
+    c.quaternion.copy(saved.quat);
+    c.zoom = saved.zoom;
+    c.updateProjectionMatrix();
+    this.update.call(c, true);
+  }
+
+  dispose(): void {
+    this.endFrame();
+    if (this.own) this.camera.updateMatrixWorld = this.update;
+    else delete (this.camera as Partial<PerspectiveCamera>).updateMatrixWorld;
+  }
+
+  private apply(): void {
+    const { camera: c, saved, rig } = this;
+    saved.pos.copy(c.position);
+    saved.quat.copy(c.quaternion);
+    saved.zoom = c.zoom;
+    rig.follow(c, this.settings);
+    this.applied = true;
+    rig.headInWorld(c.position, c.quaternion);
+    const { x, y } = coverage(this.projections());
+    const tan = Math.max(y, x / c.aspect) * MARGIN;
+    if (tan > 0 && Number.isFinite(tan)) c.zoom = Math.tan((c.fov * Math.PI) / 360) / tan;
+    c.updateProjectionMatrix();
+    this.update.call(c, true);
+    this.viewProjection.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
+  }
+}
