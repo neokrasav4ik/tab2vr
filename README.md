@@ -35,6 +35,24 @@ Early development: expect many sites not to work yet.
 During play the controllers act as a standard gamepad. The page's menus appear on a screen in front of you: press things on it with a controller or with the mouse.
 Settings are remembered for each site. If the picture stutters, lower **Resolution** (then press **Restart VR**) or make shadows cheaper. If something goes wrong, press **Copy diagnostics** and attach the text to an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
+## Stuck at about 65 fps on Windows 11?
+
+The sign: the first seconds in VR are smooth, then the frame rate stays near 65 fps whatever the graphics settings are, even on simple sites. The cause is the Windows system timer falling back to 15.6 ms steps, not the graphics card.
+
+1. Once: open **Command Prompt as administrator**, run this and restart the PC.
+   ```
+   reg add "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\kernel" /v GlobalTimerResolutionRequests /t REG_DWORD /d 1 /f
+   ```
+2. Before playing: open **PowerShell** (no administrator needed), run this and keep the window open. `0` means it worked.
+   ```powershell
+   $t = Add-Type -Name T -PassThru -MemberDefinition '[DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint p);'; $t::timeBeginPeriod(1); Read-Host 'Keep this window open while playing'
+   ```
+
+The first command changes a system-wide Windows setting: programs that ask for a fast timer get it for the whole PC, which can use a little more power. To undo it, run this as administrator and restart:
+```
+reg delete "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\kernel" /v GlobalTimerResolutionRequests /f
+```
+
 ## Build
 
 ```
