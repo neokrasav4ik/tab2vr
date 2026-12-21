@@ -62,6 +62,28 @@ export function drawMarks(doc: Document, r: WebGLRenderer, target: WebGLRenderTa
       if (rects.length) list.push({ color: m.color, rects });
     }
   }
+  drawStrokes(r, target, eye, list);
+}
+
+/** A point far ahead of the page's camera, where it aims: pixels of the eye's picture. Null: behind the eye. `p` is in the space of the eye. */
+export function aimPoint(p: { x: number; y: number; z: number }, projection: { elements: ArrayLike<number> }, width: number, height: number): { x: number; y: number } | null {
+  if (p.z >= -0.01) return null;
+  const e = projection.elements;
+  const x = (e[0]! * p.x + e[8]! * p.z) / -p.z, y = (e[5]! * p.y + e[9]! * p.z) / -p.z;
+  return { x: ((x + 1) / 2) * width, y: ((1 - y) / 2) * height };
+}
+
+const AIM = { size: 1.1, color: [1, 1, 1] as Mark['color'] };
+
+export function drawAim(r: WebGLRenderer, target: WebGLRenderTarget, eye: { x: number; y: number; z: number; w: number }, projection: Matrix4, p: { x: number; y: number; z: number }): void {
+  const at = aimPoint(p, projection, eye.z, eye.w);
+  if (!at) return;
+  const degree = (projection.elements[5]! * eye.w * Math.PI) / 360;
+  const rects = strokes('plus', at.x, at.y, AIM.size * degree, Math.max(1, degree * LINE)).flatMap((s) => clip(s, eye.z, eye.w) ?? []);
+  drawStrokes(r, target, eye, [{ color: AIM.color, rects }]);
+}
+
+function drawStrokes(r: WebGLRenderer, target: WebGLRenderTarget, eye: { x: number; y: number; z: number; w: number }, list: ReadonlyArray<{ color: Mark['color']; rects: Rect[] }>): void {
   if (!list.length) return;
   // Plain rectangles: clearing a small part of the picture needs no shaders and nothing of the page's.
   const gl = r.getContext(), { state } = r;

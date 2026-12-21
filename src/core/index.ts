@@ -1,7 +1,7 @@
 import { CameraCopies } from './camera-copies';
 import { installCapture } from './capture';
 import { FrameStats, gpuName, hints } from './diag';
-import { EyeFrames } from './eye-frames';
+import { EyeFrames, standsWith } from './eye-frames';
 import { EyePipeline } from './eye-pipeline';
 import { Film, findUniform, needsFilm, type PageQuad } from './film';
 import { Graphics } from './graphics';
@@ -13,6 +13,7 @@ import { LayerParts, withEyeLayers } from './layers';
 import { capturePageErrors, Log } from './log';
 import { FrameQueue } from './loop';
 import { applyPageSettings } from './page-settings';
+import { anglesOf, anglesOfRay, MouseAim, PointerLock } from './mouse-look';
 import { Panel } from './panel';
 import { CameraSelector, classifyPass, isViewSized, SceneSelector, type PassKind } from './passes';
 import type { Profile } from './profile';
@@ -77,6 +78,9 @@ export class Tab2VR {
   private frames: FrameQueue;
   private gamepad: VirtualGamepad;
   private keys: KeySender;
+  /** for pages that aim with the mouse */
+  private readonly lock: PointerLock | null = null;
+  private mouseAim: MouseAim | null = null;
   private film: Film | null = null;
   private filmFailed = false;
   /** the page's own final shader, if the profile names its exposure */
@@ -86,6 +90,7 @@ export class Tab2VR {
   private panel: Panel;
   private ui: UiMirror;
   private pointer: LaserPointer;
+  private aimRay: Ray | null = null;
   private laser: Laser | null = null;
   private rig: Rig | null = null;
   private headCamera: HeadCamera | null = null;
@@ -131,6 +136,9 @@ export class Tab2VR {
     this.frames = new FrameQueue(win, (e) => this.log.error('page frame error', e));
     this.gamepad = new VirtualGamepad(win, () => this.session, this.profile?.buttons);
     this.keys = new KeySender(win, this.profile?.keys);
+    if (this.profile?.mouse) this.lock = new PointerLock(win);
+    const { pixelRatio } = this.profile ?? {};
+    if (pixelRatio) Object.defineProperty(win, 'devicePixelRatio', { configurable: true, get: () => pixelRatio, set: () => {} });
     this.holds = [
       new HoldButton('left', 3, 800, () => this.recenter()),
       new HoldButton('left', 5, 1500, () => this.exit()),
@@ -238,7 +246,9 @@ export class Tab2VR {
       nested: v.gpu && !inVr ? v.scenes > 1 : v.depth > 1, toScreen: target === null || target === this.xrTarget,
       viewSized: isViewSized(target, v.canvasWidth), afterMain: this.mainDrawn,
     };
-    const candidate = info.isScene && info.isPerspective && !info.nested && info.viewSized;
+    // What the player holds must not take over from the world, however long the world takes to load.
+    const held = !!this.profile?.handCamera && !!v.camera && info.isPerspective && standsWith(camera, v.camera);
+    const candidate = info.isScene && info.isPerspective && !info.nested && info.viewSized && !held;
     const width = target && target !== this.xrTarget ? target.width : v.canvasWidth;
     const name = this.profile?.exposureUniform;
     if (name && !this.pageQuad && !info.isPerspective) {
@@ -298,10 +308,14 @@ export class Tab2VR {
   private drawEyeFrame(v: View, args: Parameters<RenderFn>, target: WebGLRenderTarget | null, main: boolean): void {
     const r = v.renderer;
     const toScreen = target === null || target === this.xrTarget;
-    const draw = () => { v.render.apply(r, args); };
+    const { eyeFrames } = this;
+    const draw = () => {
+      const run = () => { v.render.apply(r, args); };
+      if (this.profile?.handCamera && !main) eyeFrames!.asEye(args[1] as PerspectiveCamera, run); else run();
+    };
     this.stats[main ? 'main' : toScreen ? 'post' : 'aux']++;
     if (this.patches && !(args[1] as PerspectiveCamera).isPerspectiveCamera) this.patches.apply(args[0] as Scene); // the page's full-screen shaders
-    if (toScreen) { r.setRenderTarget(this.eyeFrames!.target); this.mainDrawn = true; }
+    if (toScreen) { r.setRenderTarget(eyeFrames!.target); this.mainDrawn = eyeFrames!.drawn = true; }
     try { if (main) v.graphics.draw(this.frameStats.frames, this.settings, draw); else draw(); } finally { if (toScreen) r.setRenderTarget(target); }
   }
 
@@ -409,7 +423,9 @@ export class Tab2VR {
         this.eyePipeline = new EyePipeline(v.renderer, v.gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale);
       }
       if (this.profile?.headCamera) this.followHead(v, v.camera!);
-      if (this.profile?.eyeFrames && !v.gpu) this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig, this.settings, this.profile.marks ?? []);
+      if (this.profile?.eyeFrames && !v.gpu) this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig, this.settings, this.profile.marks ?? [], this.profile.drawsEvery);
+      const { lock } = this;
+      if (lock && this.profile?.mouse) this.mouseAim = new MouseAim(this.profile.mouse, (x, y) => lock.move(x, y));
       const view = this.headCamera?.viewProjection ?? (this.eyeFrames ? v.camera!.matrixWorldInverse : undefined);
       if (this.profile?.shaders && view && !v.gpu) this.patches = new ShaderPatches(this.profile.shaders, view);
       this.patchShaders(v.selector.main!);
@@ -428,6 +444,7 @@ export class Tab2VR {
       this.frames.redirect = true;
       this.recenterPending = true;
       this.gamepad.announce(true);
+      this.lock?.start();
       this.watchdog(session);
       this.applyFrameRate();
       this.ui.start();
@@ -563,7 +580,22 @@ export class Tab2VR {
       const ray = s.handedness !== 'none' && rayOf(frame, s, space);
       if (ray) rays[s.handedness as Hand] = ray;
     }
+    this.aimRay = rays.right ?? null;
     this.laser = this.pointer.poll(this.laserMode(), this.ui.visible, rays, pads, this.win.performance.now());
+  }
+
+  /** The page's view turns to where the right controller points; the player's own view doesn't. */
+  private pollMouse(v: View, pad: Gamepad | undefined): void {
+    const { mouseAim: aim, rig, lock } = this;
+    if (!aim || !rig || !lock || !v.camera) return;
+    const { gate } = this.gamepad;
+    const playing = !!lock.element;
+    const ray = this.aimRay && anglesOfRay(this.aimRay.dir);
+    const free = playing && !gate.all; // the settings are open: the hand is busy with them
+    const stick = free && !gate.hides('right', 'stick') && !pad?.buttons[3]?.pressed ? { x: pad?.axes[2] ?? 0, y: pad?.axes[3] ?? 0 } : { x: 0, y: 0 };
+    aim.poll(anglesOf(v.camera.quaternion), ray && free ? { yaw: ray.yaw - rig.centerYaw, pitch: ray.pitch } : null, stick, playing);
+    rig.heading = aim.heading;
+    if (this.eyeFrames) this.eyeFrames.aiming = playing;
   }
 
   get frameRates(): number[] { return [...(this.session?.supportedFrameRates ?? [])]; }
@@ -593,6 +625,8 @@ export class Tab2VR {
     this.filmFailed = this.restarting = false;
     this.attempt('pointer', () => this.pointer.reset());
     this.attempt('keys', () => this.keys.release());
+    this.mouseAim = null;
+    this.attempt('mouse', () => this.lock?.stop());
     this.attempt('film', () => film?.dispose());
     if (session) this.attempt('gamepad', () => this.gamepad.announce(false));
     this.attempt('head camera', () => headCamera?.dispose());
@@ -644,6 +678,7 @@ export class Tab2VR {
       this.placeEyes(v, frame);
       try { this.pollLaser(v, frame); } catch (e) { this.log.error('controller pointer', e); }
       this.keys.poll(hands, this.gamepad.gate);
+      this.pollMouse(v, hands.right);
       if (this.patches && v.selector.main && this.frameStats.frames % PATCH_EVERY === 0) this.patches.apply(v.selector.main);
       this.headCamera?.beginFrame();
       if (v.camera) this.copies?.watch(v.camera);

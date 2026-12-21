@@ -1,17 +1,17 @@
-// Headset controllers → keyboard, for pages that know nothing about gamepads. The map comes from the site's profile.
+// Headset controllers → keyboard and mouse buttons, for pages that know nothing about gamepads. The map comes from the site's profile.
 import type { Hand, InputGate, Pads } from './input';
 
 type Direction = 'up' | 'down' | 'left' | 'right';
 /** Controls of the headset as they are called in profiles. Numbers are xr-standard buttons. */
 const CONTROLS = {
   a: ['right', 4], b: ['right', 5], x: ['left', 4], y: ['left', 5],
-  'left-trigger': ['left', 0], 'right-trigger': ['right', 0], 'left-grip': ['left', 1], 'right-grip': ['right', 1],
+  'left-trigger': ['left', 0], 'right-trigger': ['right', 0], 'left-grip': ['left', 1], 'right-grip': ['right', 1], 'left-stick-press': ['left', 3],
   'left-stick-up': ['left', 'up'], 'left-stick-down': ['left', 'down'], 'left-stick-left': ['left', 'left'], 'left-stick-right': ['left', 'right'],
   'right-stick-up': ['right', 'up'], 'right-stick-down': ['right', 'down'], 'right-stick-left': ['right', 'left'], 'right-stick-right': ['right', 'right'],
 } satisfies Record<string, [Hand, number | Direction]>;
 
 export type Control = keyof typeof CONTROLS;
-/** control → KeyboardEvent.code */
+/** control → KeyboardEvent.code; Mouse0, Mouse2: the left and the right mouse button; Wheel: one step of the wheel */
 export type KeyMap = Partial<Record<Control, string>>;
 
 const AXES: Record<Direction, [axis: number, sign: number]> = { up: [3, -1], down: [3, 1], left: [2, -1], right: [2, 1] };
@@ -69,7 +69,18 @@ export class KeySender {
 
   private fire(type: 'keydown' | 'keyup', code: string): void {
     const { document: doc, KeyboardEvent } = this.win;
+    if (/^(Mouse\d|Wheel)$/.test(code)) return this.mouse(type === 'keydown', code);
     const shiftKey = this.down.has('ShiftLeft') || this.down.has('ShiftRight');
     (doc.activeElement ?? doc.body).dispatchEvent(new KeyboardEvent(type, { ...describeKey(code), shiftKey, bubbles: true, cancelable: true, composed: true }));
+  }
+
+  /** For the element that has the mouse: outside play nobody does, and the ray is the mouse. */
+  private mouse(down: boolean, code: string): void {
+    const { document: doc, MouseEvent, WheelEvent } = this.win;
+    const to = doc.pointerLockElement ?? (down ? null : doc.body); // a button that was let go is let go in any case
+    const init = { bubbles: true, cancelable: true, composed: true };
+    if (code === 'Wheel') { if (down) to?.dispatchEvent(new WheelEvent('wheel', { ...init, deltaY: 100 })); return; }
+    const button = Number(code.at(-1));
+    to?.dispatchEvent(new MouseEvent(down ? 'mousedown' : 'mouseup', { ...init, button, buttons: down ? [1, 4, 2][button] ?? 0 : 0 }));
   }
 }

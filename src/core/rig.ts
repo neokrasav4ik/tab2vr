@@ -8,6 +8,8 @@ export class Rig {
   readonly eye: PerspectiveCamera;
   /** Scene units in a real meter: the headset's positions are multiplied by it. */
   meter = 1;
+  /** Where the body faces, radians, when the page's camera turns by itself (it follows the player's hand). */
+  heading: number | null = null;
   private readonly body: PerspectiveCamera;
   private readonly pos: Vector3;
   private readonly scl: Vector3;
@@ -40,11 +42,14 @@ export class Rig {
 
   /** Where the body stands in the scene. */
   get world(): Matrix4 { return this.body.matrixWorld; }
+  /** What was "straight ahead" when recentering, radians in the headset's space. */
+  get centerYaw(): number { return this.eul.setFromQuaternion(this.centerQuat, 'YXZ').y; }
 
   follow(cam: PerspectiveCamera, s: Settings): void {
     cam.updateWorldMatrix(true, false);
     cam.matrixWorld.decompose(this.pos, this.quat, this.scl);
-    if (s.levelHorizon) this.keepYaw(this.pitch);
+    if (this.heading !== null) this.quat.setFromEuler(this.eul.set(0, this.heading, 0, 'YXZ'));
+    else if (s.levelHorizon) this.keepYaw(this.pitch);
     this.mat.compose(this.pos, this.quat, this.one);
     const up = s.up + (s.chase ? s.chaseUp : 0);
     const back = (s.chase ? s.chaseBack : 0) - s.forward;

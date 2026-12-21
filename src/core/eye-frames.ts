@@ -3,13 +3,15 @@
 // Both runs get the same time, so the second one moves nothing: the page must count its steps from the time of the frame.
 import type { Matrix4, Quaternion, Vector2, Vector3 } from 'three';
 import { withSize } from './eye-pipeline';
-import { drawMarks, type Mark } from './marks';
+import { drawAim, drawMarks, type Mark } from './marks';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
 import type { PerspectiveCamera, WebGLRenderer, WebGLRenderTarget } from './three';
 
 /** Before the page places its camera, it may already look for what the camera sees: a little more than the eye does. */
 const MARGIN = 1.1;
+/** Where the crosshair hangs, scene units: no page tells how far it is to what the player aims at. */
+const AIM_AT = 12;
 
 type EyeCamera = PerspectiveCamera & { viewport?: { x: number; y: number; z: number; w: number } };
 
@@ -20,12 +22,21 @@ export function withDepthRange(projection: Matrix4, near: number, far: number): 
   e[14] = (-2 * far * near) / (far - near);
 }
 
+/** Another camera in the same place, looking the same way: the page draws with it what the player holds. */
+export function standsWith(camera: PerspectiveCamera, main: PerspectiveCamera): boolean {
+  return camera !== main && camera.isPerspectiveCamera && camera.matrixWorld.elements.every((n, i) => Math.abs(n - main.matrixWorld.elements[i]!) < 1e-4);
+}
+
 export class EyeFrames {
   /** Size of one eye's picture, pixels. */
   width = 0;
   height = 0;
   /** The page's picture goes here instead of its canvas. */
   target: WebGLRenderTarget | null = null;
+  /** The page has drawn its picture for this eye. */
+  drawn = false;
+  /** Show where the page's camera aims: the head looks elsewhere. */
+  aiming = false;
   private eye: EyeCamera | null = null;
   private applied = false;
   private placed = false;
@@ -48,6 +59,7 @@ export class EyeFrames {
   constructor(
     private readonly win: Window & typeof globalThis, private readonly renderer: WebGLRenderer, readonly camera: PerspectiveCamera,
     private readonly rig: Rig, private readonly settings: Settings, private readonly marks: readonly Mark[],
+    private readonly tries = 1,
   ) {
     this.pos = camera.position.clone();
     this.quat = camera.quaternion.clone();
@@ -97,9 +109,13 @@ export class EyeFrames {
           if (i) shadowMap.autoUpdate = false; // shadows don't depend on the eye
           if (this.followed) this.pose();
           try {
-            const n = page();
-            if (!i) ran = n;
+            this.drawn = false;
+            for (let k = 0; k < this.tries && !this.drawn; k++) {
+              const n = page();
+              if (!i && !k) ran = n;
+            }
             if (this.applied) drawMarks(this.win.document, this.renderer, target, eye.viewport!, eye.projectionMatrix, this.marks);
+            if (this.applied && this.aiming) drawAim(this.renderer, target, eye.viewport!, eye.projectionMatrix, this.aim(eye));
           } finally {
             this.restore();
             shadowMap.autoUpdate = autoUpdate;
@@ -114,6 +130,23 @@ export class EyeFrames {
       this.target = null;
     }
     return ran;
+  }
+
+  /** A second camera of the page in the same place (for what the player holds) sees as wide as the eye does. */
+  asEye(camera: PerspectiveCamera, draw: () => void): void {
+    if (!this.eye || !this.applied || !standsWith(camera, this.camera)) return draw();
+    const { projectionMatrix: p, projectionMatrixInverse: inverse } = camera;
+    const own = [p.clone(), inverse.clone()] as const;
+    p.copy(this.eye!.projectionMatrix);
+    withDepthRange(p, camera.near, camera.far);
+    inverse.copy(p).invert();
+    try { draw(); } finally { p.copy(own[0]); inverse.copy(own[1]); }
+  }
+
+  private aim(eye: EyeCamera): Vector3 {
+    const p = this.pos.clone().set(0, 0, -AIM_AT).applyQuaternion(this.quat).add(this.pos);
+    if (this.camera.parent) p.applyMatrix4(this.camera.parent.matrixWorld);
+    return p.applyMatrix4(this.mat.copy(eye.matrixWorld).invert());
   }
 
   dispose(): void {

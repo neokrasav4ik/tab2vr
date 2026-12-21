@@ -2,6 +2,7 @@
 //   ?mode=raf | animloop | composer | hdr | water | layers | r3f | game   how it draws its frames (hdr: a reflection, an HDR buffer, its own final shader;
 //                                               water: hdr, and before it the scene is drawn for a shader to read, from a camera in a boat;
 //                                               layers: the world in two parts, by layers;
+//                                               shooter: game, looks around with the mouse only, holds a magenta box, draws every 3rd frame when it has no mouse;
 //                                               game: composer, moves by the time of the frame, follows the window's size, HTML mark on the red box)
 //   ?ui=menu | hud | form               HTML interface over the canvas
 import * as THREE from 'three';
@@ -47,9 +48,19 @@ badge.position.set(-0.85, -0.85, 0);
 hud.add(badge);
 
 let composer: EffectComposer | null = null;
-if (mode === 'composer' || mode === 'game') {
+const shooter = mode === 'shooter';
+const handScene = new THREE.Scene(), handCamera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.01, 5);
+const held = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial({ color: 0xff00ff }));
+handScene.add(held);
+if (mode === 'composer' || mode === 'game' || shooter) {
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
+  if (shooter) {
+    const hand = new RenderPass(handScene, handCamera);
+    hand.clear = false;
+    hand.clearDepth = true;
+    composer.addPass(hand);
+  }
   composer.addPass(new ShaderPass(CopyShader));
 }
 
@@ -116,7 +127,7 @@ const state = mountPage(params);
 
 // What a game does with its camera and its window.
 const game = { last: 0, steps: 0, sizes: [] as string[], mark: document.createElement('div') };
-if (mode === 'game') {
+if (mode === 'game' || shooter) {
   game.mark.id = 'mark';
   document.body.append(game.mark);
   addEventListener('resize', () => {
@@ -128,17 +139,39 @@ if (mode === 'game') {
   });
   Object.assign(state, { game, camera });
 }
+const look = { yaw: 0, pitch: 0, shots: 0, skipped: 0 };
+if (shooter) {
+  const canvas = renderer.domElement;
+  Object.assign(state, { look });
+  canvas.addEventListener('mousedown', (e) => {
+    if (document.pointerLockElement !== canvas) void canvas.requestPointerLock();
+    else if (e.button === 0) look.shots++;
+  });
+  document.addEventListener('mousemove', (e) => {
+    if (document.pointerLockElement !== canvas) return;
+    look.yaw -= e.movementX * 0.002;
+    look.pitch -= e.movementY * 0.002;
+  });
+}
 function play(time: number): void {
+  if (shooter) {
+    camera.rotation.set(look.pitch, look.yaw, 0, 'YXZ');
+    held.position.set(0, 0, -0.6).applyEuler(camera.rotation).add(camera.position);
+  }
   if (time > game.last) { game.last = time; game.steps++; }
   camera.position.x = 0; // y and z stay as they are
   camera.updateMatrixWorld();
+  handCamera.position.copy(camera.position);
+  handCamera.quaternion.copy(camera.quaternion);
+  handCamera.updateMatrixWorld();
   const p = red.position.clone().project(camera);
   const size = renderer.getSize(new THREE.Vector2());
   game.mark.style.transform = `translate3d(${((p.x + 1) / 2) * size.x}px, ${((1 - p.y) / 2) * size.y}px, 0)`;
 }
 
 function frame(time = 0): void {
-  if (mode === 'game') play(time);
+  if (shooter && !document.pointerLockElement && ++look.skipped % 3) return;
+  if (mode === 'game' || shooter) play(time);
   state.frames++;
   readPad(state);
   spinner.rotation.y += 0.02;

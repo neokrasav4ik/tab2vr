@@ -3,6 +3,7 @@ import type { ButtonMap } from './input';
 import type { KeyMap } from './keys';
 import type { FilmOptions } from './film';
 import type { Mark } from './marks';
+import type { MouseLook } from './mouse-look';
 import type { PageSetting } from './page-settings';
 import type { ShaderPatch } from './shader-patches';
 
@@ -14,8 +15,10 @@ export interface Profile {
   settings?: Partial<Settings>;
   /** Overrides for the controller → standard gamepad mapping. */
   buttons?: ButtonMap;
-  /** Controls of the headset → keyboard, for pages that don't read gamepads. */
+  /** Controls of the headset → keyboard and mouse buttons, for pages that don't read gamepads. */
   keys?: KeyMap;
+  /** First-person pages that aim with the mouse: the right controller aims, the right stick turns the body. */
+  mouse?: MouseLook;
   /** With `filmColors`: the uniform of the page's final shader that holds its current exposure. */
   exposureUniform?: string;
   /** With `filmColors`: more about how the page finishes its picture. */
@@ -28,6 +31,12 @@ export interface Profile {
   eyePipeline?: boolean;
   /** WebGL: the page's whole frame runs for each eye, with its own sky, glow and colours. For pages that count time from the time of the frame. */
   eyeFrames?: boolean;
+  /** With `eyeFrames`: what the player holds is drawn by a camera of its own, with a narrower view, from the same place. */
+  handCamera?: boolean;
+  /** With `eyeFrames`: at times (in a pause) the page draws only every n-th of its frames. They are run until one is drawn. */
+  drawsEvery?: number;
+  /** What the page is told about the density of the screen's pixels, for pages that change their resolution as they go. */
+  pixelRatio?: number;
   /** With `eyeFrames`: crosshairs and target boxes of the page to draw in VR. */
   marks?: Mark[];
   /** With a level horizon: how much of the page camera's looking up and down to keep, 0..1. For flying, where what the camera follows would leave the view. */
