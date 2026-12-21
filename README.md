@@ -11,6 +11,7 @@ These sites have been tried with tab2vr and have their own settings built in.
 **Racing and sports**
 
 - [Ridgeline](https://ridgeline-mtb.vercel.app/): mountain bike runs down rocky trails, against the clock. Tricks, several trails and an online leaderboard
+- [Gravel Rally](https://games.deni.io/games/rally/?grade=off): rally against the clock on stages modelled on real roads, gravel and tarmac, with cars from old classics to WRC. Open it by this link: `?grade=off` turns off the game's darkened corners, which make one eye darker in VR. Choose the stage and the car on the PC screen, wait until the stage has loaded, **reload the page** (F5 or the button of the browser) and then press **Enter VR**; do the same for another stage or car. Triggers: gas and brake, left stick: steer, A: handbrake, right stick: look around, Y: next view (the third one is from inside the car), X: pause, B: put the car back on the road (costs 2 seconds), grips: change gear by hand (to go back to automatic: Options in the pause)
 - [Voltane](https://playvoltane.com/play/): racing with radio-controlled cars. It needs a lot of memory: if it crashes, see [White picture or crashes](#white-picture-or-crashes). It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a graphics preset in the game, tab2vr sets one without motion blur and most other flat-screen effects; it stays when you play without a headset
 
 **Action**

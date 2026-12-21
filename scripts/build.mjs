@@ -21,6 +21,7 @@ const header = `// ==UserScript==
 // @match        https://what-the-water-keeps.vercel.app/*
 // @match        https://skyflare-game.vercel.app/*
 // @match        https://x.danielfarina.com/*
+// @match        https://games.deni.io/games/rally/*
 // @match        https://starknightt.github.io/golden-line/*
 // @match        https://glider.game/*
 // @match        http://127.0.0.1:37269/*
