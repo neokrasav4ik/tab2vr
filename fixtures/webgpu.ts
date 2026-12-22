@@ -1,14 +1,16 @@
 // Test scene on WebGPURenderer.
-//   ?mode=raf | animloop | pipeline | closed | r3f | ball
+//   ?mode=raf | animloop | pipeline | closed | r3f | ball | steps
 //       pipeline: the page draws through a RenderPipeline with bloom; closed: the same, with a transparent sky,
 //       a camera on its own layer and a pipeline that hides its nodes in a function; r3f: like React Three Fiber,
 //       hands its loop to renderer.xr when a session starts, and keeps the usual one; ball: the pipeline draws a ball
-//       over the red box itself, with matrices of the camera that the page copies once a frame
+//       over the red box itself, with matrices of the camera that the page copies once a frame; steps: no pipeline, the page draws
+//       the world into a buffer, smooths it with its last pictures, measures how bright it is, and finishes it, with a quad for each step
+//   ?pairs                              with steps: like a slow page, draws the world in one frame, after the picture before, and shows it in the next
 //   ?fire                               the red box leaves a transparent hole in the picture, as fire may do
 //   ?ui=menu | hud | form               HTML interface over the canvas
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
-import { Fn, float, getViewPosition, length, normalize, pass, reflector, screenUV, uniform, vec4 } from 'three/tsl';
+import { Fn, float, getViewPosition, length, mix, normalize, pass, reflector, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { mountPage, readPad } from './page';
 
@@ -76,6 +78,55 @@ if (mode === 'ball') {
     return miss.lessThan(0.2).and(to.dot(ray).greaterThan(0)).select(vec4(0.8, 0, 0.8, 1), world);
   })());
 }
+let steps: (() => void) | null = null;
+if (mode === 'steps') {
+  const half = { type: THREE.HalfFloatType } as const, flat = { ...half, depthBuffer: false } as const;
+  const world = new THREE.RenderTarget(1, 1, half), pictures = [0, 1].map(() => new THREE.RenderTarget(1, 1, flat)), lights = [0, 1].map(() => new THREE.RenderTarget(1, 1, flat));
+  const quad = (node: THREE.Node) => { const m = new THREE.MeshBasicNodeMaterial(); m.fragmentNode = node; return new THREE.QuadMesh(m); };
+  // Where a far thing was in the last picture: the page works it out from its own camera.
+  const now = new THREE.Matrix4(), was = new THREE.Matrix4(), turned = new THREE.Matrix4(), back = uniform(new THREE.Matrix4());
+  const picture = texture(pictures[0]!.texture), before = texture(pictures[0]!.texture), light = texture(lights[0]!.texture), lightBefore = texture(lights[0]!.texture);
+  const smooth = quad(Fn(() => {
+    const clip = back.mul(vec4(uv().x.mul(2).sub(1), uv().y.mul(-2).add(1), 0.99, 1)).toVar();
+    const there = clip.xy.div(clip.w).mul(vec2(0.5, -0.5)).add(0.5).toVar();
+    const inside = there.x.greaterThan(0).and(there.x.lessThan(1)).and(there.y.greaterThan(0)).and(there.y.lessThan(1));
+    return mix(texture(world.texture, uv()), before.sample(there), inside.select(0.9, 0));
+  })());
+  const measure = quad(Fn(() => lightBefore.sample(vec2(0.5)).add(0.2).min(1))());
+  const finish = quad(Fn(() => vec4(picture.sample(uv()).rgb.mul(light.sample(vec2(0.5)).r), 1))());
+  let turn = 0;
+  const size = () => { const { x, y } = renderer.getDrawingBufferSize(new THREE.Vector2()); for (const t of [world, ...pictures]) t.setSize(x, y); };
+  addEventListener('resize', size);
+  size();
+  const draw = (q: THREE.QuadMesh, to: THREE.RenderTarget | null) => { renderer.setRenderTarget(to); q.render(renderer); };
+  const pairs = params.has('pairs');
+  let drawn = false;
+  steps = () => {
+    if (pairs) {
+      const { toneMapping } = renderer;
+      renderer.toneMapping = THREE.NoToneMapping;
+      draw(finish, null);
+      renderer.toneMapping = toneMapping;
+      if ((drawn = !drawn)) return;
+    }
+    was.copy(now);
+    now.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    back.value.multiplyMatrices(was, turned.copy(now).invert());
+    const { toneMapping } = renderer;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.setRenderTarget(world);
+    renderer.render(scene, camera);
+    before.value = pictures[turn]!.texture;
+    lightBefore.value = lights[turn]!.texture;
+    turn ^= 1;
+    draw(smooth, pictures[turn]!);
+    draw(measure, lights[turn]!);
+    picture.value = pictures[turn]!.texture;
+    light.value = lights[turn]!.texture;
+    if (!pairs) draw(finish, null);
+    renderer.toneMapping = toneMapping;
+  };
+}
 if (mode === 'closed') {
   scene.background = null;
   renderer.setClearColor(0, 0);
@@ -100,6 +151,7 @@ function frame(time?: number): void {
   copied.world.value.copy(camera.matrixWorld);
   camera.getWorldPosition(copied.position.value);
   if (pipeline) pipeline.render();
+  else if (steps) steps();
   else renderer.render(scene, camera);
 }
 
