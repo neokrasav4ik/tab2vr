@@ -59,6 +59,10 @@ const CONTROLS: Control[] = [
     kind: 'range', key: 'weaponParallax', label: 'Weapon parallax', min: 0, max: 1, step: 0.05, on: (app) => app.holdsWeapon,
     note: ({ settings: { weaponParallax: k } }) => Math.round(k * 100) + '%, ' + (k ? 'less is easier for the eyes' : 'flat'),
   },
+  {
+    kind: 'range', key: 'weaponSize', label: 'Weapon size', min: 0.5, max: 1, step: 0.05, on: (app) => app.holdsWeapon,
+    note: ({ settings: { weaponSize: k } }) => Math.round(k * 100) + '%' + (k === 1 ? ', as in the game' : ''),
+  },
   { kind: 'check', key: 'chase', label: 'View from behind' },
   { kind: 'check', key: 'levelHorizon', label: 'Level horizon' },
   { kind: 'check', key: 'menuScreen', label: 'Page menus in VR' },
@@ -72,7 +76,10 @@ const CONTROLS: Control[] = [
 
 export const SETTINGS_CSS = `
 .settings{margin-top:8px;padding:10px 20px;border-radius:14px;background:rgba(10,12,16,.94);color:#fff;
-  font:18px/1.2 system-ui,sans-serif;max-height:calc(100vh - 80px);box-sizing:border-box;overflow:auto;user-select:none}
+  font:18px/1.2 system-ui,sans-serif;max-height:calc(100vh - 80px);box-sizing:border-box;display:flex;flex-direction:column;user-select:none}
+/* Only the settings scroll. The buttons under them are always there: in VR nothing would tell that there is something below. */
+.settings .rows{overflow:auto;min-height:0}
+.settings .more{text-align:center;font-size:14px;color:#ffd36b}
 .settings .row{display:grid;grid-template-columns:190px 380px 230px;gap:14px;align-items:center;min-height:32px}
 .settings .stats{color:#ffd36b;font-size:15px;margin-bottom:4px;font-variant-numeric:tabular-nums}
 .settings .note{opacity:.8;font-size:15px}
@@ -86,12 +93,17 @@ export const SETTINGS_CSS = `
 .settings .choice button[aria-pressed=true]{background:#2a6df4}
 .settings .actions{display:flex;gap:10px;justify-content:center;margin-top:6px}
 .settings .actions button{padding:9px 18px}
-@media (max-height:820px){.settings{font-size:16px;padding:8px 18px}.settings .row{min-height:26px}.settings input[type=range]{height:24px}.settings input[type=checkbox]{width:22px;height:22px}
-  .settings .choice button{padding:3px 4px}.settings .actions button{padding:7px 18px}}`;
+@media (max-height:1040px){.settings{font-size:16px;padding:8px 18px}.settings .row{min-height:26px}.settings input[type=range]{height:24px}.settings input[type=checkbox]{width:22px;height:22px}
+  .settings .choice button{padding:3px 4px}.settings .actions button{padding:7px 18px}}
+@media (max-height:880px){.settings{font-size:14px;padding:6px 16px}.settings .row{min-height:22px}.settings input[type=range]{height:20px}.settings input[type=checkbox]{width:18px;height:18px}
+  .settings .note,.settings .stats,.settings .choice button{font-size:13px}.settings .help,.settings .more{font-size:12px}.settings .choice button{padding:1px 4px}.settings .actions button{padding:5px 18px}}`;
 
 export class SettingsView {
   readonly element: HTMLElement;
   private readonly stats: HTMLElement;
+  private readonly rows: HTMLElement;
+  /** there are more settings than fit the window */
+  private readonly more: HTMLElement;
   private readonly inVr: HTMLElement[] = [];
   private readonly updates: Array<() => void> = [];
 
@@ -100,7 +112,11 @@ export class SettingsView {
     this.stats = this.make('div', 'stats');
     const help = this.make('div', 'help');
     help.textContent = 'Trigger: press · stick: scroll, move the slider under the ray · B: close · hold left stick: recenter · hold Y: exit VR';
-    this.element.append(this.stats, help, ...CONTROLS.map((c) => this.row(c)));
+    this.rows = this.make('div', 'rows');
+    this.rows.append(...CONTROLS.map((c) => this.row(c)));
+    this.rows.addEventListener('scroll', () => this.showMore());
+    this.more = this.make('div', 'more');
+    this.element.append(this.stats, help, this.rows, this.more);
     const actions = this.make('div', 'actions');
     const point = this.button('Point at the page', () => app.pointAtPage());
     this.inVr.push(point, help);
@@ -122,6 +138,14 @@ export class SettingsView {
       : 'Not in VR';
     for (const el of this.inVr) el.hidden = !app.presenting;
     for (const u of this.updates) u();
+    this.showMore();
+  }
+
+  private showMore(): void {
+    const { scrollTop, scrollHeight, clientHeight } = this.rows;
+    const below = scrollHeight - clientHeight - scrollTop > 2;
+    this.more.hidden = scrollHeight <= clientHeight + 2;
+    setText(this.more, below ? '▾ more settings below' : '▴ more settings above');
   }
 
   private row(c: Control): HTMLElement {

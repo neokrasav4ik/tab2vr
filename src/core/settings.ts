@@ -40,6 +40,8 @@ export interface Settings {
   steadyAim: number;
   /** How much the picture of what the player holds differs between the eyes: 1 as in the game, 0 flat. It stays where it is and as big as it is; the less, the easier for the eyes. */
   weaponParallax: number;
+  /** How large the hands and the weapon look: 1 as in the game. The less parallax, the further away and so the larger they seem to be. */
+  weaponSize: number;
 
   /** Show the page's menus on a screen in VR. */
   menuScreen: boolean;
@@ -54,7 +56,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
   framebufferScale: 1, frameRate: 0, hideLayers: true, antialias: false,
   shadows: true, softShadows: true, shadowSize: 0, shadowEvery: 1, drawDistance: 0, exposure: 1, filmColors: false,
-  levelHorizon: true, forward: 0, up: 0, worldScale: 1, chase: false, chaseBack: 2.6, chaseUp: 0.9, steadyAim: 1, weaponParallax: 0.35,
+  levelHorizon: true, forward: 0, up: 0, worldScale: 1, chase: false, chaseBack: 2.6, chaseUp: 0.9, steadyAim: 1, weaponParallax: 0.35, weaponSize: 0.8,
   menuScreen: true, menuWidth: 2.4, settingsWidth: 1.5, menuDistance: 1.6, hud: false,
 };
 

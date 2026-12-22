@@ -114,6 +114,33 @@ test('everything in the settings can be done from a controller', async ({ page }
   expect(await errors(page)).toEqual([]);
 });
 
+for (const height of [600, 760, 950, 1200]) {
+  test(`the buttons under the settings are always there, window of ${height} px`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 1280, height });
+    await open(page, 'three=three');
+    // The longest list there is: a game with a weapon in the hands.
+    await page.evaluate(() => { for (const el of document.querySelector('tab2vr-panel')!.shadowRoot!.querySelectorAll<HTMLElement>('.settings .row')) el.hidden = false; });
+    await openSettings(page);
+    await page.waitForTimeout(500);
+    await info.attach('settings', { body: await page.screenshot(), contentType: 'image/png' });
+    const seen = await page.evaluate(() => {
+      const root = document.querySelector('tab2vr-panel')!.shadowRoot!, rows = root.querySelector('.rows')!, last = root.querySelector('.settings')!.getBoundingClientRect();
+      const { going, screen } = (window.__tab2vr as unknown as { ui: { going: unknown; screen: { shape: { view: { h: number } } } } }).ui;
+      return { fits: rows.scrollHeight <= rows.clientHeight + 2, bottom: last.bottom, view: screen.shape.view.h * innerHeight, busy: !!going };
+    });
+    expect(seen.bottom).toBeLessThan(height);
+    if (height >= 760) expect(seen.fits, 'all of the settings, too').toBe(true);
+    for (const name of ['Restart VR', 'Point at the page', 'Reset view', 'Defaults', 'Close']) {
+      const b = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
+      expect(b.y + b.height, name).toBeLessThan(seen.bottom);
+    }
+    await aimAt(page, page.getByRole('button', { name: 'Close', exact: true }));
+    await pull(page);
+    await expect.poll(() => mode(page), 'and they work').not.toBe('settings');
+    expect(await errors(page)).toEqual([]);
+  });
+}
+
 test('settings size and distance: the screen waits until the slider is let go', async ({ page }, info) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await open(page, 'ui=form');

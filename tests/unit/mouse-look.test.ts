@@ -1,6 +1,6 @@
 import { Euler, Matrix4, Object3D, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { eyeApart, sightAt, standsWith } from '../../src/core/eye-frames';
+import { eyeApart, sightAt, smaller, standsWith } from '../../src/core/eye-frames';
 import { aimPoint } from '../../src/core/marks';
 import { withLateClock } from '../../src/core/loop';
 import { anglesOf, anglesOfRay, MouseAim, SteadyHand, StickLook, wrap } from '../../src/core/mouse-look';
@@ -179,6 +179,24 @@ it('eyeApart: a quarter of the parallax shows the same as what is held four time
   const [a, b] = [seen(0.25, near), seen(1, away)];
   a.forEach((n, i) => expect(n).toBeCloseTo(b[i]!));
   expect(Math.abs(seen(1, near)[0]! - b[0]!)).toBeGreaterThan(0.01);
+});
+
+describe('smaller', () => {
+  const page = new Object3D(), eyes = [-0.03, 0.03].map((x) => { const o = new Object3D(); o.position.set(x, 0.01, 0); page.add(o); return o; });
+  page.position.set(1, 2, 3); page.rotation.set(0.2, 1, 0, 'YXZ');
+  page.updateMatrixWorld(true);
+  /** Where each eye sees a point that the page's camera sees at `p`. */
+  const seen = (p: [number, number, number], at: [number, number, number], size: number) => eyes.map((o) => {
+    const v = new Vector3(...p).applyMatrix4(page.matrixWorld).applyMatrix4(smaller(o.matrixWorld.clone(), page.matrixWorld, at, size).invert());
+    return [v.x / -v.z, v.y / -v.z] as const;
+  });
+  it('the hands keep their place and their distance for both eyes, what is around them comes closer to them', () => {
+    const at: [number, number, number] = [0.1, -0.1, -0.5], side: [number, number, number] = [0.2, -0.1, -0.5];
+    const [before, after] = [seen(at, at, 1), seen(at, at, 0.8)];
+    before.forEach((b, i) => b.forEach((n, k) => expect(after[i]![k]).toBeCloseTo(n)));
+    const wide = (size: number) => seen(side, at, size)[0]![0] - seen(at, at, size)[0]![0];
+    expect(wide(0.8) / wide(1)).toBeCloseTo(0.8);
+  });
 });
 
 describe('StickLook', () => {
