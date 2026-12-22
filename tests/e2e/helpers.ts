@@ -6,7 +6,7 @@ declare global {
   interface Window {
     __tab2vr: Tab2VR;
     __xrDevice: XRDevice;
-    __fixture?: { frames: number; connected: number; pressed: number[]; axes: number[]; events: string[]; loading?: boolean; worlds?: number; prepare?: () => void; close?: () => void };
+    __fixture?: { frames: number; connected: number; pressed: number[]; axes: number[]; events: string[]; loading?: boolean; astray?: boolean; worlds?: number; prepare?: () => void; close?: () => void };
   }
 }
 

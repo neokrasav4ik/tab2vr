@@ -97,7 +97,7 @@ If `xrGpuBinding` is `false`, the flag is not on: look at it again and restart t
 
 To undo: set the same flag back to **Default** and press **Relaunch**. Sites that draw with WebGL do not need the flag.
 
-What to expect in VR for now: on three.js sites the page's own effects over the picture (glow, blur, clouds drawn as an effect) are shown only if the site is on the list above. Games that draw with WebGPU themselves, without three.js, keep their effects, but settings that need three.js (shadows, draw distance and the like) are not there. On all of these sites **Film colours**, **WebXR Layers** and **MSAA 4×** are not in the settings, because they are for WebGL only.
+What to expect in VR for now: on three.js sites that are not on the list above, tab2vr looks at how the page draws and tries to show its whole picture, with its own effects (glow, haze, colours). If that does not work, it goes back to the simple picture by itself: the world without the effects. You can also choose: settings, **Full picture**. It is remembered for the site, and used the next time you enter VR. Games that draw with WebGPU themselves, without three.js, keep their effects, but settings that need three.js (shadows, draw distance and the like) are not there. On all of these sites **Film colours**, **WebXR Layers** and **MSAA 4×** are not in the settings, because they are for WebGL only.
 
 ## Tailfin
 

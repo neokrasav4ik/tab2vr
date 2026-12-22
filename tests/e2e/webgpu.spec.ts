@@ -24,6 +24,7 @@ async function open(page: Page, query: string, binding = true): Promise<string[]
 
 for (const mode of ['raf', 'animloop', 'pipeline', 'r3f']) {
   test(`${mode}: stereo in, page keeps running, clean exit`, async ({ page }, info) => {
+    await page.addInitScript(() => { localStorage.setItem('tab2vr.settings', JSON.stringify({ fullPicture: false })); }); // its glow is not for counting colours
     const errors = await open(page, 'mode=' + mode);
     const flat = await eyes(page, 'red');
     expect(flat.left.count + flat.right.count, 'the page before VR').toBeGreaterThan(100);
@@ -167,6 +168,19 @@ for (const [how, query] of [['', ''], [', shown one frame later', '&pairs']] as 
     .toBeLessThan(flat.left.count * 0.05);
   await page.evaluate(() => { void window.__tab2vr.enter(); });
   await expect.poll(async () => (await eyes(page, 'red')).right.count, 'a second entry works too').toBeGreaterThan(100);
+  expect(errors).toEqual([]);
+});
+
+for (const [mode, picture] of [['raf', 'simple'], ['pipeline', 'full'], ['steps', 'full']] as const) test(`${mode}, without a profile: ${picture} picture`, async ({ page }) => {
+  const errors = await open(page, 'mode=' + mode);
+  await enterVr(page);
+  await page.waitForTimeout(800);
+  const red = await eyes(page, 'red');
+  expect(Math.min(red.left.count, red.right.count)).toBeGreaterThan(100);
+  expect(red.left.x - red.right.x, 'stereo').toBeGreaterThan(0.01);
+  expect(await report(page)).toMatchObject({ profile: null, picture: { mode: picture } });
+  await page.evaluate(() => { window.__xrDevice.quaternion.set(0, 1, 0, 0); });
+  await expect.poll(async () => { const e = await eyes(page, 'red'); return e.left.count + e.right.count; }, 'the head turns the view').toBe(0);
   expect(errors).toEqual([]);
 });
 
