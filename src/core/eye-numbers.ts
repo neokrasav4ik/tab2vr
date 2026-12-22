@@ -53,6 +53,9 @@ export class EyeNumbers {
   private lent: Map<unknown, Made> | null = null;
   private frame = 0;
   private watching = false;
+  /** Since the page's frame began: the count has moved on; the page has calculated something. */
+  private counted = false;
+  private noted = false;
   private readonly restore: Array<() => void> = [];
   /** For each eye: what it saw when it was last drawn, and before that. */
   private readonly views: Array<{ now: EyeView; before: EyeView }> = [];
@@ -90,6 +93,8 @@ export class EyeNumbers {
 
   /** The page starts its frame. `drew`: it has drawn its picture in the last one. */
   watch(drew: boolean): void {
+    this.counted = drew;
+    this.noted = false;
     if (drew) {
       this.frame++;
       for (const v of this.views) v.before = v.now;
@@ -100,8 +105,17 @@ export class EyeNumbers {
 
   pause(): void { this.watching = false; }
 
-  /** The same frame of the page once more, from another place. */
-  again(): void { for (const v of this.views) v.before = v.now; }
+  /**
+   * The page has skipped this frame, its last one is drawn once more from another place. What it calculated then is still what is now,
+   * and doesn't get old: without its notes the picture would be compared with the page's own view, not the eye's, and smear.
+   */
+  again(): void {
+    for (const v of this.views) v.before = v.now;
+    if (!this.counted) return;
+    if (this.noted) for (const n of this.notes.values()) n.seen++;
+    else this.frame--;
+    this.counted = false;
+  }
 
   /** What eye `i` sees in this frame. */
   look(i: number, world: Matrix4, projection: Matrix4): void {
@@ -172,6 +186,7 @@ export class EyeNumbers {
   private note(target: Target, recipe: Recipe | null, place = false): void {
     if (!this.watching) return;
     if (!recipe || sizeOf(recipe) > LONGEST || this.owns(target)) return;
+    this.noted = true;
     this.notes.set(target, { recipe, place, value: read(target), seen: this.frame, lasting: this.notes.has(target) });
   }
 

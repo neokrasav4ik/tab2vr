@@ -47,6 +47,29 @@ it('what a page calculates from its camera is calculated again for each eye, wit
   p.numbers.dispose();
 });
 
+it('frames that the page skips are its last frame from another place, however many they are', () => {
+  const p = page(), scene = new Scene();
+  for (const x of [0, 0.1, 0.2]) { p.frame(x); look(p.numbers, 0, view(x)); }
+  for (let k = 1; k <= 8; k++) {
+    p.numbers.watch(true);
+    p.numbers.pause();
+    p.numbers.again();
+    look(p.numbers, 0, view(0.2 + k));
+    const restore = p.numbers.toEye(0, scene), is = clip(view(0.2 + k)), was = clip(view(0.2 + k - 1));
+    near(p.now, is);
+    near(p.was, was);
+    near(p.back, new Matrix4().multiplyMatrices(was, is.clone().invert()));
+    restore();
+  }
+  p.frame(0.3);
+  look(p.numbers, 0, view(9));
+  const restore = p.numbers.toEye(0, scene);
+  near(p.now, clip(view(9)));
+  near(p.was, clip(view(8.2)));
+  restore();
+  p.numbers.dispose();
+});
+
 it('things that hang on the camera, and matrices the page has gone on calculating with, stay as they are', () => {
   const p = page(), scene = new Scene(), cockpit = new Scene();
   scene.add(cockpit);
