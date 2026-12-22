@@ -55,6 +55,7 @@ await Promise.all([
   build({ ...common, entryPoints: ['src/extension/inject.ts'], outdir: 'dist/extension', format: 'iife' }),
   build({ ...common, entryPoints: ['src/userscript/main.ts'], outfile: 'dist/tab2vr.user.js', format: 'iife', banner: { js: header } }),
   cp('src/extension/popup.html', 'dist/extension/popup.html'),
+  cp('src/extension/icons', 'dist/extension/icons', { recursive: true, filter: (f) => !f.endsWith('.svg') }),
   writeFile('dist/extension/manifest.json', JSON.stringify(manifest, null, 2)),
   emulator, scene('three'), scene('three-r150'),
   cp('fixtures/index.html', 'dist/test/index.html'),
