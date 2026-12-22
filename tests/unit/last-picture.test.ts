@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Matrix4, Mesh, OrthographicCamera, PerspectiveCamera, Plane, PlaneGeometry, ShaderMaterial, Scene, Texture, Vector3, WebGLRenderTarget } from 'three';
+import { Color, Fog, FogExp2, Matrix4, Mesh, OrthographicCamera, PerspectiveCamera, Plane, PlaneGeometry, ShaderMaterial, Scene, Texture, Vector3, WebGLRenderTarget } from 'three';
 import type { WebGLRenderer } from 'three';
 import { LastPicture, viewIn } from '../../src/core/last-picture';
 
@@ -112,6 +112,31 @@ describe('a step drawn again', () => {
       last.note([scene, eye] as never, false);
     }, () => quad.material)).toEqual([glow, colours]);
     expect(quad.material).toBe(colours);
+  });
+
+  it('has the air of that step: under the water the page gives its world another fog, only while it draws', () => {
+    const above = new FogExp2(0xffffff, 0.001), below = new FogExp2(0x006677, 0.05), world = new Scene(), camera = new PerspectiveCamera();
+    world.fog = above;
+    expect(again((last, on) => {
+      on(buffer);
+      last.note([world, camera] as never, false);
+      world.fog = below;
+      last.note([world, camera] as never, false);
+      world.fog = above;
+    }, () => world.fog)).toEqual([above, below]);
+    expect(world.fog).toBe(above);
+  });
+
+  it('also when the page has one fog and changes its numbers', () => {
+    const fog = new Fog(0xffffff, 1, 900), world = new Scene(), camera = new PerspectiveCamera();
+    world.fog = fog;
+    expect(again((last, on) => {
+      on(buffer);
+      fog.color.set(0x000000); fog.far = 40;
+      last.note([world, camera] as never, false);
+      fog.color.set(0xffffff); fog.far = 900;
+    }, () => [fog.color.r, fog.far])).toEqual([[0, 40]]);
+    expect([fog.color.equals(new Color(0xffffff)), fog.far]).toEqual([true, 900]);
   });
 
   it('is cut by the planes of that step: a reflection leaves out what is under the water', () => {

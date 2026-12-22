@@ -12,6 +12,9 @@ interface Copyable { clone(): unknown; copy(o: unknown): unknown }
 type View = (camera: PerspectiveCamera) => Matrix4 | Vector3;
 /** `live`: the page has copied it from its camera, so it has to be the eye's. */
 interface Kept { uniform: Uniform; value: unknown; live: View | null }
+/** The numbers of a fog: pages also keep one and give it other numbers. */
+interface Air { fog: Fog; color: [number, number, number]; near?: number; far?: number; density?: number }
+type Fog = { color: { r: number; g: number; b: number } } & Pick<Air, 'near' | 'far' | 'density'>;
 interface Call {
   args: RenderArgs | null;
   /** of `renderer.clear`, when it is that */
@@ -21,7 +24,8 @@ interface Call {
   face: number;
   level: number;
   color: Color;
-  scene: Pick<Scene, 'overrideMaterial' | 'background'> | null;
+  scene: Record<string, unknown> | null;
+  air: Air | null;
   /** what the page has hidden for this draw, if it draws the scene, or a part of the same world, more than once in a frame */
   hidden: Object3D[] | null;
   /** What each mesh wears: many pages have one full-screen mesh and give it another material for every step. */
@@ -32,6 +36,8 @@ interface Call {
   uniforms: Kept[];
 }
 
+/** What pages give their world for one draw only: other air under the water, another sky in a reflection. */
+const WORLD = ['overrideMaterial', 'background', 'backgroundBlurriness', 'backgroundIntensity', 'environment', 'environmentIntensity', 'fog'] as const;
 const STATE = ['autoClear', 'autoClearColor', 'autoClearDepth', 'autoClearStencil', 'toneMapping', 'toneMappingExposure', 'outputColorSpace', 'outputEncoding', 'sortObjects', 'clippingPlanes', 'localClippingEnabled'] as const; // planes: reflections leave out what is under the water
 /** What pages hand to the shaders of their full-screen steps. */
 const VIEWS: readonly View[] = [
@@ -46,6 +52,19 @@ const isCopyable = (v: unknown): v is Copyable => typeof v === 'object' && !!v &
 const near = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => { for (let i = 0; i < a.length; i++) if (Math.abs(a[i]! - b[i]!) > 1e-5 * Math.max(1, Math.abs(b[i]!))) return false; return true; };
 
 const LASTING = 5000; // ms: a page that has skipped a frame is likely to do it again
+
+const some = (o: object, keys: readonly string[]): Record<string, unknown> => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, (o as Record<string, unknown>)[k]]));
+
+function airOf(fog: Fog | null | undefined): Air | null {
+  if (!fog?.color) return null;
+  const { color: { r, g, b }, near, far, density } = fog;
+  return { fog, color: [r, g, b], near, far, density };
+}
+
+function setAir({ fog, color: [r, g, b], ...rest }: Air): void {
+  Object.assign(fog.color, { r, g, b });
+  for (const [k, v] of Object.entries(rest)) if (v !== undefined) (fog as unknown as Record<string, unknown>)[k] = v;
+}
 
 function rootOf(object: Object3D): Object3D { let o = object; while (o.parent) o = o.parent; return o; }
 
@@ -141,13 +160,14 @@ export class LastPicture {
     this.noted = null;
   }
 
-  private draw({ scene, worn, layers, uniforms, hidden }: Call, args: RenderArgs): void {
+  private draw({ scene, air, worn, layers, uniforms, hidden }: Call, args: RenderArgs): void {
     const [object, camera] = args as [Object3D, PerspectiveCamera], own = camera.layers.mask, changed = worn.filter(([m, material]) => m.material !== material).map(([m, material]) => ({ m, material, now: m.material }));
-    const { overrideMaterial, background } = object as Scene;
+    const was = scene && some(object, WORLD), before = airOf(air?.fog);
     const seen = hidden && hiddenIn(object).filter((o) => !hidden.includes(o)), hide = hidden?.filter((o) => o.visible);
     for (const o of seen ?? []) o.visible = true;
     for (const o of hide ?? []) o.visible = false;
     if (scene) Object.assign(object, scene);
+    if (air) setAir(air);
     for (const { m, material } of changed) m.material = material;
     camera.layers.mask = layers;
     const values = uniforms.map(({ uniform }) => uniform.value);
@@ -158,7 +178,8 @@ export class LastPicture {
       for (const o of hide ?? []) o.visible = true;
       camera.layers.mask = own;
       for (const { m, now } of changed) m.material = now;
-      if (scene) Object.assign(object, { overrideMaterial, background });
+      if (before) setAir(before);
+      if (was) Object.assign(object, was);
     }
   }
 
@@ -174,8 +195,8 @@ export class LastPicture {
     r.getClearColor({ copy: ({ r, g, b }: Color) => Object.assign(color, { r, g, b }) } as never);
     return {
       args, clear, follows, target, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
-      state: Object.fromEntries(STATE.filter((k) => k in own).map((k) => [k, own[k]])),
-      scene: scene?.isScene ? { overrideMaterial: scene.overrideMaterial, background: scene.background } : null,
+      state: some(own, STATE),
+      scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,
       hidden: often ? hiddenIn(scene) : null, worn: object && (often || !camera!.isPerspectiveCamera) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,
       uniforms: object && !camera!.isPerspectiveCamera ? this.uniformsOf(object) : [],
     };
