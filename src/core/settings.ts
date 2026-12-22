@@ -36,6 +36,9 @@ export interface Settings {
   chaseBack: number;
   chaseUp: number;
 
+  /** Where the right controller aims: how much of the trembling of the hand to leave out. 0: nothing, 1: the usual amount. */
+  steadyAim: number;
+
   /** Show the page's menus on a screen in VR. */
   menuScreen: boolean;
   /** Width of that screen with the page's menus, with our own settings, and how far away it hangs, meters. */
@@ -49,7 +52,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
   framebufferScale: 1, frameRate: 0, hideLayers: true, antialias: false,
   shadows: true, softShadows: true, shadowSize: 0, shadowEvery: 1, drawDistance: 0, exposure: 1, filmColors: false,
-  levelHorizon: true, forward: 0, up: 0, worldScale: 1, chase: false, chaseBack: 2.6, chaseUp: 0.9,
+  levelHorizon: true, forward: 0, up: 0, worldScale: 1, chase: false, chaseBack: 2.6, chaseUp: 0.9, steadyAim: 1,
   menuScreen: true, menuWidth: 2.4, settingsWidth: 1.5, menuDistance: 1.6, hud: false,
 };
 

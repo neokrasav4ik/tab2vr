@@ -73,7 +73,7 @@ Other three.js sites that draw with WebGL may work too. Sites that draw with Web
 | Hide the panel | Alt+H | × on the panel. To bring it back: hold the right stick, or click the tab2vr icon and press **Show the panel** |
 
 During play the controllers act as a standard gamepad. For some games that only know the keyboard, the controllers press keys instead: the sticks walk and turn, the buttons do what the game's keys do. In shooters that need a mouse, the right controller aims. The page's menus appear on a screen in front of you: press things on it with a controller or with the mouse.
-Settings are remembered for each site. If the picture stutters, lower **Resolution** (then press **Restart VR**, if the panel asks for it) or make shadows cheaper. If the picture is dark and harsh compared with the page, try **Film colours**. If something goes wrong, press **Copy diagnostics** and attach the text to an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
+Settings are remembered for each site. If the picture stutters, lower **Resolution** (then press **Restart VR**, if the panel asks for it) or make shadows cheaper. If the picture is dark and harsh compared with the page, try **Film colours**. In shooters where your right hand aims, **Steady aim** leaves out its trembling: more is calmer but slower. If something goes wrong, press **Copy diagnostics** and attach the text to an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
 ## Sites that draw with WebGPU
 

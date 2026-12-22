@@ -9,7 +9,7 @@
   "redraws": true,
   "handCamera": "apart",
   "pixelRatio": 1,
-  "mouse": { "turn": 0.0022 },
+  "mouse": { "turn": 0.0022, "sight": "Mouse2" },
   "menus": ".layer-inv > *, .layer-ov > *, .layer-menu > *, .layer-modal > *",
   "menusCover": true,
   "pictures": ".mmap-cv, .mmap-en, .map-cv, .ipic",

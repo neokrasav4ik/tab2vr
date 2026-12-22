@@ -276,6 +276,7 @@ test('resolution, menu and settings from the controllers', async ({ page }, info
   await expect(page.locator('input[data-key=shadows]')).toBeVisible();
   await button(page, 'thumbstick', 0);
   await expect(page.locator('input[data-key=filmColors]'), 'WebGL only').toBeHidden();
+  await expect(page.locator('input[data-key=steadyAim]'), 'only where the hand is the mouse').toBeHidden();
   await page.waitForTimeout(1000);
   await aimAt(page, page.locator('input[data-key=shadows]'));
   await info.attach('settings', { body: await page.screenshot(), contentType: 'image/png' });

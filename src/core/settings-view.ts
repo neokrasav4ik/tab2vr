@@ -4,7 +4,7 @@ import type { Tab2VR } from './index';
 import type { Settings } from './settings';
 
 type Keys<T> = { [K in keyof Settings]: Settings[K] extends T ? K : never }[keyof Settings];
-interface Common { label: string; note?: (app: Tab2VR) => string; /** does nothing on WebGPU pages */ webgl?: boolean }
+interface Common { label: string; note?: (app: Tab2VR) => string; /** does nothing on WebGPU pages */ webgl?: boolean; /** pages that it is for */ on?: (app: Tab2VR) => boolean }
 type Control =
   | (Common & { kind: 'check'; key: Keys<boolean>; invert?: boolean })
   | (Common & { kind: 'range'; key: Keys<number>; min: number; max: number; step: number; maxIsOff?: boolean; /** the slider holds the binary logarithm */ log?: boolean })
@@ -50,6 +50,10 @@ const CONTROLS: Control[] = [
   {
     kind: 'range', key: 'worldScale', label: 'World scale', min: -4, max: 4, step: 0.1, log: true,
     note: ({ settings: { worldScale: k }, eyeDistance: mm }) => '×' + k + (mm ? ` · eyes ${(mm / k).toFixed(mm / k < 10 ? 1 : 0)} mm` : ''),
+  },
+  {
+    kind: 'range', key: 'steadyAim', label: 'Steady aim', min: 0, max: 3, step: 0.25, on: (app) => app.aimsByHand,
+    note: ({ settings: { steadyAim: k } }) => (k ? '×' + k.toFixed(2) + ', more is calmer but slower' : 'off'),
   },
   { kind: 'check', key: 'chase', label: 'View from behind' },
   { kind: 'check', key: 'levelHorizon', label: 'Level horizon' },
@@ -124,6 +128,7 @@ export class SettingsView {
     const note = this.make('span', 'note');
     row.append(name, c.kind === 'choice' ? this.choice(c) : this.input(c), note);
     this.updates.push(() => setText(note, c.note?.(app) ?? ''));
+    if (c.on) row.hidden = !c.on(app);
     if (c.webgl) this.updates.push(() => { row.hidden = app.usesWebGpu; });
     return row;
   }
