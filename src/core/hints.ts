@@ -191,7 +191,8 @@ export function makeRoom(items: Placed[], width: number): void {
     if (grown.listed) {
       const end = run.findLastIndex((i) => i.listed && i.grown);
       let back = run.reduce((sum, i) => sum + (i.listed ? i.grown ?? 0 : 0), 0);
-      run.slice(0, end + 1).forEach((i) => { i.x = Math.max(0, i.x - back); back -= i.grown ?? 0; done.add(i); });
+      const lack = Math.max(0, back - run[0]!.x); // no room up to the edge: what they do gives way
+      run.forEach((i, k) => { i.x += lack; if (k <= end) { i.x -= back; back -= i.grown ?? 0; } done.add(i); });
       continue;
     }
     const [left, right] = [before[first]!.x, before[last]!.right];

@@ -5,7 +5,7 @@
   "mouse": { "turn": 0.0022, "look": 1.8 },
   "keys": {
     "left-stick-up": "KeyW", "left-stick-down": "KeyS", "left-stick-left": "KeyA", "left-stick-right": "KeyD",
-    "left-grip": "ShiftLeft", "right-grip": "KeyB", "right-trigger": "Pointer0", "right-trigger-hold": "KeyG",
+    "left-grip": "ShiftLeft", "right-grip-tap": "KeyB", "right-grip-hold": "KeyV", "right-trigger": "Pointer0", "right-trigger-hold": "KeyG",
     "a-tap": "KeyE", "a-hold": "KeyC", "b": "Space", "x-tap": "KeyL", "x-hold": "Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7 Digit8 Digit9 Digit0",
     "y-tap": "Escape", "left-trigger-tap": "KeyR", "left-trigger-hold": "KeyT",
     "left-stick-press-tap": "WheelUp", "right-stick-press-tap": "Wheel", "right-stick-press-hold": "KeyZ"
