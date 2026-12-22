@@ -22,7 +22,8 @@ interface Backend {
 }
 interface OutputNode { renderOutput?(toneMapping: number, colorSpace: string): OutputNode }
 interface FinishedMaterial { fragmentNode?: OutputNode | null }
-interface Computes { compute(...args: unknown[]): unknown }
+interface Computes { compute(...args: unknown[]): unknown; clear(...args: unknown[]): unknown }
+interface Color { r: number; g: number; b: number }
 /** `value`: as it was, or how the page made it of its camera's matrices. */
 interface Reading { node: ValueNode; /** the page's object with that value */ held: unknown; value: unknown; made: Made | null }
 interface Step {
@@ -37,7 +38,7 @@ interface Step {
 
 const STATE = ['toneMapping', 'toneMappingExposure', 'outputColorSpace', 'autoClear', 'autoClearColor', 'autoClearDepth', 'autoClearStencil'] as const;
 /** How the page has set up its renderer for a step. */
-interface State { own: Record<string, unknown>; target: WebGLRenderTarget | null; face: number; level: number; mrt: object | null;
+interface State { own: Record<string, unknown>; color: Color; alpha: number; target: WebGLRenderTarget | null; face: number; level: number; mrt: object | null;
   /** QuadMesh gives its material this one only while it is drawn. */
   quad: { material: { vertexNode?: unknown }; vertexNode: unknown } | null }
 
@@ -62,6 +63,8 @@ export function lend(node: ValueNode, value: unknown): () => void {
   return () => { node.value = now; };
 }
 
+const texturesOf = (target: WebGLRenderTarget | null): PageTexture[] => (target ? [...(target.textures ?? [target.texture]), ...(target.depthTexture ? [target.depthTexture] : [])] as PageTexture[] : []);
+
 export class FrameSteps {
   /** The page's frame is running. */
   running = false;
@@ -78,6 +81,8 @@ export class FrameSteps {
   /** Slow pages may draw the world in one frame and only show it in the next one: how they show it. */
   private showing: Step[] = [];
   private skipped = 0;
+  /** Where the page's frame has ended. Between the frames three.js looks at this to prepare the headset's buffer. */
+  private left: WebGLRenderTarget | null = null;
   /** the step that is being drawn, for the notes about what it reads */
   private noting: { step: Step; draws: number } | null = null;
   /** textures that the materials of a world read, by scene */
@@ -111,6 +116,8 @@ export class FrameSteps {
     const last = this.steps;
     this.steps = [];
     this.running = true;
+    const { renderer: r } = this;
+    r.setRenderTarget(this.left);
     let ran = 0;
     try {
       withSize(this.renderer as never, width, height, () => {
@@ -120,6 +127,8 @@ export class FrameSteps {
       });
     } finally {
       if (this.drew) this.skipped = 0; else this.steps = last;
+      this.left = r.getRenderTarget() as WebGLRenderTarget | null;
+      r.setRenderTarget(null);
     }
     return ran;
   }
@@ -147,14 +156,14 @@ export class FrameSteps {
   takes(args: RenderArgs, toScreen: boolean): boolean {
     const camera = args[1] as PerspectiveCamera;
     if (camera.isPerspectiveCamera && !this.isPlayers(camera)) return false;
-    if (!this.begun && !camera.isPerspectiveCamera && !toScreen) return false; // before the world: simulations, and pictures for its materials
+    if (!this.saw && !camera.isPerspectiveCamera && !toScreen) return false; // before the world: simulations, and pictures for its materials
     this.begin();
     const [object] = args, { renderer: r } = this;
     const target = r.getRenderTarget() as WebGLRenderTarget | null;
     if (toScreen) this.finish(object);
     const step: Step = {
       draw: () => { this.render.apply(r, args); }, object, camera: camera.isPerspectiveCamera ? camera : null, state: this.stateNow(object, target), readings: [],
-      writes: toScreen || !target ? [] : [...(target.textures ?? [target.texture]), ...(target.depthTexture ? [target.depthTexture] : [])] as PageTexture[], toScreen,
+      writes: toScreen ? [] : texturesOf(target), toScreen,
     };
     this.live(step);
     if (toScreen) this.drew = true;
@@ -176,6 +185,7 @@ export class FrameSteps {
   }
 
   dispose(): void {
+    this.renderer.setRenderTarget(this.left);
     for (const f of this.restore.splice(0)) f();
     this.numbers.dispose();
     this.memory.dispose();
@@ -316,14 +326,17 @@ export class FrameSteps {
 
   private stateNow(object: Object3D | null, target: WebGLRenderTarget | null): State {
     const r = this.renderer as unknown as Record<string, unknown>, m = (object as Mesh | null)?.material as (Material & { vertexNode?: unknown }) | undefined;
+    const color: Color = { r: 0, g: 0, b: 0 };
+    this.renderer.getClearColor({ copy: ({ r, g, b }: Color) => Object.assign(color, { r, g, b }) } as never);
     return {
-      own: Object.fromEntries(STATE.map((k) => [k, r[k]])), target, face: this.renderer.getActiveCubeFace(), level: this.renderer.getActiveMipmapLevel(), mrt: this.gpu.getMRT(),
+      color, alpha: this.renderer.getClearAlpha(), own: Object.fromEntries(STATE.map((k) => [k, r[k]])), target, face: this.renderer.getActiveCubeFace(), level: this.renderer.getActiveMipmapLevel(), mrt: this.gpu.getMRT(),
       quad: m && !Array.isArray(m) && 'vertexNode' in m ? { material: m, vertexNode: m.vertexNode } : null,
     };
   }
 
-  private setState({ own, target, face, level, mrt }: State): void {
+  private setState({ own, color, alpha, target, face, level, mrt }: State): void {
     Object.assign(this.renderer, own);
+    this.renderer.setClearColor({ isColor: true, ...color } as never, alpha);
     this.renderer.setRenderTarget(target, face, level);
     this.gpu.setMRT(mrt);
   }
@@ -336,7 +349,7 @@ export class FrameSteps {
   /** Everything that is drawn passes here, with what its shader reads. */
   private watchBackend(): void {
     const backend = this.gpu.backend as unknown as Backend, r = this.renderer as unknown as Computes;
-    const { draw, compute } = backend, own = Object.getOwnPropertyDescriptor(r, 'compute'), original = r.compute;
+    const { draw, compute } = backend, own = (['compute', 'clear'] as const).map((k) => [k, Object.getOwnPropertyDescriptor(r, k)] as const), { compute: original, clear } = r;
     let over = false;
     const self = this;
     backend.draw = function (this: Backend, object, info) {
@@ -349,13 +362,18 @@ export class FrameSteps {
     };
     const mine = [backend.draw, backend.compute] as const;
     r.compute = function (this: Computes, ...args: unknown[]) {
-      return !over && self.running && self.begun && !self.noting ? self.computes(() => original.apply(r, args)) : original.apply(this, args);
+      return !over && self.running && self.saw && !self.noting ? self.computes(() => original.apply(r, args)) : original.apply(this, args);
+    };
+    r.clear = function (this: Computes, ...args: unknown[]) {
+      const target = self.renderer.getRenderTarget() as WebGLRenderTarget | null;
+      if (over || !self.running || !self.saw || self.noting || !target) return clear.apply(this, args);
+      self.live({ draw: () => { clear.apply(r, args); }, object: null, camera: null, state: self.stateNow(null, target), readings: [], writes: texturesOf(target), toScreen: false });
     };
     this.restore.push(() => {
       over = true; // the page may have put a function of its own over ours meanwhile
       if (backend.draw === mine[0]) backend.draw = draw;
       if (backend.compute === mine[1]) backend.compute = compute;
-      if (own) Object.defineProperty(r, 'compute', own); else delete (r as Partial<Computes>).compute;
+      for (const [k, d] of own) if (d) Object.defineProperty(r, k, d); else delete (r as Partial<Computes>)[k];
     });
   }
 
