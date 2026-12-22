@@ -284,6 +284,7 @@ export class EyeFrames {
 
   private drawAgain(last: LastPicture): void {
     const { camera: c, renderer: { shadowMap } } = this;
+    this.draws(c);
     if (!this.applied) c.updateMatrixWorld();
     shadowMap.autoUpdate = false;
     last.play((camera, draw) => this.from(camera, c.matrixWorld.clone(), draw));

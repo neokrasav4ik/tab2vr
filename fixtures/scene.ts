@@ -246,6 +246,12 @@ function frame(time = 0): void {
     camera.matrixAutoUpdate = camera.matrixWorldAutoUpdate = false;
     camera.matrixWorld.makeTranslation(0, 1.6, 3);
     camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    if (shooter) { // what it holds: right ahead, a second camera in the same place
+      handCamera.matrixAutoUpdate = handCamera.matrixWorldAutoUpdate = false;
+      handCamera.matrixWorld.copy(camera.matrixWorld);
+      handCamera.matrixWorldInverse.copy(camera.matrixWorldInverse);
+      held.position.set(0, 1.6, 2);
+    }
   }
   if (params.get('matrices') === 'late') {
     camera.updateMatrixWorld();

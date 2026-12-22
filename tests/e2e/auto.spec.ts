@@ -51,6 +51,18 @@ test('a page that updates its camera before it places it: the head turns the vie
   expect(Math.abs(left.count - right.count), 'the same in both').toBeLessThan(left.count * 0.2);
 });
 
+test('a page that writes the places of both its cameras itself: the world and what the player holds turn away in both eyes', async ({ page }) => {
+  await open(page, 'mode=shooter&matrices=world');
+  await enterVr(page);
+  await expect.poll(async () => { const e = await eyes(page, 'magenta'); return Math.min(e.left.count, e.right.count); }, 'what it holds').toBeGreaterThan(100);
+  const held = await eyes(page, 'magenta');
+  expect(Math.abs(held.left.count - held.right.count), 'the same in both').toBeLessThan(held.left.count * 0.2);
+  await page.evaluate(() => { window.__xrDevice.quaternion.set(0, 1, 0, 0); });
+  await expect.poll(async () => { const e = await eyes(page, 'yellow'); return Math.min(e.left.count, e.right.count); }, 'behind the player').toBeGreaterThan(100);
+  const e = await eyes(page, 'magenta');
+  expect(e.left.count + e.right.count).toBe(0);
+});
+
 test('a game that moves on with each of its frames is not twice as fast', async ({ page }) => {
   await open(page, 'mode=composer');
   await enterVr(page);
