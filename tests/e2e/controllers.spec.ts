@@ -205,6 +205,9 @@ for (const three of ['three', 'three-r150']) {
       await page.evaluate((k) => window.__tab2vr.change({ worldScale: k }), worldScale);
       await page.waitForTimeout(500);
     };
+    // It covers a part of the box.
+    await expect.poll(() => page.evaluate(() => window.__tab2vr.log.lines.some((l) => l.includes('menu screen ready')))).toBe(true);
+    await page.waitForTimeout(300);
     const one = await depth();
     const gap = await eyeGap();
     expect(gap).toBeCloseTo(0.063, 3);

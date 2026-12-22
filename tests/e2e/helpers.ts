@@ -54,6 +54,18 @@ export async function eyes(page: Page, color: 'red' | 'yellow' | 'magenta' | 'cy
   }, [png, color] as const);
 }
 
+/** At least so long, and at least so many frames of the headset: on a busy machine a frame may take longer than a press. */
+async function pass(page: Page, ms: number, count: number): Promise<void> {
+  const session = () => page.evaluate(() => { const t = window.__tab2vr; return { on: t.presenting, frames: t.frameStats.frames }; });
+  const from = await session();
+  await page.waitForTimeout(ms);
+  for (const end = Date.now() + 5000; from.on && Date.now() < end;) {
+    const now = await session();
+    if (!now.on || now.frames < from.frames || now.frames >= from.frames + count) return; // or the press has ended VR
+    await page.waitForTimeout(20);
+  }
+}
+
 type Hand = 'left' | 'right';
 export const button = (page: Page, id: string, value: number, hand: Hand = 'right') =>
   page.evaluate(([h, i, v]) => window.__xrDevice.controllers[h]!.updateButtonValue(i, v), [hand, id, value] as const);
@@ -73,7 +85,7 @@ export async function aim(page: Page, x: number, y: number, hand: Hand = 'right'
     const [sy, cy, sp, cp] = [Math.sin(yaw / 2), Math.cos(yaw / 2), Math.sin(pitch / 2), Math.cos(pitch / 2)];
     c.quaternion.set(cy * sp, sy * cp, -sy * sp, cy * cp);
   }, [hand, x, y] as const);
-  await page.waitForTimeout(400); // the ray is smoothed
+  await pass(page, 400, 12); // the ray is smoothed
 }
 
 export async function aimAt(page: Page, target: Locator, hand: Hand = 'right'): Promise<void> {
@@ -83,7 +95,7 @@ export async function aimAt(page: Page, target: Locator, hand: Hand = 'right'): 
 
 export async function pull(page: Page, hand: Hand = 'right'): Promise<void> {
   await button(page, 'trigger', 1, hand);
-  await page.waitForTimeout(100);
+  await pass(page, 100, 2);
   await button(page, 'trigger', 0, hand);
-  await page.waitForTimeout(100);
+  await pass(page, 100, 2);
 }
