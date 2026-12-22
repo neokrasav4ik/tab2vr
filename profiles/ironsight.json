@@ -6,6 +6,7 @@
   "eyeFrames": true,
   "eyeDelay": 0.01,
   "eyeLens": true,
+  "eyeTurn": true,
   "handCamera": true,
   "mouse": {
     "turn": 0.000384,

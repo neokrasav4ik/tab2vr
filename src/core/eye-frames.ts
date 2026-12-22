@@ -95,6 +95,7 @@ export class EyeFrames {
   private lenses: { own: Lens; eye: Lens } | null = null;
   /** Cameras of the page that draw what a mirror shows, with a copy of the eye's projection. */
   private readonly mirrors = new Set<PerspectiveCamera>();
+  private unturn: (() => void) | null = null;
   private readonly scl: Vector3;
   private readonly mat: Matrix4;
   /** Where the page itself has put its camera in this run, world. */
@@ -105,6 +106,7 @@ export class EyeFrames {
     private readonly win: Window & typeof globalThis, private readonly renderer: WebGLRenderer, readonly camera: PerspectiveCamera,
     private readonly rig: Rig, private readonly settings: Settings, private readonly marks: readonly Mark[],
     private readonly tries = 1, private readonly redraws = false, private readonly lens: boolean | 'exact' = false,
+    turns = false,
   ) {
     this.pos = camera.position.clone();
     this.quat = camera.quaternion.clone();
@@ -125,7 +127,22 @@ export class EyeFrames {
       if (self.eye) self.setProjection();
       else self.project.call(this);
     };
+    if (turns) this.turnToEye();
     win.addEventListener('resize', this.onResize);
+  }
+
+  /**
+   * The page keeps how its camera is turned and works out directions from that (which grass is in view, which side of
+   * the smoke faces the player). Once it has placed the camera, those are the eye's. What it calculates earlier in its
+   * frame (where shots go) and the turn itself (how the weapon is held) stay the page's.
+   */
+  private turnToEye(): void {
+    const self = this, vector = Object.getPrototypeOf(this.pos) as Vector3, { applyQuaternion } = vector;
+    vector.applyQuaternion = function (this: Vector3, q) {
+      const pages = self.applied && q !== self.quat && q.x === self.quat.x && q.y === self.quat.y && q.z === self.quat.z && q.w === self.quat.w;
+      return applyQuaternion.call(this, pages ? self.camera.quaternion : q) as Vector3;
+    };
+    this.unturn = () => { vector.applyQuaternion = applyQuaternion; };
   }
 
   /** `page` runs the page's frame, for the n-th time in this frame of the headset. Returns what its first run returned. */
@@ -246,6 +263,7 @@ export class EyeFrames {
 
   dispose(): void {
     this.restore();
+    this.unturn?.();
     for (const c of this.mirrors) delete (c.projectionMatrix as Partial<Matrix4>).copy;
     this.win.removeEventListener('resize', this.onResize);
     for (const [k, d] of this.own) {

@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Vector3 } from 'three';
+import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { evenLens, EyeFrames, lensOf, viewOf, withDepthRange } from '../../src/core/eye-frames';
 import { clip, placeOf, strokes } from '../../src/core/marks';
@@ -83,4 +83,25 @@ it('a mirror of the page holds what both eyes see', () => {
   expect(mirror.projectionMatrix).toEqual(expect.objectContaining({ elements: own.elements }));
   frames.dispose();
   expect(Object.hasOwn(mirror.projectionMatrix, 'copy')).toBe(false);
+});
+
+it("directions from the page's copy of its camera's rotation are the eye's while it draws", () => {
+  const camera = new PerspectiveCamera(), Y = new Vector3(0, 1, 0);
+  const own = Vector3.prototype.applyQuaternion;
+  const win = { addEventListener() {}, removeEventListener() {} } as unknown as Window & typeof globalThis;
+  const page = new Quaternion().setFromAxisAngle(Y, 0.5), other = new Quaternion().setFromAxisAngle(Y, 0.6);
+  camera.quaternion.copy(page);
+  const frames = new EyeFrames(win, {} as never, camera, {} as never, {} as never, [], 1, false, false, true);
+  const yaw = (q: Quaternion) => { const v = new Vector3(0, 0, -1).applyQuaternion(q); return Math.atan2(-v.x, -v.z); };
+  expect(yaw(page), 'before the camera is placed: shots').toBeCloseTo(0.5);
+
+  camera.quaternion.setFromAxisAngle(Y, -1); // the head looks elsewhere
+  Object.assign(frames, { applied: true });
+  expect(yaw(page)).toBeCloseTo(-1);
+  expect(yaw(other), 'something else').toBeCloseTo(0.6);
+
+  Object.assign(frames, { applied: false });
+  expect(yaw(page)).toBeCloseTo(0.5);
+  frames.dispose();
+  expect(Vector3.prototype.applyQuaternion).toBe(own);
 });

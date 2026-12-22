@@ -41,6 +41,8 @@ export interface Profile {
   /** With `eyeFrames`: the page works out what its camera sees from `fov` and `aspect` (for its own shadows): they are the eye's while it draws.
    * `exact`: its `view` too, for pages that make a projection of their own out of these (for what lies far away). */
   eyeLens?: boolean | 'exact';
+  /** With `eyeFrames`: the page picks what it draws (grass, trees) and turns its smoke by a copy of its camera's rotation: directions made from it are the eye's while it draws. */
+  eyeTurn?: boolean;
   /** With `eyeFrames`: the page draws what a mirror shows (a wet floor) with a copy of its camera's projection. */
   mirrors?: boolean;
   /** With `eyeFrames`: at times (in a pause) the page draws only every n-th of its frames. They are run until one is drawn. */
