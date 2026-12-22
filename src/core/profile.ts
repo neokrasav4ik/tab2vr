@@ -89,8 +89,10 @@ export interface Profile {
   menusCover?: boolean;
   /** CSS selector of scrolling menus to shrink in VR until all of their contents fit the window. */
   fitMenus?: string;
-  /** CSS selector of 2D canvases and images in the menus and the HUD (a map, a radar, icons), to show on the screen in VR together with the text. */
+  /** CSS selector of 2D canvases, images, icons (svg) and elements with a picture as their background, in the menus and the HUD, to show on the screen in VR together with the text. */
   pictures?: string;
+  /** CSS selector of elements whose background shows there, too, as a plain plate: cards and buttons of a menu. */
+  plates?: string;
   /** CSS selector of bars in the HUD (health, fuel): an element with another one inside that is as long as the bar is full. */
   bars?: string;
   /** CSS selector of 2D canvases among the `pictures` that the page is to draw on the processor. For small ones that change all the time: the graphics card would have to be waited for. */

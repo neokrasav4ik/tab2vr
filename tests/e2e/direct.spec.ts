@@ -107,6 +107,21 @@ test('without a distance between the eyes both see the same', async ({ page }) =
   expect(errors).toEqual([]);
 });
 
+test('leaving with a held button', async ({ page }) => {
+  const errors = await open(page);
+  for (let i = 0; i < 2; i++) {
+    await enterVr(page);
+    await expect.poll(async () => (await eyes(page, 'red')).left.count).toBeGreaterThan(100);
+    await button(page, 'y-button', 1, 'left');
+    await expect(enter(page)).toBeVisible({ timeout: 10_000 });
+    await button(page, 'y-button', 0, 'left');
+  }
+  const after = await frames(page);
+  await expect.poll(() => frames(page), 'page runs on after VR').toBeGreaterThan(after + 5);
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test('menu, settings and resolution from the controllers', async ({ page }, info) => {
   const errors = await open(page, 'ui=form');
   await enterVr(page);

@@ -38,7 +38,7 @@ test('HUD text shows up only when turned on', async ({ page }) => {
   await enterVr(page);
   // The click on "Enter VR" counts as mouse movement, which shows everything for a while.
   await expect.poll(() => screen(page), { timeout: 10_000 }).toMatchObject({ state: 'empty', texts: 0 });
-  expect(await cyan(page)).toBe(0);
+  await expect.poll(() => cyan(page), { message: 'also when that was read before the first update', timeout: 10_000 }).toBe(0);
   await page.keyboard.press('Alt+u');
   await expect.poll(() => cyan(page)).toBeGreaterThan(200);
   expect(await screen(page)).toMatchObject({ state: 'hud', texts: 1 });
