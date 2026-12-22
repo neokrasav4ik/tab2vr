@@ -205,8 +205,9 @@ for (const three of ['three', 'three-r150']) {
       await page.evaluate((k) => window.__tab2vr.change({ worldScale: k }), worldScale);
       await page.waitForTimeout(500);
     };
-    // It covers a part of the box.
+    // The menu covers a part of the box, and so does the note at the start, which goes away after a few seconds.
     await expect.poll(() => page.evaluate(() => window.__tab2vr.log.lines.some((l) => l.includes('menu screen ready')))).toBe(true);
+    await page.evaluate(() => (window.__tab2vr as unknown as { say(text: string, ms: number): void }).say('', 0));
     await page.waitForTimeout(300);
     const one = await depth();
     const gap = await eyeGap();
