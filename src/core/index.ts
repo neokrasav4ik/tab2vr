@@ -37,6 +37,7 @@ import { UiMirror } from './ui-mirror';
 import type { Ray } from './flat-screen';
 import { VrScreen } from './vr-screen';
 import { WaitingRoom } from './waiting-room';
+import { WorldMaps, type MapCamera } from './world-maps';
 import { asGpu, deviceDescription, gpuDescription, GpuDevices, gpuProblem, hasGpuBinding, keepPicture, ScenePasses, withOnePicture, withoutHeadset, type GpuRenderer } from './webgpu';
 
 // By now the page and the browser are known to be fine: whatever is missing is on the headset's side.
@@ -134,6 +135,7 @@ export class Tab2VR {
   /** the headset's buffer that the page's pipeline draws to */
   private eyeSize: WebGLRenderTarget | null = null;
   private eyeFrames: EyeFrames | null = null;
+  private maps: WorldMaps | null = null;
   private readonly scenePasses = new ScenePasses();
   private readonly devices: GpuDevices;
   /** a page that draws with WebGPU itself, until three.js is found on it */
@@ -388,6 +390,9 @@ export class Tab2VR {
     const r = v.renderer;
     const toScreen = target === null || target === this.xrTarget;
     const { eyeFrames } = this;
+    const map = !main && !toScreen && args[0] === v.selector.main && (args[1] as unknown as { isOrthographicCamera?: boolean }).isOrthographicCamera;
+    if (map && this.maps && v.depth === 1) return this.drawMap(v, args, target!);
+    this.maps?.touched(target);
     const draw = () => {
       const run = () => { v.render.apply(r, args); };
       if (this.profile?.handCamera && !main) eyeFrames!.asEye(args[1] as PerspectiveCamera, run, apart); else run();
@@ -397,6 +402,14 @@ export class Tab2VR {
     if (this.patches && !(args[1] as PerspectiveCamera).isPerspectiveCamera) this.patches.apply(args[0] as Scene); // the page's full-screen shaders
     if (toScreen) { r.setRenderTarget(eyeFrames!.target); this.mainDrawn = eyeFrames!.drawn = true; }
     try { if (main) v.graphics.draw(this.frameStats.frames, this.settings, draw); else draw(); } finally { if (toScreen) r.setRenderTarget(target); }
+  }
+
+  /** The world from above, or from the sun. */
+  private drawMap(v: View, args: Parameters<RenderFn>, target: WebGLRenderTarget): void {
+    this.maps!.draw(args[1] as unknown as MapCamera, target, () => {
+      this.stats.aux++;
+      v.render.apply(v.renderer, args);
+    });
   }
 
   /** The page's own pipeline, once for each eye. */
@@ -552,6 +565,7 @@ export class Tab2VR {
     }
     if (this.profile?.headCamera) this.followHead(v, v.camera!);
     if (this.profile?.eyeFrames && !v.gpu) this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig, this.settings, this.profile.marks ?? [], this.profile.drawsEvery, this.profile.redraws, this.profile.eyeLens, this.profile.eyeTurn, this.profile.eyeDensity);
+    if (this.eyeFrames) this.maps = new WorldMaps(v.renderer);
     const { lock } = this;
     const { mouse } = this.profile ?? {};
     if (lock && mouse?.look) this.stickLook = new StickLook(mouse, (x, y) => lock.move(x, y));
@@ -869,9 +883,9 @@ export class Tab2VR {
 
   /** Gives the renderer and the page back what was changed for VR. */
   private disconnect(v: View): void {
-    const { film, headCamera, eyeFrames, patches, glass, reads, timer, solid, eyePipeline, copies, restoreXrLoop, threeEnd } = this;
+    const { film, headCamera, eyeFrames, maps, patches, glass, reads, timer, solid, eyePipeline, copies, restoreXrLoop, threeEnd } = this;
     this.active = this.xrTarget = this.rig = this.laser = this.film = this.pageTarget = this.solid = this.threeEnd = null;
-    this.headCamera = this.eyeFrames = this.patches = this.glass = this.reads = this.timer = this.eyePipeline = this.copies = this.eyeSize = this.restoreXrLoop = null;
+    this.headCamera = this.eyeFrames = this.maps = this.patches = this.glass = this.reads = this.timer = this.eyePipeline = this.copies = this.eyeSize = this.restoreXrLoop = null;
     this.filmFailed = false;
     if (threeEnd && this.session) this.attempt('three.js', () => threeEnd.tell()); // the session goes on without this renderer
     this.attempt('pointer', () => this.pointer.reset());
@@ -881,6 +895,7 @@ export class Tab2VR {
     this.attempt('film', () => film?.dispose());
     this.attempt('head camera', () => headCamera?.dispose());
     this.attempt('eye frames', () => eyeFrames?.dispose());
+    this.attempt('maps', () => maps?.dispose());
     this.attempt('shaders', () => patches?.restore());
     this.attempt('glass', () => glass?.restore());
     this.attempt('late reads', () => reads?.dispose());
@@ -1034,6 +1049,7 @@ export class Tab2VR {
     };
     return (n) => {
       const from = this.win.performance.now();
+      this.maps?.begin(!n);
       try { return frame(n); } finally { this.frameStats.part(n ? 'secondEye' : 'firstEye', this.win.performance.now() - from); }
     };
   }
