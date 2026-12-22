@@ -3,6 +3,7 @@ import { installCapture } from './capture';
 import { FrameStats, gpuName, hints, takeGlError } from './diag';
 import { EyeFrames, standsWith } from './eye-frames';
 import { EyePipeline } from './eye-pipeline';
+import { FirstPose } from './first-pose';
 import { Film, findUniform, needsFilm, type PageQuad } from './film';
 import { Graphics } from './graphics';
 import { HeadCamera } from './head-camera';
@@ -143,6 +144,9 @@ export class Tab2VR {
   private exitReason: string | null = null;
   private restarting = false;
   private recenterPending = false;
+  /** until the headset has told for sure where the head is */
+  private firstPose: FirstPose | null = null;
+  private space: XRReferenceSpace | null = null;
   private xrTarget: WebGLRenderTarget | null = null;
   /** Distance between the eyes as the headset reports it, mm. */
   eyeDistance: number | null = null;
@@ -542,6 +546,7 @@ export class Tab2VR {
   private play(v: View, session: XRSession): void {
     this.frames.redirect = true;
     this.recenterPending = true;
+    this.firstPose = new FirstPose();
     this.lock?.start(this.profile?.mouse?.takes);
     this.watchdog(session);
     this.applyFrameRate();
@@ -919,7 +924,17 @@ export class Tab2VR {
 
   private placeEyes(v: View, frame: XRFrame): void {
     const space = v.renderer.xr.getReferenceSpace();
-    const views = space && frame.getViewerPose(space)?.views;
+    if (space && space !== this.space) {
+      this.space = space;
+      // The headset has moved its own zero: ours is wrong from the next frame on.
+      space.addEventListener?.('reset', () => { if (this.space === space && this.session) { this.recenterPending = true; this.log.info('the headset has moved its zero point: recentering'); } });
+    }
+    const pose = space && frame.getViewerPose(space);
+    if (this.firstPose?.step(this.win.performance.now(), this.session?.visibilityState ?? '', pose)) {
+      this.firstPose = null;
+      this.recenterPending = true;
+    }
+    const views = pose?.views;
     if (!views || !this.rig) return;
     const [a, b] = views.map((e) => e.transform.position);
     if (a && b) this.eyeDistance = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) * 1000;

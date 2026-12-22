@@ -67,6 +67,30 @@ test('head turn, recenter and controllers', async ({ page }) => {
   await expect.poll(() => xrFrames(page)).toBeGreaterThan(n);
 });
 
+test('where the head was before the headset showed the page does not count', async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.addInitScript(() => {
+    // The first frames come with a made-up pose: the head is turned around.
+    let n = 0;
+    addEventListener('DOMContentLoaded', () => {
+      const { getViewerPose } = XRFrame.prototype;
+      XRFrame.prototype.getViewerPose = function (space) {
+        const pose = getViewerPose.call(this, space);
+        if (n < 12 && window.__xrDevice.quaternion.y) Object.defineProperty(pose, 'emulatedPosition', { value: true });
+        return pose;
+      };
+      const count = () => { if (window.__tab2vr.frameStats.frames && ++n === 12) window.__xrDevice.quaternion.set(0, 0, 0, 1); requestAnimationFrame(count); };
+      count();
+      window.__xrDevice.quaternion.set(0, 1, 0, 0);
+    });
+  });
+  await page.goto('/');
+  await enterVr(page);
+  await expect.poll(async () => (await eyes(page, 'red')).left.count).toBeGreaterThan(100);
+  expect((await eyes(page, 'yellow')).left.count).toBe(0);
+});
+
 test('asks for a WebGL context the headset can use', async ({ page }) => {
   await page.addInitScript(() => {
     const native = HTMLCanvasElement.prototype.getContext;
