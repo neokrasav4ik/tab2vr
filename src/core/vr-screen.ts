@@ -8,12 +8,17 @@ import { asGpu, withPlainOutput } from './webgpu';
 
 const SHARPNESS = 1365; // canvas pixels per meter of the screen at a distance of 1 m
 const MAX_PIXELS = 2048;
+const TILES = 4; // in a row, and as many rows
+const UPLOADS = 3; // tiles a frame: handing a whole screen to the graphics card at once costs a third of a frame
 const MAX_ASPECT = 0.75; // a taller screen gets narrower instead
 const DOWN = 0.075, CURSOR = 0.025, DOT = 0.015; // meters at a distance of 1 m
 const RAY_WIDTH = 0.004, RAY_LENGTH = 1.2; // meters
 const LINEAR_FILTER = 1006, SRGB_ENCODING = 3001, DOUBLE_SIDE = 2;
 
 type Vec = [number, number, number];
+/** A part of the screen's picture, pixels. */
+export interface Part { x: number; y: number; w: number; h: number }
+interface Tile { ctx: CanvasRenderingContext2D; mesh: Mesh; texture: Texture; part: Part; key: string | null; /** drawn, but not handed over yet */ waiting: boolean }
 /** In the headset's reference space, real meters. */
 export interface Ray { origin: Vec; dir: Vec }
 /** x, y: fractions of the page; from, to: the visible part of the ray, relative to the screen's group. */
@@ -64,14 +69,16 @@ export class YawFollower {
 }
 
 export class VrScreen {
-  readonly ctx: CanvasRenderingContext2D;
+  /** Size of the whole picture, pixels. */
+  readonly pixels = { width: 0, height: 0 };
   /** Put the screen where the head looks now, without easing. */
   snap = true;
   private readonly scene: Scene;
   private readonly group: Object3D;
-  private readonly plane: Mesh;
+  private readonly plane: Object3D;
+  /** The picture in parts: what changes during play is a number here and there, and only its part is drawn and handed over again. */
+  private readonly tiles: Tile[] = [];
   private readonly cursor: Mesh;
-  private readonly texture: Texture;
   private readonly ray: Mesh;
   private readonly dot: Mesh;
   private k = 1;
@@ -108,18 +115,26 @@ export class VrScreen {
       texture.generateMipmaps = false;
       texture.minFilter = LINEAR_FILTER;
       texture.needsUpdate = true;
-      Object.assign(mesh.material, { map: texture, transparent: true, depthTest: false, depthWrite: false, side: DOUBLE_SIDE, toneMapped: false, fog: false });
+      Object.assign(mesh.material, { map: texture, transparent: true, depthTest: false, depthWrite: false, side: DOUBLE_SIDE, forceSinglePass: true, toneMapped: false, fog: false });
       mesh.frustumCulled = false;
       mesh.renderOrder = order;
       return [mesh, texture];
     };
 
-    const main = canvas();
-    // A CPU canvas: uploading it doesn't make WebGL wait for another GPU context.
-    this.ctx = main.getContext('2d', { willReadFrequently: true })!;
-    main.width = main.height = 1;
     const unit = [[-0.5, 0.5], [0.5, 0.5], [-0.5, -0.5], [0.5, -0.5]];
-    [this.plane, this.texture] = quad(main, 1, unit);
+    this.plane = new GroupC();
+    for (let i = 0; i < TILES * TILES; i++) {
+      const image = canvas();
+      // A CPU canvas: uploading it doesn't make WebGL wait for another GPU context.
+      const ctx = image.getContext('2d', { willReadFrequently: true })!;
+      image.width = image.height = 1;
+      const [mesh, texture] = quad(image, 1, unit);
+      mesh.position.set(((i % TILES) + 0.5) / TILES - 0.5, 0.5 - (Math.floor(i / TILES) + 0.5) / TILES, 0);
+      mesh.scale.set(1 / TILES, 1 / TILES, 1);
+      mesh.visible = false;
+      this.plane.add(mesh);
+      this.tiles.push({ ctx, mesh, texture, part: { x: 0, y: 0, w: 1, h: 1 }, key: null, waiting: false });
+    }
     [this.cursor] = quad(drawArrow(canvas()), 2, [[0, 0], [1, 0], [0, -1], [1, -1]]);
     [this.ray] = quad(drawRay(canvas()), 3, unit);
     this.ray.matrixAutoUpdate = false;
@@ -140,16 +155,39 @@ export class VrScreen {
   fit(shape: Shape, maxPixels = MAX_PIXELS): void {
     this.shape = shape;
     this.plane.scale.set(shape.width, shape.height, 1);
-    const { canvas } = this.ctx;
-    const w = Math.min(maxPixels, Math.round((shape.width / shape.distance) * SHARPNESS));
+    const { pixels } = this;
+    const w = Math.max(1, Math.round(Math.min(maxPixels, (shape.width / shape.distance) * SHARPNESS) / TILES));
     const h = Math.max(1, Math.round((w * shape.height) / shape.width));
-    if (canvas.width === w && canvas.height === h) return;
-    canvas.width = w;
-    canvas.height = h;
-    this.texture.dispose(); // GPU textures can't change their size
+    if (pixels.width === w * TILES && pixels.height === h * TILES) return;
+    pixels.width = w * TILES;
+    pixels.height = h * TILES;
+    this.tiles.forEach((t, i) => {
+      // One pixel more on each side, or the neighbours would not blend into each other.
+      t.part = { x: (i % TILES) * w - 1, y: Math.floor(i / TILES) * h - 1, w: w + 2, h: h + 2 };
+      const { canvas } = t.ctx;
+      canvas.width = t.part.w;
+      canvas.height = t.part.h;
+      const uv = t.mesh.geometry.attributes['uv'] as BufferAttribute;
+      const [l, r, b, a] = [1 / (w + 2), (w + 1) / (w + 2), 1 / (h + 2), (h + 1) / (h + 2)];
+      [[l, a], [r, a], [l, b], [r, b]].forEach(([x, y], n) => uv.setXY(n, x!, y!));
+      uv.needsUpdate = true;
+      t.texture.dispose(); // GPU textures can't change their size
+      t.key = null;
+      t.mesh.visible = t.waiting = false;
+    });
   }
 
-  changed(): void { this.texture.needsUpdate = true; }
+  /** `key`: what is on this part; '' for nothing, null if that can't be told. `paint`: draws it. */
+  show(key: (part: Part) => string | null, paint: (ctx: CanvasRenderingContext2D, part: Part) => void): void {
+    for (const t of this.tiles) {
+      const k = key(t.part);
+      if (k !== null && k === t.key) continue;
+      t.key = k;
+      if (k === '') { t.mesh.visible = t.waiting = false; continue; }
+      paint(t.ctx, t.part);
+      t.waiting = true;
+    }
+  }
 
   /** Where a controller's ray meets the screen, as it stood in the last frame. */
   hit(ray: Ray): ScreenHit | null { return hitScreen(ray, { pos: this.pos, yaw: this.follower.yaw, k: this.k, shape: this.shape }); }
@@ -163,6 +201,10 @@ export class VrScreen {
   /** `cursor`: mouse position as fractions of the page, or null. Call after the main scene has been drawn. */
   draw(render: WebGLRenderer['render'], rig: Rig, cursor: { x: number; y: number } | null, laser: Laser | null): void {
     const { distance } = this.shape;
+    for (const t of this.tiles.filter((x) => x.waiting).slice(0, UPLOADS)) {
+      t.waiting = false;
+      t.texture.needsUpdate = t.mesh.visible = true;
+    }
     this.place(rig);
     this.cursor.visible = !!cursor;
     this.cursor.scale.setScalar(CURSOR * distance);

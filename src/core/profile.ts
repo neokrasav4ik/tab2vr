@@ -38,6 +38,9 @@ export interface Profile {
   eyeDelay?: number;
   /** With `eyeFrames`: the page asks `performance.now()` for the time, not its frame. Its second run is told the time of the first one, plus `eyeDelay`. */
   eyeClock?: boolean;
+  /** With `eyeFrames`: the page fills the time that its frame leaves with other work (it builds the land ahead), and takes one run for the whole frame.
+   * Both runs start at the same time for it, and time goes twice as fast: it finds as much time left as there really is. */
+  eyeBudget?: boolean;
   /** With `eyeFrames`: the page works out what its camera sees from `fov` and `aspect` (for its own shadows): they are the eye's while it draws.
    * `exact`: its `view` too, for pages that make a projection of their own out of these (for what lies far away). */
   eyeLens?: boolean | 'exact';

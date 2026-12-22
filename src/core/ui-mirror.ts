@@ -2,14 +2,16 @@
 import type { Laser } from './laser';
 import type { Log } from './log';
 import { MenuFitter } from './fit-menus';
-import { anyVisible, barRoomOf, barShiftOf, chooseContent, drawPageUi, liftOwn, readPageUi, readPictures, viewOf, withoutShades, type ScreenState } from './page-ui';
+import { anyVisible, barRoomOf, barShiftOf, chooseContent, contentIn, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readPictures, viewOf, withoutShades, type ScreenState } from './page-ui';
 import type { Profile } from './profile';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
 import type { Scene, WebGLRenderer, WebGLRenderTarget } from './three';
-import { shapeOf, VrScreen } from './vr-screen';
+import { shapeOf, VrScreen, type Part } from './vr-screen';
 
 const UPDATE_MS = 200;
+const STEP_MS = 1; // how long an update may hold up the page at a time
+const NEXT_STEP = 4;
 const HUD_PIXELS = 1280; // it changes all the time: keep the uploads small
 const MOUSE_MS = 3000;
 const MESSAGE_MS = 2000;
@@ -26,6 +28,11 @@ export class UiMirror {
   private bar: DOMRect | null = null;
   private readonly fitter: MenuFitter;
   private soon: number | null = null;
+  /** the update that is going on, and the timer of its next step */
+  private going: Generator<void, void> | null = null;
+  private step: number | null = null;
+  private spent = 0;
+  private again = false;
   private readonly screens = new WeakMap<WebGLRenderer, VrScreen>();
   private screen: VrScreen | null = null;
   private timer: number | null = null;
@@ -57,7 +64,9 @@ export class UiMirror {
   stop(): void {
     if (this.timer !== null) this.win.clearInterval(this.timer);
     if (this.soon !== null) this.win.clearTimeout(this.soon);
-    this.timer = this.soon = null;
+    if (this.step !== null) this.win.clearTimeout(this.step);
+    this.timer = this.soon = this.step = this.going = null;
+    this.again = false;
     this.pointing = false;
     this.screen = null;
     this.failed = null;
@@ -77,7 +86,7 @@ export class UiMirror {
 
   /** Show the result of a press without waiting for the next regular update. */
   refreshSoon(): void {
-    this.soon ??= this.win.setTimeout(() => { this.soon = null; this.update(); }, 40);
+    this.soon ??= this.win.setTimeout(() => { this.soon = null; if (this.going) this.again = true; else this.update(); }, 40);
   }
 
   /** The screen returns to where the player looks. */
@@ -111,52 +120,76 @@ export class UiMirror {
   }
 
   private update(): void {
-    const { screen, settings } = this;
-    if (!screen) return;
-    if (!this.enabled()) { this.state = 'empty'; this.barShift = 0; this.fitter.restore(); return; }
+    if (this.going || !this.screen) return;
+    this.going = this.updating(this.screen);
+    this.spent = 0;
+    this.goOn();
+  }
+
+  /** Between frames of the headset there is little time, less than an update of a big page takes. */
+  private goOn(): void {
+    this.step = null;
     const t0 = this.now();
+    let done = false;
     try {
-      if (this.page.fitMenus) this.fitter.update(this.page.fitMenus);
-      const layout = readPageUi(this.win, this.page.menusCover ? this.page.menus : undefined);
-      const { settingsRect } = this.panel;
-      const settingsOpen = !!settingsRect;
-      if (!this.size.width || !this.adjusting()) this.size = { width: settingsOpen ? settings.settingsWidth : settings.menuWidth, distance: settings.menuDistance };
-      let content = chooseContent(layout, {
-        hud: settings.hud, settingsOpen, mouseActive: this.mouseActive() || this.pointing,
-        menu: this.page.menus ? anyVisible(this.win.document, this.page.menus) : undefined,
-        pictures: !!this.page.pictures && anyVisible(this.win.document, this.page.pictures),
-      });
-      if (content.state === 'menu' && this.state !== 'menu') screen.snap = true;
-      if (this.page.pictures && content.state !== 'empty' && !settingsOpen) {
-        content.pictures = readPictures(this.win.document, this.page.pictures, content.state === 'menu' && this.page.menusCover ? this.page.menus : undefined, this.page.picturesHole);
-        if (this.page.picturesBare) {
-          for (const { canvas } of content.pictures) if ('getContext' in canvas && !this.bare.has(canvas)) this.bare.set(canvas, withoutShades(canvas));
-        }
-      }
-      this.state = content.state;
-      this.texts = content.items.length;
-      this.bar = content.state === 'menu' ? this.panel.barRect : null;
-      this.barShift = barShiftOf(this.bar);
-      if (this.barShift) content = liftOwn(content, this.barShift);
-      const message = t0 < this.message.until ? this.message.text : '';
-      const pointing = this.pointing && !settingsOpen;
-      const visible = content.items.length > 0 || !!content.pictures?.length || !!message || pointing;
-      const { width, height } = layout;
-      const view = viewOf(layout, settingsRect, barRoomOf(this.bar));
-      const next = visible ? JSON.stringify([width, height, view, this.size, content, message, settingsOpen, pointing]) : '';
-      if (next !== this.drawn || content.pictures?.some((p) => !p.src)) { // what is in a canvas can't be compared
-        this.drawn = next;
-        if (visible) {
-          screen.fit(shapeOf(this.size, { width, height }, view), content.state === 'hud' ? HUD_PIXELS : undefined);
-          drawPageUi(screen.ctx, view, content, message, settingsOpen ? 'solid' : pointing ? 'frame' : 'none');
-          screen.changed();
-        }
-      }
+      do done = !!this.going?.next().done; while (!done && this.now() - t0 < STEP_MS);
     } catch (e) {
+      done = true;
       if (++this.errors <= 3) this.log.error('menu screen', e);
     }
-    const ms = this.now() - t0;
-    this.cost = this.cost ? this.cost * 0.8 + ms * 0.2 : ms;
+    this.spent += this.now() - t0;
+    if (!done) { this.step = this.win.setTimeout(() => this.goOn(), NEXT_STEP); return; }
+    this.going = null;
+    this.cost = this.cost ? this.cost * 0.8 + this.spent * 0.2 : this.spent;
+    if (this.again) { this.again = false; this.update(); }
+  }
+
+  private *updating(screen: VrScreen): Generator<void, void> {
+    const { settings } = this;
+    if (!this.enabled()) { this.state = 'empty'; this.barShift = 0; this.fitter.restore(); return; }
+    if (this.page.fitMenus) this.fitter.update(this.page.fitMenus);
+    yield;
+    const layout = yield* readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined);
+    yield;
+    const menu = this.page.menus ? anyVisible(this.win.document, this.page.menus) : undefined;
+    yield;
+    const pictures = !!this.page.pictures && anyVisible(this.win.document, this.page.pictures);
+    yield;
+    const { settingsRect } = this.panel;
+    const settingsOpen = !!settingsRect;
+    if (!this.size.width || !this.adjusting()) this.size = { width: settingsOpen ? settings.settingsWidth : settings.menuWidth, distance: settings.menuDistance };
+    let content = chooseContent(layout, { hud: settings.hud, settingsOpen, mouseActive: this.mouseActive() || this.pointing, menu, pictures });
+    if (content.state === 'menu' && this.state !== 'menu') screen.snap = true;
+    if (this.page.pictures && content.state !== 'empty' && !settingsOpen) {
+      content.pictures = readPictures(this.win.document, this.page.pictures, content.state === 'menu' && this.page.menusCover ? this.page.menus : undefined, this.page.picturesHole);
+      if (this.page.picturesBare) {
+        for (const { canvas } of content.pictures) if ('getContext' in canvas && !this.bare.has(canvas)) this.bare.set(canvas, withoutShades(canvas));
+      }
+    }
+    this.state = content.state;
+    this.texts = content.items.length;
+    this.bar = content.state === 'menu' ? this.panel.barRect : null;
+    this.barShift = barShiftOf(this.bar);
+    if (this.barShift) content = liftOwn(content, this.barShift);
+    const message = this.now() < this.message.until ? this.message.text : '';
+    const pointing = this.pointing && !settingsOpen;
+    const visible = content.items.length > 0 || !!content.pictures?.length || !!message || pointing;
+    const { width, height } = layout;
+    const view = viewOf(layout, settingsRect, barRoomOf(this.bar));
+    const next = visible ? JSON.stringify([width, height, view, this.size, content, message, settingsOpen, pointing]) : '';
+    if (next === this.drawn && !content.pictures?.some((p) => !p.src)) return; // what is in a canvas can't be compared
+    this.drawn = next;
+    if (!visible) return;
+    screen.fit(shapeOf(this.size, { width, height }, view), content.state === 'hud' ? HUD_PIXELS : undefined);
+    const { pixels } = screen, backdrop = settingsOpen ? 'solid' : pointing ? 'frame' : 'none';
+    const s = pixels.width / view.w;
+    const on = (p: Part) => contentIn(content, { x: view.x + p.x / s, y: view.y + p.y / s, w: p.w / s, h: p.h / s });
+    screen.show((p) => {
+      const here = on(p), middle = MESSAGE_AT * pixels.height, room = pixels.width * 0.03;
+      const says = p.y < middle + room && p.y + p.h > middle - room ? message : '';
+      if (here.pictures?.some((q) => !q.src)) return null;
+      return here.items.length || here.boxes.length || here.pictures || says || backdrop !== 'none' ? JSON.stringify([view, here, says, backdrop]) : '';
+    }, (ctx, p) => drawPageUi(ctx, view, on(p), message, backdrop, pixels, p));
   }
 
   /** Our own settings are always shown, or there would be no way to turn the screen back on from VR. */

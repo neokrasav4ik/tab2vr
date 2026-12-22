@@ -32,6 +32,12 @@ interface Inherited { opacity: number; clip: Clip | null; absClip: Clip | null }
 
 /** `cover`: CSS selector of what hides everything else on the page while it is there. */
 export function readPageUi(win: Window & typeof globalThis, cover?: string): Layout {
+  const reading = readingPageUi(win, cover);
+  for (;;) { const step = reading.next(); if (step.done) return step.value; }
+}
+
+/** The same in small steps: big pages take longer than there is between two frames of the headset. */
+export function* readingPageUi(win: Window & typeof globalThis, cover?: string): Generator<void, Layout> {
   const doc = win.document;
   const width = win.innerWidth, height = win.innerHeight;
   const out: Layout = { width, height, items: [], boxes: [], dialog: false };
@@ -130,7 +136,7 @@ export function readPageUi(win: Window & typeof globalThis, cover?: string): Lay
   };
 
   const { SHOW_ELEMENT, SHOW_TEXT, FILTER_ACCEPT, FILTER_REJECT } = win.NodeFilter;
-  const walk = (start: Node, own: boolean) => {
+  function* walk(start: Node, own: boolean): Generator<void, void> {
     const walker = doc.createTreeWalker(start, SHOW_ELEMENT | SHOW_TEXT, (n) => {
       if (n.nodeType !== 1) return FILTER_ACCEPT;
       const el = n as Element;
@@ -139,19 +145,21 @@ export function readPageUi(win: Window & typeof globalThis, cover?: string): Lay
       return el.checkVisibility() || win.getComputedStyle(el).display === 'contents' ? FILTER_ACCEPT : FILTER_REJECT;
     });
     for (let n: Node | null = start.nodeType === 1 ? start : walker.nextNode(); n; n = walker.nextNode()) {
+      yield;
       if (n.nodeType === 3) { readText(n as Text, own); continue; }
       const el = n as Element;
       readElement(el, own);
-      if (el.shadowRoot) walk(el.shadowRoot, own || el.localName === PANEL_TAG);
+      if (el.shadowRoot) yield* walk(el.shadowRoot, own || el.localName === PANEL_TAG);
     }
-  };
+  }
 
   // A modal dialog covers the rest of the page (and holds our panel while it is open).
-  const dialogs = [...doc.querySelectorAll('dialog[open]')];
+  const dialogs = [...doc.getElementsByTagName('dialog')].filter((d) => d.open);
   out.dialog = dialogs.length > 0;
   const modal = dialogs.filter((d) => d.matches(':modal')).at(-1);
   const covers = modal || !cover ? [] : [...doc.querySelectorAll(cover)].filter((el) => el.checkVisibility());
-  for (const el of covers.length ? [...covers, ...doc.querySelectorAll(PANEL_TAG)] : [modal ?? doc.body]) walk(el, false);
+  yield;
+  for (const el of covers.length ? [...covers, ...doc.getElementsByTagName(PANEL_TAG)] : [modal ?? doc.body]) yield* walk(el, false);
   return out;
 }
 
@@ -273,12 +281,31 @@ export function chooseContent(l: Layout, o: { hud: boolean; settingsOpen: boolea
   return { state: 'hud', items, boxes: l.boxes.filter((b) => !b.own) };
 }
 
-export function drawPageUi(ctx: CanvasRenderingContext2D, view: Rect, content: Content, message: string, backdrop: 'none' | 'frame' | 'solid'): void {
-  const { width, height } = ctx.canvas;
+/** What is on a part of the picture, px of the page. Texts and boxes reach a little over their edges. */
+export function contentIn(content: Content, part: Rect): Content {
+  const near = (r: Rect) => {
+    const m = 16 + (r.w + r.h) * 0.1;
+    return r.x - m < part.x + part.w && r.x + r.w + m > part.x && r.y - m < part.y + part.h && r.y + r.h + m > part.y;
+  };
+  const out: Content = { state: content.state, items: content.items.filter(near), boxes: content.boxes.filter(near) };
+  const pictures = content.pictures?.filter(near);
+  if (pictures?.length) out.pictures = pictures;
+  return out;
+}
+
+/** Where a message is, a fraction of the height of the picture. */
+export const MESSAGE_AT = 0.18;
+
+/** `whole`: size of the whole picture, `part`: where the canvas is on it, pixels. */
+export function drawPageUi(
+  ctx: CanvasRenderingContext2D, view: Rect, content: Content, message: string, backdrop: 'none' | 'frame' | 'solid',
+  { width, height }: { width: number; height: number } = ctx.canvas, part: { x: number; y: number } = { x: 0, y: 0 },
+): void {
   const s = width / view.w;
   const pad = 10 * s;
   const shape = (x: number, y: number, w: number, h: number, r: number) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
-  const toView = () => ctx.setTransform(1, 0, 0, 1, -view.x * s, -view.y * s);
+  const toView = () => ctx.setTransform(1, 0, 0, 1, -view.x * s - part.x, -view.y * s - part.y);
+  const toPicture = () => ctx.setTransform(1, 0, 0, 1, -part.x, -part.y);
   const paint = (pictures: Picture[] = []) => {
     for (const p of pictures) {
       ctx.save();
@@ -291,7 +318,7 @@ export function drawPageUi(ctx: CanvasRenderingContext2D, view: Rect, content: C
       ctx.restore();
     }
   };
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  toPicture();
   ctx.globalAlpha = 1;
   ctx.clearRect(0, 0, width, height);
   if (backdrop === 'solid') { ctx.fillStyle = 'rgba(10,12,16,0.88)'; shape(0, 0, width, height, 24); ctx.fill(); }
@@ -339,11 +366,11 @@ export function drawPageUi(ctx: CanvasRenderingContext2D, view: Rect, content: C
     ctx.fillText(i.text, i.x * s, (i.y + i.h / 2) * s, i.w * s * 1.08 + 4);
   }
   if (message) {
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    toPicture();
     ctx.globalAlpha = 1;
     ctx.letterSpacing = '0px';
     ctx.font = `600 ${width * 0.018}px system-ui, sans-serif`;
-    const w = ctx.measureText(message).width, h = width * 0.036, x = (width - w) / 2, y = height * 0.18;
+    const w = ctx.measureText(message).width, h = width * 0.036, x = (width - w) / 2, y = height * MESSAGE_AT;
     ctx.fillStyle = 'rgba(20,60,160,0.85)'; shape(x - h / 2, y - h / 2, w + h, h, h / 3); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.fillText(message, x, y);
   }

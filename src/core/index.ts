@@ -1,6 +1,6 @@
 import { CameraCopies } from './camera-copies';
 import { installCapture } from './capture';
-import { FrameStats, gpuName, hints } from './diag';
+import { FrameStats, gpuName, hints, takeGlError } from './diag';
 import { EyeFrames, standsWith } from './eye-frames';
 import { EyePipeline } from './eye-pipeline';
 import { Film, findUniform, needsFilm, type PageQuad } from './film';
@@ -11,7 +11,7 @@ import { KeySender } from './keys';
 import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
 import { LayerParts, withEyeLayers } from './layers';
 import { capturePageErrors, Log } from './log';
-import { FrameQueue, withLateClock } from './loop';
+import { FrameQueue, withClock, withLateClock } from './loop';
 import { applyPageSettings } from './page-settings';
 import { anglesOf, anglesOfRay, MouseAim, PointerLock, StickLook } from './mouse-look';
 import { Panel } from './panel';
@@ -55,6 +55,8 @@ interface View {
   /** canvas width outside VR (three.js resizes the canvas during a session) */
   canvasWidth: number;
   warmedUp: Scene | null;
+  /** the page draws the main scene into a buffer of its own, not straight to the screen */
+  buffered: boolean;
   /** render() calls we are inside of, and how many of them draw scenes */
   depth: number;
   scenes: number;
@@ -177,7 +179,7 @@ export class Tab2VR {
     const v: View = {
       renderer, gpu, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: null, xrLoop: null, selector: new SceneSelector(), cameras: new CameraSelector(), camera: null,
-      canvasWidth: renderer.domElement.width, warmedUp: null, depth: 0, scenes: 0, device: null, lost: false, graphics: new Graphics(renderer),
+      canvasWidth: renderer.domElement.width, warmedUp: null, buffered: false, depth: 0, scenes: 0, device: null, lost: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
     this.log.info('renderer #' + this.views.length + ' found (' + how + '), ' + (gpu ? 'WebGPU, ' : '') + 'three r' + threeRevision(this.win));
@@ -261,7 +263,7 @@ export class Tab2VR {
       const before = r.info.autoReset && !v.gpu ? 0 : // WebGPURenderer resets the counters once a frame
         r.info.render.triangles;
       v.render.apply(r, args);
-      if (candidate) this.noteCandidate(v, scene, camera, width, r.info.render.triangles - before);
+      if (candidate && this.noteCandidate(v, scene, camera, width, r.info.render.triangles - before)) v.buffered = target !== null;
       return;
     }
 
@@ -363,6 +365,9 @@ export class Tab2VR {
   private async warmUp(v: View): Promise<void> {
     const scene = v.selector.main;
     if (v.gpu) return; // it compiles for a pair of eyes only during a session
+    // In VR the page's own frame draws the scene into the same buffer of the page as now: its shaders are ready.
+    // Others would be made for nothing, and in big scenes that holds up the game for a minute.
+    if (this.profile?.eyeFrames && v.buffered) return;
     if (this.presenting || this.entering || !scene || !v.camera || v.warmedUp === scene) return;
     v.warmedUp = scene;
     const r = v.renderer;
@@ -680,7 +685,12 @@ export class Tab2VR {
     }
     const now = () => this.win.performance.now();
     this.frameStats.begin(now());
-    if (this.frameStats.frames === 1) this.log.info('step 4/4: first headset frame');
+    this.frameStats.menu = this.ui.state === 'menu';
+    if (this.frameStats.frames === 1) {
+      this.log.info('step 4/4: first headset frame');
+      const old = v.gpu ? 0 : takeGlError(v.renderer.getContext());
+      if (old) this.log.info('GL error from before VR, of the page itself: ' + old);
+    }
     this.xrTarget = v.renderer.getRenderTarget() as WebGLRenderTarget | null;
     this.inXrFrame = true;
     this.mainDrawn = false;
@@ -724,10 +734,14 @@ export class Tab2VR {
 
   /** The page's frame for one eye after another, all of them at the same time of the page. */
   private eyeRuns(v: View, time: number): (n: number) => number {
-    const { eyeDelay = 0, eyeClock } = this.profile ?? {};
+    const { eyeDelay = 0, eyeClock, eyeBudget } = this.profile ?? {};
     const start = this.win.performance.now();
     return (n) => {
       const run = () => this.runPage(v, time + n * eyeDelay);
+      if (eyeBudget) {
+        const from = this.win.performance.now();
+        return withClock(this.win, (now) => start + n * eyeDelay + (now - from) * 2, run);
+      }
       return n && eyeClock ? withLateClock(this.win, this.win.performance.now() - start - n * eyeDelay, run) : run();
     };
   }
@@ -826,7 +840,7 @@ export class Tab2VR {
     const f = this.frameStats;
     const hz = this.session?.frameRate ?? this.xrInfo?.frameRate ?? null;
     let gpu = '?';
-    try { const v = this.active ?? this.views[0]; if (v) gpu = v.gpu ? gpuDescription(v.gpu) : gpuName(v.renderer.getContext()); } catch { /* lost context */ }
+    try { const v = this.active ?? this.pickView() ?? this.views[0]; if (v) gpu = v.gpu ? gpuDescription(v.gpu) : gpuName(v.renderer.getContext()); } catch { /* lost context */ }
     const { origin, pathname } = this.win.location;
     return {
       version: this.version, url: origin + pathname, browser: this.win.navigator.userAgent,
@@ -834,7 +848,7 @@ export class Tab2VR {
       webGpuSession: !!this.session?.enabledFeatures?.includes('webgpu'), gpu, renderers: this.views.length, sceneFound: this.ready, inVr: this.presenting,
       profile: this.profile?.id ?? null, settings: this.settings, xr: this.xrInfo,
       eyeDistanceMm: this.eyeDistance && +this.eyeDistance.toFixed(1),
-      frames: { count: f.frames, intervalMs: +f.interval.toFixed(2), jsMs: +f.js.toFixed(2), headsetHz: hz },
+      frames: { count: f.frames, intervalMs: +f.interval.toFixed(2), jsMs: +f.js.toFixed(2), headsetHz: hz, ...f.summary(hz) },
       menuScreen: { state: this.ui.state, texts: this.ui.texts, updateMs: +this.ui.cost.toFixed(1) },
       controllers: [...(this.session?.inputSources ?? [])].map((s) => s.handedness + ' ' + (s.profiles[0] ?? '?')),
       pointer: { mode: this.pointer.mode, clicks: this.pointer.clicks },

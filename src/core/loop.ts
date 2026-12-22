@@ -4,10 +4,15 @@ const FAKE_BASE = 1e9;
 
 /** `run` sees `performance.now()` this many ms behind. It still goes on, for pages that work until their time is up. */
 export function withLateClock(win: Window, late: number, run: () => number): number {
+  return withClock(win, (now) => now - late, run);
+}
+
+/** `run` sees `performance.now()` through `page`. */
+export function withClock(win: Window, page: (now: number) => number, run: () => number): number {
   const { performance } = win;
   const own = Object.getOwnPropertyDescriptor(performance, 'now');
   const now = performance.now.bind(performance);
-  Object.defineProperty(performance, 'now', { configurable: true, writable: true, value: () => now() - late });
+  Object.defineProperty(performance, 'now', { configurable: true, writable: true, value: () => page(now()) });
   try { return run(); } finally {
     if (own) Object.defineProperty(performance, 'now', own);
     else delete (performance as Partial<Performance>).now;
