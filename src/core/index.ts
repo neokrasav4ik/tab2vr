@@ -4,6 +4,7 @@ import { FrameStats, gpuName, hints, takeGlError } from './diag';
 import { EyeFrames, standsWith } from './eye-frames';
 import { EyePipeline } from './eye-pipeline';
 import { Film, findUniform, needsFilm, type PageQuad } from './film';
+import { GpuTimer } from './gpu-timer';
 import { Graphics } from './graphics';
 import { HeadCamera } from './head-camera';
 import { HoldButton, readHands, VirtualGamepad, type Hand } from './input';
@@ -116,6 +117,7 @@ export class Tab2VR {
   private patches: ShaderPatches | null = null;
   private glass: SolidGlass | null = null;
   private reads: LateReads | null = null;
+  private timer: GpuTimer | null = null;
   private readonly parts = new LayerParts();
   /** WebGPU, when the bare scene goes to the headset */
   private solid: SolidPicture | null = null;
@@ -496,7 +498,8 @@ export class Tab2VR {
     session.addEventListener('end', () => { ended = true; });
     if (!v.gpu) await entry.wait(this.adapt(v), limits.connect, `the graphics card was not ready in ${limits.connect / 1000} s`);
     this.rig = new Rig(v.camera!, this.profile?.followPitch);
-    this.frameStats = new FrameStats();
+    const stats = this.frameStats = new FrameStats();
+    if (!v.gpu) this.timer = new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, (ms, menu) => stats.card(ms, menu));
     this.idleFrames = 0;
     this.active = v;
     v.graphics.apply(v.selector.main!, this.settings);
@@ -793,9 +796,9 @@ export class Tab2VR {
 
   /** Gives the renderer and the page back what was changed for VR. */
   private disconnect(v: View): void {
-    const { film, headCamera, eyeFrames, patches, glass, reads, solid, eyePipeline, copies, restoreXrLoop, threeEnd } = this;
+    const { film, headCamera, eyeFrames, patches, glass, reads, timer, solid, eyePipeline, copies, restoreXrLoop, threeEnd } = this;
     this.active = this.xrTarget = this.rig = this.laser = this.film = this.pageTarget = this.solid = this.threeEnd = null;
-    this.headCamera = this.eyeFrames = this.patches = this.glass = this.reads = this.eyePipeline = this.copies = this.eyeSize = this.restoreXrLoop = null;
+    this.headCamera = this.eyeFrames = this.patches = this.glass = this.reads = this.timer = this.eyePipeline = this.copies = this.eyeSize = this.restoreXrLoop = null;
     this.filmFailed = false;
     if (threeEnd && this.session) this.attempt('three.js', () => threeEnd.tell()); // the session goes on without this renderer
     this.attempt('pointer', () => this.pointer.reset());
@@ -808,6 +811,7 @@ export class Tab2VR {
     this.attempt('shaders', () => patches?.restore());
     this.attempt('glass', () => glass?.restore());
     this.attempt('late reads', () => reads?.dispose());
+    this.attempt('gpu timer', () => timer?.dispose());
     this.attempt('solid picture', () => solid?.dispose());
     this.attempt('eye pipeline', () => eyePipeline?.dispose());
     this.attempt('camera copies', () => copies?.dispose());
@@ -839,6 +843,7 @@ export class Tab2VR {
     const now = () => this.win.performance.now();
     this.frameStats.begin(now());
     this.frameStats.menu = this.ui.state === 'menu';
+    this.timer?.begin(this.frameStats.menu);
     if (this.frameStats.frames === 1) {
       this.log.info('step 4/4: first headset frame');
       const old = v.gpu ? 0 : takeGlError(v.renderer.getContext());
@@ -863,7 +868,9 @@ export class Tab2VR {
       this.headCamera?.beginFrame();
       if (v.camera) this.copies?.watch(v.camera);
       if (this.eyeFrames) this.recenterIfAsked();
+      this.ui.pageBegins();
       const ran = this.eyeFrames && this.xrTarget ? this.eyeFrames.run(this.xrTarget, this.eyeRuns(v, time)) : this.runPage(v, time);
+      this.ui.pageEnds();
       this.copies?.pause();
       this.idleFrames = ran ? 0 : this.idleFrames + 1;
       if (this.idleFrames === 120) this.log.info('the page has stopped drawing frames: it is loading, or it started before tab2vr');
@@ -876,7 +883,9 @@ export class Tab2VR {
         if (this.pipelineLayers) v.renderer.autoClear = true; // as in the pipeline, whatever the page set for its own draws
         try { this.drawXr(v, v.selector.main, v.camera, this.pipelineLayers || this.parts.all(v.camera.layers.mask)); } finally { v.renderer.autoClear = autoClear; }
       }
+      const drawn = now();
       if (this.mainDrawn) this.drawScreen(v);
+      this.frameStats.part('screen', now() - drawn);
       if (this.frameStats.frames === 1) this.log.info('first frame drawn' + (v.gpu ? '' : ', GL error: ' + v.renderer.getContext().getError()));
     } catch (e) {
       this.log.error('VR frame error', e);
@@ -884,6 +893,7 @@ export class Tab2VR {
       this.inXrFrame = false;
       this.headCamera?.endFrame();
       this.parts.endFrame();
+      this.timer?.end();
       this.frameStats.end(now());
     }
   }
@@ -892,13 +902,17 @@ export class Tab2VR {
   private eyeRuns(v: View, time: number): (n: number) => number {
     const { eyeDelay = 0, eyeClock, eyeBudget } = this.profile ?? {};
     const start = this.win.performance.now();
-    return (n) => {
+    const frame = (n: number): number => {
       const run = () => this.runPage(v, time + n * eyeDelay);
       if (eyeBudget) {
         const from = this.win.performance.now();
         return withClock(this.win, (now) => start + n * eyeDelay + (now - from) * 2, run);
       }
       return n && eyeClock ? withLateClock(this.win, this.win.performance.now() - start - n * eyeDelay, run) : run();
+    };
+    return (n) => {
+      const from = this.win.performance.now();
+      try { return frame(n); } finally { this.frameStats.part(n ? 'secondEye' : 'firstEye', this.win.performance.now() - from); }
     };
   }
 

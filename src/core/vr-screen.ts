@@ -18,7 +18,7 @@ const LINEAR_FILTER = 1006, SRGB_ENCODING = 3001, DOUBLE_SIDE = 2;
 type Vec = [number, number, number];
 /** A part of the screen's picture, pixels. */
 export interface Part { x: number; y: number; w: number; h: number }
-interface Tile { ctx: CanvasRenderingContext2D; mesh: Mesh; texture: Texture; part: Part; key: string | null; /** drawn, but not handed over yet */ waiting: boolean }
+interface Tile { ctx: CanvasRenderingContext2D; mesh: Mesh; texture: Texture; part: Part; key: string | null; /** drawn, but not handed over yet: its place in the queue, or 0 */ waiting: number }
 /** In the headset's reference space, real meters. */
 export interface Ray { origin: Vec; dir: Vec }
 /** x, y: fractions of the page; from, to: the visible part of the ray, relative to the screen's group. */
@@ -78,6 +78,7 @@ export class VrScreen {
   private readonly plane: Object3D;
   /** The picture in parts: what changes during play is a number here and there, and only its part is drawn and handed over again. */
   private readonly tiles: Tile[] = [];
+  private queued = 0;
   private readonly cursor: Mesh;
   private readonly ray: Mesh;
   private readonly dot: Mesh;
@@ -133,7 +134,7 @@ export class VrScreen {
       mesh.scale.set(1 / TILES, 1 / TILES, 1);
       mesh.visible = false;
       this.plane.add(mesh);
-      this.tiles.push({ ctx, mesh, texture, part: { x: 0, y: 0, w: 1, h: 1 }, key: null, waiting: false });
+      this.tiles.push({ ctx, mesh, texture, part: { x: 0, y: 0, w: 1, h: 1 }, key: null, waiting: 0 });
     }
     [this.cursor] = quad(drawArrow(canvas()), 2, [[0, 0], [1, 0], [0, -1], [1, -1]]);
     [this.ray] = quad(drawRay(canvas()), 3, unit);
@@ -173,7 +174,8 @@ export class VrScreen {
       uv.needsUpdate = true;
       t.texture.dispose(); // GPU textures can't change their size
       t.key = null;
-      t.mesh.visible = t.waiting = false;
+      t.mesh.visible = false;
+      t.waiting = 0;
     });
   }
 
@@ -183,9 +185,9 @@ export class VrScreen {
       const k = key(t.part);
       if (k !== null && k === t.key) continue;
       t.key = k;
-      if (k === '') { t.mesh.visible = t.waiting = false; continue; }
+      if (k === '') { t.mesh.visible = false; t.waiting = 0; continue; }
       paint(t.ctx, t.part);
-      t.waiting = true;
+      t.waiting ||= ++this.queued; // drawn again while it waits, it keeps its place: or on a slow PC the last parts would never have their turn
     }
   }
 
@@ -201,8 +203,8 @@ export class VrScreen {
   /** `cursor`: mouse position as fractions of the page, or null. Call after the main scene has been drawn. */
   draw(render: WebGLRenderer['render'], rig: Rig, cursor: { x: number; y: number } | null, laser: Laser | null): void {
     const { distance } = this.shape;
-    for (const t of this.tiles.filter((x) => x.waiting).slice(0, UPLOADS)) {
-      t.waiting = false;
+    for (const t of this.tiles.filter((x) => x.waiting).sort((a, b) => a.waiting - b.waiting).slice(0, UPLOADS)) {
+      t.waiting = 0;
       t.texture.needsUpdate = t.mesh.visible = true;
     }
     this.place(rig);

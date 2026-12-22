@@ -5,6 +5,7 @@ import { MenuFitter } from './fit-menus';
 import { Hints } from './hints';
 import { renameKeyCaps } from './key-caps';
 import { anyVisible, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readPictures, viewOf, withoutShades, type ScreenState } from './page-ui';
+import { PictureGate } from './picture-gate';
 import type { Profile } from './profile';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
@@ -14,6 +15,7 @@ import { shapeOf, VrScreen, type Part } from './vr-screen';
 const UPDATE_MS = 200;
 const STEP_MS = 1; // how long an update may hold up the page at a time
 const NEXT_STEP = 4;
+const PICTURE_MS = 150; // how long to wait for the page to draw its HUD
 const HUD_PIXELS = 1280; // it changes all the time: keep the uploads small
 const MOUSE_MS = 3000;
 const MESSAGE_MS = 2000;
@@ -31,7 +33,7 @@ export class UiMirror {
   private readonly fitter: MenuFitter;
   private soon: number | null = null;
   /** the update that is going on, and the timer of its next step */
-  private going: Generator<void, void> | null = null;
+  private going: Generator<boolean | void, void> | null = null;
   private step: number | null = null;
   private spent = 0;
   private again = false;
@@ -47,11 +49,12 @@ export class UiMirror {
   private readonly bare = new Map<Element, () => void>();
   private readonly renamed = new Map<Element, () => void>();
   private readonly hints: Hints;
+  private readonly gate = new PictureGate();
 
   constructor(
     private readonly win: Window & typeof globalThis, private readonly log: Log, private readonly settings: Settings,
     private readonly panel: { readonly settingsRect: DOMRect | null; readonly barRect: DOMRect | null }, private readonly adjusting: () => boolean,
-    private readonly page: Pick<Profile, 'menus' | 'menusCover' | 'pictures' | 'picturesHole' | 'picturesBare' | 'fitMenus' | 'keys' | 'buttons' | 'mouse' | 'sameKeys'> = {},
+    private readonly page: Pick<Profile, 'menus' | 'menusCover' | 'pictures' | 'picturesHole' | 'picturesBare' | 'picturesRedrawn' | 'fitMenus' | 'keys' | 'buttons' | 'mouse' | 'sameKeys'> = {},
   ) {
     this.hints = new Hints(page);
     this.fitter = new MenuFitter(win);
@@ -79,6 +82,7 @@ export class UiMirror {
     this.state = 'empty';
     this.texts = this.barShift = 0;
     this.fitter.restore();
+    this.gate.release(); // the last one on, the first one off
     for (const changed of [this.renamed, this.bare]) { for (const undo of changed.values()) undo(); changed.clear(); }
   }
 
@@ -95,6 +99,10 @@ export class UiMirror {
 
   /** The screen returns to where the player looks. */
   snap(): void { if (this.screen) this.screen.snap = true; }
+
+  /** The page's frame begins and ends: its canvases are drawn only if they are about to be shown. */
+  pageBegins(): void { this.gate.begin(); }
+  pageEnds(): void { this.gate.end(); }
 
   /** Call once per headset frame, after the scene has been drawn. */
   draw(renderer: WebGLRenderer, render: WebGLRenderer['render'], scene: Scene, target: WebGLRenderTarget | null, rig: Rig, laser: Laser | null): void {
@@ -124,6 +132,7 @@ export class UiMirror {
 
   private update(): void {
     if (this.going || !this.screen) return;
+    this.gate.ask();
     this.going = this.updating(this.screen);
     this.spent = 0;
     this.goOn();
@@ -133,9 +142,13 @@ export class UiMirror {
   private goOn(): void {
     this.step = null;
     const t0 = this.now();
-    let done = false;
+    let done = false, waits = false;
     try {
-      do done = !!this.going?.next().done; while (!done && this.now() - t0 < STEP_MS);
+      do {
+        const step = this.going?.next();
+        done = !step || !!step.done;
+        waits = step?.value === true;
+      } while (!done && !waits && this.now() - t0 < STEP_MS);
     } catch (e) {
       done = true;
       if (++this.errors <= 3) this.log.error('menu screen', e);
@@ -147,8 +160,9 @@ export class UiMirror {
     if (this.again) { this.again = false; this.update(); }
   }
 
-  private *updating(screen: VrScreen): Generator<void, void> {
-    const { settings } = this;
+  /** Yields after each piece of work; true: there is nothing to do yet. */
+  private *updating(screen: VrScreen): Generator<boolean | void, void> {
+    const { settings } = this, began = this.now();
     if (!this.enabled()) { this.state = 'empty'; this.barShift = 0; this.fitter.restore(); return; }
     if (this.page.fitMenus) this.fitter.update(this.page.fitMenus);
     yield;
@@ -169,6 +183,10 @@ export class UiMirror {
       if (this.page.picturesBare) {
         for (const { canvas } of content.pictures) if ('getContext' in canvas && !this.bare.has(canvas)) this.bare.set(canvas, withoutShades(canvas));
       }
+    }
+    if (this.page.picturesRedrawn) {
+      for (const { canvas } of content.pictures ?? []) if ('getContext' in canvas) this.gate.hold(canvas);
+      while (!this.gate.ready && this.now() - began < PICTURE_MS) yield true;
     }
     this.state = content.state;
     this.texts = content.items.length;

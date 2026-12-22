@@ -83,6 +83,8 @@ export interface Profile {
   picturesHole?: number;
   /** Leave out the gradients that the page draws across those canvases to darken the edges of the view. */
   picturesBare?: boolean;
+  /** The page wipes those canvases and draws them anew in every frame: what would not reach the screen in VR is not drawn. */
+  picturesRedrawn?: boolean;
   /** The page's helper pictures (a rear-view mirror) only end up in its flat overlays: don't draw them in VR. */
   skipHelpers?: boolean;
   /** First values for the page's own settings, for pages whose usual ones don't suit VR. */
