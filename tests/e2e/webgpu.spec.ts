@@ -170,6 +170,17 @@ for (const [how, query] of [['', ''], [', shown one frame later', '&pairs']] as 
   expect(errors).toEqual([]);
 });
 
+for (const [mode, picture] of [['raf', 'simple'], ['pipeline', 'full'], ['steps', 'full']] as const) test(`${mode}, without a profile: ${picture} picture`, async ({ page }) => {
+  const errors = await open(page, 'mode=' + mode);
+  await enterVr(page);
+  await page.waitForTimeout(800);
+  const red = await eyes(page, 'red');
+  expect(Math.min(red.left.count, red.right.count)).toBeGreaterThan(100);
+  expect(red.left.x - red.right.x, 'stereo').toBeGreaterThan(0.01);
+  expect(await report(page)).toMatchObject({ profile: null, picture: { mode: picture } });
+  expect(errors).toEqual([]);
+});
+
 test('fire that leaves the picture transparent is not black', async ({ page }, info) => {
   const errors = await open(page, 'mode=raf&fire');
   await enterVr(page);
