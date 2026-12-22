@@ -19,10 +19,13 @@ interface Turn { first: boolean; last: boolean }
 /** One pass starts the clock and another one stops it. */
 const isWholeFrame = (t: GPURenderPassTimestampWrites): boolean => (t.beginningOfPassWriteIndex === undefined) !== (t.endOfPassWriteIndex === undefined);
 
-const CALLS = Symbol('tab2vr calls'), TEXTURE = Symbol('tab2vr texture'), BUFFERS = Symbol('tab2vr buffers');
-type Marked = { [CALLS]?: Call[]; [TEXTURE]?: GPUTexture; [BUFFERS]?: GPUBuffer[] };
+const CALLS = Symbol('tab2vr calls'), TEXTURE = Symbol('tab2vr texture'), BUFFERS = Symbol('tab2vr buffers'), TEXTURES = Symbol('tab2vr textures');
+type Marked = { [CALLS]?: Call[]; [TEXTURE]?: GPUTexture; [BUFFERS]?: GPUBuffer[]; [TEXTURES]?: GPUTexture[] };
+/** A picture that a pass reads as the last frame left it, and the one that takes its place in the next frame. */
+interface Older { from: GPUTexture; to: GPUTexture }
 
 // Values of the standard.
+const COPY = 0x1 | 0x2, SAMPLED = 0x4, DRAWN = 0x10;
 const MAP = 0x3, UNIFORM = 0x40, STORAGE = 0x80;
 const CAMERA_SIZE = 16384; // bytes: a camera shares its buffer with the light, not with the world
 
@@ -64,6 +67,8 @@ export class Tape {
   played = false;
   /** also for the last eye */
   finished = false;
+  /** pictures from the last frame that it goes on with */
+  older: Older[] = [];
   /** what it wants to know when the card is done with this frame */
   readonly after: Array<() => void> = [];
 
@@ -98,7 +103,7 @@ export class Recorder {
 
   static supported(win: Window & typeof globalThis): boolean { return 'GPUQueue' in win && 'GPUCommandEncoder' in win; }
 
-  constructor(private readonly win: Window & typeof globalThis, private readonly listener: TapeListener) {
+  constructor(private readonly win: Window & typeof globalThis, private readonly listener: TapeListener, public history = false) {
     const methods = (c: { prototype: object }): Methods => Object.fromEntries(Object.getOwnPropertyNames(c.prototype)
       .filter((k) => k !== 'constructor' && typeof Object.getOwnPropertyDescriptor(c.prototype, k)!.value === 'function')
       .map((k) => [k, (c.prototype as Methods)[k]!]));
@@ -115,10 +120,15 @@ export class Recorder {
     });
     this.replace(this.undo, win.GPUDevice.prototype, 'createBindGroup', (own) => function (this: GPUDevice, ...a) {
       const group = own.apply(this, a) as Marked;
-      const { entries } = a[0] as unknown as GPUBindGroupDescriptor;
-      group[BUFFERS] = [...entries].flatMap(({ resource: r }) => (r instanceof win.GPUBuffer ? [r] : 'buffer' in r ? [r.buffer] : []));
+      const entries = [...(a[0] as unknown as GPUBindGroupDescriptor).entries];
+      if (self.history) group[TEXTURES] = entries.flatMap(({ resource: r }) => (r as Marked)[TEXTURE] ?? []);
+      group[BUFFERS] = entries.flatMap(({ resource: r }) => (r instanceof win.GPUBuffer ? [r] : 'buffer' in r ? [r.buffer] : []));
       return group;
     });
+    this.replace(this.undo, win.GPUDevice.prototype, 'createTexture', (own) => function (this: GPUDevice, d: GPUTextureDescriptor) {
+      const copied = self.history && (d.usage & (SAMPLED | DRAWN)) === (SAMPLED | DRAWN) && (d.sampleCount ?? 1) === 1;
+      return own.call(this, (copied ? { ...d, usage: d.usage | COPY } : d) as never);
+    } as Fn);
     this.replace(this.undo, win.GPUBuffer.prototype, 'destroy', (own) => function (this: GPUBuffer) {
       self.listener.gone(this);
       own.apply(this);
@@ -227,6 +237,8 @@ export class Recorder {
     for (const u of this.undoStart.splice(0)) u();
     for (const act of [...this.doomed.splice(0), ...this.doomedNow.splice(0)]) act();
     this.device = this.tape = null;
+    for (const pictures of this.pasts.values()) for (const t of pictures) t.destroy();
+    this.pasts.clear();
     this.rewritten = new WeakSet();
   }
 
@@ -239,6 +251,7 @@ export class Recorder {
     const before = this.doomedNow;
     this.doomedNow = [];
     try { run(); } finally { this.tape = null; }
+    if (this.history) tape.older = this.olderIn(tape);
     if (tape.drawn) { // the tape before this one won't be played any more
       for (const act of [...this.doomed, ...before]) act();
       this.doomed = this.doomedNow;
@@ -248,19 +261,59 @@ export class Recorder {
   }
 
   /** `data`: the write as this eye needs it. Null: as the page made it. `all`: something else may have been drawn since the last play.
-   * `last`: no other eye comes after this one. What the page measures and reads back goes from the first eye to the last. */
-  play(tape: Tape, data: (w: Write) => Uint8Array<ArrayBuffer> | null, all = true, last = true): void {
+   * `last`: no other eye comes after this one. What the page measures and reads back goes from the first eye to the last.
+   * `eye`: whose older pictures it goes on with. */
+  play(tape: Tape, data: (w: Write) => Uint8Array<ArrayBuffer> | null, all = true, last = true, eye = ''): void {
     const turn: Turn = { first: !tape.played, last: last && !tape.finished }, { first } = turn;
+    this.remember(tape.older, eye, false);
     for (const op of tape.ops) {
       if (op.kind === 'once') { if (first) op.act(); continue; }
       if (op.kind === 'submit') { this.submit(op.buffers, turn); continue; }
       const { write } = op, own = data(write);
       if (own || all || this.rewritten.has(write.buffer)) this.put(write, own ?? write.data);
     }
+    this.remember(tape.older, eye, true);
     tape.played = true;
     if (!turn.last) return;
     tape.finished = true;
     for (const act of tape.after.splice(0)) act();
+  }
+
+  /** The older pictures of each eye. */
+  private readonly pasts = new Map<string, GPUTexture[]>();
+
+  private olderIn(tape: Tape): Older[] {
+    const drawn = new Set<GPUTexture>(), out: Older[] = [];
+    for (const op of tape.ops) for (const list of op.kind === 'submit' ? op.buffers : []) for (const { pass } of Array.isArray(list) ? list : []) {
+      if (pass?.kind !== 'beginRenderPass') continue;
+      const targets = [...(pass.descriptor.colorAttachments ?? [])].flatMap((a) => (a && [a.view, a.resolveTarget].flatMap((v) => (v && textureOf(v)) || [])) || []);
+      const read = new Set(pass.calls.flatMap((c) => (c.name === 'setBindGroup' && (c.args[1] as Marked | null)?.[TEXTURES]) || []));
+      for (const from of read) {
+        if (drawn.has(from) || !(from.usage & DRAWN) || !isViewShaped(from, this.view) || out.some((o) => o.from === from)) continue;
+        const to = targets.find((t) => t !== from && t.format === from.format && t.width === from.width && t.height === from.height);
+        if (to) out.push({ from, to });
+      }
+      for (const t of targets) drawn.add(t);
+    }
+    return out;
+  }
+
+  /** `after`: the eye has drawn, and keeps its picture for the next time. Before that it gets the one from last time. */
+  private remember(older: readonly Older[], eye: string, after: boolean): void {
+    if (!older.length) return;
+    const encoder = this.raw.device['createCommandEncoder']!.call(this.device) as GPUCommandEncoder, past = this.pasts.get(eye) ?? [];
+    this.pasts.set(eye, past);
+    older.forEach(({ from, to }, i) => {
+      const { width, height, format } = from, fits = past[i]?.width === width && past[i].height === height && past[i].format === format;
+      if (!after && !fits) return; // its first picture
+      if (!fits) {
+        past[i]?.destroy();
+        past[i] = this.raw.device['createTexture']!.call(this.device, { size: [width, height], format, usage: COPY } as never) as GPUTexture;
+      }
+      const copy = this.raw.encoder['copyTextureToTexture']!;
+      copy.call(encoder, ...([{ texture: after ? to : past[i]! }, { texture: after ? past[i]! : from }, [width, height]] as never[]));
+    });
+    this.raw.queue['submit']!.call(this.device!.queue, [this.raw.encoder['finish']!.call(encoder)] as never);
   }
 
   put({ buffer, offset }: Write, data: Uint8Array<ArrayBuffer>): void {

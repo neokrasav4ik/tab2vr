@@ -1,5 +1,6 @@
 // Test scene that behaves like a typical three.js game.
-//   ?mode=raf | animloop | composer | hdr | water | layers | r3f | game   how it draws its frames (hdr: a reflection, an HDR buffer, its own final shader;
+//   ?mode=raf | animloop | composer | normals | hdr | water | layers | r3f | game   how it draws its frames (hdr: a reflection, an HDR buffer, its own final shader;
+//                                               normals: composer, which draws the world once more in the colours of its normals, as for ambient occlusion;
 //                                               water: hdr, and before it the scene is drawn for a shader to read, from a camera in a boat;
 //                                               layers: the world in two parts, by layers;
 //                                               shooter: game, looks around with the mouse only, holds a magenta box, draws every 3rd frame when it has no mouse;
@@ -13,6 +14,7 @@
 //   ?ui=menu | hud | form               HTML interface over the canvas
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { CopyShader } from 'three/examples/jsm/shaders/CopyShader.js';
@@ -61,7 +63,7 @@ const shooter = mode === 'shooter';
 const handScene = new THREE.Scene(), handCamera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.01, 5);
 const held = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial({ color: 0xff00ff }));
 handScene.add(held);
-if (mode === 'composer' || mode === 'game' || shooter) {
+if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   if (shooter) {
@@ -69,6 +71,19 @@ if (mode === 'composer' || mode === 'game' || shooter) {
     hand.clear = false;
     hand.clearDepth = true;
     composer.addPass(hand);
+  }
+  if (mode === 'normals') {
+    const normals = new THREE.WebGLRenderTarget(innerWidth, innerHeight), material = new THREE.MeshNormalMaterial();
+    const pass = new Pass();
+    pass.needsSwap = false;
+    pass.render = () => {
+      scene.overrideMaterial = material;
+      renderer.setRenderTarget(normals);
+      renderer.clear();
+      renderer.render(scene, camera);
+      scene.overrideMaterial = null;
+    };
+    composer.addPass(pass);
   }
   composer.addPass(new ShaderPass(CopyShader));
 }
@@ -186,7 +201,7 @@ if (mode === 'game' || shooter) {
   });
   Object.assign(state, { game, camera });
 }
-const own = params.get('matrices') === 'own', apart = params.get('hand') === 'apart';
+const own = params.get('matrices') === 'own', apart = params.get('hand') === 'apart', carried = params.get('hand') === 'carried';
 if (own) camera.matrixAutoUpdate = handCamera.matrixAutoUpdate = false;
 const look = { clock: 0, yaw: 0, pitch: 0, shots: 0, skipped: 0 };
 if (shooter) {
@@ -218,6 +233,11 @@ function play(time: number): void {
   if (!apart) {
     handCamera.position.copy(own ? eye.position : camera.position);
     handCamera.quaternion.copy(own ? eye.quaternion : camera.quaternion);
+  }
+  // It is carried along by the camera, after the camera has got its place.
+  if (carried) {
+    held.quaternion.copy(camera.quaternion);
+    held.position.set(0, 0, -0.6).applyQuaternion(camera.quaternion).add(camera.position);
   }
   if (own) handCamera.updateMatrix();
   handCamera.updateMatrixWorld();

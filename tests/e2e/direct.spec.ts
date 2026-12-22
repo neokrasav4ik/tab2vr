@@ -70,6 +70,22 @@ for (const query of ['', 'zup', 'still', 'origin', 'limit=5']) {
   });
 }
 
+test('what the page blends with its last picture is right for each eye, also when the head moves', async ({ page }) => {
+  const errors = await open(page, 'older');
+  await page.evaluate(() => { (window.__tab2vr as unknown as { direct: { recorder: { history: boolean } } }).direct.recorder.history = true; }); // `eyeHistory`; the page makes new textures for VR
+  await expect.poll(async () => { const e = await eyes(page, 'cyan'); return e.left.count + e.right.count; }, 'the page before VR').toBeGreaterThan(100);
+  await enterVr(page);
+  const both = async () => { const e = await eyes(page, 'cyan'); return Math.min(e.left.count, e.right.count); };
+  await expect.poll(both, { message: 'both eyes', timeout: 20_000 }).toBeGreaterThan(100);
+  const still = await eyes(page, 'cyan');
+  expect(Math.abs(still.left.x - still.right.x), 'far away').toBeLessThan(0.02);
+  await page.evaluate(() => { window.__xrDevice.quaternion.set(0, Math.sin(-0.1), 0, Math.cos(-0.1)); });
+  await expect.poll(async () => (await eyes(page, 'cyan')).left.x, { message: 'it stays where it is in the world', timeout: 20_000 }).toBeLessThan(still.left.x - 0.05);
+  await expect.poll(both, { timeout: 20_000 }).toBeGreaterThan(100);
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("the page's second canvas is drawn once, also when a frame is shown again", async ({ page }) => {
   const errors = await open(page, 'preview&limit=5');
   await enterVr(page);

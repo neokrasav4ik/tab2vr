@@ -95,7 +95,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
 
   const editsOf = (raw: string, el: Element): Edit[] => {
     const listed = hints!.lists(el), cap = listed ? 'yes' : keyCapOf(el);
-    const name = cap !== 'no' && (el.localName === 'kbd' || isLikelyKey(raw, cap)) ? hints!.cap(raw, listed || !!doc.pointerLockElement) : null;
+    const name = cap !== 'no' && (el.localName === 'kbd' || listed || isLikelyKey(raw, cap)) ? hints!.cap(raw, listed || !!doc.pointerLockElement) : null;
     if (name) return [{ start: raw.search(/\S/), end: raw.trimEnd().length, text: name }];
     return el.closest('button,a,[role="button"]') ? [] : hints!.edits(raw);
   };
