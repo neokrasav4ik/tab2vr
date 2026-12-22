@@ -105,3 +105,28 @@ async function enterVrByKey(page: Page): Promise<void> {
   await page.keyboard.press('Alt+v');
   await expect.poll(() => page.evaluate(() => window.__tab2vr.frameStats.frames)).toBeGreaterThan(10);
 }
+
+test('hints of the page name the buttons of the controllers, on the screen in VR only', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    addEventListener('DOMContentLoaded', () => { document.body.insertAdjacentHTML('beforeend', `<div id="hints" style="position:fixed;left:0;right:0;top:300px;text-align:center;color:#fff;font:24px sans-serif">
+      <p aria-selected="true"><span class="hud-key">LMB</span> <span id="what">Shoot</span></p><p id="line">Space to climb</p><p>East <span>E</span></p>
+      <p style="width:150px;margin:auto">Hold E at the bus for 4 seconds to fit it</p><button>Start <kbd>E</kbd></button></div>`); });
+  });
+  await open(page, 'ui=none');
+  await page.evaluate(() => {
+    const { ui } = window.__tab2vr as unknown as { ui: { hints: { constructor: new (p: object) => unknown } } };
+    ui.hints = new ui.hints.constructor({ keys: { a: 'KeyE', 'right-trigger': 'Mouse0', 'right-stick-up': 'Space' } }) as typeof ui.hints;
+  });
+  const before = await page.locator('#hints').innerHTML();
+  await enterVr(page);
+  const texts = () => page.evaluate(() => {
+    const { ui } = window.__tab2vr as unknown as { ui: { drawn: string } };
+    return ui.drawn ? (JSON.parse(ui.drawn) as [0, 0, 0, 0, { items: Array<{ text: string; x: number; w: number; own: boolean }> }])[4].items.filter((i) => !i.own) : [];
+  });
+  await expect.poll(async () => (await texts()).map((i) => i.text).join(' ')).toBe('Right trigger Shoot Right stick ↑ to climb East E Hold A at the bus for 4 seconds to fit it Start E');
+  const [name, what] = await texts();
+  expect(what!.x, 'room for the longer name').toBeGreaterThanOrEqual(name!.x + name!.w);
+  await info.attach('hints', { body: await page.screenshot(), contentType: 'image/png' });
+  expect(await page.locator('#hints').innerHTML()).toBe(before);
+  expect(await errors(page)).toEqual([]);
+});

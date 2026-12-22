@@ -1,18 +1,19 @@
 import { Euler, Matrix4, Object3D, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { eyeApart, standsWith } from '../../src/core/eye-frames';
+import { eyeApart, sightAt, standsWith } from '../../src/core/eye-frames';
 import { aimPoint } from '../../src/core/marks';
 import { withLateClock } from '../../src/core/loop';
-import { anglesOf, anglesOfRay, MouseAim, StickLook, wrap } from '../../src/core/mouse-look';
+import { anglesOf, anglesOfRay, MouseAim, SteadyHand, StickLook, wrap } from '../../src/core/mouse-look';
 
 /** A game that turns its view by the mouse, a little late. `gain`: how far its real sensitivity is from the profile's. */
-function game(yaw = 0, gain = 1) {
+function game(yaw = 0, gain = 1, sight = false) {
+  let now = 1000;
   const view = { yaw, pitch: 0 }, late = { x: 0, y: 0 };
   const sent: number[] = [];
   const aim = new MouseAim({ turn: 0.002 }, (x, y) => { late.x += x; late.y += y; sent.push(x, y); });
   const run = (frames: number, ray: { yaw: number; pitch: number } | null, locked = true, stick = { x: 0, y: 0 }) => {
     for (let i = 0; i < frames; i++) {
-      aim.poll({ ...view }, ray, stick, locked);
+      aim.poll({ ...view }, ray, stick, locked, now += 1000 / 72, 1, sight);
       view.yaw -= late.x * 0.43 * 0.002 * gain; view.pitch -= late.y * 0.43 * 0.002 * gain;
       late.x *= 0.57; late.y *= 0.57;
     }
@@ -31,11 +32,17 @@ describe('MouseAim', () => {
       expect(g.aim.heading).toBe(1);
     }
   });
-  it('sends whole pixels only', () => {
-    const g = game();
-    g.run(40, { yaw: 0.1234, pitch: 0.05 });
-    expect(g.sent.length).toBeGreaterThan(0);
-    expect(g.sent.every(Number.isInteger)).toBe(true);
+  it('settles exactly where the hand points, not a whole pixel beside it, and is silent then', () => {
+    for (const sight of [false, true]) {
+      const g = game(0, 0.6, sight);
+      g.run(10, { yaw: 0, pitch: 0 });
+      g.run(200, { yaw: 0.1234, pitch: 0.0507 });
+      expect(Math.abs(g.view.yaw - 0.1234)).toBeLessThan(0.0002);
+      expect(Math.abs(g.view.pitch - 0.0507)).toBeLessThan(0.0002);
+      g.sent.length = 0;
+      g.run(100, { yaw: 0.1234, pitch: 0.0507 });
+      expect(g.sent.length).toBeLessThan(20);
+    }
   });
   it('the stick turns the body once for each push', () => {
     const g = game();
@@ -59,13 +66,64 @@ describe('MouseAim', () => {
     g.run(1, null, false);
     expect(g.aim.heading, 'a menu with its own view').toBeNull();
     g.run(10, { yaw: 0, pitch: 0 });
-    expect(g.aim.heading).toBe(2);
+    expect(g.aim.heading).toBeCloseTo(2, 4);
   });
   it('does nothing without a hand', () => {
     const g = game();
     g.run(30, null);
     expect(g.sent).toEqual([]);
   });
+});
+
+describe('SteadyHand', () => {
+  const HZ = 72;
+  const play = (path: (t: number) => number, amount: number, sight = false, seconds = 3) => {
+    const hand = new SteadyHand(), out: number[] = [];
+    for (let i = 0; i < seconds * HZ; i++) out.push(hand.poll({ yaw: wrap(path(i / HZ)), pitch: 0 }, 1 / HZ, amount, sight).yaw);
+    return out;
+  };
+  /** How far it moves from one frame to the next, on average, once it has settled. */
+  const shake = (a: number[]) => a.slice(HZ).reduce((s, v, i) => s + Math.abs(v - a[HZ + i - 1]!), 0) / (a.length - HZ);
+  const tremble = (t: number) => 0.002 * Math.sin(2 * Math.PI * 9 * t);
+
+  it('leaves out the trembling, more of it while taking aim, all or nothing as the player likes', () => {
+    const bare = shake(play(tremble, 0)), usual = shake(play(tremble, 1)), sight = shake(play(tremble, 1, true)), most = shake(play(tremble, 3, true));
+    expect(usual).toBeLessThan(bare / 4);
+    expect(sight).toBeLessThan(usual);
+    expect(most).toBeLessThan(sight);
+    expect(bare).toBeGreaterThan(0.0005);
+  });
+  it('goes along with a real move', () => {
+    for (const speed of [0.2, 1, 4]) {
+      const behind = speed * (3 - 1 / HZ) - play((t) => speed * t, 1, true).at(-1)!;
+      expect(Math.abs(wrap(behind)), `${speed} rad/s`).toBeLessThan(0.02);
+    }
+  });
+  it('turns the short way round, and starts anew when the hand was away', () => {
+    const hand = new SteadyHand();
+    hand.poll({ yaw: 3.1, pitch: 0 }, 0.01, 1);
+    expect(Math.abs(hand.poll({ yaw: -3.1, pitch: 0 }, 0.01, 1).yaw)).toBeGreaterThan(3.09);
+    hand.reset();
+    expect(hand.poll({ yaw: 1, pitch: 0.5 }, 0.01, 1)).toEqual({ yaw: 1, pitch: 0.5 });
+    expect(hand.poll({ yaw: 2, pitch: 0 }, 1, 1), 'after a hitch').toEqual({ yaw: 2, pitch: 0 });
+  });
+});
+
+it('sightAt: each eye sees the sight of the weapon on the point where shots go', () => {
+  const page = new Object3D(), v = new Vector3(), q = new Quaternion();
+  page.position.set(1, 2, 3); page.rotation.set(0.3, 2, 0, 'YXZ');
+  page.updateMatrixWorld();
+  const far = new Vector3(0, 0, -12).applyMatrix4(page.matrixWorld);
+  for (const x of [-0.05, 0.1]) {
+    const eye = new Object3D();
+    eye.position.set(x, 0.03, 0.02); eye.rotation.y = 0.4; // the head looks elsewhere
+    page.add(eye);
+    page.updateMatrixWorld(true);
+    const weapon = (k: number) => sightAt(new Matrix4(), page.matrixWorld, eye.matrixWorld, v, q, k, 12);
+    const at = new Vector3().setFromMatrixPosition(eye.matrixWorld), dot = new Vector3(0, 0, -0.3).applyMatrix4(weapon(1));
+    expect(dot.sub(at).angleTo(far.clone().sub(at))).toBeLessThan(1e-6);
+    weapon(0).elements.forEach((n, i) => expect(n, 'not raised: as the page holds it').toBeCloseTo(page.matrixWorld.elements[i]!));
+  }
 });
 
 it('angles of a view and of a ray', () => {

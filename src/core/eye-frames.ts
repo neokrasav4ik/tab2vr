@@ -12,6 +12,8 @@ import type { PerspectiveCamera, WebGLRenderer, WebGLRenderTarget } from './thre
 const MARGIN = 1.1;
 /** Where the crosshair hangs, scene units: no page tells how far it is to what the player aims at. */
 const AIM_AT = 12;
+/** How fast the sight comes before the eyes, 1/s: about as fast as games raise a weapon. */
+const RAISE = 14;
 /** The page has not drawn even after a change of its window: how long to leave it alone, ms. */
 const REST = 2000;
 
@@ -62,6 +64,19 @@ export function eyeApart(out: Matrix4, still: Matrix4, page: Matrix4, eye: Matri
   return out.copy(page).invert().multiply(eye).premultiply(still);
 }
 
+/**
+ * Where the weapon has to stand for its sight to be right before the eye: moved from the page's camera to the eye (`k`: how much
+ * of the way), and turned to the same point `far` ahead of the page's camera, where shots go.
+ */
+export function sightAt(out: Matrix4, page: Matrix4, eye: Matrix4, v: Vector3, q: Quaternion, k: number, far: number): Matrix4 {
+  const from = v.clone().setFromMatrixPosition(page);
+  const ahead = v.clone().set(0, 0, -1).transformDirection(page);
+  const target = from.clone().addScaledVector(ahead, far);
+  const to = from.lerp(v.clone().setFromMatrixPosition(eye), k);
+  const turn = q.clone().setFromUnitVectors(ahead, target.sub(to).normalize());
+  return out.extractRotation(page).premultiply(page.clone().makeRotationFromQuaternion(turn)).setPosition(to);
+}
+
 /** The camera and what follows it, however the page updates it: some set `matrixAutoUpdate` to false and compose the matrix themselves. */
 function recompose(c: PerspectiveCamera): void { if (!c.matrixAutoUpdate) c.updateMatrix(); }
 
@@ -97,6 +112,14 @@ export class EyeFrames {
   drawn = false;
   /** Show where the page's camera aims, when the head looks elsewhere, or the middle of what the head sees. */
   aiming: 'page' | 'head' | null = null;
+  /**
+   * The player looks through the sight of the weapon. It is close by, and each eye would see it before another place, none of them
+   * where shots go. So each eye gets the weapon right before itself: the sight is on the same far point for both.
+   */
+  sighting = false;
+  /** 0: the weapon is where the page holds it, 1: before the eyes. */
+  private raised = 0;
+  private raisedAt = 0;
   private eye: EyeCamera | null = null;
   private applied = false;
   private placed = false;
@@ -184,6 +207,7 @@ export class EyeFrames {
     this.height = eyes[0]!.viewport.w;
     this.target = target;
     this.placed = false;
+    this.raise();
     if (this.followed) xr.updateCamera(this.rig.eye);
     xr.enabled = false; // for the page these are usual flat pictures
     let ran = 0;
@@ -234,7 +258,11 @@ export class EyeFrames {
   /** That second camera sees from the eye and as wide as the eye does. `apart`: it stays still in a scene of its own. */
   asEye(camera: PerspectiveCamera, draw: () => void, apart = false): void {
     if (apart ? !this.eye || !this.applied : !this.holds(camera)) return draw();
-    if (apart) return this.from(camera, eyeApart(this.mat, camera.matrixWorld, this.pageWorld, this.eye!.matrixWorld), () => this.widen(camera, draw));
+    const eye = this.eye!.matrixWorld, { pageWorld } = this;
+    if (apart || this.raised) {
+      const weapon = this.raised ? sightAt(pageWorld.clone(), pageWorld, eye, this.pos, this.quat, this.raised, AIM_AT) : pageWorld;
+      return this.from(camera, eyeApart(this.mat, apart ? camera.matrixWorld : pageWorld, weapon, eye), () => this.widen(camera, draw));
+    }
     if (!standsWith(camera, this.camera)) return this.from(camera, this.mat.copy(this.eye!.matrixWorld), () => this.widen(camera, draw));
     this.widen(camera, draw);
   }
@@ -250,6 +278,14 @@ export class EyeFrames {
     this.mirrors.add(camera);
     const { copy } = p;
     p.copy = (from) => (from === eye && this.eye ? evenLens(copy.call(p, from), p) : copy.call(p, from));
+  }
+
+  private raise(): void {
+    const now = this.win.performance.now();
+    const to = this.sighting ? 1 : 0;
+    this.raised += (to - this.raised) * (1 - Math.exp((-RAISE * (now - this.raisedAt)) / 1000));
+    if (Math.abs(to - this.raised) < 0.002) this.raised = to;
+    this.raisedAt = now;
   }
 
   private widen(camera: PerspectiveCamera, draw: () => void): void {

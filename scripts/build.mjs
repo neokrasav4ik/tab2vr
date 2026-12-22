@@ -25,7 +25,6 @@ const header = `// ==UserScript==
 // @match        https://starknightt.github.io/golden-line/*
 // @match        https://glider.game/*
 // @match        https://dead-headway.vercel.app/*
-// @match        https://ironsight-tan.vercel.app/*
 // @match        https://survivethenightgame.com/*
 // @match        https://red-sands.vercel.app/*
 // @match        http://127.0.0.1:37269/*

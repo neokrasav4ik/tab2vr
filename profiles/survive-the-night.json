@@ -9,7 +9,7 @@
   "redraws": true,
   "handCamera": "apart",
   "pixelRatio": 1,
-  "mouse": { "turn": 0.0022 },
+  "mouse": { "turn": 0.0022, "sight": "Mouse2" },
   "menus": ".layer-inv > *, .layer-ov > *, .layer-menu > *, .layer-modal > *",
   "menusCover": true,
   "pictures": ".mmap-cv, .mmap-en, .map-cv, .ipic",
@@ -20,6 +20,7 @@
       "set": { "viewBob": false, "cameraShake": 0, "weaponSway": false, "filmGrain": 0, "fullscreen": false }
     }
   ],
+  "sameKeys": { "ControlLeft": "KeyC" },
   "keys": {
     "left-stick-up": "KeyW", "left-stick-down": "KeyS", "left-stick-left": "KeyA", "left-stick-right": "KeyD", "left-stick-press-tap": "Escape",
     "right-stick-up": "Space", "right-stick-down": "KeyC", "right-stick-press-tap": "Digit5 KeyQ",

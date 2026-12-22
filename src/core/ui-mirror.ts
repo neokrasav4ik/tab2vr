@@ -2,7 +2,9 @@
 import type { Laser } from './laser';
 import type { Log } from './log';
 import { MenuFitter } from './fit-menus';
-import { anyVisible, barRoomOf, barShiftOf, chooseContent, contentIn, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readPictures, viewOf, withoutShades, type ScreenState } from './page-ui';
+import { Hints } from './hints';
+import { renameKeyCaps } from './key-caps';
+import { anyVisible, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readPictures, viewOf, withoutShades, type ScreenState } from './page-ui';
 import type { Profile } from './profile';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
@@ -43,12 +45,15 @@ export class UiMirror {
   private failed: Scene | null = null;
   private errors = 0;
   private readonly bare = new Map<Element, () => void>();
+  private readonly renamed = new Map<Element, () => void>();
+  private readonly hints: Hints;
 
   constructor(
     private readonly win: Window & typeof globalThis, private readonly log: Log, private readonly settings: Settings,
     private readonly panel: { readonly settingsRect: DOMRect | null; readonly barRect: DOMRect | null }, private readonly adjusting: () => boolean,
-    private readonly page: Pick<Profile, 'menus' | 'menusCover' | 'pictures' | 'picturesHole' | 'picturesBare' | 'fitMenus'> = {},
+    private readonly page: Pick<Profile, 'menus' | 'menusCover' | 'pictures' | 'picturesHole' | 'picturesBare' | 'fitMenus' | 'keys' | 'buttons' | 'mouse' | 'sameKeys'> = {},
   ) {
+    this.hints = new Hints(page);
     this.fitter = new MenuFitter(win);
     // Trusted: not the events our own pointer sends.
     win.addEventListener('mousemove', (e) => { if (e.isTrusted) this.mouse = { x: e.clientX, y: e.clientY, at: this.now() }; }, true);
@@ -74,8 +79,7 @@ export class UiMirror {
     this.state = 'empty';
     this.texts = this.barShift = 0;
     this.fitter.restore();
-    for (const undo of this.bare.values()) undo();
-    this.bare.clear();
+    for (const changed of [this.renamed, this.bare]) { for (const undo of changed.values()) undo(); changed.clear(); }
   }
 
   /** Short message in front of the eyes. */
@@ -98,8 +102,7 @@ export class UiMirror {
     if (!this.visible) return;
     const { bar, mouse } = this;
     const x = mouse.x / this.win.innerWidth, y = mouse.y / this.win.innerHeight;
-    const onBar = this.barShift && bar && mouse.x >= bar.left && mouse.x <= bar.right && mouse.y >= bar.top && mouse.y <= bar.bottom;
-    const cursor = this.mouseActive() && x >= 0 && y >= 0 && x <= 1 && y <= 1 ? { x, y: onBar ? y - this.barShift / this.win.innerHeight : y } : null;
+    const cursor = this.mouseActive() && x >= 0 && y >= 0 && x <= 1 && y <= 1 ? { x, y: cursorY(mouse, bar, this.barShift) / this.win.innerHeight } : null;
     this.visible.draw(render, rig, cursor, laser);
   }
 
@@ -149,7 +152,7 @@ export class UiMirror {
     if (!this.enabled()) { this.state = 'empty'; this.barShift = 0; this.fitter.restore(); return; }
     if (this.page.fitMenus) this.fitter.update(this.page.fitMenus);
     yield;
-    const layout = yield* readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined);
+    const layout = yield* readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints);
     yield;
     const menu = this.page.menus ? anyVisible(this.win.document, this.page.menus) : undefined;
     yield;
@@ -162,6 +165,7 @@ export class UiMirror {
     if (content.state === 'menu' && this.state !== 'menu') screen.snap = true;
     if (this.page.pictures && content.state !== 'empty' && !settingsOpen) {
       content.pictures = readPictures(this.win.document, this.page.pictures, content.state === 'menu' && this.page.menusCover ? this.page.menus : undefined, this.page.picturesHole);
+      for (const { canvas } of content.pictures) if ('getContext' in canvas && !this.renamed.has(canvas)) this.renamed.set(canvas, renameKeyCaps(canvas, this.hints));
       if (this.page.picturesBare) {
         for (const { canvas } of content.pictures) if ('getContext' in canvas && !this.bare.has(canvas)) this.bare.set(canvas, withoutShades(canvas));
       }

@@ -50,6 +50,8 @@ for (const three of ['three', 'three-r150']) {
     expect((held.left.x + held.right.x) / 2).toBeLessThan(0.45);
     expect((held.left.x + held.right.x) / 2, 'as wide as the eye sees').toBeGreaterThan(0.15);
 
+    await expect.poll(async () => Math.abs((await look(page)).yaw - 0.4), 'the page gets parts of a pixel').toBeLessThan(0.0004);
+
     await button(page, 'trigger', 1);
     await expect.poll(async () => (await look(page)).shots).toBe(1);
     await button(page, 'trigger', 0);
@@ -84,7 +86,7 @@ test('a page that composes its matrices itself and has no menu: the eyes differ,
     Array.prototype.find = function (this: Array<{ id?: string }>, ...args: Parameters<typeof find>) {
       if (!this.some((p) => p?.id === 'ridgeline-mtb')) return find.apply(this, args);
       Array.prototype.find = find;
-      return { id: 'test', match: [], eyeFrames: true, eyeDelay: 0.01, handCamera: true, pixelRatio: 1, mouse: { turn: 0.002, takes: 'canvas' } };
+      return { id: 'test', match: [], eyeFrames: true, eyeDelay: 0.01, handCamera: true, pixelRatio: 1, mouse: { turn: 0.002, takes: 'canvas', sight: 'Mouse2' }, keys: { 'left-trigger': 'Mouse2' } };
     } as typeof find;
   });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
@@ -102,11 +104,22 @@ test('a page that composes its matrices itself and has no menu: the eyes differ,
   // About half of the magenta is the flat badge, which is the same for both eyes: the box itself moves twice as much.
   expect(held.left.x - held.right.x, 'what the page holds, too').toBeGreaterThan(0.02);
 
+  const apart = async () => { const h = await eyes(page, 'magenta'); return h.left.x - h.right.x; };
+  await button(page, 'trigger', 1, 'left');
+  await expect.poll(async () => Math.abs(await apart()), 'taking aim: the weapon is right before each eye').toBeLessThan(0.004);
+  await button(page, 'trigger', 0, 'left');
+  await expect.poll(apart, 'and in its place again').toBeGreaterThan(0.02);
+
   const clock = () => page.evaluate(() => [(window.__fixture as unknown as { look: { clock: number } }).look.clock, performance.now()] as const);
   const a = await clock();
   await page.waitForTimeout(600);
   const b = await clock();
   expect(Math.abs(b[0] - a[0] - (b[1] - a[1])), 'the second eye is not a step of its own').toBeLessThan(200);
+
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.locator('input[data-key=steadyAim]').fill('2');
+  expect(await page.evaluate(() => window.__tab2vr.settings.steadyAim)).toBe(2);
+  await page.getByRole('button', { name: 'Close' }).click();
 
   await page.getByRole('button', { name: 'Exit VR' }).click();
   await expect.poll(() => page.evaluate(() => document.pointerLockElement)).toBeNull();

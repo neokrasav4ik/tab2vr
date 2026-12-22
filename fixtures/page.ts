@@ -1,6 +1,6 @@
 // The page around a test scene: HTML interface over the canvas, and what the tests want to know.
 
-export interface PageState { frames: number; connected: number; pressed: number[]; axes: number[]; events: string[]; loading?: boolean; worlds?: number; prepare?: () => void }
+export interface PageState { frames: number; connected: number; pressed: number[]; axes: number[]; events: string[]; loading?: boolean; worlds?: number; prepare?: () => void; close?: () => void }
 
 export function mountPage(params: URLSearchParams): PageState {
   // Cyan blocks are easy to find in a screenshot. The menu is in the middle, the HUD in the corner.

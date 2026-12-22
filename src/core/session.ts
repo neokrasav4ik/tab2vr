@@ -56,8 +56,8 @@ export function takeXrLoop(renderer: WebGLRenderer, onLoop: (loop: XRFrameReques
   };
 }
 
-export interface EntryLimits { /** the player may have to allow VR in the browser first */ session: number; connect: number; end: number }
-export const ENTRY_LIMITS: EntryLimits = { session: 40_000, connect: 15_000, end: 5_000 };
+export interface EntryLimits { /** the player may have to allow VR in the browser first */ session: number; connect: number; end: number; /** a game may load its next world for a long time */ renderer: number }
+export const ENTRY_LIMITS: EntryLimits = { session: 40_000, connect: 15_000, end: 5_000, renderer: 180_000 };
 
 /** One attempt to enter VR. The headset may never answer, and the player may change their mind: either way the page must stay usable. */
 export class Entry {
@@ -111,6 +111,31 @@ export function stopLateStart(session: XRSession, over: () => boolean): () => vo
     if (own) Object.defineProperty(session, 'requestReferenceSpace', own);
     else delete (session as Partial<XRSession>).requestReferenceSpace;
   };
+}
+
+/**
+ * What a renderer wants to do when its session ends, from what it asks the session for until `stop`. A renderer that the page has
+ * thrown away is told that the session is over, while the session goes on with another one.
+ */
+export class EndListeners {
+  private readonly listeners: EventListener[] = [];
+
+  constructor(private readonly session: XRSession) {
+    const { listeners } = this, original = session.addEventListener;
+    session.addEventListener = function (this: XRSession, ...args: Parameters<XRSession['addEventListener']>) {
+      if (args[0] === 'end' && typeof args[1] === 'function') listeners.push(args[1] as EventListener);
+      original.apply(session, args);
+    } as XRSession['addEventListener'];
+  }
+
+  stop(): void { delete (this.session as Partial<XRSession>).addEventListener; }
+
+  tell(): void {
+    for (const listener of this.listeners.splice(0)) {
+      this.session.removeEventListener('end', listener);
+      listener.call(this.session, new Event('end'));
+    }
+  }
 }
 
 /**
