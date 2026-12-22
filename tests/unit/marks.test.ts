@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { withDepthRange } from '../../src/core/eye-frames';
+import { lensOf, withDepthRange } from '../../src/core/eye-frames';
 import { clip, placeOf, strokes } from '../../src/core/marks';
 
 describe('marks', () => {
@@ -32,4 +32,20 @@ it("a headset's projection gets the page's near and far", () => {
   withDepthRange(headset.projectionMatrix, 1, 15000);
   const p = new Vector3(3, 4, -200);
   expect(p.clone().applyMatrix4(headset.projectionMatrix).z).toBeCloseTo(p.clone().applyMatrix4(page.projectionMatrix).z, 6);
+});
+
+it('what an eye sees, as the view of a usual camera', () => {
+  const c = new PerspectiveCamera(70, 1.25, 0.1, 100);
+  const same = lensOf(c.projectionMatrix);
+  expect(same.fov).toBeCloseTo(70);
+  expect(same.aspect).toBeCloseTo(1.25);
+  c.zoom = 2;
+  c.updateProjectionMatrix();
+  expect(lensOf(c.projectionMatrix, 2).fov).toBeCloseTo(70);
+
+  // The lenses of a headset see further to one side: the view holds that side, too.
+  const eye = new PerspectiveCamera().projectionMatrix.makePerspective(-0.14, 0.09, 0.1, -0.11, 0.1, 100);
+  const { fov, aspect } = lensOf(eye), up = Math.tan((fov * Math.PI) / 360);
+  expect(up).toBeCloseTo(1.1);
+  expect(up * aspect).toBeCloseTo(1.4);
 });
