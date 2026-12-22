@@ -51,6 +51,28 @@ describe('KeySender', () => {
     expect(poll({ left: pad([], [0, 0, 0, -0.2]) })).toEqual(['up KeyW']);
     expect(poll({ left: pad([], [0, 0, 0, -0.4]) })).toEqual([]);
   });
+  it('a wheel: the key is down for as much of the time as the stick is tilted', () => {
+    keys.wheel = true;
+    const share = (tilt: number) => {
+      let down = 0;
+      for (let i = 0; i < 720; i++) { const p = { left: pad([], [0, 0, -tilt, 0]) }; gate.update(p); keys.poll(p, gate, i * (1000 / 72)); if (keys.holds('KeyA')) down++; }
+      keys.release();
+      return down / 720;
+    };
+    expect(share(0.1)).toBe(0);
+    expect(share(0.35)).toBeGreaterThan(0.2);
+    expect(share(0.35)).toBeLessThan(0.36);
+    expect(share(0.52)).toBeCloseTo(0.5, 1);
+    expect(share(1)).toBe(1);
+  });
+  it('other keys: what is held and means something else now waits until it is let go', () => {
+    poll({ left: pad([0], [0, 0, 0, -1]) });
+    keys.use({ 'left-stick-up': 'KeyW', 'left-trigger': 'KeyS' });
+    expect(sent.splice(0)).toEqual(['up ShiftLeft']);
+    expect(poll({ left: pad([0], [0, 0, 0, -1]) })).toEqual([]);
+    expect(poll({ left: pad([], [0, 0, 0, -1]) })).toEqual([]);
+    expect(poll({ left: pad([0], [0, 0, 0, -1]) })).toEqual(['down KeyS']);
+  });
   it('two controls may share a key', () => {
     expect(poll({ left: pad([0]) })).toEqual(['down ShiftLeft']);
     expect(poll({ left: pad([0]), right: pad([0]) })).toEqual([]);

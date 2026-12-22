@@ -62,6 +62,11 @@ export class LaserPointer {
   /** Something is being pressed or moved: the screen must keep its size and the world its scale, or the slider would slip from under the ray. */
   get adjusting(): boolean { return this.page.pressed || this.win.performance.now() - this.nudgedAt < SETTLE_MS; }
 
+  /** What is under the ray while the page shows a menu. */
+  get target(): { el: Element; x: number; y: number } | null {
+    return this.mode === 'menu' && this.at && this.under ? { el: this.under, x: this.at.x * this.win.innerWidth, y: this.at.y * this.win.innerHeight } : null;
+  }
+
   reset(): void {
     this.nudgedAt = -Infinity;
     this.page.cancel();

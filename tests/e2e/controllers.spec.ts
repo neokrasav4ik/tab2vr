@@ -68,10 +68,11 @@ test('dragging a slider of the page', async ({ page }) => {
 test('everything in the settings can be done from a controller', async ({ page }, info) => {
   await open(page, 'ui=hud');
   await openSettings(page);
+  expect((await settings(page)).hud, 'on, without a profile').toBe(true);
   await aimAt(page, page.getByLabel('HUD during play'));
   await info.attach('settings', { body: await page.screenshot(), contentType: 'image/png' });
   await pull(page);
-  expect((await settings(page)).hud).toBe(true);
+  expect((await settings(page)).hud).toBe(false);
   await aimAt(page, page.getByLabel('View from behind'));
   await pull(page);
   expect((await settings(page)).chase).toBe(true);

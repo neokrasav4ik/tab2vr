@@ -4,7 +4,7 @@ import type { Log } from './log';
 import { MenuFitter } from './fit-menus';
 import { Hints } from './hints';
 import { renameKeyCaps } from './key-caps';
-import { anyVisible, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readingPictures, viewOf, withoutShades, withoutUnder, type ScreenState } from './page-ui';
+import { anyVisible, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readingPictures, viewOf, withoutShades, withoutUnder, type Layout, type ScreenState } from './page-ui';
 import { PageArt } from './page-art';
 import { PictureGate } from './picture-gate';
 import type { Profile } from './profile';
@@ -67,7 +67,11 @@ export class UiMirror {
   private errors = 0;
   private readonly bare = new Map<Element, () => void>();
   private readonly renamed = new Map<Element, () => void>();
-  private readonly hints: Hints;
+  private hints: Hints;
+  /** Pages without a profile: is this a menu? */
+  guess: ((l: Layout) => boolean | undefined) | null = null;
+  /** The page shows a menu, and not only because the mouse on the desk has moved. */
+  menu = false;
   private readonly gate = new PictureGate();
   private readonly art: PageArt;
 
@@ -92,6 +96,9 @@ export class UiMirror {
     win.document.addEventListener('mouseover', (e) => { if (e.isTrusted) this.outside = false; }, true);
   }
 
+  /** The page is played with other buttons from now on. */
+  setControls(page: Pick<Profile, 'keys' | 'mouse'>): void { this.hints = new Hints({ ...this.page, ...page }); }
+
   start(): void {
     this.stop();
     this.drawn = '';
@@ -111,6 +118,7 @@ export class UiMirror {
     this.failed = null;
     this.size = { width: 0, distance: 0 };
     this.state = 'empty';
+    this.menu = false;
     this.texts = this.barShift = 0;
     this.lowered = false;
     this.fitter.restore();
@@ -201,7 +209,7 @@ export class UiMirror {
     yield;
     const layout = yield* readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates);
     yield;
-    const menu = this.page.menus ? anyVisible(this.win.document, this.page.menus) : undefined;
+    const menu = this.page.menus ? anyVisible(this.win.document, this.page.menus) : this.guess?.(layout);
     yield;
     const pictures = !!this.page.pictures && anyVisible(this.win.document, this.page.pictures);
     yield;
@@ -222,6 +230,7 @@ export class UiMirror {
       while (!this.gate.ready && this.now() - began < PICTURE_MS) yield true;
     }
     this.state = content.state;
+    this.menu = content.state === 'menu' && (menu ?? !this.mouseActive());
     this.texts = content.items.length;
     this.bar = content.state === 'menu' ? this.panel.barRect : null;
     if (!this.mouseActive()) this.lowered = false;

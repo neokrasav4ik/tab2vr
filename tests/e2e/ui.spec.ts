@@ -34,6 +34,7 @@ for (const three of ['three', 'three-r150']) {
 }
 
 test('HUD text shows up only when turned on', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tab2vr.settings', '{"hud":false}'));
   await open(page, 'ui=hud');
   await enterVr(page);
   // The click on "Enter VR" counts as mouse movement, which shows everything for a while.

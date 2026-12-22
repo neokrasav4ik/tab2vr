@@ -74,13 +74,22 @@ export class HoldButton {
 
 export class VirtualGamepad {
   readonly gate = new InputGate();
+  /** The page is played with something else: it must not see two at once. */
+  silent = false;
+  private reads = 0;
   private readonly map: ButtonMap;
   constructor(private readonly win: Window, private readonly session: () => XRSession | null, overrides: ButtonMap = {}) {
     this.map = { ...DEFAULT_BUTTONS, ...overrides };
     const nav = win.navigator;
     const native = nav.getGamepads?.bind(nav) ?? (() => []);
-    nav.getGamepads = () => (this.session() ? [this.read(), null, null, null] : native());
+    nav.getGamepads = () => {
+      if (!this.session()) return native();
+      this.reads++;
+      return [this.silent ? null : this.read(), null, null, null];
+    };
   }
+  /** How often the page has asked since the last time. */
+  takeReads(): number { const n = this.reads; this.reads = 0; return n; }
   read(): Gamepad {
     return buildGamepad(readHands(this.session()?.inputSources), this.map, this.win.performance.now(), this.gate);
   }

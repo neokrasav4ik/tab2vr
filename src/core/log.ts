@@ -10,19 +10,26 @@ export class Log {
   readonly previous: string[];
   private listeners: LogListener[] = [];
   private errorCount = 0;
+  private shown = '';
 
   constructor(private readonly storageKey: string, private readonly storage: Storage | null = safeLocalStorage()) {
     this.previous = readJson<string[]>(storage, storageKey) ?? [];
   }
 
   info(...parts: unknown[]): void {
+    const text = this.shown = this.note(...parts);
+    for (const l of this.listeners) { try { l(text); } catch { /* listener bugs must not break logging */ } }
+  }
+
+  /** For the report only, not for the player. */
+  note(...parts: unknown[]): string {
     const text = parts.map(stringify).join(' ');
     const line = timestamp() + ' ' + text;
     this.lines.push(line);
     if (this.lines.length > MAX_LINES) this.lines.shift();
     try { this.storage?.setItem(this.storageKey, JSON.stringify(this.lines)); } catch { /* quota / disabled */ }
     try { console.log('%c[tab2vr]', 'color:#4af', text); } catch { /* no console */ }
-    for (const l of this.listeners) { try { l(text); } catch { /* listener bugs must not break logging */ } }
+    return text;
   }
 
   /** Errors are capped so that a page throwing every frame doesn't flood the log. */
@@ -33,7 +40,8 @@ export class Log {
 
   onLine(l: LogListener): void { this.listeners.push(l); }
 
-  last(): string { return (this.lines[this.lines.length - 1] ?? '').slice(13); }
+  /** The last one for the player. */
+  last(): string { return this.shown; }
 }
 
 /** Page errors (including ones thrown inside three.js during an XR frame) go into our log too. */

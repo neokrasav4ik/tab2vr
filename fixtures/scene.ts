@@ -13,6 +13,8 @@
 //   ?pause=still                      shooter: without the mouse it draws nothing until its window changes
 //   ?size=container                   game: takes its size from the element around its canvas, and once more from the renderer before it draws;
 //                                               draws the world into a buffer with a depth texture, which its own shader reads before that
+//   ?pad=off                            never asks for a gamepad
+//   ?drive=walk | steps | car               game: W, A, S and D walk, or drive a car
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
 //   ?ui=menu | hud | form               HTML interface over the canvas
 import * as THREE from 'three';
@@ -220,6 +222,23 @@ if (shooter) {
     look.pitch -= e.movementY * 0.002;
   });
 }
+const drive = params.get('drive'), keys = new Set<string>(), car = { speed: 0, yaw: 0, turns: 0 };
+if (drive) {
+  Object.assign(state, { keys, car });
+  addEventListener('keydown', (e) => { keys.add(e.code); if (e.code === 'KeyD') car.turns++; });
+  addEventListener('keyup', (e) => keys.delete(e.code));
+}
+function move(): void {
+  if (!drive) return;
+  const way = (a: string, b: string) => Number(keys.has(a)) - Number(keys.has(b));
+  if (drive === 'steps') { camera.translateZ(-way('KeyW', 'KeyS') * 0.05); return; } // the player is nowhere but in the camera
+  if (drive === 'walk') { camera.position.z -= way('KeyW', 'KeyS') * 0.05; red.position.x -= way('KeyD', 'KeyA') * 0.05; return; }
+  car.speed += (way('KeyW', 'KeyS') * 0.2 - car.speed) * 0.05;
+  car.yaw -= way('KeyD', 'KeyA') * car.speed * 0.1;
+  camera.rotation.set(0, car.yaw, 0);
+  camera.position.z -= Math.cos(car.yaw) * car.speed;
+  camera.position.y = 1.6;
+}
 function play(time: number): void {
   if (own) camera.position.set(0, 1.6, 3);
   if (shooter) {
@@ -227,9 +246,10 @@ function play(time: number): void {
     held.position.set(0, 0, -0.6);
     if (!apart) held.position.applyEuler(camera.rotation).add(camera.position);
   }
+  move();
   look.clock += time - game.last || 1000;
   if (time > game.last) { game.last = time; game.steps++; }
-  camera.position.x = 0; // y and z stay as they are
+  if (drive !== 'steps') camera.position.x = 0; // y and z stay as they are
   const eye = { position: camera.position.clone(), quaternion: camera.quaternion.clone() };
   if (own) camera.updateMatrix();
   camera.updateMatrixWorld();
@@ -261,7 +281,7 @@ function frame(time = 0): void {
   if (shooter && !document.pointerLockElement && (still ? --redraws < 0 : ++look.skipped % 3)) return;
   if (mode === 'game' || shooter) play(time);
   state.frames++;
-  readPad(state);
+  if (params.get('pad') !== 'off') readPad(state);
   if (params.get('matrices') === 'world') {
     camera.matrixAutoUpdate = camera.matrixWorldAutoUpdate = false;
     camera.matrixWorld.makeTranslation(0, 1.6, 3);

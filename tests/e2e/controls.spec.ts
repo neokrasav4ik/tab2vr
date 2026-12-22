@@ -1,0 +1,128 @@
+import { expect, test, type Page } from '@playwright/test';
+import { button, enterVr, eyes, frames } from './helpers';
+
+// Pages without a profile: what plays them is found out from what they listen to and how their camera moves.
+interface Game { look: { yaw: number; pitch: number; shots: number }; keys: Set<string>; car: { speed: number; yaw: number; turns: number }; camera: { position: { toArray(): number[] } } }
+interface Report { controls: { channel: string | null; person: string; wheel: boolean; turn: number }; menuScreen: { state: string }; log: string[] }
+const report = (page: Page) => page.evaluate(() => window.__tab2vr.report() as unknown as Report);
+const channel = (page: Page) => report(page).then((r) => r.controls.channel);
+const look = (page: Page) => page.evaluate(() => ({ ...(window.__fixture as unknown as Game).look }));
+const keys = (page: Page) => page.evaluate(() => [...(window.__fixture as unknown as Game).keys]);
+const car = (page: Page) => page.evaluate(() => ({ ...(window.__fixture as unknown as Game).car }));
+const point = (page: Page, yaw: number) => page.evaluate((a) => window.__xrDevice.controllers.right!.quaternion.set(0, Math.sin(a / 2), 0, Math.cos(a / 2)), yaw);
+const stick = (page: Page, x: number, y: number) => page.evaluate(([a, b]) => window.__xrDevice.controllers.left!.updateAxes('thumbstick', a!, b!), [x, y]);
+
+async function open(page: Page, query: string): Promise<void> {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?' + query);
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+  // The emulator lies over the page, and the ray would press it.
+  await page.evaluate(() => { for (const el of document.querySelectorAll<HTMLElement>('body > div, body > div *')) el.style.pointerEvents = el.dataset['engine'] ? 'auto' : 'none'; });
+}
+
+test('a shooter: a click catches the mouse, the hand aims and shoots, Y lets go of the mouse', async ({ page }) => {
+  await open(page, 'mode=shooter&pad=off');
+  await expect.poll(() => channel(page)).toBe('keys');
+  await point(page, 0);
+  await button(page, 'trigger', 1);
+  await page.waitForTimeout(100);
+  await button(page, 'trigger', 0);
+  await expect.poll(() => channel(page)).toBe('mouse');
+  expect((await look(page)).shots, 'that was only for the mouse').toBe(0);
+  await point(page, 0.4);
+  await expect.poll(async () => (await look(page)).yaw, 'the hand').toBeCloseTo(0.4, 1);
+  await button(page, 'trigger', 1);
+  await expect.poll(async () => (await look(page)).shots).toBe(1);
+  await button(page, 'trigger', 0);
+  await button(page, 'y-button', 1, 'left');
+  await page.waitForTimeout(100);
+  await button(page, 'y-button', 0, 'left');
+  await expect.poll(() => page.evaluate(() => document.pointerLockElement)).toBeNull();
+  await button(page, 'trigger', 1);
+  await page.waitForTimeout(100);
+  await button(page, 'trigger', 0);
+  await expect.poll(() => page.evaluate(() => !!document.pointerLockElement), 'and goes on').toBe(true);
+  expect(await report(page)).toMatchObject({ controls: { person: 'first' } });
+  expect((await report(page)).log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
+});
+
+test('a shooter that keeps the player in its camera: nobody slides, and it walks where the hand aims', async ({ page }) => {
+  await open(page, 'mode=shooter&pad=off&drive=steps');
+  await expect.poll(() => channel(page)).toBe('keys');
+  await page.evaluate(() => void document.querySelector<HTMLElement>('canvas[data-engine]')!.requestPointerLock());
+  await expect.poll(() => channel(page)).toBe('mouse');
+  await point(page, 0);
+  await page.evaluate(() => window.__xrDevice.quaternion.set(0, 0.6, 0, 0.8));
+  await page.waitForTimeout(500);
+  const place = () => page.evaluate(() => (window.__fixture as unknown as Game).camera.position.toArray() as [number, number, number]);
+  const from = await place();
+  await page.waitForTimeout(700);
+  const still = await place();
+  still.forEach((n, i) => expect(n, 'at rest').toBeCloseTo(from[i]!, 4));
+  await stick(page, 0, -1);
+  await page.waitForTimeout(700);
+  const to = await place();
+  expect(from[2] - to[2], 'ahead').toBeGreaterThan(0.5);
+  expect(Math.abs(to[0] - from[0]), 'not where the head looks').toBeLessThan((from[2] - to[2]) * 0.2);
+});
+
+test('the mouse is caught, and the camera is updated before it is placed: both eyes see the same place', async ({ page }) => {
+  await open(page, 'mode=composer&matrices=late&pad=off');
+  await expect.poll(() => channel(page)).toBe('keys');
+  await page.evaluate(() => void document.querySelector<HTMLElement>('canvas[data-engine]')!.requestPointerLock());
+  await expect.poll(() => channel(page)).toBe('mouse');
+  await page.evaluate(() => { window.__xrDevice.quaternion.set(0, 1, 0, 0); });
+  await expect.poll(async () => { const e = await eyes(page, 'yellow'); return Math.min(e.left.count, e.right.count); }, 'behind the player').toBeGreaterThan(100);
+  const { left, right } = await eyes(page, 'yellow');
+  expect(Math.abs(left.count - right.count)).toBeLessThan(left.count * 0.2);
+});
+
+test('a page that reads a gamepad gets no keys', async ({ page }) => {
+  await open(page, 'mode=game&drive=walk');
+  await expect.poll(() => channel(page)).toBe('gamepad');
+  await stick(page, 0, -1);
+  await page.waitForTimeout(300);
+  expect(await keys(page)).toEqual([]);
+  expect(await page.evaluate(() => window.__fixture!.axes[1])).toBe(-1);
+});
+
+test('a car: the trigger is the gas, half of the stick turns less than all of it', async ({ page }) => {
+  await open(page, 'mode=game&pad=off&drive=car');
+  await expect.poll(() => channel(page)).toBe('keys');
+  await button(page, 'trigger', 1);
+  await expect.poll(async () => (await car(page)).speed).toBeGreaterThan(0.15);
+  await stick(page, 1, 0);
+  await expect.poll(() => report(page).then((r) => r.controls.wheel)).toBe(true);
+  const turned = async (x: number) => {
+    await stick(page, x, 0);
+    await page.waitForTimeout(200);
+    const from = await car(page), at = await page.evaluate(() => window.__tab2vr.frameStats.frames);
+    await page.waitForTimeout(1200);
+    const to = await car(page);
+    return (from.yaw - to.yaw) / (await page.evaluate(() => window.__tab2vr.frameStats.frames) - at);
+  };
+  const all = await turned(1), half = await turned(0.5);
+  expect(half).toBeGreaterThan(all * 0.25);
+  expect(half).toBeLessThan(all * 0.75);
+});
+
+test('the window is not in front any more: the game goes on in VR, and hears of it again after that', async ({ page }) => {
+  await open(page, 'mode=game&pad=off');
+  const lost = () => page.evaluate(() => {
+    let told = 0;
+    const count = () => { told++; };
+    addEventListener('blur', count);
+    document.addEventListener('visibilitychange', count);
+    dispatchEvent(new Event('blur'));
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    removeEventListener('blur', count);
+    document.removeEventListener('visibilitychange', count);
+    return told;
+  });
+  expect(await lost()).toBe(0);
+  await page.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+  expect(await lost()).toBe(2);
+});

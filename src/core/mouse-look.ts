@@ -91,7 +91,7 @@ export class MouseAim {
   private rest = { x: 0, y: 0 };
   private armed = false;
 
-  constructor(private readonly options: MouseLook, private readonly move: (x: number, y: number) => void) {}
+  constructor(readonly options: MouseLook, private readonly move: (x: number, y: number) => void) {}
 
   /**
    * Once per headset frame, before the page's. `view`: the page's camera; `ray`: the controller, relative to the body;
@@ -149,7 +149,7 @@ export class StickLook {
   private rest = { x: 0, y: 0 };
   private last: number | null = null;
 
-  constructor(private readonly options: MouseLook, private readonly move: (x: number, y: number) => void) {}
+  constructor(readonly options: MouseLook, private readonly move: (x: number, y: number) => void) {}
 
   /** Once per headset frame, before the page's. `now`: ms. */
   poll(stick: { x: number; y: number }, now: number): void {
@@ -175,14 +175,20 @@ export class PointerLock {
   element: Element | null = null;
   private readonly native: () => Element | null;
   private active = false;
+  /** The page had it during this session. */
+  had = false;
+  /** The page has asked for it at some time, also before the session. */
+  wanted = false;
 
-  constructor(private readonly win: Window & typeof globalThis) {
+  /** `pointer`: the page is told about its moves as a browser does it, with events of the pointer, too. */
+  constructor(private readonly win: Window & typeof globalThis, private readonly pointer = false) {
     const { document: doc, Element, Document } = win;
     const getter = Object.getOwnPropertyDescriptor(Document.prototype, 'pointerLockElement')?.get;
     this.native = () => (getter?.call(doc) as Element | null | undefined) ?? null;
     const self = this;
     const request = Element.prototype.requestPointerLock, exit = doc.exitPointerLock;
     Element.prototype.requestPointerLock = function (this: Element, ...args: []) {
+      self.wanted = true;
       if (!self.active) return request.apply(this, args);
       self.set(this);
       return Promise.resolve();
@@ -196,6 +202,7 @@ export class PointerLock {
     const own = this.native();
     this.element = own ?? (takes ? this.win.document.querySelector(takes) : null);
     this.active = true;
+    this.had = !!this.element;
     if (this.element && !own) this.tell();
     if (own) this.win.Document.prototype.exitPointerLock.call(this.win.document); // the page keeps it, the mouse is free
   }
@@ -210,15 +217,26 @@ export class PointerLock {
   }
 
   move(x: number, y: number): void {
-    if (!this.element) return;
-    const e = new this.win.MouseEvent('mousemove', { bubbles: true, cancelable: true, composed: true, view: this.win });
-    Object.defineProperties(e, { movementX: { value: x }, movementY: { value: y } }); // the event itself would drop the parts of a pixel
-    this.element.dispatchEvent(e);
+    const { element, win } = this, init = { bubbles: true, cancelable: true, composed: true, view: win };
+    if (!element) return;
+    const events = this.pointer ? [new win.PointerEvent('pointermove', { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true })] : [];
+    for (const e of [...events, new win.MouseEvent('mousemove', init)]) {
+      Object.defineProperties(e, { movementX: { value: x }, movementY: { value: y } }); // the event itself would drop the parts of a pixel
+      element.dispatchEvent(e);
+    }
+  }
+
+  /** As Escape does it. False: the page did not have it. */
+  letGo(): boolean {
+    if (!this.active || !this.element) return false;
+    this.set(null);
+    return true;
   }
 
   private set(element: Element | null): void {
     if (this.element === element) return;
     this.element = element;
+    this.had ||= !!element;
     this.win.setTimeout(() => this.tell());
   }
   private tell(): void { this.win.document.dispatchEvent(new this.win.Event('pointerlockchange', { bubbles: true })); }

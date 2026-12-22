@@ -146,6 +146,12 @@ export class EyeFrames {
   sighting = false;
   /** What the page has drawn last, for the frames that it skips. */
   last: LastPicture | null = null;
+  /**
+   * all: the page finds its camera at the head already before it places it, and from its first update on. That suits pages that are known.
+   * matrices: only what it looks for things with. The camera itself stays where the page has put it until it draws: pages place it late, or
+   * add steps to it. none: not even that, for the page may shoot with them, and the hand aims.
+   */
+  poses: 'all' | 'matrices' | 'none' = 'all';
   /** The page draws only for the first eye, and `last` for the other one. */
   once = false;
   /** 0: the weapon is where the page holds it, 1: before the eyes. */
@@ -168,6 +174,9 @@ export class EyeFrames {
   /** What it has had since the page placed it. */
   private readonly given: { pos: Vector3; quat: Quaternion };
   private posed = false;
+  private seen = false;
+  /** The page's own matrix while it sees the eye's. */
+  private readonly kept: Matrix4;
   /** `matrixWorldAutoUpdate` of the camera is on only while an eye is drawn. */
   private unasked = false;
   private followed = false;
@@ -199,6 +208,7 @@ export class EyeFrames {
     this.early = { pos: this.pos.clone(), quat: this.quat.clone() };
     this.given = { pos: this.pos.clone(), quat: this.quat.clone() };
     this.mat = camera.matrixWorld.clone();
+    this.kept = camera.matrixWorld.clone();
     this.pageWorld = camera.matrixWorld.clone();
     this.own = ['updateMatrixWorld', 'updateProjectionMatrix'].map((k) => [k, Object.getOwnPropertyDescriptor(camera, k)]);
     this.update = camera.updateMatrixWorld;
@@ -206,8 +216,12 @@ export class EyeFrames {
     const self = this;
     // The page has just placed its camera: from here to the end of the frame it is the eye.
     camera.updateMatrixWorld = function (this: PerspectiveCamera, force?: boolean) {
-      if (self.eye && !self.applied) self.apply();
+      if (self.eye && !self.applied && self.poses === 'all') self.apply();
       self.update.call(this, force);
+      if (self.eye && !self.applied && self.poses === 'matrices') {
+        if (!self.placed) self.follow();
+        self.see(1);
+      }
     };
     camera.updateProjectionMatrix = function (this: PerspectiveCamera) {
       if (self.eye) self.setProjection();
@@ -259,7 +273,8 @@ export class EyeFrames {
           target.scissorTest = true;
           this.eye = eye;
           if (i) shadowMap.autoUpdate = false; // shadows don't depend on the eye
-          if (this.followed) this.pose();
+          if (this.followed && this.poses === 'all') this.pose();
+          else if (this.followed && this.poses === 'matrices') this.see(MARGIN);
           try {
             this.drawn = false;
             const tries = this.redraws && this.win.performance.now() < this.rest ? 1 : this.tries;
@@ -306,10 +321,18 @@ export class EyeFrames {
   /** The page is about to draw with its camera. If it writes the camera's place in the world itself, it has never asked it to update. */
   draws(camera: PerspectiveCamera): void {
     if (this.once && camera === this.camera && this.applied && this.eye) this.placeAgain();
-    if (camera !== this.camera || !this.eye || this.applied || camera.matrixWorldAutoUpdate !== false) return;
+    if (camera !== this.camera || !this.eye || this.applied) return;
+    this.unsee();
+    if (camera.matrixWorldAutoUpdate !== false) {
+      if (this.poses === 'all') return; // three.js is about to update it
+      camera.parent?.updateWorldMatrix(true, false);
+      this.apply();
+      return this.update.call(camera, true);
+    }
     camera.matrixWorldAutoUpdate = this.unasked = true;
     if (camera.parent) this.mat.copy(camera.parent.matrixWorld).invert().multiply(camera.matrixWorld); else this.mat.copy(camera.matrixWorld);
     this.mat.decompose(camera.position, camera.quaternion, this.scl);
+    if (this.poses !== 'all') this.apply();
     camera.updateMatrixWorld(true);
   }
 
@@ -439,16 +462,15 @@ export class EyeFrames {
   }
 
   private apply(): void {
-    const { camera: c, rig, early } = this;
+    const { camera: c, early } = this;
     // What the page hasn't touched is what it left there itself, not the head: or the head would push the camera away, frame by frame.
     if (this.posed && c.position.equals(early.pos)) c.position.copy(this.pos);
     if (this.posed && c.quaternion.equals(early.quat)) c.quaternion.copy(this.quat);
     this.pos.copy(c.position);
     this.quat.copy(c.quaternion);
     if (!this.placed) { // both eyes look from the same place
-      this.placed = this.followed = true;
-      rig.follow(c, this.settings);
-      this.renderer.xr.updateCamera(rig.eye);
+      this.placed = true;
+      this.follow();
     }
     this.applied = true;
     this.pageWorld.compose(this.pos, this.quat, c.scale);
@@ -463,6 +485,33 @@ export class EyeFrames {
       };
       Object.assign(c, this.lenses.eye);
     }
+  }
+
+  private follow(): void {
+    this.followed = true;
+    this.rig.follow(this.camera, this.settings);
+    this.renderer.xr.updateCamera(this.rig.eye);
+  }
+
+  /** The matrices are the eye's, the camera stays where it is. */
+  private see(margin: number): void {
+    const { camera: c } = this;
+    this.unsee();
+    this.kept.copy(c.matrixWorld);
+    c.matrixWorld.copy(this.eye!.matrixWorld);
+    c.matrixWorldInverse.copy(c.matrixWorld).invert();
+    this.setProjection(margin);
+    this.seen = true;
+  }
+
+  /** Unless the page has written another place since. */
+  private unsee(): void {
+    const { camera: c } = this;
+    if (this.seen && c.matrixWorld.equals(this.eye!.matrixWorld)) {
+      c.matrixWorld.copy(this.kept);
+      c.matrixWorldInverse.copy(this.kept).invert();
+    }
+    this.seen = false;
   }
 
   private toEye(margin: number): void {
@@ -484,10 +533,11 @@ export class EyeFrames {
   }
 
   private restore(): void {
+    if (this.eye && this.seen) { this.unsee(); this.project.call(this.camera); }
     this.eye = null;
     if (!this.applied && !this.posed) return;
-    this.applied = this.posed = false;
     const { camera: c } = this;
+    this.applied = this.posed = false;
     c.position.copy(this.pos);
     c.quaternion.copy(this.quat);
     recompose(c);
