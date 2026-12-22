@@ -337,6 +337,24 @@ test('our row of buttons is above the page and covers nothing', async ({ page },
   expect(await errors(page)).toEqual([]);
 });
 
+test('the row of buttons stays where it is after Enter VR was clicked in it', async ({ page }) => {
+  await open(page, 'ui=hud');
+  const shift = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { barShift: number } }).ui.barShift);
+  await expect.poll(shift).toBeGreaterThan(0);
+  const b = (await page.getByRole('button', { name: 'Settings' }).boundingBox())!, [x, y] = [b.x - 20, b.y + b.height / 2];
+  await page.evaluate(([px, py]) => { const { ui } = window.__tab2vr as unknown as { ui: { mouse: object; start(): void } }; ui.mouse = { x: px, y: py, at: performance.now() }; ui.start(); }, [x, y] as const);
+  await expect.poll(shift).toBeGreaterThan(0);
+  // The browser itself reports the mouse again when the page changes under it, and a hand lets go of it.
+  for (const d of [0, 4, 0, 8]) {
+    await page.mouse.move(x + d, y);
+    await page.waitForTimeout(300);
+    expect(await shift()).toBeGreaterThan(0);
+  }
+  await page.mouse.move(x + 60, y);
+  await expect.poll(shift, 'a mouse that is really moved has it at once').toBe(0);
+  expect(await errors(page)).toEqual([]);
+});
+
 for (const dialog of [false, true]) {
   test('the mouse reaches our row of buttons from the edge of the page' + (dialog ? ', also over a dialog' : ''), async ({ page }, info) => {
     await open(page, 'ui=hud');

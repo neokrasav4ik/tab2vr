@@ -17,6 +17,7 @@ const HUD_PIXELS = 1280; // it changes all the time: keep the uploads small
 const MOUSE_MS = 3000;
 const MESSAGE_MS = 2000;
 const NEAR = 60, AWAY = 110; // px from our row of buttons
+const NUDGE = 30; // px: less is not a mouse that somebody is using
 
 /** How this page's screen is made and drawn. */
 export interface ScreenHost<S extends FlatScreen> {
@@ -59,6 +60,8 @@ export class UiMirror {
   private message = { text: '', until: 0 };
   private mouse = { x: 0, y: 0, at: -Infinity };
   private outside = false;
+  /** Where the mouse was when VR began, until it is really moved. It has just pressed Enter VR in that row: the row must not come down to it. */
+  private resting: { x: number; y: number } | null = null;
   private failed: object | null = null;
   private errors = 0;
   private readonly bare = new Map<Element, () => void>();
@@ -77,7 +80,8 @@ export class UiMirror {
     win.addEventListener('mousemove', (e) => {
       if (!e.isTrusted) return;
       this.mouse = { x: e.clientX, y: e.clientY, at: this.now() };
-      const lowered = this.nearBar();
+      if (this.resting && Math.hypot(e.clientX - this.resting.x, e.clientY - this.resting.y) > NUDGE) this.resting = null;
+      const lowered = !this.resting && this.nearBar();
       if (lowered !== this.lowered) { this.lowered = lowered; this.refreshSoon(); }
     }, true);
     // Out of the page: nothing it presses there comes to us, so there must be no cursor that seems to be on something.
@@ -88,6 +92,7 @@ export class UiMirror {
   start(): void {
     this.stop();
     this.drawn = '';
+    this.resting = { x: this.mouse.x, y: this.mouse.y };
     // Reading the page is slow, so it runs between headset frames, not inside them.
     this.timer = this.win.setInterval(() => this.update(), UPDATE_MS);
   }
