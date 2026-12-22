@@ -45,6 +45,8 @@ const isPlace = (v: unknown): v is Vector3 => !!(v as Vector3 | null)?.isVector3
 const isCopyable = (v: unknown): v is Copyable => typeof v === 'object' && !!v && !(v as { isTexture?: boolean }).isTexture && typeof (v as Copyable).clone === 'function' && typeof (v as Copyable).copy === 'function';
 const near = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => { for (let i = 0; i < a.length; i++) if (Math.abs(a[i]! - b[i]!) > 1e-5 * Math.max(1, Math.abs(b[i]!))) return false; return true; };
 
+const LASTING = 5000; // ms: a page that has skipped a frame is likely to do it again
+
 function rootOf(object: Object3D): Object3D { let o = object; while (o.parent) o = o.parent; return o; }
 
 function hiddenIn(object: Object3D, found: Object3D[] = []): Object3D[] {
@@ -69,6 +71,8 @@ export class LastPicture {
   private calls: Call[] = [];
   private noted: Call[] | null = null;
   private playing = false;
+  /** Noting takes time in every frame, and most pages never skip one: until when it is worth it. Null: before the first frame. */
+  private until: number | null = null;
   private readonly known = new WeakSet<object>();
   /** Worlds that the page has drawn more than once in one of its frames. Not in each of them: a reflection may be new only now and then. */
   private readonly shared = new WeakSet<object>();
@@ -90,8 +94,16 @@ export class LastPicture {
 
   get ready(): boolean { return this.calls.length > 0; }
 
-  /** The page's frame starts. */
-  begin(): void { this.noted = []; }
+  /** The page's frame starts. `now`: ms; `always`: its picture will be needed for the other eye in any case. */
+  begin(now: number, always = false): void {
+    this.until ??= now + LASTING;
+    const wanted = always || now < this.until;
+    this.noted = wanted ? [] : null;
+    if (!wanted && this.calls.length) this.calls = []; // it gets older from here on
+  }
+
+  /** The page has drawn nothing for an eye. */
+  missed(now: number): void { this.until = now + LASTING; }
 
   /** The page draws something, on its own and not from inside of another draw. `follows`: with a camera that stands where its first one does. */
   note(args: RenderArgs, follows: boolean): void { if (!this.playing) this.noted?.push(this.call(args, [], follows)); }

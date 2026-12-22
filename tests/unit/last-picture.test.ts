@@ -29,21 +29,64 @@ describe('what a full-screen step has copied from the camera', () => {
 /** Notes the page's steps, then what is different when they are drawn again. */
 function again(step: (last: LastPicture, on: (target: WebGLRenderTarget) => void, renderer: WebGLRenderer, frame: number) => void, look: (renderer: WebGLRenderer) => unknown): unknown[] {
   const seen: unknown[] = [];
-  let target: unknown = null;
-  const renderer: WebGLRenderer = {
-    clear() {}, render() { seen.push(look(renderer)); }, getRenderTarget: () => target, setRenderTarget(t: unknown) { target = t; },
-    getClearAlpha: () => 1, getClearColor() {}, setClearColor() {}, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0,
-    clippingPlanes: [], localClippingEnabled: false,
-  } as unknown as WebGLRenderer;
-  const last = new LastPicture(renderer as never, new PerspectiveCamera(), () => false);
+  const { last, renderer, on } = noting((r) => { seen.push(look(r)); });
   for (let frame = 0; frame < 3; frame++) { // the first one is noted with more care
-    last.begin();
-    step(last, (t) => { target = t; }, renderer, frame);
+    last.begin(frame);
+    step(last, on, renderer, frame);
     last.end(true);
   }
   last.play((_, draw) => draw());
   return seen;
 }
+
+function noting(render: (renderer: WebGLRenderer) => void) {
+  let target: unknown = null;
+  const renderer: WebGLRenderer = {
+    clear() {}, render() { render(renderer); }, getRenderTarget: () => target, setRenderTarget(t: unknown) { target = t; },
+    getClearAlpha: () => 1, getClearColor() {}, setClearColor() {}, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0,
+    clippingPlanes: [], localClippingEnabled: false,
+  } as unknown as WebGLRenderer;
+  const last = new LastPicture(renderer as never, new PerspectiveCamera(), () => false);
+  return { last, renderer, on: (t: WebGLRenderTarget) => { target = t; } };
+}
+
+describe('when the frames of a page are noted', () => {
+  const run = (always = false) => {
+    let drawn = 0;
+    const { last } = noting(() => { drawn++; }), scene = new Scene(), camera = new PerspectiveCamera();
+    const frame = (now: number, draws = true) => {
+      last.begin(now, always);
+      if (draws) last.note([scene, camera] as never, false); else last.missed(now);
+      last.end(draws);
+      return last.ready;
+    };
+    return { last, frame, drawn: () => drawn };
+  };
+
+  it('a page that never skips one: only at first, and what was noted is forgotten', () => {
+    const { last, frame, drawn } = run();
+    expect(frame(1000)).toBe(true);
+    expect(frame(5900)).toBe(true);
+    expect(frame(6100)).toBe(false);
+    last.play((_, draw) => draw());
+    expect(drawn()).toBe(0);
+  });
+  it('from a skipped frame on, for as long as it goes on skipping', () => {
+    const { frame } = run();
+    frame(1000);
+    expect(frame(20000)).toBe(false);
+    expect(frame(20010, false), 'there is nothing to show yet').toBe(false);
+    expect(frame(20020)).toBe(true);
+    expect(frame(24000, false)).toBe(true);
+    expect(frame(28000), 'it has skipped another one').toBe(true);
+    expect(frame(29100)).toBe(false);
+  });
+  it('always, if the other eye gets its picture from it', () => {
+    const { frame } = run(true);
+    frame(1000);
+    expect(frame(60000)).toBe(true);
+  });
+});
 
 describe('a step drawn again', () => {
   const buffer = new WebGLRenderTarget(4, 4), eye = new OrthographicCamera();
