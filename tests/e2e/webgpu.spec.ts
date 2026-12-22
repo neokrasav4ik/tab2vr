@@ -136,6 +136,40 @@ test("effects that the page draws with copies of its camera's matrices are in th
   expect(errors).toEqual([]);
 });
 
+test('a page that draws its picture step by step: every step for each eye, with a memory of its own', async ({ page }, info) => {
+  const errors = await open(page, 'mode=steps');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], frameSteps: true }; });
+  const flat = await eyes(page, 'red');
+  expect(flat.left.count + flat.right.count, 'the page before VR').toBeGreaterThan(100);
+  await enterVr(page);
+  await page.waitForTimeout(1500);
+  await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
+  const red = await eyes(page, 'red');
+  expect(Math.min(red.left.count, red.right.count)).toBeGreaterThan(100);
+  expect(Math.abs(red.left.count - red.right.count), 'whole in both eyes').toBeLessThan(red.left.count * 0.2);
+  expect(red.left.x - red.right.x, 'a near object is further right for the left eye').toBeGreaterThan(0.01);
+  await page.evaluate(() => { window.__xrDevice.position.set(0.3, 1.6, 0); });
+  await expect.poll(async () => (await eyes(page, 'red')).left.x, 'the head moves the camera').toBeLessThan(red.left.x - 0.05);
+  await page.evaluate(() => { window.__xrDevice.position.set(0, 1.6, 0); window.__xrDevice.quaternion.set(0, 1, 0, 0); });
+  await expect.poll(async () => { const e = await eyes(page, 'yellow'); return Math.min(e.left.count, e.right.count); }, 'the head turns the camera').toBeGreaterThan(2000);
+  const r = await report(page);
+  expect(r.passes['main']).toBeGreaterThanOrEqual(r.frames.count - 2);
+  expect(r.log.filter((l) => /error/i.test(l))).toEqual([]);
+
+  await page.evaluate(() => { window.__xrDevice.quaternion.set(0, 0, 0, 1); window.__fixture!.loading = true; });
+  await page.waitForTimeout(500);
+  await page.evaluate(() => { window.__fixture!.loading = false; });
+  await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); }, 'back after a pause').toBeGreaterThan(100);
+  await page.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+  await page.waitForTimeout(1500);
+  const back = await eyes(page, 'red');
+  expect(Math.abs(back.left.count + back.right.count - flat.left.count - flat.right.count), 'the page looks as before').toBeLessThan(flat.left.count * 0.05);
+  await page.evaluate(() => { void window.__tab2vr.enter(); });
+  await expect.poll(async () => (await eyes(page, 'red')).right.count, 'a second entry works too').toBeGreaterThan(100);
+  expect(errors).toEqual([]);
+});
+
 test('fire that leaves the picture transparent is not black', async ({ page }, info) => {
   const errors = await open(page, 'mode=raf&fire');
   await enterVr(page);

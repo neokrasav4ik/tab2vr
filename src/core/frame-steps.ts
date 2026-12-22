@@ -20,9 +20,11 @@ interface Backend {
   draw(object: { getBindings(): Bindings }, info: unknown): void;
   compute(group: unknown, node: unknown, bindings: Bindings, ...rest: unknown[]): void;
 }
+interface OutputNode { renderOutput?(toneMapping: number, colorSpace: string): OutputNode }
+interface FinishedMaterial { fragmentNode?: OutputNode | null }
 interface Computes { compute(...args: unknown[]): unknown }
 /** `value`: as it was, or how the page made it of its camera's matrices. */
-interface Reading { node: ValueNode; value: unknown; made: Made | null }
+interface Reading { node: ValueNode; /** the page's object with that value */ held: unknown; value: unknown; made: Made | null }
 interface Step {
   draw(): void;
   object: Object3D | null;
@@ -77,6 +79,7 @@ export class FrameSteps {
   /** textures that the materials of a world read, by scene */
   private readonly ofWorlds = new WeakMap<object, Set<ValueNode>>();
   private readonly known = new WeakSet<object>();
+  private readonly finished = new WeakSet<object>();
   private width = 0;
   private height = 0;
   private readonly boxes: HTMLElement[];
@@ -126,6 +129,7 @@ export class FrameSteps {
     this.begin();
     const [object] = args, { renderer: r } = this;
     const target = r.getRenderTarget() as WebGLRenderTarget | null;
+    if (toScreen) this.finish(object);
     const step: Step = {
       draw: () => { this.render.apply(r, args); }, object, camera: camera.isPerspectiveCamera ? camera : null, state: this.stateNow(object, target), readings: [],
       writes: toScreen || !target ? [] : [...(target.textures ?? [target.texture]), ...(target.depthTexture ? [target.depthTexture] : [])] as PageTexture[], toScreen,
@@ -156,6 +160,17 @@ export class FrameSteps {
 
   /** After the session, when three.js has its canvas back: the page takes the size of its window again. */
   leave(): void { this.win.dispatchEvent(new (this.win as Window & typeof globalThis).Event('resize')); }
+
+  /** On its way to the screen three.js turns the page's light into the colours of a screen. The headset's buffer takes the numbers as they are. */
+  private finish(object: Object3D): void {
+    const { toneMapping, outputColorSpace } = this.gpu, material = (object as Mesh).material as unknown as FinishedMaterial | undefined;
+    const node = material?.fragmentNode;
+    if (!node?.renderOutput || this.finished.has(node) || (toneMapping === 0 && outputColorSpace === 'srgb-linear')) return;
+    const own = node, done = node.renderOutput(toneMapping, outputColorSpace);
+    this.finished.add(done);
+    Object.assign(material!, { fragmentNode: done, needsUpdate: true });
+    this.restore.push(() => { if (material!.fragmentNode === done) Object.assign(material!, { fragmentNode: own, needsUpdate: true }); });
+  }
 
   private isPlayers(camera: PerspectiveCamera): boolean { return camera === this.camera || standsWith(camera, this.camera); }
 
@@ -205,7 +220,12 @@ export class FrameSteps {
         this.readsOfWorld(step);
         for (const { value } of step.readings ?? []) if (isTexture(value)) this.memory.reads(value);
         this.setState(step.state);
-        const undo = (step.readings ?? []).map(({ node, value, made }) => (made ? this.numbers.lend(node.value as Target, this.numbers.valueFor(made, i)) : lend(node, value)));
+        const undo = (step.readings ?? []).map(({ node, held, value, made }) => {
+          const { value: now } = node;
+          node.value = held; // some nodes hold another object by now, which is not ours to write to
+          const back = made ? this.numbers.lend(held as Target, this.numbers.valueFor(made, i)) : lend(node, value);
+          return () => { back(); node.value = now; };
+        });
         try { this.drawFor(i, step); } finally { for (const f of undo.reverse()) f(); }
         for (const t of step.writes) this.memory.writes(t);
       }
@@ -349,6 +369,6 @@ export class FrameSteps {
     if (!step.readings || value === undefined || value === null || step.readings.some((r) => r.node === node)) return;
     if ((node.getUpdateType?.() ?? 'none') !== 'none' || this.numbers.owns(value)) return; // three.js or the page sets it for each draw
     if (typeof value === 'object' && !isTexture(value) && !isCopyable(value)) return; // buffers
-    step.readings.push({ node, value: isCopyable(value) ? value.clone() : value, made: this.numbers.madeOf(value) });
+    step.readings.push({ node, held: value, value: isCopyable(value) ? value.clone() : value, made: this.numbers.madeOf(value) });
   }
 }
