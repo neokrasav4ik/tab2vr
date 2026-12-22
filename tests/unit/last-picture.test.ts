@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { PerspectiveCamera, Matrix4, Vector3 } from 'three';
-import { viewIn } from '../../src/core/last-picture';
+import { Matrix4, Mesh, OrthographicCamera, PerspectiveCamera, PlaneGeometry, ShaderMaterial, Texture, Vector3, WebGLRenderTarget } from 'three';
+import type { WebGLRenderer } from 'three';
+import { LastPicture, viewIn } from '../../src/core/last-picture';
 
 describe('what a full-screen step has copied from the camera', () => {
   const at = (x: number) => { const c = new PerspectiveCamera(70, 1, 0.1, 100); c.position.set(x, 1.6, 3); c.updateMatrixWorld(); return c; };
@@ -22,5 +23,26 @@ describe('what a full-screen step has copied from the camera', () => {
     expect(viewIn(new Matrix4().makeRotationX(1), left)).toBeNull();
     expect(viewIn(new Vector3(1, 2, 3), left)).toBeNull();
     expect(viewIn(0.5, left)).toBeNull();
+  });
+});
+
+describe('a step drawn again', () => {
+  it('reads what it read the first time, also when that was nothing yet', () => {
+    const seen: unknown[] = [];
+    let target: unknown = null;
+    const past = { value: null as Texture | null }, quad = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { past } }));
+    const renderer = {
+      clear() {}, render() { seen.push(past.value); }, getRenderTarget: () => target, setRenderTarget(t: unknown) { target = t; },
+      getClearAlpha: () => 1, getClearColor() {}, setClearColor() {}, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0,
+    } as unknown as WebGLRenderer;
+    const last = new LastPicture(renderer as never, new PerspectiveCamera(), () => false), buffer = new WebGLRenderTarget(4, 4);
+    target = buffer;
+    last.begin();
+    last.note([quad, new OrthographicCamera()] as never, false);
+    past.value = buffer.texture; // from now on it reads what this very step has drawn
+    last.end(true);
+    last.play((_, draw) => draw());
+    expect(seen).toEqual([null]);
+    expect(past.value).toBe(buffer.texture);
   });
 });

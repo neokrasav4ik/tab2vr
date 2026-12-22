@@ -18,6 +18,7 @@ import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
 import { LateReads } from './late-reads';
 import { LayerParts, withEyeLayers } from './layers';
 import { LastPicture } from './last-picture';
+import { coversPicture } from './overlays';
 import { capturePageErrors, Log } from './log';
 import { FrameQueue, withClock, withLateClock } from './loop';
 import { keepPicturesNear, patchPageScripts } from './page-scripts';
@@ -362,6 +363,7 @@ export class Tab2VR {
       try { if (this.frameSteps.takes(args, info.toScreen)) { this.stats[info.isMainScene ? 'main' : info.toScreen ? 'post' : 'aux']++; return; } } finally { this.drawingEyes = false; }
     }
     if (this.eyeFrames?.target) {
+      if (!this.own && info.toScreen && this.eyeFrames.drawn && !info.isPerspective && !coversPicture(scene, camera)) { this.stats.aux++; return; }
       if (v.depth === 1) this.eyeFrames.last?.note(args, info.isPerspective && standsWith(camera, this.eyeFrames.camera));
       const apart = this.profile?.handCamera === 'apart' && candidate && scene !== v.selector.main;
       this.drawEyeFrame(v, args, target, info.isMainScene, apart);

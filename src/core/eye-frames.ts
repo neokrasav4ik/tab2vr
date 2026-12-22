@@ -153,6 +153,8 @@ export class EyeFrames {
   private readonly quat: Quaternion;
   /** What the page's camera had before the page placed it in this run. */
   private readonly early: { pos: Vector3; quat: Quaternion };
+  /** What it has had since the page placed it. */
+  private readonly given: { pos: Vector3; quat: Quaternion };
   private posed = false;
   /** `matrixWorldAutoUpdate` of the camera is on only while an eye is drawn. */
   private unasked = false;
@@ -183,6 +185,7 @@ export class EyeFrames {
     this.quat = camera.quaternion.clone();
     this.scl = camera.scale.clone();
     this.early = { pos: this.pos.clone(), quat: this.quat.clone() };
+    this.given = { pos: this.pos.clone(), quat: this.quat.clone() };
     this.mat = camera.matrixWorld.clone();
     this.pageWorld = camera.matrixWorld.clone();
     this.own = ['updateMatrixWorld', 'updateProjectionMatrix'].map((k) => [k, Object.getOwnPropertyDescriptor(camera, k)]);
@@ -288,11 +291,29 @@ export class EyeFrames {
 
   /** The page is about to draw with its camera. If it writes the camera's place in the world itself, it has never asked it to update. */
   draws(camera: PerspectiveCamera): void {
+    if (this.once && camera === this.camera && this.applied && this.eye) this.placeAgain();
     if (camera !== this.camera || !this.eye || this.applied || camera.matrixWorldAutoUpdate !== false) return;
     camera.matrixWorldAutoUpdate = this.unasked = true;
     if (camera.parent) this.mat.copy(camera.parent.matrixWorld).invert().multiply(camera.matrixWorld); else this.mat.copy(camera.matrixWorld);
     this.mat.decompose(camera.position, camera.quaternion, this.scl);
     camera.updateMatrixWorld(true);
+  }
+
+  /** The page updated its camera once before it placed it for this frame: that was where the camera stood in the frame before. */
+  private placeAgain(): void {
+    const { camera: c, given, early, lenses } = this;
+    const moved = !c.position.equals(given.pos), turned = !c.quaternion.equals(given.quat);
+    // Closer to where the eye is than to where the page had its camera: the page only shakes it.
+    if (!moved && !turned) return;
+    if (moved && c.position.distanceToSquared(given.pos) <= c.position.distanceToSquared(this.pos)) return;
+    if (turned && c.quaternion.angleTo(given.quat) <= c.quaternion.angleTo(this.quat)) return;
+    early.pos.copy(given.pos);
+    early.quat.copy(given.quat);
+    this.posed = true;
+    this.placed = false;
+    this.apply();
+    if (lenses && this.lenses) this.lenses.own = lenses.own;
+    this.update.call(c, true);
   }
 
   /** Is this the page's second camera, for what the player holds? It stands with the eye, or where the page has put the first one. */
@@ -414,6 +435,8 @@ export class EyeFrames {
     this.pageWorld.compose(this.pos, this.quat, c.scale);
     if (c.parent) this.pageWorld.premultiply(c.parent.matrixWorld);
     this.toEye(1);
+    this.given.pos.copy(c.position);
+    this.given.quat.copy(c.quaternion);
     if (this.lens) {
       this.lenses = {
         own: { fov: c.fov, aspect: c.aspect, view: c.view },

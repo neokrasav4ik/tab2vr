@@ -41,6 +41,16 @@ for (const three of ['three', 'three-r150']) {
   }
 }
 
+test('a page that updates its camera before it places it: the head turns the view of both eyes', async ({ page }) => {
+  await open(page, 'mode=composer&matrices=late');
+  await enterVr(page);
+  await stereo(page);
+  await page.evaluate(() => { window.__xrDevice.quaternion.set(0, 1, 0, 0); });
+  await expect.poll(async () => { const e = await eyes(page, 'yellow'); return Math.min(e.left.count, e.right.count); }, 'behind the player').toBeGreaterThan(100);
+  const { left, right } = await eyes(page, 'yellow');
+  expect(Math.abs(left.count - right.count), 'the same in both').toBeLessThan(left.count * 0.2);
+});
+
 test('a game that moves on with each of its frames is not twice as fast', async ({ page }) => {
   await open(page, 'mode=composer');
   await enterVr(page);
