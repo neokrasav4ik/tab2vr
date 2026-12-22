@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Graphics } from '../../src/core/graphics';
-import { alphaOf, barRoomOf, barShiftOf, chooseContent, drawPageUi, liftOwn, type Layout, type TextItem, unstretched, viewOf, withoutShades } from '../../src/core/page-ui';
+import { alphaOf, barRoomOf, barShiftOf, chooseContent, contentIn, drawPageUi, liftOwn, type Layout, type TextItem, unstretched, viewOf, withoutShades } from '../../src/core/page-ui';
 import { clearSettings, DEFAULT_SETTINGS, loadSettings, saveSettings } from '../../src/core/settings';
 import { YawFollower } from '../../src/core/vr-screen';
 
@@ -67,6 +67,20 @@ it('pictures of the page are drawn in their place, under the text', () => {
     { get: (t, k) => (k in t ? t[k as never] : () => {}), set: () => true }) as CanvasRenderingContext2D;
   drawPageUi(clipped, { x: 0, y: 0, w: 100, h: 100 }, { state: 'menu', items: [], boxes: [], pictures: [{ canvas, x: 10, y: -20, w: 30, h: 90, clip: { x: 10, y: 5, w: 30, h: 40 } }] }, '', 'none');
   expect(clips, 'only what its container shows').toEqual(['20,10,60,80', 'clip', 'image']);
+});
+
+it('a part of the picture gets what is on it, in its place', () => {
+  const at = (x: number, y: number) => ({ ...text(), x, y, w: 10, h: 10, size: 10, color: '#fff', opacity: 1 });
+  const content = { state: 'hud' as const, items: [at(5, 5), at(600, 300)], boxes: [] };
+  expect(contentIn(content, { x: 0, y: 0, w: 320, h: 180 }).items).toEqual([content.items[0]]);
+  expect(contentIn(content, { x: 20, y: 0, w: 320, h: 180 }).items, 'its backing reaches over the edge').toHaveLength(1);
+  expect(contentIn(content, { x: 320, y: 0, w: 200, h: 180 }).items).toEqual([]);
+
+  const moves: number[][] = [];
+  const ctx = new Proxy({ canvas: { width: 10, height: 10 }, setTransform: (...a: number[]) => moves.push(a.slice(4)) } as object,
+    { get: (t, k) => (k in t ? t[k as never] : () => {}), set: () => true }) as CanvasRenderingContext2D;
+  drawPageUi(ctx, { x: 0, y: -10, w: 100, h: 100 }, content, '', 'none', { width: 200, height: 200 }, { x: 50, y: 0 });
+  expect(moves).toEqual([[-50, -0], [-50, 20], [-50, 20]]);
 });
 
 it('a full-window canvas laid out for an eye keeps its proportions on the screen', () => {

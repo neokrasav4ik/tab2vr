@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { profiles } from '../../profiles';
-import { hints } from '../../src/core/diag';
+import { FrameStats, hints, takeGlError } from '../../src/core/diag';
 import { buildGamepad, DEFAULT_BUTTONS, HoldButton, type ButtonMap } from '../../src/core/input';
 import { Log } from '../../src/core/log';
 import { FrameQueue } from '../../src/core/loop';
@@ -104,6 +104,27 @@ describe('diagnostics', () => {
     const next = new Log('k', storage);
     expect(next.previous[0]).toContain('hello {"a":1}');
     expect(next.lines).toEqual([]);
+  });
+  it('tells the speed of the whole session, play and menus apart', () => {
+    const f = new FrameStats();
+    let t = 1000;
+    const run = (n: number, ms: (i: number) => number, js: number) => { for (let i = 0; i < n; i++) { f.begin(t); f.end(t + js); t += ms(i); } };
+    run(200, (i) => (i % 4 ? 11.1 : 22.2), 10);
+    f.begin(t); f.menu = true; f.end(t + 5); t += 11.1;
+    run(300, () => 11.1, 5);
+    t += 5000; // the headset was taken off
+    run(1, () => 11.1, 5);
+    const { play, menu } = f.summary(null) as Record<'play' | 'menu', { fps: number; latePercent: number; frames: number; worstMs: number; jsMs: number }>;
+    expect(play).toMatchObject({ frames: 200, fps: 72.1, latePercent: 25, worstMs: 22, jsMs: 10 });
+    expect(menu).toMatchObject({ latePercent: 0, worstMs: 11, jsMs: 5 });
+    expect(Math.round(menu.fps)).toBe(90);
+    expect(new FrameStats().summary(90)).toEqual({ play: null, menu: null });
+  });
+  it('takes all the errors of WebGL, and tells the oldest', () => {
+    const errors = [1282, 1281];
+    expect(takeGlError({ getError: () => errors.shift() ?? 0 } as never)).toBe(1282);
+    expect(errors).toEqual([]);
+    expect(takeGlError({ getError: () => 37442 } as never)).toBe(37442);
   });
   it('recognises the coarse Windows timer', () => {
     expect(hints({ frames: 1000, interval: 15.5, js: 4 }, 120)).toHaveLength(1);
