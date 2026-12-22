@@ -1,0 +1,27 @@
+{
+  "id": "red-sands",
+  "match": ["https://red-sands.vercel.app/*"],
+  "settings": { "hud": true },
+  "eyeFrames": true,
+  "eyeClock": true,
+  "eyeDelay": 0.2,
+  "mouse": { "turn": 0.0022, "look": 1.8, "sight": "Mouse2", "takes": "canvas[data-engine]" },
+  "menus": "#rs-menu.on",
+  "menusCover": true,
+  "pictures": "canvas#rs-hud",
+  "picturesHole": 0.16,
+  "picturesBare": true,
+  "keys": {
+    "left-stick-up": "KeyW", "left-stick-down": "KeyS", "left-stick-left": "KeyA", "left-stick-right": "KeyD",
+    "left-grip": "ShiftLeft", "left-trigger": "Mouse2", "right-trigger": "Mouse0", "right-grip": "KeyR",
+    "a": "KeyE", "b": "KeyC", "x": "Space", "y-tap": "Escape"
+  },
+  "shaders": [
+    { "later": true, "find": "float ca = uChromatic * r2 * r2 * smoothstep( 0.30, 0.85, r2 );", "replace": "float ca = 0.0;" },
+    { "later": true, "find": "float vig = pow( SAT( 1.0 - uVignette * r2 ), 1.6 );", "replace": "float vig = 1.0;" },
+    { "later": true, "find": "outCol += n * amt;", "replace": "" },
+    { "later": true, "find": "if ( vmaxPx < 1.5 ) { gl_FragColor", "replace": "if ( vmaxPx > -1.0 ) { gl_FragColor" },
+    { "later": true, "find": "gl_FragColor = vec4( c, coc );", "replace": "gl_FragColor = vec4( c, 0.0 );" },
+    { "later": true, "find": "float coc = cocPixels( dist, focusDistance() );\n\n      vec4 far", "replace": "gl_FragColor = vec4( sharp, 1.0 ); return;\n      float coc = 0.0;\n      vec4 far" }
+  ]
+}

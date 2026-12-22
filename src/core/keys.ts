@@ -62,6 +62,9 @@ export class KeySender {
     this.send(next);
   }
 
+  /** Is this key or button of the mouse held down for the page now? */
+  holds(code: string): boolean { return this.down.has(code); }
+
   release(): void {
     for (const s of [this.active, this.since, this.tapped]) s.clear();
     this.send(new Set());

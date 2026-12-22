@@ -8,6 +8,13 @@ export interface MouseLook {
   turn: number;
   /** One turn of the body with the stick, degrees. */
   step?: number;
+  /**
+   * Third-person pages: the right stick turns the page's camera, this many radians a second at most, and raises and lowers it.
+   * The player looks around freely, and shots go where the head looks: the page's camera is the eye by the time it shoots.
+   */
+  look?: number;
+  /** With `look`: the code of `keys` that takes aim. The crosshair is shown while it is held. */
+  sight?: string;
   /** CSS selector of what gets the mouse when VR starts, for pages without a menu, where a click on the picture starts the game. */
   takes?: string;
 }
@@ -81,6 +88,35 @@ export class MouseAim {
     this.rest = { x: x - px, y: y - py };
     if (px || py) this.move(px, py);
   }
+}
+
+const DEADZONE = 0.15;
+const RISE = 0.5; // of the speed of turning
+const LONGEST = 0.05; // seconds: after a hitch the view must not leap
+
+/** The stick as a mouse that turns the camera behind the player. */
+export class StickLook {
+  private rest = { x: 0, y: 0 };
+  private last: number | null = null;
+
+  constructor(private readonly options: MouseLook, private readonly move: (x: number, y: number) => void) {}
+
+  /** Once per headset frame, before the page's. `now`: ms. */
+  poll(stick: { x: number; y: number }, now: number): void {
+    const dt = this.last === null ? 0 : Math.min(LONGEST, (now - this.last) / 1000);
+    this.last = now;
+    const way = (dt * (this.options.look ?? 0)) / this.options.turn;
+    const x = this.rest.x + curve(stick.x) * way, y = this.rest.y - curve(stick.y) * way * RISE; // up: the camera rises and looks down
+    const [px, py] = [Math.round(x), Math.round(y)];
+    this.rest = { x: x - px, y: y - py };
+    if (px || py) this.move(px, py);
+  }
+}
+
+/** Slow near the middle, nothing at rest. */
+function curve(v: number): number {
+  const a = Math.max(0, Math.abs(v) - DEADZONE) / (1 - DEADZONE);
+  return Math.sign(v) * a * a;
 }
 
 /** The browser gives the mouse to a page only after a real click, and in a headset there is none: during a session the page gets it from us. */

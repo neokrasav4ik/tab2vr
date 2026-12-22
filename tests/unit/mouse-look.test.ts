@@ -2,7 +2,8 @@ import { Euler, Matrix4, Object3D, PerspectiveCamera, Quaternion, Vector3 } from
 import { describe, expect, it } from 'vitest';
 import { eyeApart, standsWith } from '../../src/core/eye-frames';
 import { aimPoint } from '../../src/core/marks';
-import { anglesOf, anglesOfRay, MouseAim, wrap } from '../../src/core/mouse-look';
+import { withLateClock } from '../../src/core/loop';
+import { anglesOf, anglesOfRay, MouseAim, StickLook, wrap } from '../../src/core/mouse-look';
 
 /** A game that turns its view by the mouse, a little late. `gain`: how far its real sensitivity is from the profile's. */
 function game(yaw = 0, gain = 1) {
@@ -100,4 +101,45 @@ it('eyeApart: the eye is around the still camera as it is around the page\'s cam
   for (const o of [still, page]) o.updateMatrixWorld(true);
   const place = new Vector3().setFromMatrixPosition(eyeApart(new Matrix4(), still.matrixWorld, page.matrixWorld, eye.matrixWorld));
   [5, 0, -0.1].forEach((n, i) => expect(place.getComponent(i)).toBeCloseTo(n));
+});
+
+describe('StickLook', () => {
+  /** What the page gets from one second of the stick, at so many frames a second. */
+  const push = (stick: { x: number; y: number }, hz: number) => {
+    const sum = { x: 0, y: 0 };
+    const look = new StickLook({ turn: 0.002, look: 2 }, (x, y) => { sum.x += x; sum.y += y; });
+    for (let i = 0; i <= hz; i++) look.poll(stick, 5000 + (i * 1000) / hz);
+    return sum;
+  };
+  it('turns the camera as fast at any frame rate', () => {
+    for (const hz of [45, 72, 144]) expect(Math.abs(push({ x: 1, y: 0 }, hz).x - 1000), `${hz} Hz`).toBeLessThan(3);
+  });
+  it('rests in the middle, is slow near it, and rises slower than it turns', () => {
+    expect(push({ x: 0.1, y: -0.1 }, 90)).toEqual({ x: 0, y: 0 });
+    const half = push({ x: -0.5, y: 0 }, 90).x;
+    expect(half).toBeLessThan(-100);
+    expect(half).toBeGreaterThan(-300);
+    expect(Math.abs(push({ x: 0, y: -1 }, 90).y - 500)).toBeLessThan(3);
+  });
+  it('does not leap after a hitch', () => {
+    let sum = 0;
+    const look = new StickLook({ turn: 0.002, look: 2 }, (x) => { sum += x; });
+    look.poll({ x: 1, y: 0 }, 0);
+    look.poll({ x: 1, y: 0 }, 3000);
+    expect(sum).toBe(50);
+  });
+});
+
+it('a late clock goes on behind the real one, and only during the run', () => {
+  let t = 100;
+  class Clock { now() { return t; } }
+  const performance = new Clock();
+  const win = { performance } as unknown as Window;
+  const seen: number[] = [];
+  expect(withLateClock(win, 30, () => { seen.push(performance.now()); t += 5; seen.push(performance.now()); return 7; })).toBe(7);
+  expect(seen).toEqual([70, 75]);
+  expect(performance.now()).toBe(105);
+  expect(() => withLateClock(win, 30, () => { throw new Error('page'); })).toThrow('page');
+  expect(performance.now()).toBe(105);
+  expect(Object.keys(performance)).toEqual([]);
 });

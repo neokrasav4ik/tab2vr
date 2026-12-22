@@ -17,7 +17,7 @@ export interface Profile {
   buttons?: ButtonMap;
   /** Controls of the headset → keyboard and mouse buttons, for pages that don't read gamepads. */
   keys?: KeyMap;
-  /** First-person pages that aim with the mouse: the right controller aims, the right stick turns the body. */
+  /** Pages that need a mouse. First person: the right controller aims, the right stick turns the body. Third person (`look`): the stick turns the camera, the head aims. */
   mouse?: MouseLook;
   /** With `filmColors`: the uniform of the page's final shader that holds its current exposure. */
   exposureUniform?: string;
@@ -36,6 +36,8 @@ export interface Profile {
   handCamera?: boolean | 'apart';
   /** With `eyeFrames`: the page's second run gets a time this much later, ms, for pages that take no time at all for a whole step. */
   eyeDelay?: number;
+  /** With `eyeFrames`: the page asks `performance.now()` for the time, not its frame. Its second run is told the time of the first one, plus `eyeDelay`. */
+  eyeClock?: boolean;
   /** With `eyeFrames`: at times (in a pause) the page draws only every n-th of its frames. They are run until one is drawn. */
   drawsEvery?: number;
   /** With `drawsEvery`: in a pause the page draws nothing until the size of its window changes. */
@@ -56,6 +58,10 @@ export interface Profile {
   fitMenus?: string;
   /** CSS selector of 2D canvases and images in the menus and the HUD (a map, a radar, icons), to show on the screen in VR together with the text. */
   pictures?: string;
+  /** The middle of those canvases to leave out, a fraction of their height: the page's crosshair, which belongs into the world. */
+  picturesHole?: number;
+  /** Leave out the gradients that the page draws across those canvases to darken the edges of the view. */
+  picturesBare?: boolean;
   /** The page's helper pictures (a rear-view mirror) only end up in its flat overlays: don't draw them in VR. */
   skipHelpers?: boolean;
   /** First values for the page's own settings, for pages whose usual ones don't suit VR. */

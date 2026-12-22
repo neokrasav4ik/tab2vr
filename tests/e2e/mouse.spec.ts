@@ -147,3 +147,51 @@ test('what the page holds is in a scene of its own, and a pause draws nothing: b
   for (const e of Object.values(await eyes(page, 'red'))) expect(e.count).toBeGreaterThan(100);
   expect(await page.evaluate(() => window.__tab2vr.stats.repeated), 'the pause is drawn, too').toBe(0);
 });
+
+test('third person: the stick turns the page\'s camera and the world with it, the head only looks, the crosshair comes with the aim', async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript(() => {
+    const find = Array.prototype.find;
+    Array.prototype.find = function (this: Array<{ id?: string }>, ...args: Parameters<typeof find>) {
+      if (!this.some((p) => p?.id === 'ridgeline-mtb')) return find.apply(this, args);
+      Array.prototype.find = find;
+      return {
+        id: 'test', match: [], eyeFrames: true, eyeClock: true, eyeDelay: 0.2, pixelRatio: 1, handCamera: true, drawsEvery: 3,
+        mouse: { turn: 0.002, look: 1, sight: 'Mouse2', takes: 'canvas' }, keys: { 'left-trigger': 'Mouse2', 'right-trigger': 'Mouse0' },
+      };
+    } as typeof find;
+  });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?three=three&mode=shooter');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+  const stick = (x: number, y: number) => page.evaluate(([a, b]) => window.__xrDevice.controllers.right!.updateAxes('thumbstick', a!, b!), [x, y]);
+  const aiming = () => page.evaluate(() => (window.__tab2vr as unknown as { eyeFrames: { aiming: string | null } }).eyeFrames.aiming);
+
+  await point(page, 0.4);
+  await page.waitForTimeout(400);
+  expect((await look(page)).yaw, 'the hand turns nothing').toBe(0);
+  const before = await eyes(page, 'red');
+
+  await stick(-1, 0);
+  await expect.poll(async () => (await look(page)).yaw).toBeGreaterThan(0.15);
+  await stick(0, 0);
+  await page.waitForTimeout(200);
+  const { yaw } = await look(page);
+  const turned = await eyes(page, 'red');
+  expect(turned.left.x - before.left.x, 'the world turns with the camera').toBeGreaterThan(0.05);
+
+  await page.evaluate(() => window.__xrDevice.quaternion.set(0, Math.sin(0.1), 0, Math.cos(0.1)));
+  await page.waitForTimeout(300);
+  expect((await look(page)).yaw, 'the head does not turn the camera').toBe(yaw);
+  expect((await eyes(page, 'red')).left.x).toBeGreaterThan(turned.left.x);
+
+  expect(await aiming()).toBeNull();
+  await page.evaluate(() => window.__xrDevice.controllers.left!.updateButtonValue('trigger', 1));
+  await expect.poll(aiming).toBe('head');
+  await button(page, 'trigger', 1);
+  await expect.poll(async () => (await look(page)).shots).toBe(1);
+  await button(page, 'trigger', 0);
+  await page.evaluate(() => window.__xrDevice.controllers.left!.updateButtonValue('trigger', 0));
+  await expect.poll(aiming).toBeNull();
+});

@@ -23,7 +23,9 @@ describe('KeySender', () => {
   it('one keydown while held, one keyup', () => {
     expect(poll({ right: pad([4]) })).toEqual(['down Space']);
     expect(poll({ right: pad([4]) })).toEqual([]);
+    expect(keys.holds('Space')).toBe(true);
     expect(poll({ right: pad([]) })).toEqual(['up Space']);
+    expect(keys.holds('Space')).toBe(false);
   });
   it('sticks: diagonals, and no chatter at the edge', () => {
     expect(poll({ left: pad([], [0, 0, -0.7, -0.7]) })).toEqual(['down KeyW', 'down KeyA']);

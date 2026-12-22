@@ -45,8 +45,8 @@ export class EyeFrames {
   target: WebGLRenderTarget | null = null;
   /** The page has drawn its picture for this eye. */
   drawn = false;
-  /** Show where the page's camera aims: the head looks elsewhere. */
-  aiming = false;
+  /** Show where the page's camera aims, when the head looks elsewhere, or the middle of what the head sees. */
+  aiming: 'page' | 'head' | null = null;
   private eye: EyeCamera | null = null;
   private applied = false;
   private placed = false;
@@ -134,7 +134,7 @@ export class EyeFrames {
             }
             if (!this.drawn && tries > 1) this.rest = this.win.performance.now() + REST;
             if (this.applied) drawMarks(this.win.document, this.renderer, target, eye.viewport!, eye.projectionMatrix, this.marks);
-            if (this.applied && this.aiming) drawAim(this.renderer, target, eye.viewport!, eye.projectionMatrix, this.aim(eye));
+            if (this.applied && this.aiming) drawAim(this.renderer, target, eye.viewport!, eye.projectionMatrix, this.aiming === 'head' ? this.gaze(eyes) : this.aim(eye));
           } finally {
             this.restore();
             shadowMap.autoUpdate = autoUpdate;
@@ -192,6 +192,11 @@ export class EyeFrames {
     const p = this.pos.clone().set(0, 0, -AIM_AT).applyQuaternion(this.quat).add(this.pos);
     if (this.camera.parent) p.applyMatrix4(this.camera.parent.matrixWorld);
     return p.applyMatrix4(this.mat.copy(eye.matrixWorld).invert());
+  }
+
+  /** The same point for both eyes. Shots leave from the first one: that is the eye the page sees when it shoots. */
+  private gaze(eyes: readonly EyeCamera[]): Vector3 {
+    return this.pos.clone().set(0, 0, -AIM_AT).applyMatrix4(eyes[0]!.matrixWorld).applyMatrix4(this.mat.copy(this.eye!.matrixWorld).invert());
   }
 
   dispose(): void {
