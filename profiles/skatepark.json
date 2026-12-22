@@ -1,0 +1,19 @@
+{
+  "id": "skatepark",
+  "match": ["https://starknightt.github.io/skate-park/*"],
+  "settings": { "hud": true, "filmColors": true },
+  "exposureUniform": "cameraNear",
+  "film": { "finish": { "input": "inputBuffer", "set": { "e0Intensity": 0, "e1UVig": 0, "e2UVig": 0 } } },
+  "menus": ".pause.show, .help.show",
+  "menusCover": true,
+  "buttons": { "4": null, "11": null },
+  "keys": {
+    "right-trigger": "KeyH", "left-grip-tap": "Escape", "left-grip-hold": "KeyR", "right-stick-press-tap": "KeyC",
+    "left-stick-up": "Mouse3", "left-stick-down": "Mouse4", "left-stick-left": "Mouse5", "left-stick-right": "Mouse6", "right-stick-right": "Mouse7",
+    "a": "Mouse8", "b": "Mouse9", "x": "Mouse10", "y": "Mouse11", "left-trigger": "Mouse12", "right-grip": "Mouse13"
+  },
+  "sameKeys": {
+    "KeyW": "Mouse3", "KeyS": "Mouse4", "KeyA": "Mouse5", "KeyD": "Mouse6", "Mouse0": "Mouse7", "Space": "Mouse8", "Enter": "Mouse8",
+    "KeyE": "Mouse9", "KeyF": "Mouse10", "KeyQ": "Mouse11", "KeyT": "Mouse12", "ShiftLeft": "Mouse13"
+  }
+}
