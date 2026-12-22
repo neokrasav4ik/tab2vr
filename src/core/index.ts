@@ -193,7 +193,7 @@ export class Tab2VR {
     installCapture({ win, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how) });
     this.panel = new Panel(win, this);
     this.ui = new UiMirror(win, this.log, this.settings, this.panel, () => this.pointer.adjusting, this.profile ?? undefined);
-    this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => this.ui.refreshSoon(), barShift: () => this.ui.barShift });
+    this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => this.ui.refreshSoon(), barShift: () => this.ui.barShift, onBar: (x, y) => this.ui.onBar(x, y) });
     this.log.onLine((line) => {
       if (!line.startsWith(ADVICE) && isOutOfMemory(line)) this.setTrouble(OUT_OF_MEMORY);
       this.panel.refresh();

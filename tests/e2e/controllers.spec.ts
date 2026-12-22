@@ -355,14 +355,24 @@ for (const dialog of [false, true]) {
     const b = (await settings.boundingBox())!;
     expect(b.y).toBeLessThan(30);
     for (const y of [60, 30, 1]) { await page.mouse.move(b.x + b.width / 2, y); await page.waitForTimeout(100); }
-    const at = await page.evaluate((y) => {
-      const { screen, barShift } = (window.__tab2vr as unknown as { ui: { barShift: number; screen: { cursor: { position: { y: number }; visible: boolean }; point(x: number, y: number): number[] } } }).ui;
-      return { visible: screen.cursor.visible, y: screen.cursor.position.y, row: screen.point(0, (y - barShift) / innerHeight)[1]!, edge: screen.point(0, 0)[1]! };
-    }, b.y + b.height / 2);
+    await expect.poll(shift, 'the row has come down to the mouse').toBe(0);
+    const at = (y: number) => page.evaluate((v) => {
+      const { screen } = (window.__tab2vr as unknown as { ui: { screen: { cursor: { position: { y: number }; visible: boolean }; point(x: number, y: number): number[] } } }).ui;
+      return { visible: screen.cursor.visible, off: Math.abs(screen.cursor.position.y - screen.point(0, v / innerHeight)[1]!) };
+    }, y);
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.waitForTimeout(200);
     await info.attach('cursor', { body: await page.screenshot(), contentType: 'image/png' });
-    expect(at.visible).toBe(true);
-    expect(Math.abs(at.y - at.row), 'the cursor is on the row').toBeLessThan(0.01);
-    expect(at.row).toBeGreaterThan(at.edge);
+    const on = await at(b.y + b.height / 2);
+    expect(on.visible).toBe(true);
+    expect(on.off, 'the cursor is where the mouse really is').toBeLessThan(0.01);
+    await page.mouse.move(b.x + b.width / 2, 300);
+    await expect.poll(shift, 'the row goes back above the page').toBeGreaterThan(0);
+    await page.evaluate(() => { document.addEventListener('mouseout', (e) => { if (!e.relatedTarget) (window as unknown as { __left: boolean }).__left = true; }); });
+    await page.mouse.move(b.x + b.width / 2, 1);
+    await page.mouse.move(b.x + b.width / 2, -30);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __left?: boolean }).__left)).toBe(true);
+    await expect.poll(async () => (await at(0)).visible, 'no cursor while the mouse is outside').toBe(false);
     await page.mouse.click(b.x + b.width / 2, 1);
     await expect.poll(() => mode(page), 'and presses it').toBe('settings');
     expect(await errors(page)).toEqual([]);

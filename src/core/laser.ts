@@ -55,7 +55,7 @@ export class LaserPointer {
   private readonly steps = new Repeater();
   private nudgedAt = -Infinity;
 
-  constructor(private readonly win: Window & typeof globalThis, private readonly gate: InputGate, private readonly on: { close(): void; changed(): void; barShift(): number }) {
+  constructor(private readonly win: Window & typeof globalThis, private readonly gate: InputGate, private readonly on: { close(): void; changed(): void; barShift(): number; onBar(x: number, y: number): boolean }) {
     this.page = new PagePointer(win);
   }
 
@@ -137,7 +137,7 @@ export class LaserPointer {
 
   private look(hit: ScreenHit, x: number, y: number, now: number): void {
     this.lookedAt = now;
-    this.under = hit.inside ? this.page.pick(x, y, this.mode === 'settings' || hit.y < 0) : null;
+    this.under = hit.inside ? this.page.pick(x, y, this.mode === 'settings' || hit.y < 0 || this.on.onBar(x, y)) : null;
     this.control = this.page.clickable(this.under);
   }
 
