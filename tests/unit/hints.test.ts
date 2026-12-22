@@ -146,3 +146,12 @@ it('a game with its own gamepad controls that names only keys: hints name the bu
   // The game presses these itself when it reads the gamepad; two keys let go at once would pause it.
   for (const key of Object.keys(london.sameKeys!)) expect(Object.values(london.keys!)).not.toContain(key);
 });
+
+it('a game that reads gamepads but shows its keys: hints name the buttons, and only what the gamepad lacks is a real key', () => {
+  const page = profiles.find((p) => p.id === 'skatepark')!, hints = new Hints(page);
+  expect(['Space', 'F', 'E', 'Shift', 'Q', 'T', 'Esc', 'R', 'C', 'H'].map((k) => hints.cap(k)))
+    .toEqual(['A', 'X', 'B', 'Right grip', 'Y', 'Left trigger', 'Left grip', 'Hold left grip', 'Press right stick', 'Right trigger']);
+  expect([hints.stick(['W', 'S']), hints.stick(['A', 'D'])]).toEqual(['Left stick', 'Left stick']);
+  // Steering is as fine as the stick: its keys would turn it into all or nothing.
+  expect(Object.values(page.keys!).filter((k) => !k.startsWith('Mouse')).sort()).toEqual(['Escape', 'KeyC', 'KeyH', 'KeyR']);
+});
