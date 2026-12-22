@@ -419,7 +419,10 @@ export class FrameSteps {
       const scene = (object as unknown as { scene: object }).scene;
       let all = this.ofWorlds.get(scene);
       if (!all) this.ofWorlds.set(scene, all = new Set());
-      for (const g of object.getBindings()) for (const { textureNode } of g.bindings) if (textureNode && isTexture(textureNode.value) && isPicture(textureNode.value)) all.add(textureNode);
+      for (const g of object.getBindings()) for (const { textureNode, uniforms } of g.bindings) {
+        if (textureNode && isTexture(textureNode.value) && isPicture(textureNode.value)) all.add(textureNode);
+        for (const { nodeUniform } of uniforms ?? []) this.numbers.seen(nodeUniform?.node?.value);
+      }
     } else if (draws <= FEW_DRAWS) this.noteBindings(object.getBindings());
   }
 
@@ -431,7 +434,7 @@ export class FrameSteps {
         this.note(textureNode);
         if (textureNode.isStorageTextureNode && isTexture(textureNode.value) && !step.writes.includes(textureNode.value)) step.writes.push(textureNode.value);
       }
-      for (const { nodeUniform } of uniforms ?? []) if (nodeUniform?.node) this.note(nodeUniform.node);
+      for (const { nodeUniform } of uniforms ?? []) if (nodeUniform?.node) { this.numbers.seen(nodeUniform.node.value); this.note(nodeUniform.node); }
     }
   }
 

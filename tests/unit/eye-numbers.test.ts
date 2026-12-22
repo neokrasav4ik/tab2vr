@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { Matrix4, PerspectiveCamera, Scene, Vector3 } from 'three';
+import { Matrix4, PerspectiveCamera, Scene, Vector2, Vector3 } from 'three';
 import { eyeLens, EyeNumbers, shiftOf } from '../../src/core/eye-numbers';
 import { lend } from '../../src/core/frame-steps';
 
@@ -52,6 +52,7 @@ it('frames that the page skips are its last frame from another place, however ma
   for (const x of [0, 0.1, 0.2]) { p.frame(x); look(p.numbers, 0, view(x)); }
   for (let k = 1; k <= 8; k++) {
     p.numbers.watch(true);
+    if (k % 2) p.at.setFromMatrixPosition(p.camera.matrixWorld);
     p.numbers.pause();
     p.numbers.again();
     look(p.numbers, 0, view(0.2 + k));
@@ -68,6 +69,28 @@ it('frames that the page skips are its last frame from another place, however ma
   near(p.was, clip(view(8.2)));
   restore();
   p.numbers.dispose();
+});
+
+it('two numbers that a page has read from its lens are those of each eye, and other pairs stay', () => {
+  const camera = new PerspectiveCamera(60, 1, 0.1, 100), numbers = new EyeNumbers(camera), scene = new Scene();
+  const middle = new Vector2(), jitter = new Vector2(0.001, -0.002), nothing = new Vector2();
+  look(numbers, 0, view(0));
+  const lens = view(0).projection.elements;
+  for (const own of [0, 5]) {
+    camera.setViewOffset(1000, 1000, own, 0, 1000, 1000);
+    const e = camera.projectionMatrix.elements;
+    middle.set(e[8]!, e[9]!);
+    for (const v of [middle, jitter, nothing]) numbers.seen(v);
+    const restore = numbers.toEye(0, scene);
+    expect(middle.x).toBeCloseTo(lens[8]! + e[8]!, 6);
+    expect(middle.y).toBeCloseTo(lens[9]! + e[9]!, 6);
+    expect([...jitter, ...nothing]).toEqual([0.001, -0.002, 0, 0]);
+    expect(numbers.valueFor(numbers.madeOf(middle)!, 0)[0]).toBeCloseTo(lens[8]! + e[8]!, 6);
+    restore();
+    expect([...middle]).toEqual([e[8], e[9]]);
+  }
+  numbers.dispose();
+  expect(Object.hasOwn(camera, 'updateProjectionMatrix')).toBe(false);
 });
 
 it('things that hang on the camera, and matrices the page has gone on calculating with, stay as they are', () => {

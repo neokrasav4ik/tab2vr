@@ -1,7 +1,7 @@
 // Pages that finish their picture themselves work with their camera's matrices: they keep them, multiply and invert them,
 // and compare this frame's view with the last one's. When their picture is drawn for each eye, all of that has to be about the eye.
 // How the page got such a matrix is noted while it calculates, and calculated again for each eye.
-import type { Matrix4, Vector3 } from 'three';
+import type { Matrix4, Vector2, Vector3 } from 'three';
 import type { PerspectiveCamera, Scene } from './three';
 
 export const SOURCES = ['matrixWorld', 'matrixWorldInverse', 'projectionMatrix', 'projectionMatrixInverse'] as const;
@@ -11,21 +11,25 @@ export type Recipe =
   | { op: 'camera'; key: Source; frame: number; shift: readonly [number, number] }
   | { op: 'product'; a: Recipe; b: Recipe; size: number }
   | { op: 'inverse'; a: Recipe; size: number };
+/** How far the middle of the lens is off the middle of the picture, as two numbers of the projection. */
+interface Middle { op: 'middle'; shift: readonly [number, number] }
 /** What an eye sees. */
 export interface EyeView { world: Matrix4; projection: Matrix4 }
-export type Target = Matrix4 | Vector3;
+export type Target = Matrix4 | Vector3 | Vector2;
 /** How the page made a matrix. `place`: only where that matrix puts things. */
-export interface Made { recipe: Recipe; place: boolean }
-interface Note extends Made { value: number[]; seen: number; lasting: boolean }
+export interface Made { recipe: Recipe | Middle; place: boolean }
+interface Note extends Made { recipe: Recipe; value: number[]; seen: number; lasting: boolean }
 
 const KEEP = 2; // frames that the page has not calculated it again: it was a passing calculation
 const LONGEST = 12; // steps of a recipe: a page that adds to the same matrix for ever is doing something else
+const MARK = [1.0372941e-10, -1.0619473e-10] as const; // too little to move anything, but no other number of the page is the same
 const SMALL = 0.03; // more than this is not a part of a pixel, but how the page's lens is
 
 const isMatrix = (t: Target): t is Matrix4 => 'elements' in t;
-const read = (t: Target): number[] => (isMatrix(t) ? [...t.elements] : [t.x, t.y, t.z]);
+const isPair = (t: unknown): t is Vector2 => !!(t as Vector2 | null)?.isVector2;
+const read = (t: Target): number[] => (isMatrix(t) ? [...t.elements] : isPair(t) ? [t.x, t.y] : [t.x, t.y, t.z]);
 const write = (t: Target, v: readonly number[]): void => { if (isMatrix(t)) t.fromArray(v as number[]); else t.set(v[0]!, v[1]!, v[2]!); };
-const same = (t: Target, v: readonly number[]): boolean => (isMatrix(t) ? v.every((n, i) => t.elements[i] === n) : t.x === v[0] && t.y === v[1] && t.z === v[2]);
+const same = (t: Target, v: readonly number[]): boolean => read(t).every((n, i) => n === v[i]);
 const sizeOf = (r: Recipe): number => (r.op === 'camera' ? 1 : r.size);
 
 /** By how much the page has shifted its picture, in the numbers of its projection. */
@@ -52,10 +56,15 @@ export class EyeNumbers {
   /** what holds an eye's numbers at the moment */
   private lent: Map<unknown, Made> | null = null;
   private frame = 0;
+  /** The page's last frame that has drawn something: what it has calculated since is about now. */
+  private from = 0;
+  private lastFrom = 0;
+  /** The marked middle of the page's own lens, and pairs of numbers that have been seen to hold it. */
+  private middle: readonly [number, number] = [0, 0];
+  private readonly middles = new Set<Vector2>();
   private watching = false;
-  /** Since the page's frame began: the count has moved on; the page has calculated something. */
+  /** The count has moved on with this frame. */
   private counted = false;
-  private noted = false;
   private readonly restore: Array<() => void> = [];
   /** For each eye: what it saw when it was last drawn, and before that. */
   private readonly views: Array<{ now: EyeView; before: EyeView }> = [];
@@ -88,15 +97,33 @@ export class EyeNumbers {
       if (self.watching) self.note(this, self.recipeOf(m), true);
       return this;
     };
+    // A page may read from its projection how far its lens looks aside. That is hardly ever anything, but for an eye it is a lot.
+    // Two numbers don't tell where they come from, so these are marked.
+    const own = Object.getOwnPropertyDescriptor(camera, 'updateProjectionMatrix'), { updateProjectionMatrix } = camera;
+    const mark = (): void => {
+      const e = camera.projectionMatrix.elements;
+      this.middle = [e[8]! += MARK[0], e[9]! += MARK[1]];
+    };
+    const marked = function (this: PerspectiveCamera): void {
+      updateProjectionMatrix.call(this);
+      if (this === camera) mark();
+    };
+    camera.updateProjectionMatrix = marked;
+    mark();
+    this.restore.push(() => {
+      if (camera.updateProjectionMatrix !== marked) return;
+      if (own) Object.defineProperty(camera, 'updateProjectionMatrix', own); else delete (camera as Partial<PerspectiveCamera>).updateProjectionMatrix;
+    });
     this.restore.push(() => { Object.assign(matrix, { copy, multiplyMatrices, invert }); vector.setFromMatrixPosition = setFromMatrixPosition; });
   }
 
   /** The page starts its frame. `drew`: it has drawn its picture in the last one. */
   watch(drew: boolean): void {
     this.counted = drew;
-    this.noted = false;
     if (drew) {
       this.frame++;
+      this.lastFrom = this.from;
+      this.from = this.frame;
       for (const v of this.views) v.before = v.now;
       for (const [t, n] of this.notes) if (this.frame - n.seen > KEEP) this.notes.delete(t);
     }
@@ -112,8 +139,8 @@ export class EyeNumbers {
   again(): void {
     for (const v of this.views) v.before = v.now;
     if (!this.counted) return;
-    if (this.noted) for (const n of this.notes.values()) n.seen++;
-    else this.frame--;
+    this.from = this.lastFrom;
+    for (const n of this.notes.values()) n.seen++;
     this.counted = false;
   }
 
@@ -138,7 +165,7 @@ export class EyeNumbers {
   forEye(r: Recipe, i: number): Matrix4 {
     if (r.op === 'inverse') return this.forEye(r.a, i).invert();
     if (r.op === 'product') { const a = this.forEye(r.a, i); return a.multiplyMatrices(a, this.forEye(r.b, i)); }
-    const { now, before } = this.views[i]!, v = r.frame === this.frame ? now : before;
+    const { now, before } = this.views[i]!, v = r.frame >= this.from ? now : before;
     if (r.key === 'matrixWorld') return v.world.clone();
     if (r.key === 'matrixWorldInverse') return v.world.clone().invert();
     const lens = eyeLens(v.projection.clone(), v.projection, this.camera.projectionMatrix, r.shift);
@@ -148,7 +175,13 @@ export class EyeNumbers {
   /** While an eye is drawn: how the page made what this held before. */
   madeOf(t: unknown): Made | null { return this.lent?.get(t) ?? null; }
 
+  /** The page's shader reads this in one of the page's draws. */
+  seen(value: unknown): void {
+    if (isPair(value) && value.x === this.middle[0] && value.y === this.middle[1]) this.middles.add(value);
+  }
+
   valueFor({ recipe, place }: Made, i: number): readonly number[] {
+    if (recipe.op === 'middle') { const e = this.views[i]!.now.projection.elements; return [e[8]! + recipe.shift[0], e[9]! + recipe.shift[1]]; }
     const m = this.forEye(recipe, i).elements;
     return place ? [m[12]!, m[13]!, m[14]!] : m;
   }
@@ -165,7 +198,8 @@ export class EyeNumbers {
     const { watching } = this;
     this.watching = false;
     if (scene) this.findObjects(scene);
-    const made = [...this.notes].filter(([t, n]) => this.ofObjects.get(t) === false && same(t, n.value));
+    const made: Array<[Target, Made & { value: readonly number[] }]> = [...this.notes].filter(([t, n]) => this.ofObjects.get(t) === false && same(t, n.value));
+    for (const t of this.middles) if (Math.abs(t.x) < SMALL && Math.abs(t.y) < SMALL) made.push([t, { recipe: { op: 'middle', shift: [t.x, t.y] }, place: false, value: [t.x, t.y] }]);
     const values = made.map(([, n]) => this.valueFor(n, i)); // all of them first: they are made of each other
     made.forEach(([t], k) => write(t, values[k]!));
     const { lent } = this;
@@ -181,12 +215,12 @@ export class EyeNumbers {
     this.watching = false;
     for (const f of this.restore.splice(0)) f();
     this.notes.clear();
+    this.middles.clear();
   }
 
   private note(target: Target, recipe: Recipe | null, place = false): void {
     if (!this.watching) return;
     if (!recipe || sizeOf(recipe) > LONGEST || this.owns(target)) return;
-    this.noted = true;
     this.notes.set(target, { recipe, place, value: read(target), seen: this.frame, lasting: this.notes.has(target) });
   }
 
