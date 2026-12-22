@@ -139,8 +139,9 @@ test("effects that the page draws with copies of its camera's matrices are in th
 for (const [how, query] of [['', ''], [', shown one frame later', '&pairs']] as const) test(`a page that draws its picture step by step${how}: every step for each eye, with a memory of its own`, async ({ page }, info) => {
   const errors = await open(page, 'mode=steps' + query);
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], frameSteps: true }; });
-  const flat = await eyes(page, 'red');
-  expect(flat.left.count + flat.right.count, 'the page before VR').toBeGreaterThan(100);
+  let flat = await eyes(page, 'red');
+  // Its picture grows out of the frames before: until it stays the same.
+  await expect.poll(async () => { const { left } = flat; flat = await eyes(page, 'red'); return left.count > 100 && flat.left.count === left.count; }, { message: 'the page before VR', timeout: 20_000 }).toBe(true);
   await enterVr(page);
   await page.waitForTimeout(1500);
   await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
@@ -159,12 +160,11 @@ for (const [how, query] of [['', ''], [', shown one frame later', '&pairs']] as 
   await page.evaluate(() => { window.__xrDevice.quaternion.set(0, 0, 0, 1); window.__fixture!.loading = true; });
   await page.waitForTimeout(500);
   await page.evaluate(() => { window.__fixture!.loading = false; });
-  await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); }, 'back after a pause').toBeGreaterThan(100);
+  await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); }, { message: 'back after a pause', timeout: 20_000 }).toBeGreaterThan(100);
   await page.evaluate(() => window.__tab2vr.exit());
   await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
-  await page.waitForTimeout(1500);
-  const back = await eyes(page, 'red');
-  expect(Math.abs(back.left.count + back.right.count - flat.left.count - flat.right.count), 'the page looks as before').toBeLessThan(flat.left.count * 0.05);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'red'); return Math.abs(left.count + right.count - flat.left.count - flat.right.count); }, { message: 'the page looks as before', timeout: 20_000 })
+    .toBeLessThan(flat.left.count * 0.05);
   await page.evaluate(() => { void window.__tab2vr.enter(); });
   await expect.poll(async () => (await eyes(page, 'red')).right.count, 'a second entry works too').toBeGreaterThan(100);
   expect(errors).toEqual([]);
