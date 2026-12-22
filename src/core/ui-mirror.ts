@@ -2,7 +2,7 @@
 import type { Laser } from './laser';
 import type { Log } from './log';
 import { MenuFitter } from './fit-menus';
-import { anyVisible, barRoomOf, barShiftOf, chooseContent, drawPageUi, liftOwn, readPageUi, readPictures, viewOf, withoutShades, type ScreenState } from './page-ui';
+import { anyVisible, barRoomOf, barShiftOf, chooseContent, cursorY, drawPageUi, liftOwn, readPageUi, readPictures, viewOf, withoutShades, type ScreenState } from './page-ui';
 import type { Profile } from './profile';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
@@ -89,8 +89,7 @@ export class UiMirror {
     if (!this.visible) return;
     const { bar, mouse } = this;
     const x = mouse.x / this.win.innerWidth, y = mouse.y / this.win.innerHeight;
-    const onBar = this.barShift && bar && mouse.x >= bar.left && mouse.x <= bar.right && mouse.y >= bar.top && mouse.y <= bar.bottom;
-    const cursor = this.mouseActive() && x >= 0 && y >= 0 && x <= 1 && y <= 1 ? { x, y: onBar ? y - this.barShift / this.win.innerHeight : y } : null;
+    const cursor = this.mouseActive() && x >= 0 && y >= 0 && x <= 1 && y <= 1 ? { x, y: cursorY(mouse, bar, this.barShift) / this.win.innerHeight } : null;
     this.visible.draw(render, rig, cursor, laser);
   }
 

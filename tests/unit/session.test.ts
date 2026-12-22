@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Entry, keepSize, stopLateStart } from '../../src/core/session';
+import { EndListeners, Entry, keepSize, stopLateStart } from '../../src/core/session';
 import { GRAPHICS_LOST, isOutOfMemory, OUT_OF_MEMORY } from '../../src/core/trouble';
+import { textPlace } from '../../src/core/waiting-room';
 
 const win = { performance, setTimeout, clearTimeout } as unknown as Window;
 
@@ -56,4 +57,28 @@ it('knows when the memory has run out', () => {
   expect(isOutOfMemory(new RangeError('Array buffer allocation failed'))).toBe(true);
   for (const other of [new Error('The specified session configuration is not supported.'), 'VR off', null, undefined, {}]) expect(isOutOfMemory(other)).toBe(false);
   for (const text of [GRAPHICS_LOST, OUT_OF_MEMORY]) expect(text).toContain('paging file');
+});
+
+it('a renderer that is thrown away is told that its session is over, the others are not', () => {
+  const session = new EventTarget() as unknown as XRSession, heard: string[] = [];
+  session.addEventListener('end', () => heard.push('ours'));
+  const ends = new EndListeners(session);
+  session.addEventListener('end', () => heard.push('three.js'));
+  session.addEventListener('select', () => heard.push('select'));
+  ends.stop();
+  session.addEventListener('end', () => heard.push('later'));
+  ends.tell();
+  ends.tell();
+  expect(heard).toEqual(['three.js']);
+  session.dispatchEvent(new Event('end'));
+  expect(heard, 'it has heard it already').toEqual(['three.js', 'ours', 'later']);
+});
+
+it('the text of the waiting room is straight ahead, and level however the head is tilted', () => {
+  const pose = (yaw: number) => [Math.cos(yaw), 0, -Math.sin(yaw), 0, 0, 1, 0, 0, Math.sin(yaw), 0, Math.cos(yaw), 0, 1, 1.6, 3, 1];
+  const near = (a: number[], b: number[]) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i]!, 6));
+  near(textPlace(pose(0)).middle, [1, 1.6, 1]);
+  near(textPlace(pose(0)).right, [1, 0, 0]);
+  near(textPlace(pose(Math.PI / 2)).middle, [-1, 1.6, 3]);
+  near(textPlace(pose(Math.PI / 2)).right, [0, 0, -1]);
 });

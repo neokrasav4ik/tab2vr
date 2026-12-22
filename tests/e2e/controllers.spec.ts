@@ -310,6 +310,38 @@ test('our row of buttons is above the page and covers nothing', async ({ page },
   expect(await errors(page)).toEqual([]);
 });
 
+for (const dialog of [false, true]) {
+  test('the mouse reaches our row of buttons from the edge of the page' + (dialog ? ', also over a dialog' : ''), async ({ page }, info) => {
+    await open(page, 'ui=hud');
+    if (dialog) await page.evaluate(() => {
+      const d = document.createElement('dialog');
+      d.style.cssText = 'transform:translate(20px,60px);overflow:hidden;width:300px;height:200px';
+      d.innerHTML = '<button>Resume</button>';
+      document.body.append(d);
+      d.showModal();
+    });
+    const settings = page.getByRole('button', { name: 'Settings' });
+    const shift = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { barShift: number } }).ui.barShift);
+    await page.waitForTimeout(700);
+    await page.mouse.move(300, 300);
+    await expect.poll(shift).toBeGreaterThan(0);
+    const b = (await settings.boundingBox())!;
+    expect(b.y).toBeLessThan(30);
+    for (const y of [60, 30, 1]) { await page.mouse.move(b.x + b.width / 2, y); await page.waitForTimeout(100); }
+    const at = await page.evaluate((y) => {
+      const { screen, barShift } = (window.__tab2vr as unknown as { ui: { barShift: number; screen: { cursor: { position: { y: number }; visible: boolean }; point(x: number, y: number): number[] } } }).ui;
+      return { visible: screen.cursor.visible, y: screen.cursor.position.y, row: screen.point(0, (y - barShift) / innerHeight)[1]!, edge: screen.point(0, 0)[1]! };
+    }, b.y + b.height / 2);
+    await info.attach('cursor', { body: await page.screenshot(), contentType: 'image/png' });
+    expect(at.visible).toBe(true);
+    expect(Math.abs(at.y - at.row), 'the cursor is on the row').toBeLessThan(0.01);
+    expect(at.row).toBeGreaterThan(at.edge);
+    await page.mouse.click(b.x + b.width / 2, 1);
+    await expect.poll(() => mode(page), 'and presses it').toBe('settings');
+    expect(await errors(page)).toEqual([]);
+  });
+}
+
 test('a menu that covers the HUD: only it is shown, with its pictures, and a double click works', async ({ page }) => {
   await page.addInitScript(() => {
     const find = Array.prototype.find;

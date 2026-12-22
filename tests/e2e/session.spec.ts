@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { enterVr, eyes, frames, xrFrames } from './helpers';
+import { button, enterVr, eyes, frames, xrFrames } from './helpers';
 
 // Getting into VR and out of it when something goes wrong on the way.
 interface Win { __sessions: XRSession[]; __ended: number; __answer?: () => void }
@@ -195,6 +195,126 @@ test('WebGL context lost in VR: out of it, with an explanation', async ({ page }
   await expect.poll(() => presenting(page)).toBe(false);
   await expect.poll(() => status(page)).toContain('paging file');
   expect(await log(page)).toContain('VR off (WebGL context lost)');
+});
+
+test('WebGL context lost and restored: VR starts again, although three.js believes that the context is ready for it', async ({ page }) => {
+  const errors = await open(page);
+  await page.evaluate(() => {
+    // As in Chrome: what makes a context fit for the headset is lost with it, and its attributes don't tell.
+    const proto = WebGL2RenderingContext.prototype, fit = new WeakSet<object>(), attributes = proto.getContextAttributes;
+    proto.getContextAttributes = function () { return { ...attributes.call(this)!, xrCompatible: true }; };
+    proto.makeXRCompatible = async function () { fit.add(this); };
+    const w = window as unknown as { XRWebGLLayer: typeof XRWebGLLayer }, Layer = w.XRWebGLLayer;
+    w.XRWebGLLayer = class extends Layer {
+      constructor(...args: ConstructorParameters<typeof Layer>) {
+        if (!fit.has(args[1])) throw new Error('WebGL context must be marked as XR compatible in order to use with an immersive XRSession');
+        super(...args);
+      }
+    };
+    const gl = (window.__tab2vr as unknown as { views: Array<{ renderer: { getContext(): WebGL2RenderingContext } }> }).views[0]!.renderer.getContext();
+    const ext = gl.getExtension('WEBGL_lose_context')!;
+    ext.loseContext();
+    setTimeout(() => ext.restoreContext(), 1200);
+  });
+  await expect.poll(() => status(page)).toContain('paging file');
+  await expect(enter(page), 'there is nothing to go into').toBeDisabled();
+  await expect.poll(() => log(page)).toContain('WebGL context restored');
+  expect(await status(page)).not.toContain('paging file');
+  await enterVr(page);
+  expect((await eyes(page, 'red')).right.count).toBeGreaterThan(100);
+  expect(await log(page)).not.toContain('could not enter VR');
+  expect(errors).toEqual([]);
+});
+
+test('the browser may lose the context for a moment while it gets it ready for the headset', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    let done = false;
+    WebGL2RenderingContext.prototype.makeXRCompatible = async function (this: WebGL2RenderingContext) {
+      if (done) return;
+      done = true;
+      const ext = this.getExtension('WEBGL_lose_context')!, back = new Promise((r) => { this.canvas.addEventListener('webglcontextrestored', r, { once: true }); });
+      ext.loseContext();
+      setTimeout(() => ext.restoreContext(), 200);
+      await back;
+    };
+  });
+  await enterVr(page);
+  expect(await log(page)).toContain('it moves to the graphics card of the headset');
+  expect(await status(page)).not.toContain('paging file');
+  expect((await eyes(page, 'red')).right.count).toBeGreaterThan(100);
+});
+
+const nextWorld = (page: Page, query: string) => page.evaluate((q) => {
+  history.replaceState(null, '', '?' + q);
+  const s = document.createElement('script');
+  s.type = 'module';
+  s.src = '/three.js?again=' + Math.random();
+  document.body.append(s);
+}, query);
+const close = (page: Page) => page.evaluate(() => window.__fixture!.close!());
+
+for (const mode of ['raf', 'animloop', 'composer']) {
+  test(`${mode}: a game that makes a new renderer for its next world stays in VR`, async ({ page }, info) => {
+    const errors = await open(page, 'mode=' + mode);
+    await enterVr(page);
+    for (let i = 1; i <= 2; i++) {
+      await close(page);
+      await expect.poll(() => log(page)).toContain('VR waits for the next one');
+      await page.waitForTimeout(700);
+      expect(await presenting(page)).toBe(true);
+      await info.attach('waiting', { body: await page.screenshot(), contentType: 'image/png' });
+      expect(await page.evaluate(() => { let n = 0; requestAnimationFrame(() => { n = 1; }); return new Promise((r) => setTimeout(() => r(n), 200)); }), 'the page can load').toBe(1);
+      await nextWorld(page, 'mode=' + mode);
+      await expect.poll(async () => (await log(page)).split('VR goes on in the new 3D view').length, { timeout: 10_000 }).toBe(i + 1);
+      await expect.poll(() => xrFrames(page)).toBeGreaterThan(10);
+      await expect.poll(() => page.locator('canvas').count(), 'the waiting room is gone').toBe(1);
+      const { left, right } = await eyes(page, 'red');
+      expect(right.count).toBeGreaterThan(100);
+      expect(left.x - right.x, 'each eye has its own view').toBeGreaterThan(0.02);
+    }
+    expect(await ended(page), 'all in one session').toBe(0);
+    expect(await status(page)).not.toContain('paging file');
+    await page.getByRole('button', { name: 'Exit VR' }).click();
+    await expect(enter(page)).toBeVisible();
+    const n = await frames(page);
+    await expect.poll(() => frames(page), 'the page runs').toBeGreaterThan(n + 5);
+    await enterVr(page);
+    // The emulator itself stumbles once over each lost context.
+    expect((await log(page)).split('\n').filter((l) => /error|leaving VR/i.test(l) && !/GL error: 0|emulator\.js/.test(l))).toEqual([]);
+    expect(errors.filter((e) => !e.includes("null (reading '0')"))).toEqual([]);
+  });
+}
+
+test('waiting for the next world: Y leaves VR, and so does a long wait', async ({ page }) => {
+  await open(page);
+  await enterVr(page);
+  await close(page);
+  await expect.poll(() => log(page)).toContain('VR waits for the next one');
+  await page.waitForTimeout(500);
+  await button(page, 'y-button', 1, 'left');
+  await expect.poll(() => presenting(page)).toBe(false);
+  await button(page, 'y-button', 0, 'left');
+  expect(await log(page)).toContain('VR off (exit pressed)');
+  await nextWorld(page, '');
+  await expect(enter(page)).toBeEnabled();
+  await enterVr(page);
+  await page.evaluate(() => { window.__tab2vr.limits.renderer = 600; });
+  await close(page);
+  await expect.poll(() => log(page)).toContain('VR off (the page has closed its 3D view)');
+  expect(await ended(page)).toBe(2);
+  expect(await status(page)).not.toContain('paging file');
+});
+
+test('the next renderer is there before the old one is closed', async ({ page }) => {
+  await open(page);
+  await enterVr(page);
+  await page.evaluate(() => { (window as unknown as { __old: unknown }).__old = window.__fixture; });
+  await nextWorld(page, '');
+  await page.waitForTimeout(2500);
+  await page.evaluate(() => (window as unknown as { __old: { close(): void } }).__old.close());
+  await expect.poll(() => log(page), { timeout: 10_000 }).toContain('VR goes on in the new 3D view');
+  expect(await ended(page)).toBe(0);
 });
 
 test('the hidden panel tells how to get it back', async ({ page }) => {

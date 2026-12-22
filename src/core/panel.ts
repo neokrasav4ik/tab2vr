@@ -14,6 +14,9 @@ button:disabled{opacity:.5;cursor:default}
 .bar span.long{white-space:normal;max-width:480px;opacity:1}
 .hint{max-width:480px}
 .bar span{opacity:.8;max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* In VR the row is shown above the page. A mouse pushed up to the edge of the page is on it, too. */
+:host([vr]) .bar button{position:relative}
+:host([vr]) .bar button::before{content:'';position:absolute;inset:-20px 0 0}
 ${SETTINGS_CSS}`;
 const HINT = 'Panel hidden. Alt+H shows it again, or the tab2vr icon of the browser: Show the panel';
 const HINT_MS = 6000;
@@ -91,7 +94,12 @@ export class Panel {
     const doc = this.win.document;
     const modals = [...doc.querySelectorAll('dialog[open]')].filter((d) => d.matches(':modal'));
     const parent = modals.at(-1) ?? doc.body;
-    if (this.host && this.host.parentElement !== parent) parent.append(this.host);
+    const { host } = this;
+    if (!host || host.parentElement === parent) return;
+    parent.append(host);
+    // A dialog that is moved or cut off by the page's styles would do the same to the panel, if it weren't lifted out of it.
+    host.popover = parent === doc.body ? null : 'manual';
+    if (host.popover) host.showPopover();
   }
 
   /** Where the open settings are on the page. */
@@ -106,6 +114,7 @@ export class Panel {
     this.vr.textContent = app.presenting ? 'Exit VR' : app.entering ? 'Cancel' : 'Enter VR';
     this.vr.disabled = !app.presenting && !app.entering && !app.ready;
     this.center.hidden = !app.presenting;
+    this.host.toggleAttribute('vr', app.presenting);
     if (app.presenting && !this.hint.hidden) this.showHint(false); // there is another one in VR
     const text = this.win.performance.now() < this.answer.until ? this.answer.text : app.trouble ?? app.log.last();
     this.status.textContent = text;

@@ -182,6 +182,15 @@ export function barShiftOf(bar: { bottom: number; height: number } | null): numb
 /** The room it takes there. Not the same: inside a dialog of the page the row may lie far from the top. */
 export function barRoomOf(bar: { height: number } | null): number { return bar?.height ? Math.round(bar.height) + BAR_GAP * 2 : 0; }
 
+/**
+ * Where the cursor of the mouse is shown, px. The mouse can't leave the page, so what is above the page is reached through the place
+ * where the row really is, and through everything above that: a mouse pushed up to the edge stays on the row.
+ */
+export function cursorY(mouse: { x: number; y: number }, bar: { left: number; right: number; top: number; bottom: number } | null, shift: number): number {
+  if (!shift || !bar || mouse.x < bar.left || mouse.x > bar.right || mouse.y > bar.bottom) return mouse.y;
+  return Math.max(mouse.y, (bar.top + bar.bottom) / 2) - shift;
+}
+
 /** Our row of buttons above the page's top edge. */
 export function liftOwn(c: Content, shift: number): Content {
   const lift = <T extends Rect & { own: boolean }>(list: T[]) => list.map((i) => (i.own ? { ...i, y: i.y - shift } : i));

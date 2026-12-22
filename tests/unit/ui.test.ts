@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Graphics } from '../../src/core/graphics';
-import { alphaOf, barRoomOf, barShiftOf, chooseContent, drawPageUi, liftOwn, type Layout, type TextItem, viewOf, withoutShades } from '../../src/core/page-ui';
+import { alphaOf, barRoomOf, barShiftOf, chooseContent, cursorY, drawPageUi, liftOwn, type Layout, type TextItem, viewOf, withoutShades } from '../../src/core/page-ui';
 import { clearSettings, DEFAULT_SETTINGS, loadSettings, saveSettings } from '../../src/core/settings';
 import { YawFollower } from '../../src/core/vr-screen';
 
@@ -76,6 +76,10 @@ it('our row of buttons moves above the page, the page stays', () => {
   expect(barShiftOf(null)).toBe(0);
   const items = [{ ...text(), y: 10 }, { ...text(true), y: 114 }];
   expect(liftOwn({ state: 'menu', items, boxes: [] }, shift).items.map((i) => i.y)).toEqual([10, -42]);
+  const row = { left: 100, right: 300, top: 8, bottom: 48 };
+  expect([60, 48, 20, 0].map((y) => cursorY({ x: 200, y }, row, 56)), 'pushed up, the mouse is on the row').toEqual([60, -8, -28, -28]);
+  expect(cursorY({ x: 50, y: 0 }, row, 56), 'beside it').toBe(0);
+  expect(cursorY({ x: 200, y: 0 }, null, 0)).toBe(0);
   expect(viewOf(layout({}), null, barRoomOf(bar))).toEqual({ x: 0, y: -56, w: 100, h: 156 });
 });
 
