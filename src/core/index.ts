@@ -22,6 +22,7 @@ import { Rig } from './rig';
 import { bindSession, Entry, ENTRY_LIMITS, keepSize, sessionOptions, stopLateStart, takeXrLoop, type XrInfo } from './session';
 import { clearSettings, loadSettings, saveSettings, type Settings } from './settings';
 import { ShaderPatches } from './shader-patches';
+import { SolidGlass } from './solid-glass';
 import { SolidPicture } from './solid-picture';
 import { threeRevision, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 import { GRAPHICS_LOST, isOutOfMemory, OUT_OF_MEMORY } from './trouble';
@@ -98,6 +99,7 @@ export class Tab2VR {
   private rig: Rig | null = null;
   private headCamera: HeadCamera | null = null;
   private patches: ShaderPatches | null = null;
+  private glass: SolidGlass | null = null;
   private readonly parts = new LayerParts();
   /** WebGPU, when the bare scene goes to the headset */
   private solid: SolidPicture | null = null;
@@ -441,6 +443,7 @@ export class Tab2VR {
       else if (lock && mouse) this.mouseAim = new MouseAim(mouse, (x, y) => lock.move(x, y));
       const view = this.headCamera?.viewProjection ?? (this.eyeFrames ? v.camera!.matrixWorldInverse : undefined);
       if (this.profile?.shaders && view && !v.gpu) this.patches = new ShaderPatches(this.profile.shaders, view, v.camera!.projectionMatrix);
+      if (this.profile?.solidGlass && !v.gpu) this.glass = new SolidGlass(this.profile.solidGlass);
       this.patchShaders(v.selector.main!);
       v.setAnimationLoop.call(v.renderer, (t, f) => this.onFrame(v, t, f));
       this.restoreXrLoop = takeXrLoop(v.renderer, (cb) => { v.xrLoop = cb; });
@@ -481,6 +484,7 @@ export class Tab2VR {
   }
 
   private patchShaders(scene: Scene): void {
+    this.glass?.apply(scene);
     for (const p of this.patches?.apply(scene) ?? []) this.log.info('the page has changed, a shader patch does not fit: ' + p.find.slice(0, 60));
   }
 
@@ -636,11 +640,11 @@ export class Tab2VR {
   }
 
   private onEnd(v: View): void {
-    const { session, film, headCamera, eyeFrames, patches, solid, eyePipeline, copies, restoreXrLoop, restarting } = this;
+    const { session, film, headCamera, eyeFrames, patches, glass, solid, eyePipeline, copies, restoreXrLoop, restarting } = this;
     const reason = this.exitReason ?? (session ? 'ended by the headset or the browser' : 'it did not start');
     // First of all, nothing of ours thinks any more that there is a session.
     this.session = this.active = this.xrTarget = this.rig = this.laser = this.film = this.pageTarget = this.solid = this.exitReason = null;
-    this.headCamera = this.eyeFrames = this.patches = this.eyePipeline = this.copies = this.eyeSize = this.restoreXrLoop = null;
+    this.headCamera = this.eyeFrames = this.patches = this.glass = this.eyePipeline = this.copies = this.eyeSize = this.restoreXrLoop = null;
     this.filmFailed = this.restarting = false;
     this.attempt('pointer', () => this.pointer.reset());
     this.attempt('keys', () => this.keys.release());
@@ -651,6 +655,7 @@ export class Tab2VR {
     this.attempt('head camera', () => headCamera?.dispose());
     this.attempt('eye frames', () => eyeFrames?.dispose());
     this.attempt('shaders', () => patches?.restore());
+    this.attempt('glass', () => glass?.restore());
     this.attempt('solid picture', () => solid?.dispose());
     this.attempt('eye pipeline', () => eyePipeline?.dispose());
     this.attempt('camera copies', () => copies?.dispose());
@@ -703,7 +708,10 @@ export class Tab2VR {
       try { this.pollLaser(v, frame); } catch (e) { this.log.error('controller pointer', e); }
       this.keys.poll(hands, this.gamepad.gate, now());
       this.pollMouse(v, hands.right);
-      if (this.patches && v.selector.main && this.frameStats.frames % PATCH_EVERY === 0) this.patches.apply(v.selector.main);
+      if (v.selector.main && this.frameStats.frames % PATCH_EVERY === 0) {
+        this.patches?.apply(v.selector.main);
+        this.glass?.apply(v.selector.main);
+      }
       this.headCamera?.beginFrame();
       if (v.camera) this.copies?.watch(v.camera);
       if (this.eyeFrames) this.recenterIfAsked();

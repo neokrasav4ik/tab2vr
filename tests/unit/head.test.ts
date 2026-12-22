@@ -1,10 +1,11 @@
-import { BufferGeometry, Euler, Group, Mesh, PerspectiveCamera, Quaternion, Scene, ShaderMaterial, Vector3, type ArrayCamera } from 'three';
+import { BufferGeometry, Euler, Group, Mesh, MeshPhysicalMaterial, PerspectiveCamera, Quaternion, Scene, ShaderMaterial, Vector3, type ArrayCamera } from 'three';
 import { describe, expect, it } from 'vitest';
 import { coverage, HeadCamera } from '../../src/core/head-camera';
 import { LayerParts, withEyeLayers } from '../../src/core/layers';
 import { Rig } from '../../src/core/rig';
 import { DEFAULT_SETTINGS } from '../../src/core/settings';
 import { ShaderPatches } from '../../src/core/shader-patches';
+import { SolidGlass } from '../../src/core/solid-glass';
 
 describe('HeadCamera', () => {
   const setup = () => {
@@ -146,4 +147,16 @@ it('a level horizon can keep a part of looking up, but never the tilt to the sid
     expect(e.y).toBeCloseTo(0.5);
     expect(e.z).toBeCloseTo(0);
   }
+});
+
+it('SolidGlass: only the named glass becomes solid, and is glass again afterwards', () => {
+  const glass = (name: string, transmission: number) => Object.assign(new MeshPhysicalMaterial({ transmission }), { name });
+  const eyes = glass('eyes', 0.9), window = glass('window', 1);
+  const scene = new Scene().add(new Mesh(undefined, eyes), new Mesh(undefined, [window, eyes]));
+  const solid = new SolidGlass(['eyes']);
+  solid.apply(scene);
+  solid.apply(scene);
+  expect([eyes.transmission, window.transmission]).toEqual([0, 1]);
+  solid.restore();
+  expect([eyes.transmission, window.transmission]).toEqual([0.9, 1]);
 });

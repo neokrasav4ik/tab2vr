@@ -61,6 +61,9 @@ export interface Profile {
   marks?: Mark[];
   /** With a level horizon: how much of the page camera's looking up and down to keep, 0..1. For flying, where what the camera follows would leave the view. */
   followPitch?: number;
+  /** Names of materials that are set up as clear glass, but let nothing through (their picture says so).
+   * For real glass three.js draws the whole scene once more, for each eye. In VR these are drawn as what they look like. */
+  solidGlass?: string[];
   /** Changes in the page's shaders while in VR. */
   shaders?: ShaderPatch[];
   /** CSS selector of the page's menu screens, for pages where the usual guess (selected items, a lot of text) is wrong. */
