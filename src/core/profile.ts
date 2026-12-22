@@ -63,6 +63,9 @@ export interface Profile {
   marks?: Mark[];
   /** With a level horizon: how much of the page camera's looking up and down to keep, 0..1. For flying, where what the camera follows would leave the view. */
   followPitch?: number;
+  /** With `eyeFrames`: the page reads numbers back from the graphics card some frames late, without asking if they are there.
+   * Two runs a frame make that too early, and the page would wait for the card: it gets them when they are ready. */
+  lateReads?: boolean;
   /** Names of materials that are set up as clear glass, but let nothing through (their picture says so).
    * For real glass three.js draws the whole scene once more, for each eye. In VR these are drawn as what they look like. */
   solidGlass?: string[];

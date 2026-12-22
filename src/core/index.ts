@@ -9,6 +9,7 @@ import { HeadCamera } from './head-camera';
 import { HoldButton, readHands, VirtualGamepad, type Hand } from './input';
 import { KeySender } from './keys';
 import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
+import { LateReads } from './late-reads';
 import { LayerParts, withEyeLayers } from './layers';
 import { capturePageErrors, Log } from './log';
 import { FrameQueue, withClock, withLateClock } from './loop';
@@ -114,6 +115,7 @@ export class Tab2VR {
   private headCamera: HeadCamera | null = null;
   private patches: ShaderPatches | null = null;
   private glass: SolidGlass | null = null;
+  private reads: LateReads | null = null;
   private readonly parts = new LayerParts();
   /** WebGPU, when the bare scene goes to the headset */
   private solid: SolidPicture | null = null;
@@ -510,6 +512,7 @@ export class Tab2VR {
     else if (lock && mouse) this.mouseAim = new MouseAim(mouse, (x, y) => lock.move(x, y));
     const view = this.headCamera?.viewProjection ?? (this.eyeFrames ? v.camera!.matrixWorldInverse : undefined);
     if (this.profile?.shaders && view && !v.gpu) this.patches = new ShaderPatches(this.profile.shaders, view, v.camera!.projectionMatrix);
+    if (this.profile?.lateReads && !v.gpu) this.reads = new LateReads(v.renderer.getContext() as WebGL2RenderingContext);
     if (this.profile?.solidGlass && !v.gpu) this.glass = new SolidGlass(this.profile.solidGlass);
     this.patchShaders(v.selector.main!);
     v.setAnimationLoop.call(v.renderer, (t, f) => this.onFrame(v, t, f));
@@ -790,9 +793,9 @@ export class Tab2VR {
 
   /** Gives the renderer and the page back what was changed for VR. */
   private disconnect(v: View): void {
-    const { film, headCamera, eyeFrames, patches, glass, solid, eyePipeline, copies, restoreXrLoop, threeEnd } = this;
+    const { film, headCamera, eyeFrames, patches, glass, reads, solid, eyePipeline, copies, restoreXrLoop, threeEnd } = this;
     this.active = this.xrTarget = this.rig = this.laser = this.film = this.pageTarget = this.solid = this.threeEnd = null;
-    this.headCamera = this.eyeFrames = this.patches = this.glass = this.eyePipeline = this.copies = this.eyeSize = this.restoreXrLoop = null;
+    this.headCamera = this.eyeFrames = this.patches = this.glass = this.reads = this.eyePipeline = this.copies = this.eyeSize = this.restoreXrLoop = null;
     this.filmFailed = false;
     if (threeEnd && this.session) this.attempt('three.js', () => threeEnd.tell()); // the session goes on without this renderer
     this.attempt('pointer', () => this.pointer.reset());
@@ -804,6 +807,7 @@ export class Tab2VR {
     this.attempt('eye frames', () => eyeFrames?.dispose());
     this.attempt('shaders', () => patches?.restore());
     this.attempt('glass', () => glass?.restore());
+    this.attempt('late reads', () => reads?.dispose());
     this.attempt('solid picture', () => solid?.dispose());
     this.attempt('eye pipeline', () => eyePipeline?.dispose());
     this.attempt('camera copies', () => copies?.dispose());
