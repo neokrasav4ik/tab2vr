@@ -3,6 +3,7 @@ import { installCapture } from './capture';
 import { FrameStats, gpuName, hints, takeGlError } from './diag';
 import { EyeFrames, standsWith } from './eye-frames';
 import { EyePipeline } from './eye-pipeline';
+import { FreshStart } from './fresh-start';
 import { Film, findUniform, needsFilm, type PageQuad } from './film';
 import { GpuPage, type GpuPageInVr } from './gpu-page';
 import { GpuScreen } from './gpu-screen';
@@ -167,6 +168,7 @@ export class Tab2VR {
     this.log.info('tab2vr ' + version + ', profile: ' + (this.profile?.id ?? 'auto') + ', page state: ' + win.document.readyState);
     if (this.profile?.pageSettings) applyPageSettings(win.localStorage, this.profile.pageSettings, this.log);
     this.frames = new FrameQueue(win, (e) => this.log.error('page frame error', e));
+    if (this.profile?.startsAgain) new FreshStart(win, this.profile.startsAgain, this.log, () => this.presenting, () => this.discardViews());
     this.gamepad = new VirtualGamepad(win, () => this.session, this.profile?.buttons);
     this.keys = new KeySender(win, this.profile?.keys);
     if (this.profile?.mouse) this.lock = new PointerLock(win);
@@ -519,8 +521,7 @@ export class Tab2VR {
   /** Hands the session to this renderer and prepares everything that depends on it. */
   private async connect(v: View, session: XRSession, entry: Entry): Promise<void> {
     const { limits } = this;
-    let ended = false;
-    session.addEventListener('end', () => { ended = true; });
+    const ended = endOf(session);
     if (!v.gpu) await entry.wait(this.adapt(v), limits.connect, `the graphics card was not ready in ${limits.connect / 1000} s`);
     this.rig = new Rig(v.camera!, this.profile?.followPitch);
     this.frameStats = new FrameStats();
@@ -545,7 +546,7 @@ export class Tab2VR {
     v.setAnimationLoop.call(v.renderer, (t, f) => this.onFrame(v, t, f));
     this.restoreXrLoop = takeXrLoop(v.renderer, (cb) => { v.xrLoop = cb; });
     let over = false;
-    const release = stopLateStart(session, () => over || ended);
+    const release = stopLateStart(session, () => over || ended());
     try {
       this.threeEnd = new EndListeners(session);
       this.xrInfo = await entry.wait(bindSession(this.win, v.renderer, session, this.settings, this.log), limits.connect, `three.js could not connect in ${limits.connect / 1000} s`);
@@ -603,6 +604,11 @@ export class Tab2VR {
     v.selector = new SceneSelector(); // nothing of ours keeps the old world in memory
     v.cameras.reset();
     v.camera = v.warmedUp = this.pageQuad = null;
+  }
+
+  /** The game starts again: its renderers would keep the old world on the graphics card. */
+  private discardViews(): void {
+    for (const v of [...this.views]) if (!v.gpu) { v.renderer.forceContextLoss(); v.renderer.domElement.remove(); }
   }
 
   /** Games do that between a menu and a race. The session stays, and goes on with the page's next renderer. */
@@ -1116,6 +1122,12 @@ export class Tab2VR {
   }
 }
 
+/** Has it ended? On its own, or the session would keep the renderer it was started with in memory, with all of that world. */
+function endOf(session: XRSession): () => boolean {
+  let ended = false;
+  session.addEventListener('end', () => { ended = true; });
+  return () => ended;
+}
 /** three.js can't draw with it until the browser gives its context back. A WebGPU page says itself what is wrong. */
 function isLost(v: View): boolean { return !v.gpu && v.renderer.getContext().isContextLost(); }
 

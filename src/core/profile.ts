@@ -6,6 +6,7 @@ import type { CameraPlaces } from './gpu-camera';
 import type { Mark } from './marks';
 import type { MouseLook } from './mouse-look';
 import type { PageSetting } from './page-settings';
+import type { StartsAgain } from './fresh-start';
 import type { ShaderPatch } from './shader-patches';
 
 /** A site profile is pure data. Everything is optional: most sites should work without one. */
@@ -92,6 +93,8 @@ export interface Profile {
   skipHelpers?: boolean;
   /** First values for the page's own settings, for pages whose usual ones don't suit VR. */
   pageSettings?: PageSetting[];
+  /** The game goes back to its menu by opening its page again, which would end VR: in VR it starts again in the same page. */
+  startsAgain?: StartsAgain;
 }
 
 export function matchesUrl(pattern: string, url: string): boolean {
