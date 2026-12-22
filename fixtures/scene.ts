@@ -9,6 +9,7 @@
 //                                               and takes a frame without any time for a whole step
 //   ?matrices=world                   any: writes where its camera is in the world itself, and switches three.js's own calculation off
 //   ?matrices=late                    any: updates its camera before it places it for the frame
+//   ?matrices=walk                    the same, and it takes a step in each frame
 //   ?hand=apart                       shooter: the held box is in a scene of its own, around a camera that never moves
 //   ?pause=still                      shooter: without the mouse it draws nothing until its window changes
 //   ?size=container                   game: takes its size from the element around its canvas, and once more from the renderer before it draws;
@@ -37,6 +38,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x4060a0);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 100);
 camera.position.set(0, 1.6, 3);
+let foot = 0.05;
 scene.add(new THREE.HemisphereLight(0xffffff, 0x404040, 3));
 
 const box = (color: number, x: number, y: number, z: number) => {
@@ -273,9 +275,9 @@ function frame(time = 0): void {
       held.position.set(0, 1.6, 2);
     }
   }
-  if (params.get('matrices') === 'late') {
+  if (['late', 'walk'].includes(params.get('matrices') ?? '')) {
     camera.updateMatrixWorld();
-    camera.position.set(0, 1.6, 3);
+    camera.position.set(params.get('matrices') === 'walk' ? (foot = -foot) : 0, 1.6, 3);
     camera.quaternion.set(0, 0, 0, 1);
   }
   spinner.rotation.y += 0.02;

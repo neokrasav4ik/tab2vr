@@ -129,6 +129,9 @@ export function withWindow(win: Window, width: number, height: number, ratio: nu
   try { run(); } finally { for (const [k, d] of own) if (d) Object.defineProperty(win, k, d); }
 }
 
+/** 1: there, -1: at the other place, 0: right between them. */
+export const closer = (there: number, other: number): number => (there + other ? (other - there) / (other + there) : 0);
+
 export class EyeFrames {
   /** Size of one eye's picture, pixels. */
   width = 0;
@@ -316,11 +319,11 @@ export class EyeFrames {
   /** The page updated its camera once before it placed it for this frame: that was where the camera stood in the frame before. */
   private placeAgain(): void {
     const { camera: c, given, early, lenses } = this;
-    const moved = !c.position.equals(given.pos), turned = !c.quaternion.equals(given.quat);
-    // Closer to where the eye is than to where the page had its camera: the page only shakes it.
-    if (!moved && !turned) return;
-    if (moved && c.position.distanceToSquared(given.pos) <= c.position.distanceToSquared(this.pos)) return;
-    if (turned && c.quaternion.angleTo(given.quat) <= c.quaternion.angleTo(this.quat)) return;
+    // Closer to where the eye is than to where the page had its camera: the page only shakes it. A step of a walk may end anywhere
+    // near the eye, and then the turn tells; with the head straight it is the place that does.
+    const moved = c.position.equals(given.pos) ? 0 : closer(c.position.distanceTo(this.pos), c.position.distanceTo(given.pos));
+    const turned = c.quaternion.equals(given.quat) ? 0 : closer(c.quaternion.angleTo(this.quat), c.quaternion.angleTo(given.quat));
+    if (moved + turned <= 0) return;
     early.pos.copy(given.pos);
     early.quat.copy(given.quat);
     this.posed = true;
