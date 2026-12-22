@@ -34,6 +34,8 @@ interface Call {
   /** The page has put this camera where its first one is. */
   follows: boolean;
   uniforms: Kept[];
+  /** The world from a camera that is not the player's: a reflection, a map, a screen on a wall. */
+  apart: boolean;
 }
 
 /** What pages give their world for one draw only: other air under the water, another sky in a reflection. */
@@ -78,6 +80,18 @@ function wornIn(object: Object3D): Call['worn'] {
   const worn: Call['worn'] = [];
   object.traverseVisible((o) => { const { material } = o as Mesh; if (material) worn.push([o as Mesh, material]); });
   return worn;
+}
+
+type Step = Pick<Call, 'target' | 'apart' | 'args'>;
+/** These need not be drawn again: they don't depend on the eye, and what they have drawn is still there. */
+export function lasting<T extends Step>(calls: readonly T[]): Set<T> {
+  const found = new Set<T>();
+  for (const target of new Set(calls.map((c) => c.target))) {
+    const first = calls.findIndex((c) => c.target === target), there = calls.filter((c) => c.target === target);
+    // One after another, and nothing else goes to the same place: later steps read it as it is now.
+    if (target && there.some((c) => c.apart) && there.every((c, i) => (c.apart || !c.args) && calls[first + i] === c)) for (const c of there) found.add(c);
+  }
+  return found;
 }
 
 /** Which of the camera's numbers this is. */
@@ -143,7 +157,9 @@ export class LastPicture {
     const r = this.renderer, now = this.call(null, [], false);
     this.playing = true;
     try {
+      const done = lasting(this.calls);
       for (const c of this.calls) {
+        if (done.has(c)) continue;
         this.set(c);
         const draw = () => { if (c.args) this.draw(c, c.args); else r.clear(...c.clear); };
         if (c.follows) stand(c.args![1] as PerspectiveCamera, draw); else draw();
@@ -168,6 +184,8 @@ export class LastPicture {
     for (const o of hide ?? []) o.visible = false;
     if (scene) Object.assign(object, scene);
     if (air) setAir(air);
+    const still = object as unknown as Record<string, unknown>, asks = ['matrixWorldAutoUpdate', 'autoUpdate'].filter((k) => scene && still[k] === true); // nothing has moved since; the second name is of older versions
+    for (const k of asks) still[k] = false;
     for (const { m, material } of changed) m.material = material;
     camera.layers.mask = layers;
     const values = uniforms.map(({ uniform }) => uniform.value);
@@ -178,6 +196,7 @@ export class LastPicture {
       for (const o of hide ?? []) o.visible = true;
       camera.layers.mask = own;
       for (const { m, now } of changed) m.material = now;
+      for (const k of asks) still[k] = true;
       if (before) setAir(before);
       if (was) Object.assign(object, was);
     }
@@ -194,6 +213,7 @@ export class LastPicture {
     const color: Color = { r: 0, g: 0, b: 0, alpha: r.getClearAlpha() };
     r.getClearColor({ copy: ({ r, g, b }: Color) => Object.assign(color, { r, g, b }) } as never);
     return {
+      apart: !!camera?.isPerspectiveCamera && !follows && camera !== this.camera && !!scene?.isScene,
       args, clear, follows, target, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
       state: some(own, STATE),
       scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,

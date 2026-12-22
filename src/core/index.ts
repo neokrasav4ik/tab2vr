@@ -1,7 +1,7 @@
 import { CameraCopies } from './camera-copies';
 import { installCapture } from './capture';
 import { FrameStats, gpuName, hints, takeGlError } from './diag';
-import { EyeFrames, standsWith } from './eye-frames';
+import { cutsAway, EyeFrames, standsWith } from './eye-frames';
 import { EyePipeline } from './eye-pipeline';
 import { FirstPose } from './first-pose';
 import { FreshStart } from './fresh-start';
@@ -340,11 +340,11 @@ export class Tab2VR {
       viewSized: isViewSized(target, v.canvasWidth), afterMain: this.mainDrawn,
     };
     // What the player holds must not take over from the world, however long the world takes to load.
-    const held = !!this.profile?.handCamera && !!v.camera && info.isPerspective && (inVr && this.eyeFrames ? this.eyeFrames.holds(camera) : standsWith(camera, v.camera));
+    const held = !!this.profile?.handCamera && !!v.camera && info.isPerspective && (inVr && this.eyeFrames ? this.eyeFrames.holds(camera) : standsWith(camera, v.camera) && !cutsAway(camera));
     // The world once more in a single material: normals or depth for the page's own shaders (ambient occlusion), not a picture for the player.
     const helper = !!scene?.overrideMaterial && !info.toScreen && v.plain.has(scene);
     if (info.isScene && !scene.overrideMaterial) v.plain.add(scene);
-    const candidate = info.isScene && info.isPerspective && !info.nested && info.viewSized && !held;
+    const candidate = info.isScene && info.isPerspective && !info.nested && info.viewSized && !held && !cutsAway(camera);
     const width = target && target !== this.xrTarget ? target.width : v.canvasWidth;
     const name = this.profile?.exposureUniform;
     if (name && !this.pageQuad && !info.isPerspective) {
@@ -371,7 +371,7 @@ export class Tab2VR {
     }
     if (this.eyeFrames?.target) {
       if (!this.own && info.toScreen && this.eyeFrames.drawn && !info.isPerspective && !coversPicture(scene, camera)) { this.stats.aux++; return; }
-      if (v.depth === 1) this.eyeFrames.last?.note(args, info.isPerspective && (standsWith(camera, this.eyeFrames.camera) || this.eyeFrames.holds(camera)));
+      if (v.depth === 1) this.eyeFrames.last?.note(args, info.isPerspective && ((standsWith(camera, this.eyeFrames.camera) && !cutsAway(camera)) || this.eyeFrames.holds(camera)));
       const apart = this.profile?.handCamera === 'apart' && (candidate || held) && scene !== v.selector.main;
       this.drawEyeFrame(v, args, target, info.isMainScene, apart);
       return;

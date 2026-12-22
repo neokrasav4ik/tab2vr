@@ -1,6 +1,6 @@
 import { Euler, Matrix4, Object3D, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { eyeApart, sightAt, smaller, standsWith } from '../../src/core/eye-frames';
+import { cutsAway, eyeApart, sightAt, smaller, standsWith } from '../../src/core/eye-frames';
 import { aimPoint } from '../../src/core/marks';
 import { withLateClock } from '../../src/core/loop';
 import { anglesOf, anglesOfRay, MouseAim, SteadyHand, StickLook, wrap } from '../../src/core/mouse-look';
@@ -148,6 +148,14 @@ it('standsWith: another camera in the same place', () => {
   main.position.set(1, 2, 3); hand.position.set(1, 2, 3); other.position.set(1, -2, 3);
   for (const c of [main, hand, other]) c.updateMatrixWorld();
   expect([main, hand, other].map((c) => standsWith(c, main))).toEqual([false, true, false]);
+});
+
+it('cutsAway: a camera for what the water shows, but not the uneven lens of an eye', () => {
+  const plain = new PerspectiveCamera(60, 1.5), eye = new PerspectiveCamera(), part = new PerspectiveCamera(60, 1.5), water = new PerspectiveCamera(60, 1.5);
+  eye.projectionMatrix.makePerspective(-0.1, 0.14, 0.12, -0.13, 0.1, 100);
+  part.setViewOffset(300, 200, 40, 10, 200, 150);
+  Object.assign(water.projectionMatrix.elements, { 2: 0.1, 6: 0.8 });
+  expect([plain, eye, part, water].map(cutsAway)).toEqual([false, false, false, true]);
 });
 
 it('eyeApart: the eye is around the still camera as it is around the page\'s camera', () => {
