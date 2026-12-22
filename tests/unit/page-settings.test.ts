@@ -28,3 +28,12 @@ it('Voltane has a profile in the game, not on the pages around it', () => {
   expect(findProfile(profiles, 'https://playvoltane.com/play/?x=1')).toMatchObject({ id: 'voltane', eyePipeline: true, headCamera: true });
   expect(findProfile(profiles, 'https://playvoltane.com/garage')).toBeNull();
 });
+
+it('settings that are plain text', () => {
+  const after = (saved: string | null) => {
+    let value = saved;
+    applyPageSettings({ getItem: () => value, setItem: (_, v) => { value = v; } }, [{ key: 'k', when: [''], set: '0' }], { info: vi.fn(), error: vi.fn() } as unknown as Log);
+    return value;
+  };
+  expect([after(null), after(''), after('90')]).toEqual(['0', '0', '90']);
+});
