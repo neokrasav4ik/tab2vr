@@ -104,6 +104,8 @@ export class Tab2VR {
   /** Without one: how the page gets its picture into the headset, while it is there. */
   private auto: Choice | null = null;
   private autoWatch = new AutoWatch();
+  /** what the page had drawn by the end of its last frame */
+  private drawnBefore = 0;
   /** why the full picture is not used on this page any more */
   private autoTrouble: string | null = null;
   readonly stats = { main: 0, aux: 0, post: 0, repeated: 0 };
@@ -312,7 +314,7 @@ export class Tab2VR {
       const { error } = e as Event & { error?: Error };
       if (++errors <= 5) this.log.error('WebGPU error', error?.message);
       if (isOutOfMemory(error)) this.setTrouble(OUT_OF_MEMORY);
-      if (inVr()) this.watchPicture(0, true);
+      if (inVr()) this.watchPicture(true);
     });
     void device.lost.then(({ reason, message }) => {
       onLost();
@@ -633,9 +635,11 @@ export class Tab2VR {
   }
 
   /** The full picture does not work here: the simple one from now on. */
-  private watchPicture(ran: number, failed: boolean): void {
+  private watchPicture(failed: boolean): void {
     if (this.own || !this.auto?.profile || this.autoTrouble) return;
-    const trouble = this.autoWatch.frame(ran > 0, this.mainDrawn, failed);
+    const { main, aux, post } = this.stats, drawn = main + aux + post;
+    const trouble = this.autoWatch.frame(drawn !== this.drawnBefore, this.mainDrawn, failed, this.win.performance.now()); // a page may run and draw nothing: it is loading, or waits in a menu
+    this.drawnBefore = drawn;
     if (!trouble) return;
     this.autoTrouble = trouble;
     this.log.info('back to the simple picture: ' + trouble);
@@ -1026,7 +1030,7 @@ export class Tab2VR {
       const ran = this.eyeFrames && this.xrTarget ? this.eyeFrames.run(this.xrTarget, this.eyeRuns(v, time)) : this.runSteps(v, time);
       this.ui.pageEnds();
       this.copies?.pause();
-      this.watchPicture(ran, false);
+      this.watchPicture(false);
       this.idleFrames = ran ? 0 : this.idleFrames + 1;
       if (this.idleFrames === 120) this.log.info('the page has stopped drawing frames: it is loading, or it started before tab2vr');
       this.headCamera?.endFrame();
@@ -1048,7 +1052,7 @@ export class Tab2VR {
       if (this.frameStats.frames === 1) this.log.info('first frame drawn' + (v.gpu ? '' : ', GL error: ' + v.renderer.getContext().getError()));
     } catch (e) {
       this.log.error('VR frame error', e);
-      this.watchPicture(0, true);
+      this.watchPicture(true);
     } finally {
       this.inXrFrame = false;
       this.headCamera?.endFrame();

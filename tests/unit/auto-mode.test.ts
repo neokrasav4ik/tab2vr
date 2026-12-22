@@ -17,19 +17,27 @@ describe('the picture of a page without a profile', () => {
 });
 
 describe('watching the full picture', () => {
-  const run = (n: number, ...frame: [boolean, boolean, boolean]) => { const w = new AutoWatch(); let out: string | null = null; for (let i = 0; i < n && !out; i++) out = w.frame(...frame); return out; };
+  const run = (n: number, ms: number, ...frame: [boolean, boolean, boolean]) => { const w = new AutoWatch(); let out: string | null = null, i = 0; while (i < n && !out) out = w.frame(...frame, ++i * ms); return { out, ms: i * ms }; };
   it('gives up when nothing comes, though the page draws', () => {
-    expect(run(200, true, false, false)).toMatch(/empty/);
-    expect(run(500, false, false, false), 'the page is loading').toBeNull();
-    expect(run(500, true, true, false)).toBeNull();
+    expect(run(400, 14, true, false, false).out).toMatch(/empty/);
+    expect(run(5000, 14, false, false, false).out, 'the page is loading, or waits in its menu').toBeNull();
+    expect(run(5000, 14, true, true, false).out).toBeNull();
+  });
+  it('waits as long on a fast computer as on a slow one', () => {
+    for (const ms of [4, 8, 14, 30]) expect(run(5000, ms, true, false, false).ms).toBeGreaterThanOrEqual(2700);
+    expect(run(80, 200, true, false, false).out, 'few frames, however long').toBeNull();
+  });
+  it('one long frame does not count for many', () => {
+    const w = new AutoWatch();
+    for (let i = 0; i < 100; i++) expect(w.frame(true, false, false, 6000 + i * 8)).toBeNull();
   });
   it('gives up after many errors, not after a few', () => {
-    expect(run(5, false, false, true)).toBeNull();
-    expect(run(100, false, false, true)).toMatch(/errors/);
+    expect(run(5, 14, false, false, true).out).toBeNull();
+    expect(run(100, 14, false, false, true).out).toMatch(/errors/);
   });
   it('a menu that draws nothing for long is no trouble once there was a picture', () => {
     const w = new AutoWatch();
-    w.frame(true, true, false);
-    for (let i = 0; i < 500; i++) expect(w.frame(true, false, false)).toBeNull();
+    w.frame(true, true, false, 14);
+    for (let i = 0; i < 500; i++) expect(w.frame(true, false, false, i * 14 + 28)).toBeNull();
   });
 });
