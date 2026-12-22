@@ -99,12 +99,18 @@ test('a page that composes its matrices itself and has no menu: the eyes differ,
 
   const red = await eyes(page, 'red');
   expect(red.left.x - red.right.x, 'each eye from its own place').toBeGreaterThan(0.01);
-  const held = await eyes(page, 'magenta');
-  expect(held.left.count).toBeGreaterThan(20);
-  // About half of the magenta is the flat badge, which is the same for both eyes: the box itself moves twice as much.
-  expect(held.left.x - held.right.x, 'what the page holds, too').toBeGreaterThan(0.02);
-
   const apart = async () => { const h = await eyes(page, 'magenta'); return h.left.x - h.right.x; };
+  const parallax = (k: number) => page.evaluate((n) => window.__tab2vr.change({ weaponParallax: n }), k);
+  const usual = await eyes(page, 'magenta');
+  expect(usual.left.count).toBeGreaterThan(20);
+  // About half of the magenta is the flat badge, which is the same for both eyes: the box itself moves twice as much.
+  const usually = usual.left.x - usual.right.x;
+  expect(usually, 'what the page holds has depth, too').toBeGreaterThan(0.006);
+  await parallax(1);
+  await expect.poll(apart, 'all of the depth').toBeGreaterThan(0.02);
+  const near = await eyes(page, 'magenta');
+  expect(near.left.x - near.right.x, 'the usual setting is easier for the eyes').toBeGreaterThan(usually * 2);
+  expect(near.left.count / usual.left.count, 'but it looks as big').toBeCloseTo(1, 0);
   await button(page, 'trigger', 1, 'left');
   await expect.poll(async () => Math.abs(await apart()), 'taking aim: the weapon is right before each eye').toBeLessThan(0.004);
   await button(page, 'trigger', 0, 'left');
@@ -117,6 +123,8 @@ test('a page that composes its matrices itself and has no menu: the eyes differ,
   expect(Math.abs(b[0] - a[0] - (b[1] - a[1])), 'the second eye is not a step of its own').toBeLessThan(200);
 
   await page.getByRole('button', { name: 'Settings' }).click();
+  await page.locator('input[data-key=weaponParallax]').fill('0.5');
+  expect(await page.evaluate(() => window.__tab2vr.settings.weaponParallax)).toBe(0.5);
   await page.locator('input[data-key=steadyAim]').fill('2');
   expect(await page.evaluate(() => window.__tab2vr.settings.steadyAim)).toBe(2);
   await page.getByRole('button', { name: 'Close' }).click();
@@ -144,6 +152,8 @@ test('what the page holds is in a scene of its own, and a pause draws nothing: b
   await point(page, 0);
   await lock(page, true);
   await page.waitForTimeout(500);
+  await page.evaluate(() => window.__tab2vr.change({ weaponParallax: 1 }));
+  await page.waitForTimeout(200);
   const held = await eyes(page, 'magenta');
   expect(held.left.count).toBeGreaterThan(20);
   expect(held.left.x - held.right.x, 'it has depth').toBeGreaterThan(0.02);

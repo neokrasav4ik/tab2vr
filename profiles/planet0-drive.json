@@ -1,0 +1,15 @@
+{
+  "id": "planet0-drive",
+  "match": ["https://planet0drive.vercel.app/*"],
+  "settings": { "hud": true },
+  "eyeFrames": true,
+  "menus": "dialog[open], .game-shell:not(.modal-open):has(.speedometer--desktop .speed-fill:is([style*=\"width: 0\"],[style*=\"width: 1.\"],[style*=\"width: 2.\"],[style*=\"width: 3.\"]))",
+  "menusCover": true,
+  "keys": {
+    "right-trigger": "KeyW", "left-trigger": "KeyS", "left-stick-left": "KeyA", "left-stick-right": "KeyD",
+    "a": "mouse2", "b": "Space", "right-grip": "KeyE", "x-tap": "KeyH", "x-hold": "KeyI", "y-tap": "KeyC",
+    "left-grip-tap": "KeyF", "left-grip-hold": "\\", "left-stick-press-tap": "Escape", "right-stick-press-tap": "KeyG",
+    "right-stick-up": "ShiftLeft", "right-stick-down": "KeyZ", "right-stick-right": "="
+  },
+  "sameKeys": { "Mouse2": "mouse2" }
+}

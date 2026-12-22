@@ -45,7 +45,7 @@ export function readPageUi(win: Window & typeof globalThis, cover?: string, hint
 }
 
 /** The same in small steps: big pages take longer than there is between two frames of the headset. */
-export function* readingPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints): Generator<void, Layout> {
+export function* readingPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints, pinned?: string): Generator<void, Layout> {
   const doc = win.document;
   const width = win.innerWidth, height = win.innerHeight;
   const out: Layout = { width, height, items: [], boxes: [], dialog: false };
@@ -69,7 +69,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       };
     }
     const container = cs.position !== 'static' || cs.transform !== 'none';
-    v = { opacity: p.opacity * (parseFloat(cs.opacity) || 0), clip, absClip: container ? clip : p.absClip };
+    v = { opacity: pinned && el.matches(pinned) ? 0 : p.opacity * (parseFloat(cs.opacity) || 0), clip, absClip: container ? clip : p.absClip };
     memo.set(el, v);
     return v;
   };

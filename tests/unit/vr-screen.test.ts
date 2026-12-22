@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
-import { shapeOf, VrScreen } from '../../src/core/vr-screen';
+import { shapeOf } from '../../src/core/flat-screen';
+import { VrScreen } from '../../src/core/vr-screen';
 
 it('every part of the screen has its turn, however often the page changes them all', () => {
   const ctx = new Proxy({}, { get: (_, k) => (k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : () => {}), set: () => true });
