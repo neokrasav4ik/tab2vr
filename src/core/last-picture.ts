@@ -24,7 +24,8 @@ interface Call {
   scene: Pick<Scene, 'overrideMaterial' | 'background'> | null;
   /** what the page has hidden for this draw, if it draws the scene more than once in a frame */
   hidden: Object3D[] | null;
-  material: Mesh['material'] | null;
+  /** What each mesh wears: many pages have one full-screen mesh and give it another material for every step. */
+  worn: Array<[Mesh, Mesh['material']]>;
   layers: number;
   /** The page has put this camera where its first one is. */
   follows: boolean;
@@ -48,6 +49,12 @@ function hiddenIn(object: Object3D, found: Object3D[] = []): Object3D[] {
   if (!object.visible) found.push(object);
   else for (const c of object.children) hiddenIn(c, found);
   return found;
+}
+
+function wornIn(object: Object3D): Call['worn'] {
+  const worn: Call['worn'] = [];
+  object.traverseVisible((o) => { const { material } = o as Mesh; if (material) worn.push([o as Mesh, material]); });
+  return worn;
 }
 
 /** Which of the camera's numbers this is. */
@@ -113,14 +120,14 @@ export class LastPicture {
     this.noted = null;
   }
 
-  private draw({ scene, material, layers, uniforms, hidden }: Call, args: RenderArgs): void {
-    const [object, camera] = args as [Object3D, PerspectiveCamera], own = { mask: camera.layers.mask, material: (object as Mesh).material };
+  private draw({ scene, worn, layers, uniforms, hidden }: Call, args: RenderArgs): void {
+    const [object, camera] = args as [Object3D, PerspectiveCamera], own = camera.layers.mask, changed = worn.filter(([m, material]) => m.material !== material).map(([m, material]) => ({ m, material, now: m.material }));
     const { overrideMaterial, background } = object as Scene;
     const seen = hidden && hiddenIn(object).filter((o) => !hidden.includes(o)), hide = hidden?.filter((o) => o.visible);
     for (const o of seen ?? []) o.visible = true;
     for (const o of hide ?? []) o.visible = false;
     if (scene) Object.assign(object, scene);
-    if (material) (object as Mesh).material = material;
+    for (const { m, material } of changed) m.material = material;
     camera.layers.mask = layers;
     const values = uniforms.map(({ uniform }) => uniform.value);
     for (const { uniform, value, live } of uniforms) uniform.value = live ? live(this.camera) : value;
@@ -128,8 +135,8 @@ export class LastPicture {
       uniforms.forEach(({ uniform }, i) => { uniform.value = values[i]; });
       for (const o of seen ?? []) o.visible = false;
       for (const o of hide ?? []) o.visible = true;
-      camera.layers.mask = own.mask;
-      if (material) (object as Mesh).material = own.material;
+      camera.layers.mask = own;
+      for (const { m, now } of changed) m.material = now;
       if (scene) Object.assign(object, { overrideMaterial, background });
     }
   }
@@ -141,14 +148,14 @@ export class LastPicture {
       target.addEventListener('dispose', () => { this.known.delete(target); if (this.calls.some((c) => c.target === target)) this.calls = []; });
     }
     const [object, camera] = (args ?? []) as [Object3D?, PerspectiveCamera?], scene = object as Scene | undefined;
+    const often = scene?.isScene && (!this.ready || this.calls.filter((c) => c.args?.[0] === scene).length > 1);
     const color: Color = { r: 0, g: 0, b: 0, alpha: r.getClearAlpha() };
     r.getClearColor({ copy: ({ r, g, b }: Color) => Object.assign(color, { r, g, b }) } as never);
     return {
       args, clear, follows, target, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
       state: Object.fromEntries(STATE.filter((k) => k in own).map((k) => [k, own[k]])),
       scene: scene?.isScene ? { overrideMaterial: scene.overrideMaterial, background: scene.background } : null,
-      hidden: scene?.isScene && (!this.ready || this.calls.filter((c) => c.args?.[0] === scene).length > 1) ? hiddenIn(scene) : null,
-      material: (object as Mesh | undefined)?.isMesh ? (object as Mesh).material : null, layers: camera?.layers.mask ?? 0,
+      hidden: often ? hiddenIn(scene) : null, worn: object && (often || !camera!.isPerspectiveCamera) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,
       uniforms: object && !camera!.isPerspectiveCamera ? this.uniformsOf(object) : [],
     };
   }
