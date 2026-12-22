@@ -19,20 +19,23 @@ import { CameraSelector, classifyPass, isViewSized, SceneSelector, type PassKind
 import type { Profile } from './profile';
 import { findProfile } from './profile';
 import { Rig } from './rig';
-import { bindSession, Entry, ENTRY_LIMITS, keepSize, sessionOptions, stopLateStart, takeXrLoop, type XrInfo } from './session';
+import { bindSession, EndListeners, Entry, ENTRY_LIMITS, keepSize, sessionOptions, stopLateStart, takeXrLoop, type XrInfo } from './session';
 import { clearSettings, loadSettings, saveSettings, type Settings } from './settings';
 import { ShaderPatches } from './shader-patches';
 import { SolidPicture } from './solid-picture';
 import { threeRevision, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
-import { GRAPHICS_LOST, isOutOfMemory, OUT_OF_MEMORY } from './trouble';
+import { GRAPHICS_BACK, GRAPHICS_LOST, isOutOfMemory, OUT_OF_MEMORY } from './trouble';
 import { UiMirror } from './ui-mirror';
 import type { Ray } from './vr-screen';
+import { WaitingRoom } from './waiting-room';
 import { asGpu, gpuDescription, GpuDevices, gpuProblem, hasGpuBinding, keepPicture, ScenePasses, withOnePicture, withoutHeadset, type GpuRenderer } from './webgpu';
 
 // By now the page and the browser are known to be fine: whatever is missing is on the headset's side.
 const NO_SESSION = 'the headset did not let the page in: check that it is on and connected to the PC, wait a few seconds and press Enter VR again. If it keeps failing, restart the browser and the headset\'s link';
 const STUCK = 'The headset does not let go of the page: press Exit VR again, or reload the page';
 const ADVICE = 'advice: '; // marks our own words in the log
+const RECENT = 1000; // ms: a page that has drawn its scene this lately is still showing it
+const WARM_AFTER = 1500; // ms: the first scene a page draws isn't always the one it stays with
 const PATCH_EVERY = 45; // frames between looks for new materials of the page
 
 type RenderFn = WebGLRenderer['render'];
@@ -55,12 +58,22 @@ interface View {
   /** canvas width outside VR (three.js resizes the canvas during a session) */
   canvasWidth: number;
   warmedUp: Scene | null;
+  /** the shaders of that scene are ready, or can't be */
+  warm: boolean;
+  /** when the page last drew its main scene */
+  drawnAt: number;
+  /** when that scene became the main one */
+  foundAt: number;
   /** render() calls we are inside of, and how many of them draw scenes */
   depth: number;
   scenes: number;
   device: object | null;
   /** WebGPU: the device is gone, and three.js can't draw until the page is loaded again */
   lost: boolean;
+  /** WebGL: the page is done with it */
+  dropped: boolean;
+  /** WebGL: the browser is moving the context to the headset's graphics card, and may lose it on the way */
+  adapting: boolean;
   graphics: Graphics;
 }
 
@@ -74,6 +87,7 @@ export class Tab2VR {
   xrInfo: XrInfo | null = null;
 
   private views: View[] = [];
+  private found = 0;
   private active: View | null = null;
   private frames: FrameQueue;
   private gamepad: VirtualGamepad;
@@ -113,6 +127,10 @@ export class Tab2VR {
   /** VR is being started */
   entering: Entry | null = null;
   readonly limits = { ...ENTRY_LIMITS };
+  /** VR waits for the page's next renderer */
+  private changing: Entry | null = null;
+  /** what three.js does when a session ends */
+  private threeEnd: EndListeners | null = null;
   /** What the player has to know until it is dealt with: it stays on the panel. */
   trouble: string | null = null;
   /** why the session is ending, if it is us who end it */
@@ -179,10 +197,10 @@ export class Tab2VR {
     const v: View = {
       renderer, gpu, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: null, xrLoop: null, selector: new SceneSelector(), cameras: new CameraSelector(), camera: null,
-      canvasWidth: renderer.domElement.width, warmedUp: null, depth: 0, scenes: 0, device: null, lost: false, graphics: new Graphics(renderer),
+      canvasWidth: renderer.domElement.width, warmedUp: null, warm: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
-    this.log.info('renderer #' + this.views.length + ' found (' + how + '), ' + (gpu ? 'WebGPU, ' : '') + 'three r' + threeRevision(this.win));
+    this.log.info('renderer #' + ++this.found + ' found (' + how + '), ' + (gpu ? 'WebGPU, ' : '') + 'three r' + threeRevision(this.win));
     // A WebGPURenderer has no device yet; its context must not be touched before the page does.
     if (gpu) this.log.info('WebGPU in VR (XRGPUBinding): ' + (hasGpuBinding(this.win) ? 'available' : 'off in this browser'));
     else try {
@@ -190,15 +208,26 @@ export class Tab2VR {
       this.log.info('GPU: ' + gpuName(gl) + ', xrCompatible=' + gl.getContextAttributes()?.xrCompatible);
     } catch (e) { this.log.error('GPU info', e); }
     renderer.domElement.addEventListener('webglcontextlost', () => {
-      const used = this.active === v || (this.pickView() === v && renderer.domElement.isConnected); // pages throw renderers away like this, too
-      this.log.info('WebGL context lost');
-      if (used) this.setTrouble(GRAPHICS_LOST);
+      this.log.info('WebGL context lost' + (v.adapting ? ' for a moment: it moves to the graphics card of the headset' : ''));
+      if (v.adapting) return;
+      if (v.dropped || renderer.domElement.isConnected === false) return this.drop(v); // pages throw renderers away like this, too
+      if (this.active === v || this.pickView(true) === v) this.setTrouble(GRAPHICS_LOST);
       if (this.active === v) this.exit('WebGL context lost');
     });
     renderer.domElement.addEventListener('webglcontextrestored', () => {
       this.log.info('WebGL context restored');
-      if (this.trouble === GRAPHICS_LOST) this.setTrouble(null);
+      if (this.trouble === GRAPHICS_LOST) this.setTrouble(GRAPHICS_BACK);
+      v.warmedUp = null; // its shaders are gone
+      this.win.setTimeout(() => void this.warmUp(v), WARM_AFTER);
     });
+    if (!gpu) for (const end of ['dispose', 'forceContextLoss'] as const) {
+      const own = renderer[end];
+      if (own) renderer[end] = () => {
+        v.dropped = true;
+        this.win.setTimeout(() => this.drop(v)); // the page may be in the middle of a frame
+        own.call(renderer);
+      };
+    }
 
     const self = this;
     renderer.render = function (this: WebGLRenderer, ...args: Parameters<RenderFn>) {
@@ -347,16 +376,23 @@ export class Tab2VR {
   }
 
   private noteCandidate(v: View, scene: Scene, camera: PerspectiveCamera, width: number, triangles: number | null): boolean {
+    if (!this.views.includes(v)) { // the page draws with it again after all
+      if (isLost(v)) return false;
+      v.dropped = false;
+      this.views.push(v);
+    }
     const prev = v.selector.main;
     const isMain = v.selector.seen(scene, this.win.performance.now(), triangles);
     if (!isMain) return false;
     if (prev !== scene) v.cameras.reset();
     if (!v.cameras.seen(camera, width, this.win.performance.now())) return false;
     v.camera = camera;
+    v.drawnAt = this.win.performance.now();
     if (prev !== scene) {
+      v.foundAt = v.drawnAt;
       this.log.info(prev ? 'main scene switched' : 'main scene found');
       if (this.active === v) { v.graphics.apply(scene, this.settings); this.patchShaders(scene); }
-      this.win.setTimeout(() => void this.warmUp(v), 1500);
+      this.win.setTimeout(() => void this.warmUp(v), WARM_AFTER);
     }
     return true;
   }
@@ -365,8 +401,9 @@ export class Tab2VR {
   private async warmUp(v: View): Promise<void> {
     const scene = v.selector.main;
     if (v.gpu) return; // it compiles for a pair of eyes only during a session
-    if (this.presenting || this.entering || !scene || !v.camera || v.warmedUp === scene) return;
+    if (this.active || this.entering || !scene || !v.camera || v.warmedUp === scene || isLost(v)) return;
     v.warmedUp = scene;
+    v.warm = false;
     const r = v.renderer;
     const prev = r.getRenderTarget();
     try {
@@ -380,12 +417,13 @@ export class Tab2VR {
       r.setRenderTarget(prev);
       this.log.error('shader warm-up', e);
     }
+    if (v.warmedUp === scene) v.warm = true;
   }
 
-  private pickView(): View | null {
+  private pickView(lostToo = false): View | null {
     let best: View | null = null;
     for (const v of this.views) {
-      if (v.selector.main && v.camera && (!best || v.canvasWidth > best.canvasWidth)) best = v;
+      if ((lostToo || !isLost(v)) && v.selector.main && v.camera && (!best || v.canvasWidth > best.canvasWidth)) best = v;
     }
     return best;
   }
@@ -396,6 +434,7 @@ export class Tab2VR {
   async enter(): Promise<void> {
     if (this.entering || this.session) return;
     const v = this.pickView();
+    if (!v && this.pickView(true)) return this.log.info('WebGL context is lost: wait a few seconds, and reload the page if it does not come back');
     if (!v) return this.log.info(this.views.length ? 'no 3D scene yet: start the game first' : 'no three.js renderer on this page yet');
     if (!this.win.navigator.xr) return this.log.info('this browser has no WebXR');
     if (v.renderer.xr.isPresenting) return this.log.info('the page is already in VR on its own');
@@ -403,14 +442,13 @@ export class Tab2VR {
       revision: threeRevision(this.win), webgpu: !!v.gpu.backend.isWebGPUBackend, binding: hasGpuBinding(this.win), deviceReady: this.devices.ready(v.gpu), lost: v.lost,
     });
     if (problem) return this.log.info(problem);
-    if (!v.gpu && v.renderer.getContext().isContextLost()) return this.log.info('WebGL context is lost: reload the page');
     const entry = this.entering = new Entry(this.win);
     const { limits } = this;
     const restoreSize = keepSize(v.renderer);
     let session: XRSession | null = null;
     let ended = false;
     this.exitReason = null;
-    if (this.trouble === OUT_OF_MEMORY) this.trouble = null; // the player tries again, perhaps with fewer programs open
+    if (this.trouble === OUT_OF_MEMORY || this.trouble === GRAPHICS_BACK) this.trouble = null; // the player tries again, perhaps with fewer programs open
     try {
       this.log.info('step 1/4: asking for a VR session');
       const request = this.win.navigator.xr.requestSession('immersive-vr', sessionOptions(!!v.gpu));
@@ -421,56 +459,143 @@ export class Tab2VR {
       session.addEventListener('end', () => { ended = true; });
       session.addEventListener('visibilitychange', () => this.log.info('session visibility: ' + session?.visibilityState));
       this.log.info('step 2/4: session granted, connecting three.js');
-      this.rig = new Rig(v.camera!, this.profile?.followPitch);
-      this.frameStats = new FrameStats();
-      this.idleFrames = 0;
-      this.active = v;
-      v.graphics.apply(v.selector.main!, this.settings);
-      if (v.gpu && this.profile?.eyePipeline) {
-        this.copies = new CameraCopies(v.camera!);
-        this.eyePipeline = new EyePipeline(v.renderer, v.gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale);
-      }
-      if (this.profile?.headCamera) this.followHead(v, v.camera!);
-      if (this.profile?.eyeFrames && !v.gpu) this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig, this.settings, this.profile.marks ?? [], this.profile.drawsEvery, this.profile.redraws, this.profile.eyeLens, this.profile.eyeTurn, this.profile.eyeDensity);
-      const { lock } = this;
-      const { mouse } = this.profile ?? {};
-      if (lock && mouse?.look) this.stickLook = new StickLook(mouse, (x, y) => lock.move(x, y));
-      else if (lock && mouse) this.mouseAim = new MouseAim(mouse, (x, y) => lock.move(x, y));
-      const view = this.headCamera?.viewProjection ?? (this.eyeFrames ? v.camera!.matrixWorldInverse : undefined);
-      if (this.profile?.shaders && view && !v.gpu) this.patches = new ShaderPatches(this.profile.shaders, view, v.camera!.projectionMatrix);
-      this.patchShaders(v.selector.main!);
-      v.setAnimationLoop.call(v.renderer, (t, f) => this.onFrame(v, t, f));
-      this.restoreXrLoop = takeXrLoop(v.renderer, (cb) => { v.xrLoop = cb; });
-      let over = false;
-      const release = stopLateStart(session, () => over || ended);
-      try {
-        this.xrInfo = await entry.wait(bindSession(this.win, v.renderer, session, this.settings, this.log), limits.connect, `three.js could not connect in ${limits.connect / 1000} s`);
-      } catch (e) { over = true; throw e; }
-      release();
+      await this.connect(v, session, entry);
       if (ended) throw new Error('the session ended while starting');
-      session.addEventListener('end', () => this.onEnd(v));
-      this.log.info('step 3/4: connected, ' + (v.gpu ? 'WebGPU ' : '') + this.xrInfo.layer + ' ' + this.xrInfo.width + 'x' + this.xrInfo.height);
+      session.addEventListener('end', () => this.onEnd());
       this.session = session;
-      this.frames.redirect = true;
-      this.recenterPending = true;
       this.gamepad.announce(true);
-      this.lock?.start(this.profile?.mouse?.takes);
-      this.watchdog(session);
-      this.applyFrameRate();
-      this.ui.start();
+      this.play(v, session);
       this.ui.say('Hold the right stick to open the tab2vr menu', 6000);
     } catch (e) {
       if (entry.cancelled) this.log.info('VR start cancelled: ' + (e as Error).message);
       else this.log.error('could not enter VR', e);
       if (isOutOfMemory(e)) this.setTrouble(OUT_OF_MEMORY);
       if (session && !ended) await new Entry(this.win).wait(session.end(), limits.end, 'no answer').catch((x) => this.log.error('closing the session', x));
-      if (this.active) this.onEnd(v);
+      if (this.active) this.onEnd();
       if (session) this.attempt('canvas size', restoreSize);
       else if (!entry.cancelled) this.log.info(NO_SESSION);
     } finally {
       this.entering = null;
       this.panel.refresh();
     }
+  }
+
+  /** Hands the session to this renderer and prepares everything that depends on it. */
+  private async connect(v: View, session: XRSession, entry: Entry): Promise<void> {
+    const { limits } = this;
+    let ended = false;
+    session.addEventListener('end', () => { ended = true; });
+    if (!v.gpu) await entry.wait(this.adapt(v), limits.connect, `the graphics card was not ready in ${limits.connect / 1000} s`);
+    this.rig = new Rig(v.camera!, this.profile?.followPitch);
+    this.frameStats = new FrameStats();
+    this.idleFrames = 0;
+    this.active = v;
+    v.graphics.apply(v.selector.main!, this.settings);
+    if (v.gpu && this.profile?.eyePipeline) {
+      this.copies = new CameraCopies(v.camera!);
+      this.eyePipeline = new EyePipeline(v.renderer, v.gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale);
+    }
+    if (this.profile?.headCamera) this.followHead(v, v.camera!);
+    if (this.profile?.eyeFrames && !v.gpu) this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig, this.settings, this.profile.marks ?? [], this.profile.drawsEvery, this.profile.redraws, this.profile.eyeLens, this.profile.eyeTurn, this.profile.eyeDensity);
+    const { lock } = this;
+    const { mouse } = this.profile ?? {};
+    if (lock && mouse?.look) this.stickLook = new StickLook(mouse, (x, y) => lock.move(x, y));
+    else if (lock && mouse) this.mouseAim = new MouseAim(mouse, (x, y) => lock.move(x, y));
+    const view = this.headCamera?.viewProjection ?? (this.eyeFrames ? v.camera!.matrixWorldInverse : undefined);
+    if (this.profile?.shaders && view && !v.gpu) this.patches = new ShaderPatches(this.profile.shaders, view, v.camera!.projectionMatrix);
+    this.patchShaders(v.selector.main!);
+    v.setAnimationLoop.call(v.renderer, (t, f) => this.onFrame(v, t, f));
+    this.restoreXrLoop = takeXrLoop(v.renderer, (cb) => { v.xrLoop = cb; });
+    let over = false;
+    const release = stopLateStart(session, () => over || ended);
+    try {
+      this.threeEnd = new EndListeners(session);
+      this.xrInfo = await entry.wait(bindSession(this.win, v.renderer, session, this.settings, this.log), limits.connect, `three.js could not connect in ${limits.connect / 1000} s`);
+    } catch (e) { over = true; throw e; } finally { this.threeEnd?.stop(); }
+    release();
+    const { layer, width, height } = this.xrInfo;
+    this.log.info('step 3/4: connected, ' + (v.gpu ? 'WebGPU ' : '') + layer + ' ' + width + 'x' + height);
+  }
+
+  /**
+   * three.js asks for this only if the context was made without it. A context that was lost and restored still says it was made
+   * with it, but is no longer ready for a headset.
+   */
+  private async adapt(v: View): Promise<void> {
+    v.adapting = true;
+    try { await v.renderer.getContext().makeXRCompatible?.(); } catch (e) { this.log.error('getting the graphics card ready for the headset', e); }
+    v.adapting = false;
+  }
+
+  /** From here on the headset drives the page's frames. */
+  private play(v: View, session: XRSession): void {
+    this.frames.redirect = true;
+    this.recenterPending = true;
+    this.lock?.start(this.profile?.mouse?.takes);
+    this.watchdog(session);
+    this.applyFrameRate();
+    this.ui.start();
+  }
+
+  /** The page has thrown this renderer away. */
+  private drop(v: View): void {
+    if (this.active === v) {
+      if (this.session) void this.changeRenderer(v);
+      else this.entering?.cancel('the page has closed its 3D view');
+    }
+    this.views = this.views.filter((o) => o !== v);
+    v.selector = new SceneSelector(); // nothing of ours keeps the old world in memory
+    v.cameras.reset();
+    v.camera = v.warmedUp = this.pageQuad = null;
+  }
+
+  /** Games do that between a menu and a race. The session stays, and goes on with the page's next renderer. */
+  private async changeRenderer(v: View): Promise<void> {
+    const { session, limits } = this;
+    if (!session || this.exitReason) return;
+    this.log.info('the page has closed its 3D view: VR waits for the next one');
+    this.changing?.cancel('the page has closed the next one, too');
+    this.disconnect(v);
+    const entry = this.changing = new Entry(this.win);
+    let room: WaitingRoom | null = null;
+    try {
+      const poll = () => { const hands = readHands(session.inputSources), now = this.win.performance.now(); for (const h of this.holds) h.poll(hands, now); };
+      room = await entry.wait(WaitingRoom.open(this.win, session, poll), limits.connect, 'no answer', (late) => late.close()).catch((e) => {
+        if (entry.cancelled) throw e;
+        this.log.error('no waiting room', e);
+        return null;
+      });
+      const next = await entry.wait(this.nextView(entry), limits.renderer, `nothing new in ${limits.renderer / 1000} s`);
+      await this.connect(next, session, entry);
+      if (this.session !== session) return;
+      this.play(next, session);
+      this.log.info('VR goes on in the new 3D view');
+    } catch (e) {
+      if (entry.cancelled) return;
+      this.log.error('the next 3D view', e);
+      this.exit('the page has closed its 3D view');
+    } finally {
+      if (this.changing === entry) this.changing = null;
+      room?.close();
+      this.panel.refresh();
+    }
+  }
+
+  /** A renderer that shows its world and has its shaders ready. */
+  private nextView(entry: Entry): Promise<View> {
+    return new Promise((resolve) => {
+      const look = () => {
+        if (this.changing !== entry) return;
+        const v = this.pickView();
+        const now = this.win.performance.now();
+        if (v && !v.gpu && now - v.drawnAt < RECENT) {
+          if (v.warm && v.warmedUp === v.selector.main) return resolve(v);
+          if (now - v.foundAt > WARM_AFTER) void this.warmUp(v); // the page made it while VR was still in the old one
+        }
+        this.win.setTimeout(look, 200);
+      };
+      look();
+    });
   }
 
   private followHead(v: View, camera: PerspectiveCamera): void {
@@ -639,19 +764,33 @@ export class Tab2VR {
     this.ui.say('Recentered');
   }
 
-  private onEnd(v: View): void {
-    const { session, film, headCamera, eyeFrames, patches, solid, eyePipeline, copies, restoreXrLoop, restarting } = this;
+  private onEnd(): void {
+    const { session, active, restarting } = this;
     const reason = this.exitReason ?? (session ? 'ended by the headset or the browser' : 'it did not start');
     // First of all, nothing of ours thinks any more that there is a session.
-    this.session = this.active = this.xrTarget = this.rig = this.laser = this.film = this.pageTarget = this.solid = this.exitReason = null;
+    this.session = this.exitReason = this.threeEnd = null;
+    this.restarting = false;
+    this.changing?.cancel(reason);
+    if (active) this.disconnect(active);
+    if (session) this.attempt('gamepad', () => this.gamepad.announce(false));
+    if (this.trouble === STUCK) this.trouble = null;
+    this.log.info('VR off (' + reason + '), frames shown: ' + this.frameStats.frames);
+    this.panel.refresh();
+    if (restarting) this.win.setTimeout(() => void this.enter(), 400);
+  }
+
+  /** Gives the renderer and the page back what was changed for VR. */
+  private disconnect(v: View): void {
+    const { film, headCamera, eyeFrames, patches, solid, eyePipeline, copies, restoreXrLoop, threeEnd } = this;
+    this.active = this.xrTarget = this.rig = this.laser = this.film = this.pageTarget = this.solid = this.threeEnd = null;
     this.headCamera = this.eyeFrames = this.patches = this.eyePipeline = this.copies = this.eyeSize = this.restoreXrLoop = null;
-    this.filmFailed = this.restarting = false;
+    this.filmFailed = false;
+    if (threeEnd && this.session) this.attempt('three.js', () => threeEnd.tell()); // the session goes on without this renderer
     this.attempt('pointer', () => this.pointer.reset());
     this.attempt('keys', () => this.keys.release());
     this.mouseAim = this.stickLook = null;
     this.attempt('mouse', () => this.lock?.stop());
     this.attempt('film', () => film?.dispose());
-    if (session) this.attempt('gamepad', () => this.gamepad.announce(false));
     this.attempt('head camera', () => headCamera?.dispose());
     this.attempt('eye frames', () => eyeFrames?.dispose());
     this.attempt('shaders', () => patches?.restore());
@@ -664,13 +803,9 @@ export class Tab2VR {
     this.attempt('xr', () => { v.renderer.xr.enabled = false; });
     this.attempt('xr loop', () => restoreXrLoop?.());
     v.xrLoop = null;
-    this.attempt('page loop', () => { v.setAnimationLoop.call(v.renderer, v.pageLoop); });
+    this.attempt('page loop', () => { v.setAnimationLoop.call(v.renderer, v.dropped ? null : v.pageLoop); });
     if (eyeFrames) this.win.setTimeout(() => eyeFrames.leave()); // three.js gives the canvas its size back in its own handler
     this.attempt('page frames', () => this.frames.release());
-    if (this.trouble === STUCK) this.trouble = null;
-    this.log.info('VR off (' + reason + '), frames shown: ' + this.frameStats.frames);
-    this.panel.refresh();
-    if (restarting) this.win.setTimeout(() => void this.enter(), 400);
   }
 
   private watchdog(session: XRSession): void {
@@ -851,6 +986,9 @@ export class Tab2VR {
     };
   }
 }
+
+/** three.js can't draw with it until the browser gives its context back. A WebGPU page says itself what is wrong. */
+function isLost(v: View): boolean { return !v.gpu && v.renderer.getContext().isContextLost(); }
 
 /** Starts once per page, however many copies are injected. */
 export function start(win: Win, profiles: readonly Profile[], version: string): Tab2VR {

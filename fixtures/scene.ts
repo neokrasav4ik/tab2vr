@@ -265,10 +265,20 @@ function frame(time = 0): void {
   renderer.autoClear = true;
 }
 
+// Like a game that makes a new renderer for each of its worlds: this one is over.
+let closed = false;
+state.close = () => {
+  closed = true;
+  renderer.setAnimationLoop(null);
+  renderer.dispose();
+  renderer.forceContextLoss();
+  renderer.domElement.remove();
+};
+
 if (mode === 'animloop') renderer.setAnimationLoop(frame);
 else {
   // r3f: like React Three Fiber, which hands its loop to renderer.xr for the time of a session.
-  const tick = (time?: number) => { requestAnimationFrame(tick); if (mode !== 'r3f' || !renderer.xr.isPresenting) frame(time); };
+  const tick = (time?: number) => { if (closed) return; requestAnimationFrame(tick); if (mode !== 'r3f' || !renderer.xr.isPresenting) frame(time); };
   tick();
 }
 if (mode === 'r3f') {
