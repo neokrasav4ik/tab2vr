@@ -12,6 +12,8 @@ import type { PerspectiveCamera, WebGLRenderer, WebGLRenderTarget } from './thre
 const MARGIN = 1.1;
 /** Where the crosshair hangs, scene units: no page tells how far it is to what the player aims at. */
 const AIM_AT = 12;
+/** Where the hands with a weapon are, seen from the page's camera, meters. It need not be exact: this point stays in its place when they get smaller. */
+const HANDS = [0.12, -0.12, -0.45] as const;
 /** How fast the sight comes before the eyes, 1/s: about as fast as games raise a weapon. */
 const RAISE = 14;
 /** The page has not drawn even after a change of its window: how long to leave it alone, ms. */
@@ -68,6 +70,16 @@ export function eyeApart(out: Matrix4, still: Matrix4, page: Matrix4, eye: Matri
   out.copy(page).invert().multiply(eye);
   for (const i of [12, 13, 14]) out.elements[i]! *= parallax;
   return out.premultiply(still);
+}
+
+/**
+ * What stands around `page` is to look `size` times as large: where the eye has to be instead. The point `at` (as `page` sees it)
+ * stays where it is for both eyes, and as far away.
+ */
+export function smaller(eye: Matrix4, page: Matrix4, at: readonly [number, number, number], size: number): Matrix4 {
+  eye.premultiply(page.clone().invert());
+  for (const i of [0, 1, 2] as const) eye.elements[12 + i]! = at[i] + (eye.elements[12 + i]! - at[i]) / size;
+  return eye.premultiply(page);
 }
 
 /**
@@ -272,10 +284,15 @@ export class EyeFrames {
   /** That second camera sees from the eye and as wide as the eye does. `apart`: it stays still in a scene of its own. */
   asEye(camera: PerspectiveCamera, draw: () => void, apart = false): void {
     if (apart ? !this.eye || !this.applied : !this.holds(camera)) return draw();
-    const eye = this.eye!.matrixWorld, { pageWorld } = this, { weaponParallax } = this.settings;
-    if (apart || this.raised || weaponParallax !== 1) {
-      const weapon = this.raised ? sightAt(pageWorld.clone(), pageWorld, eye, this.pos, this.quat, this.raised, AIM_AT) : pageWorld;
-      return this.from(camera, eyeApart(this.mat, apart ? camera.matrixWorld : pageWorld, weapon, eye, weaponParallax), () => this.widen(camera, draw));
+    const eye = this.eye!.matrixWorld, { pageWorld } = this, { weaponParallax, weaponSize } = this.settings, { raised } = this;
+    if (apart || raised || weaponParallax !== 1 || weaponSize !== 1) {
+      const weapon = raised ? sightAt(pageWorld.clone(), pageWorld, eye, this.pos, this.quat, raised, AIM_AT) : pageWorld;
+      const still = apart ? camera.matrixWorld : pageWorld;
+      const place = eyeApart(this.mat, still, weapon, eye, weaponParallax);
+      // A sight before the eye is as large as in the game: it is there to be looked through, and shots go where it shows.
+      const size = weaponSize + (1 - weaponSize) * raised;
+      if (size !== 1) smaller(place, still, HANDS, size);
+      return this.from(camera, place, () => this.widen(camera, draw));
     }
     if (!standsWith(camera, this.camera)) return this.from(camera, this.mat.copy(this.eye!.matrixWorld), () => this.widen(camera, draw));
     this.widen(camera, draw);

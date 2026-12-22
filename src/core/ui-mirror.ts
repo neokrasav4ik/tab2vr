@@ -4,7 +4,7 @@ import type { Log } from './log';
 import { MenuFitter } from './fit-menus';
 import { Hints } from './hints';
 import { renameKeyCaps } from './key-caps';
-import { anyVisible, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readPictures, viewOf, withoutShades, type ScreenState } from './page-ui';
+import { anyVisible, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readPictures, viewOf, withoutShades, withoutUnder, type ScreenState } from './page-ui';
 import { PictureGate } from './picture-gate';
 import type { Profile } from './profile';
 import type { Settings } from './settings';
@@ -16,6 +16,8 @@ const PICTURE_MS = 150; // how long to wait for the page to draw its HUD
 const HUD_PIXELS = 1280; // it changes all the time: keep the uploads small
 const MOUSE_MS = 3000;
 const MESSAGE_MS = 2000;
+const NEAR = 60, AWAY = 110; // px from our row of buttons
+const NUDGE = 30; // px: less is not a mouse that somebody is using
 
 /** How this page's screen is made and drawn. */
 export interface ScreenHost<S extends FlatScreen> {
@@ -38,6 +40,11 @@ export class UiMirror {
   /** How far above its place on the page our row of buttons is shown, px; 0: it is not on the screen. */
   barShift = 0;
   private bar: DOMRect | null = null;
+  /**
+   * The mouse has come up to our row of buttons, and the row has come down to it, to where it really is on the page. If it stayed above
+   * the page, the mouse would be pushed on towards it, out of the page and into the browser's own bars, where its clicks are lost.
+   */
+  private lowered = false;
   private readonly fitter: MenuFitter;
   private soon: number | null = null;
   /** the update that is going on, and the timer of its next step */
@@ -52,6 +59,9 @@ export class UiMirror {
   private size = { width: 0, distance: 0 };
   private message = { text: '', until: 0 };
   private mouse = { x: 0, y: 0, at: -Infinity };
+  private outside = false;
+  /** Where the mouse was when VR began, until it is really moved. It has just pressed Enter VR in that row: the row must not come down to it. */
+  private resting: { x: number; y: number } | null = null;
   private failed: object | null = null;
   private errors = 0;
   private readonly bare = new Map<Element, () => void>();
@@ -67,12 +77,22 @@ export class UiMirror {
     this.hints = new Hints(page);
     this.fitter = new MenuFitter(win);
     // Trusted: not the events our own pointer sends.
-    win.addEventListener('mousemove', (e) => { if (e.isTrusted) this.mouse = { x: e.clientX, y: e.clientY, at: this.now() }; }, true);
+    win.addEventListener('mousemove', (e) => {
+      if (!e.isTrusted) return;
+      this.mouse = { x: e.clientX, y: e.clientY, at: this.now() };
+      if (this.resting && Math.hypot(e.clientX - this.resting.x, e.clientY - this.resting.y) > NUDGE) this.resting = null;
+      const lowered = !this.resting && this.nearBar();
+      if (lowered !== this.lowered) { this.lowered = lowered; this.refreshSoon(); }
+    }, true);
+    // Out of the page: nothing it presses there comes to us, so there must be no cursor that seems to be on something.
+    win.document.addEventListener('mouseout', (e) => { if (e.isTrusted && !e.relatedTarget) this.outside = true; }, true);
+    win.document.addEventListener('mouseover', (e) => { if (e.isTrusted) this.outside = false; }, true);
   }
 
   start(): void {
     this.stop();
     this.drawn = '';
+    this.resting = { x: this.mouse.x, y: this.mouse.y };
     // Reading the page is slow, so it runs between headset frames, not inside them.
     this.timer = this.win.setInterval(() => this.update(), UPDATE_MS);
   }
@@ -89,6 +109,7 @@ export class UiMirror {
     this.size = { width: 0, distance: 0 };
     this.state = 'empty';
     this.texts = this.barShift = 0;
+    this.lowered = false;
     this.fitter.restore();
     this.gate.release(); // the last one on, the first one off
     for (const changed of [this.renamed, this.bare]) { for (const undo of changed.values()) undo(); changed.clear(); }
@@ -119,7 +140,7 @@ export class UiMirror {
     if (!screen) return;
     const { bar, mouse } = this;
     const x = mouse.x / this.win.innerWidth, y = mouse.y / this.win.innerHeight;
-    const cursor = this.mouseActive() && x >= 0 && y >= 0 && x <= 1 && y <= 1 ? { x, y: cursorY(mouse, bar, this.barShift) / this.win.innerHeight } : null;
+    const cursor = this.mouseActive() && !this.outside && x >= 0 && y >= 0 && x <= 1 && y <= 1 ? { x, y: cursorY(mouse, bar, this.barShift) / this.win.innerHeight } : null;
     host.draw(screen as S, cursor);
   }
 
@@ -200,8 +221,10 @@ export class UiMirror {
     this.state = content.state;
     this.texts = content.items.length;
     this.bar = content.state === 'menu' ? this.panel.barRect : null;
-    this.barShift = barShiftOf(this.bar);
+    if (!this.mouseActive()) this.lowered = false;
+    this.barShift = this.lowered ? 0 : barShiftOf(this.bar);
     if (this.barShift) content = liftOwn(content, this.barShift);
+    else if (this.bar) content = withoutUnder(content, this.bar);
     const message = this.now() < this.message.until ? this.message.text : '';
     const pointing = this.pointing && !settingsOpen;
     const visible = content.items.length > 0 || !!content.pictures?.length || !!message || pointing;
@@ -225,6 +248,15 @@ export class UiMirror {
 
   /** Our own settings are always shown, or there would be no way to turn the screen back on from VR. */
   private enabled(): boolean { return this.settings.menuScreen || this.pointing || !!this.panel.settingsRect; }
+  private nearBar(): boolean {
+    const { bar, mouse: { x, y } } = this, far = this.lowered ? AWAY : NEAR;
+    return !!bar?.height && x > bar.left - far && x < bar.right + far && y < bar.bottom + far;
+  }
+  /** Is our row of buttons in its place on the page here? It is over whatever the page has there. */
+  onBar(x: number, y: number): boolean {
+    const { bar } = this;
+    return this.lowered && !!bar && x >= bar.left && x <= bar.right && y >= bar.top && y <= bar.bottom;
+  }
   private mouseActive(): boolean { return this.now() - this.mouse.at < MOUSE_MS; }
   private now(): number { return this.win.performance.now(); }
 }

@@ -286,6 +286,12 @@ export function liftOwn(c: Content, shift: number): Content {
   return { ...c, items: lift(c.items), boxes: lift(c.boxes) };
 }
 
+/** Our row of buttons in its own place: nothing of the page shows through it. */
+export function withoutUnder(c: Content, bar: { left: number; right: number; top: number; bottom: number }): Content {
+  const clear = <T extends Rect & { own: boolean }>(list: T[]) => list.filter((i) => i.own || i.x >= bar.right || i.x + i.w <= bar.left || i.y >= bar.bottom || i.y + i.h <= bar.top || i.w > bar.right - bar.left);
+  return { ...c, items: clear(c.items), boxes: clear(c.boxes) };
+}
+
 /** The part of the page to show, px: the settings fill the whole screen, however large the window is. `strip`: room above the page. */
 export function viewOf(l: Layout, settings: { left: number; top: number; width: number; height: number } | null, strip = 0): Rect {
   if (!settings?.width || !settings.height) return { x: 0, y: -strip, w: l.width, h: l.height + strip };

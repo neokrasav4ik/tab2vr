@@ -128,6 +128,7 @@ test('menu, settings and resolution from the controllers', async ({ page }, info
   await page.evaluate(() => window.__tab2vr.change({ framebufferScale: 0.5 }));
   await expect.poll(() => canvas(page)).toEqual([320, 360, 320, 360]);
   await button(page, 'b-button', 1); // closes the settings
+  await expect(page.locator('input[data-key=levelHorizon]')).toBeHidden(); // held for at least a frame, however slow
   await button(page, 'b-button', 0);
   await expect.poll(async () => (await eyes(page, 'red')).right.count).toBeGreaterThan(100);
   expect(errors).toEqual([]);

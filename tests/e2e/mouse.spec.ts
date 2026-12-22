@@ -111,6 +111,16 @@ test('a page that composes its matrices itself and has no menu: the eyes differ,
   const near = await eyes(page, 'magenta');
   expect(near.left.x - near.right.x, 'the usual setting is easier for the eyes').toBeGreaterThan(usually * 2);
   expect(near.left.count / usual.left.count, 'but it looks as big').toBeCloseTo(1, 0);
+  const size = (k: number) => page.evaluate((n) => window.__tab2vr.change({ weaponSize: n }), k);
+  await size(1);
+  await page.waitForTimeout(200);
+  const large = await eyes(page, 'magenta');
+  await size(0.6);
+  await page.waitForTimeout(200);
+  const small = await eyes(page, 'magenta');
+  expect(small.left.count / large.left.count, 'what the page holds looks smaller').toBeLessThan(0.9);
+  expect(small.left.x - small.right.x, 'and is as near').toBeGreaterThan(0.015);
+  await size(0.8);
   await button(page, 'trigger', 1, 'left');
   await expect.poll(async () => Math.abs(await apart()), 'taking aim: the weapon is right before each eye').toBeLessThan(0.004);
   await button(page, 'trigger', 0, 'left');
