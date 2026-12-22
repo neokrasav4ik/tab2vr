@@ -3,6 +3,7 @@ import { installCapture } from './capture';
 import { FrameStats, gpuName, hints, takeGlError } from './diag';
 import { EyeFrames, standsWith } from './eye-frames';
 import { EyePipeline } from './eye-pipeline';
+import { FirstPose } from './first-pose';
 import { FreshStart } from './fresh-start';
 import { Film, findUniform, needsFilm, type PageQuad } from './film';
 import { GpuTimer } from './gpu-timer';
@@ -154,6 +155,9 @@ export class Tab2VR {
   private exitReason: string | null = null;
   private restarting = false;
   private recenterPending = false;
+  /** until the headset has told for sure where the head is */
+  private firstPose: FirstPose | null = null;
+  private space: XRReferenceSpace | null = null;
   private xrTarget: WebGLRenderTarget | null = null;
   /** Distance between the eyes as the headset reports it, mm. */
   eyeDistance: number | null = null;
@@ -591,6 +595,7 @@ export class Tab2VR {
   private play(session: XRSession): void {
     this.frames.redirect = true;
     this.recenterPending = true;
+    this.firstPose = new FirstPose();
     this.lock?.start(this.profile?.mouse?.takes);
     this.watchdog(session);
     this.applyFrameRate();
@@ -970,6 +975,7 @@ export class Tab2VR {
       const hands = readHands(session.inputSources);
       for (const h of this.holds) h.poll(hands, now());
       const pose = frame.getViewerPose(vr.space);
+      this.watchZero(vr.space, pose);
       this.noteEyes(pose?.views);
       if (!this.pointer.adjusting) vr.rig.meter = 1 / this.settings.worldScale;
       if (pose && this.recenterPending && frameStats.frames > 2) {
@@ -1031,12 +1037,29 @@ export class Tab2VR {
 
   private placeEyes(v: View, frame: XRFrame): void {
     const space = v.renderer.xr.getReferenceSpace();
-    const views = space && frame.getViewerPose(space)?.views;
+    const pose = space && frame.getViewerPose(space);
+    if (space) this.watchZero(space, pose);
+    const views = pose?.views;
     if (!views || !this.rig) return;
     this.noteEyes(views);
     // The world jumping around while its slider is being dragged would be hard on the eyes: wait until it is let go.
     if (!this.pointer.adjusting) this.rig.meter = 1 / this.settings.worldScale;
     this.rig.scaleEyes(v.renderer.xr.getCamera(), views);
+  }
+
+  /** What is straight ahead is asked again once the headset's word can be trusted, and whenever the headset moves its own zero. */
+  private watchZero(space: XRReferenceSpace, pose: XRViewerPose | null | undefined): void {
+    if (space !== this.space) {
+      this.space = space;
+      space.addEventListener?.('reset', () => {
+        if (this.space !== space || !this.session) return;
+        this.recenterPending = true;
+        this.log.info('the headset has moved its zero point: recentering');
+      });
+    }
+    if (!this.firstPose?.step(this.win.performance.now(), this.session?.visibilityState ?? '', pose)) return;
+    this.firstPose = null;
+    this.recenterPending = true;
   }
 
   private noteEyes(views: readonly XRView[] = []): void {
