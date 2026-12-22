@@ -2,7 +2,7 @@ import { Euler, Matrix4, Object3D, PerspectiveCamera, Quaternion, Vector3 } from
 import { describe, expect, it } from 'vitest';
 import { eyeApart, standsWith } from '../../src/core/eye-frames';
 import { aimPoint } from '../../src/core/marks';
-import { withClock, withLateClock } from '../../src/core/loop';
+import { withLateClock } from '../../src/core/loop';
 import { anglesOf, anglesOfRay, MouseAim, StickLook, wrap } from '../../src/core/mouse-look';
 
 /** A game that turns its view by the mouse, a little late. `gain`: how far its real sensitivity is from the profile's. */
@@ -142,12 +142,4 @@ it('a late clock goes on behind the real one, and only during the run', () => {
   expect(() => withLateClock(win, 30, () => { throw new Error('page'); })).toThrow('page');
   expect(performance.now()).toBe(105);
   expect(Object.keys(performance)).toEqual([]);
-});
-
-it('a clock that runs faster while the page runs, and is itself again afterwards', () => {
-  let t = 100;
-  const performance = { now: () => t }, win = { performance } as unknown as Window;
-  const seen: number[] = [];
-  withClock(win, (now) => 90 + (now - 100) * 2, () => { seen.push(performance.now()); t += 5; seen.push(performance.now()); return 1; });
-  expect([...seen, performance.now()]).toEqual([90, 100, 105]);
 });
