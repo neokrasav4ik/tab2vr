@@ -1,0 +1,34 @@
+{
+  "id": "survive-the-night",
+  "match": ["https://survivethenightgame.com/*"],
+  "settings": { "hud": true },
+  "eyeFrames": true,
+  "eyeDelay": 0.01,
+  "drawsEvery": 3,
+  "redraws": true,
+  "handCamera": "apart",
+  "pixelRatio": 1,
+  "mouse": { "turn": 0.0022 },
+  "menus": ".layer-inv > *, .layer-ov > *, .layer-menu > *, .layer-modal > *",
+  "menusCover": true,
+  "pictures": ".mmap-cv, .mmap-en, .map-cv, .ipic",
+  "pageSettings": [
+    {
+      "key": "stn.settings",
+      "when": { "viewBob": true, "cameraShake": 1, "weaponSway": true, "filmGrain": 1, "fullscreen": true },
+      "set": { "viewBob": false, "cameraShake": 0, "weaponSway": false, "filmGrain": 0, "fullscreen": false }
+    }
+  ],
+  "keys": {
+    "left-stick-up": "KeyW", "left-stick-down": "KeyS", "left-stick-left": "KeyA", "left-stick-right": "KeyD", "left-stick-press-tap": "Escape",
+    "right-stick-up": "Space", "right-stick-down": "KeyC", "right-stick-press-tap": "Digit5 KeyQ",
+    "right-trigger": "Mouse0", "left-trigger": "Mouse2", "left-grip": "ShiftLeft", "right-grip": "KeyR",
+    "a": "KeyE", "b-tap": "Wheel", "b-hold": "KeyH", "x-tap": "KeyF", "x-hold": "KeyM", "y-tap": "KeyI"
+  },
+  "shaders": [
+    { "later": true, "find": "vec2 cc = uv - 0.5;", "replace": "vec2 cc = uv - 0.5 + 0.5 * pageProjection[2].xy;" },
+    { "later": true, "find": "float ca = (0.0015 + uDamage * 0.008 + uDead * 0.004) * r2 * 4.0;", "replace": "float ca = 0.0;" },
+    { "later": true, "find": "float vigK = mix(0.35 - 0.12 * uDread.w, 1.0, vig);", "replace": "float vigK = 1.0;" },
+    { "later": true, "find": "float nd = length((vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0));", "replace": "float nd = length((vUv - 0.5 + 0.5 * pageProjection[2].xy) * vec2(uRes.x / uRes.y, 1.0));" }
+  ]
+}

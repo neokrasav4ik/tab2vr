@@ -39,7 +39,7 @@ export class UiMirror {
   constructor(
     private readonly win: Window & typeof globalThis, private readonly log: Log, private readonly settings: Settings,
     private readonly panel: { readonly settingsRect: DOMRect | null; readonly barRect: DOMRect | null }, private readonly adjusting: () => boolean,
-    private readonly page: Pick<Profile, 'menus' | 'pictures' | 'fitMenus'> = {},
+    private readonly page: Pick<Profile, 'menus' | 'menusCover' | 'pictures' | 'fitMenus'> = {},
   ) {
     this.fitter = new MenuFitter(win);
     // Trusted: not the events our own pointer sends.
@@ -114,7 +114,7 @@ export class UiMirror {
     const t0 = this.now();
     try {
       if (this.page.fitMenus) this.fitter.update(this.page.fitMenus);
-      const layout = readPageUi(this.win);
+      const layout = readPageUi(this.win, this.page.menusCover ? this.page.menus : undefined);
       const { settingsRect } = this.panel;
       const settingsOpen = !!settingsRect;
       if (!this.size.width || !this.adjusting()) this.size = { width: settingsOpen ? settings.settingsWidth : settings.menuWidth, distance: settings.menuDistance };
@@ -123,7 +123,9 @@ export class UiMirror {
         menu: this.page.menus ? anyVisible(this.win.document, this.page.menus) : undefined,
       });
       if (content.state === 'menu' && this.state !== 'menu') screen.snap = true;
-      if (this.page.pictures && content.state !== 'empty' && !settingsOpen) content.pictures = readPictures(this.win.document, this.page.pictures);
+      if (this.page.pictures && content.state !== 'empty' && !settingsOpen) {
+        content.pictures = readPictures(this.win.document, this.page.pictures, content.state === 'menu' && this.page.menusCover ? this.page.menus : undefined);
+      }
       this.state = content.state;
       this.texts = content.items.length;
       this.bar = content.state === 'menu' ? this.panel.barRect : null;
@@ -131,11 +133,11 @@ export class UiMirror {
       if (this.barShift) content = liftOwn(content, this.barShift);
       const message = t0 < this.message.until ? this.message.text : '';
       const pointing = this.pointing && !settingsOpen;
-      const visible = content.items.length > 0 || !!message || pointing;
+      const visible = content.items.length > 0 || !!content.pictures?.length || !!message || pointing;
       const { width, height } = layout;
       const view = viewOf(layout, settingsRect, barRoomOf(this.bar));
       const next = visible ? JSON.stringify([width, height, view, this.size, content, message, settingsOpen, pointing]) : '';
-      if (next !== this.drawn || content.pictures?.length) { // what is in a picture can't be compared
+      if (next !== this.drawn || content.pictures?.some((p) => !p.src)) { // what is in a canvas can't be compared
         this.drawn = next;
         if (visible) {
           screen.fit(shapeOf(this.size, { width, height }, view), content.state === 'hud' ? HUD_PIXELS : undefined);

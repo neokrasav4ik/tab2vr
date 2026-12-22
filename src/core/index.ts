@@ -269,7 +269,11 @@ export class Tab2VR {
       return;
     }
     if (candidate) info.isMainScene = this.noteCandidate(v, scene, camera, width, null);
-    if (this.eyeFrames?.target) { this.drawEyeFrame(v, args, target, info.isMainScene); return; }
+    if (this.eyeFrames?.target) {
+      const apart = this.profile?.handCamera === 'apart' && candidate && scene !== v.selector.main;
+      this.drawEyeFrame(v, args, target, info.isMainScene, apart);
+      return;
+    }
     // With the pipeline for each eye, the world comes from the pipeline: other draws of it are the page's preparations.
     if (this.eyePipeline && !info.toScreen) info.isMainScene = false;
     if (this.profile?.depthPrepass && target?.depthTexture) info.isMainScene = false;
@@ -305,13 +309,13 @@ export class Tab2VR {
   }
 
   /** Everything the page draws for one eye. Its canvas is that eye's part of the headset's picture. */
-  private drawEyeFrame(v: View, args: Parameters<RenderFn>, target: WebGLRenderTarget | null, main: boolean): void {
+  private drawEyeFrame(v: View, args: Parameters<RenderFn>, target: WebGLRenderTarget | null, main: boolean, apart: boolean): void {
     const r = v.renderer;
     const toScreen = target === null || target === this.xrTarget;
     const { eyeFrames } = this;
     const draw = () => {
       const run = () => { v.render.apply(r, args); };
-      if (this.profile?.handCamera && !main) eyeFrames!.asEye(args[1] as PerspectiveCamera, run); else run();
+      if (this.profile?.handCamera && !main) eyeFrames!.asEye(args[1] as PerspectiveCamera, run, apart); else run();
     };
     this.stats[main ? 'main' : toScreen ? 'post' : 'aux']++;
     if (this.patches && !(args[1] as PerspectiveCamera).isPerspectiveCamera) this.patches.apply(args[0] as Scene); // the page's full-screen shaders
@@ -423,7 +427,7 @@ export class Tab2VR {
         this.eyePipeline = new EyePipeline(v.renderer, v.gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale);
       }
       if (this.profile?.headCamera) this.followHead(v, v.camera!);
-      if (this.profile?.eyeFrames && !v.gpu) this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig, this.settings, this.profile.marks ?? [], this.profile.drawsEvery);
+      if (this.profile?.eyeFrames && !v.gpu) this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig, this.settings, this.profile.marks ?? [], this.profile.drawsEvery, this.profile.redraws);
       const { lock } = this;
       if (lock && this.profile?.mouse) this.mouseAim = new MouseAim(this.profile.mouse, (x, y) => lock.move(x, y));
       const view = this.headCamera?.viewProjection ?? (this.eyeFrames ? v.camera!.matrixWorldInverse : undefined);
@@ -677,13 +681,13 @@ export class Tab2VR {
       for (const h of this.holds) h.poll(hands, now());
       this.placeEyes(v, frame);
       try { this.pollLaser(v, frame); } catch (e) { this.log.error('controller pointer', e); }
-      this.keys.poll(hands, this.gamepad.gate);
+      this.keys.poll(hands, this.gamepad.gate, now());
       this.pollMouse(v, hands.right);
       if (this.patches && v.selector.main && this.frameStats.frames % PATCH_EVERY === 0) this.patches.apply(v.selector.main);
       this.headCamera?.beginFrame();
       if (v.camera) this.copies?.watch(v.camera);
       if (this.eyeFrames) this.recenterIfAsked();
-      const ran = this.eyeFrames && this.xrTarget ? this.eyeFrames.run(this.xrTarget, (eye) => this.runPage(v, time + eye * (this.profile?.eyeDelay ?? 0))) : this.runPage(v, time);
+      const ran = this.eyeFrames && this.xrTarget ? this.eyeFrames.run(this.xrTarget, (n) => this.runPage(v, time + n * (this.profile?.eyeDelay ?? 0))) : this.runPage(v, time);
       this.copies?.pause();
       this.idleFrames = ran ? 0 : this.idleFrames + 1;
       if (this.idleFrames === 120) this.log.info('the page has stopped drawing frames: it is loading, or it started before tab2vr');

@@ -31,12 +31,15 @@ export interface Profile {
   eyePipeline?: boolean;
   /** WebGL: the page's whole frame runs for each eye, with its own sky, glow and colours. For pages that count time from the time of the frame. */
   eyeFrames?: boolean;
-  /** With `eyeFrames`: what the player holds is drawn by a camera of its own, with a narrower view, from the same place. */
-  handCamera?: boolean;
+  /** With `eyeFrames`: what the player holds is drawn by a camera of its own, with a narrower view, from the same place.
+   * `apart`: that camera never moves, and what the player holds is a scene of its own around it. */
+  handCamera?: boolean | 'apart';
   /** With `eyeFrames`: the page's second run gets a time this much later, ms, for pages that take no time at all for a whole step. */
   eyeDelay?: number;
   /** With `eyeFrames`: at times (in a pause) the page draws only every n-th of its frames. They are run until one is drawn. */
   drawsEvery?: number;
+  /** With `drawsEvery`: in a pause the page draws nothing until the size of its window changes. */
+  redraws?: boolean;
   /** What the page is told about the density of the screen's pixels, for pages that change their resolution as they go. */
   pixelRatio?: number;
   /** With `eyeFrames`: crosshairs and target boxes of the page to draw in VR. */
@@ -47,9 +50,11 @@ export interface Profile {
   shaders?: ShaderPatch[];
   /** CSS selector of the page's menu screens, for pages where the usual guess (selected items, a lot of text) is wrong. */
   menus?: string;
+  /** Those menus cover the page's HUD: while one is open, only it is shown in VR. */
+  menusCover?: boolean;
   /** CSS selector of scrolling menus to shrink in VR until all of their contents fit the window. */
   fitMenus?: string;
-  /** CSS selector of 2D canvases in the menus and the HUD (a map, a radar), to show on the screen in VR together with the text. */
+  /** CSS selector of 2D canvases and images in the menus and the HUD (a map, a radar, icons), to show on the screen in VR together with the text. */
   pictures?: string;
   /** The page's helper pictures (a rear-view mirror) only end up in its flat overlays: don't draw them in VR. */
   skipHelpers?: boolean;

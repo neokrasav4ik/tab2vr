@@ -111,3 +111,39 @@ test('a page that composes its matrices itself and has no menu: the eyes differ,
   await page.getByRole('button', { name: 'Exit VR' }).click();
   await expect.poll(() => page.evaluate(() => document.pointerLockElement)).toBeNull();
 });
+
+test('what the page holds is in a scene of its own, and a pause draws nothing: both eyes see it all', async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript(() => {
+    const find = Array.prototype.find;
+    Array.prototype.find = function (this: Array<{ id?: string }>, ...args: Parameters<typeof find>) {
+      if (!this.some((p) => p?.id === 'ridgeline-mtb')) return find.apply(this, args);
+      Array.prototype.find = find;
+      return { id: 'test', match: [], eyeFrames: true, handCamera: 'apart', drawsEvery: 3, redraws: true, pixelRatio: 1, mouse: { turn: 0.002 } };
+    } as typeof find;
+  });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?three=three&mode=shooter&hand=apart&pause=still');
+  await page.locator('canvas').first().waitFor();
+  await page.evaluate(() => { dispatchEvent(new Event('resize')); });
+  await expect.poll(() => frames(page)).toBeGreaterThan(2);
+  await enterVr(page);
+  await point(page, 0);
+  await lock(page, true);
+  await page.waitForTimeout(500);
+  const held = await eyes(page, 'magenta');
+  expect(held.left.count).toBeGreaterThan(20);
+  expect(held.left.x - held.right.x, 'it has depth').toBeGreaterThan(0.02);
+
+  await page.evaluate(() => window.__xrDevice.quaternion.set(0, Math.sin(0.15), 0, Math.cos(0.15)));
+  await page.waitForTimeout(300);
+  const turned = await eyes(page, 'magenta');
+  expect(turned.left.x - held.left.x, 'it stays with the body when the head turns').toBeGreaterThan(0.05);
+
+  await lock(page, false);
+  await page.waitForTimeout(500);
+  await page.evaluate(() => { window.__tab2vr.stats.repeated = 0; });
+  await page.waitForTimeout(500);
+  for (const e of Object.values(await eyes(page, 'red'))) expect(e.count).toBeGreaterThan(100);
+  expect(await page.evaluate(() => window.__tab2vr.stats.repeated), 'the pause is drawn, too').toBe(0);
+});

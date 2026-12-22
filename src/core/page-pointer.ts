@@ -6,6 +6,7 @@ const CLICKABLE = 'button,a[href],input,select,textarea,label,summary,[role="but
 const TEXT_INPUT = /^(text|search|email|url|tel|password|number)$/;
 /** The hand shakes: a press that moved less than this is still a click, px. */
 const CLICK_SLOP = 40;
+const DOUBLE_MS = 500;
 
 type Win = Window & typeof globalThis;
 interface Press { el: Element; range: HTMLInputElement | null; x: number; y: number }
@@ -28,6 +29,7 @@ export function sliderValue(min: number, max: number, step: number, fraction: nu
 export class PagePointer {
   private over: Element | null = null;
   private press: Press | null = null;
+  private clicked: { el: Element | null; at: number } = { el: null, at: 0 };
 
   constructor(private readonly win: Win) {}
 
@@ -96,7 +98,11 @@ export class PagePointer {
       (control as HTMLElement).focus();
     }
     // Unlike el.click(), it carries the coordinates; the browser still toggles check boxes and follows links.
-    p.el.dispatchEvent(new this.win.MouseEvent('click', this.init(x, y, 0)));
+    const now = this.win.performance.now();
+    const twice = p.el === this.clicked.el && now - this.clicked.at < DOUBLE_MS;
+    this.clicked = twice ? { el: null, at: 0 } : { el: p.el, at: now };
+    p.el.dispatchEvent(new this.win.MouseEvent('click', { ...this.init(x, y, 0), detail: twice ? 2 : 1 }));
+    if (twice && p.el.isConnected) p.el.dispatchEvent(new this.win.MouseEvent('dblclick', { ...this.init(x, y, 0), detail: 2 }));
   }
 
   /** The pointer has left or VR is over: no click. */

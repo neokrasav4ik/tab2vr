@@ -309,3 +309,45 @@ test('our row of buttons is above the page and covers nothing', async ({ page },
   expect(await events(page)).toEqual(['click top']);
   expect(await errors(page)).toEqual([]);
 });
+
+test('a menu that covers the HUD: only it is shown, with its pictures, and a double click works', async ({ page }) => {
+  await page.addInitScript(() => {
+    const find = Array.prototype.find;
+    Array.prototype.find = function (this: Array<{ id?: string }>, ...args: Parameters<typeof find>) {
+      if (!this.some((p) => p?.id === 'ridgeline-mtb')) return find.apply(this, args);
+      Array.prototype.find = find;
+      return { id: 'test', match: [], settings: { hud: true }, menus: '#bag', menusCover: true, pictures: '.icon' };
+    } as typeof find;
+  });
+  await open(page, 'three=three');
+  await page.evaluate(() => {
+    const paint = document.createElement('canvas');
+    paint.width = paint.height = 64;
+    const c = paint.getContext('2d')!;
+    c.fillStyle = '#0ff';
+    c.fillRect(0, 0, 64, 64);
+    const icon = `<img class="icon" src="${paint.toDataURL()}" width="200" height="200">`;
+    document.body.insertAdjacentHTML('beforeend', `<div id="health" style="position:fixed;left:20px;top:300px;color:#fff">Health 100</div>
+      <div id="bag" style="display:none;z-index:1000;position:fixed;left:400px;top:200px"><button id="slot" style="padding:0">${icon}</button></div>`);
+    document.querySelector('#slot')!.addEventListener('dblclick', () => window.__fixture!.events.push('double'));
+  });
+  const texts = () => page.evaluate(() => (window.__tab2vr.report() as { menuScreen: { state: string; texts: number } }).menuScreen);
+  await expect.poll(texts).toMatchObject({ state: 'hud', texts: 1 });
+  expect((await eyes(page, 'cyan')).left.count).toBe(0);
+
+  await page.evaluate(() => { document.querySelector<HTMLElement>('#bag')!.style.display = 'block'; });
+  await expect.poll(async () => (await eyes(page, 'cyan')).left.count).toBeGreaterThan(200);
+  const { texts: shown } = await texts();
+  await page.evaluate(() => document.querySelector('#health')!.remove());
+  await page.waitForTimeout(500);
+  expect(await texts(), 'the HUD was not among them').toMatchObject({ state: 'menu', texts: shown });
+
+  await aimAt(page, page.locator('#slot'));
+  await pull(page, 'right');
+  await page.waitForTimeout(700);
+  expect(await events(page)).toEqual(['click img']);
+  await pull(page, 'right');
+  await pull(page, 'right');
+  await expect.poll(() => events(page)).toEqual(['click img', 'click img', 'click img', 'double']);
+  expect(await errors(page)).toEqual([]);
+});

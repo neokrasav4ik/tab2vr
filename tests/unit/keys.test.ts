@@ -37,6 +37,18 @@ describe('KeySender', () => {
     expect(poll({ right: pad([0]) })).toEqual([]);
     expect(poll({})).toEqual(['up ShiftLeft']);
   });
+  it('one button: a tap and a hold, keys that take turns', () => {
+    const body = { dispatchEvent: (e: { type: string; code: string }) => sent.push(e.type.slice(3) + ' ' + e.code) };
+    class KeyboardEvent { constructor(readonly type: string, init: object) { Object.assign(this, init); } }
+    keys = new KeySender({ document: { activeElement: null, body }, KeyboardEvent } as never, { 'a-tap': 'KeyE', 'a-hold': 'KeyH', 'right-stick-press-tap': 'Digit5 KeyQ' });
+    const at = (now: number, ...pressed: number[]) => { const p = { right: pad(pressed) }; gate.update(p); keys.poll(p, gate, now); return sent.splice(0); };
+    expect([at(0, 4), at(200, 4), at(210), at(250), at(300)]).toEqual([[], [], ['down KeyE'], [], ['up KeyE']]);
+    expect([at(1000, 4), at(1600, 4), at(1700, 4), at(1800)]).toEqual([[], ['down KeyH'], [], ['up KeyH']]);
+    expect([at(2000, 3), at(2100), at(2200), at(2300, 3), at(2400), at(2500)]).toEqual([[], ['down Digit5'], ['up Digit5'], [], ['down KeyQ'], ['up KeyQ']]);
+    at(3000, 4);
+    gate.all = true;
+    expect([at(3100, 4), at(3200)], 'a menu has opened').toEqual([[], []]);
+  });
   it('sends nothing while the controllers belong to the screen in VR, and lets go of keys', () => {
     poll({ right: pad([4]) });
     gate.all = true;

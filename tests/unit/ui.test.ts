@@ -41,6 +41,12 @@ it('pictures of the page are drawn in their place, under the text', () => {
   const canvas = {} as HTMLCanvasElement;
   drawPageUi(ctx, { x: 0, y: 0, w: 100, h: 100 }, { state: 'menu', items: [item], boxes: [], pictures: [{ canvas, x: 10, y: 20, w: 30, h: 40 }] }, '', 'none');
   expect(calls).toEqual(['image 20,40,60,80', 'text']);
+
+  const clips: string[] = [];
+  const clipped = new Proxy({ canvas: { width: 200, height: 200 }, rect: (...a: number[]) => clips.push(a.join()), clip: () => clips.push('clip'), drawImage: () => clips.push('image') } as object,
+    { get: (t, k) => (k in t ? t[k as never] : () => {}), set: () => true }) as CanvasRenderingContext2D;
+  drawPageUi(clipped, { x: 0, y: 0, w: 100, h: 100 }, { state: 'menu', items: [], boxes: [], pictures: [{ canvas, x: 10, y: -20, w: 30, h: 90, clip: { x: 10, y: 5, w: 30, h: 40 } }] }, '', 'none');
+  expect(clips, 'only what its container shows').toEqual(['20,10,60,80', 'clip', 'image']);
 });
 
 it('our row of buttons moves above the page, the page stays', () => {

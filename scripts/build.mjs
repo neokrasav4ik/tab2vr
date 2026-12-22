@@ -26,6 +26,7 @@ const header = `// ==UserScript==
 // @match        https://glider.game/*
 // @match        https://dead-headway.vercel.app/*
 // @match        https://ironsight-tan.vercel.app/*
+// @match        https://survivethenightgame.com/*
 // @match        http://127.0.0.1:37269/*
 // @run-at       document-start
 // @grant        none

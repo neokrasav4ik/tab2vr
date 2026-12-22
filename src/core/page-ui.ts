@@ -30,7 +30,8 @@ interface Clip { left: number; top: number; right: number; bottom: number }
 /** What an element gets from its ancestors. `absClip` is for its absolutely positioned descendants. */
 interface Inherited { opacity: number; clip: Clip | null; absClip: Clip | null }
 
-export function readPageUi(win: Window & typeof globalThis): Layout {
+/** `cover`: CSS selector of what hides everything else on the page while it is there. */
+export function readPageUi(win: Window & typeof globalThis, cover?: string): Layout {
   const doc = win.document;
   const width = win.innerWidth, height = win.innerHeight;
   const out: Layout = { width, height, items: [], boxes: [], dialog: false };
@@ -148,7 +149,9 @@ export function readPageUi(win: Window & typeof globalThis): Layout {
   // A modal dialog covers the rest of the page (and holds our panel while it is open).
   const dialogs = [...doc.querySelectorAll('dialog[open]')];
   out.dialog = dialogs.length > 0;
-  walk(dialogs.filter((d) => d.matches(':modal')).at(-1) ?? doc.body, false);
+  const modal = dialogs.filter((d) => d.matches(':modal')).at(-1);
+  const covers = modal || !cover ? [] : [...doc.querySelectorAll(cover)].filter((el) => el.checkVisibility());
+  for (const el of covers.length ? [...covers, ...doc.querySelectorAll(PANEL_TAG)] : [modal ?? doc.body]) walk(el, false);
   return out;
 }
 
@@ -167,7 +170,8 @@ function isDark(color: string): boolean {
 }
 
 export type ScreenState = 'menu' | 'hud' | 'empty';
-export interface Picture extends Rect { canvas: HTMLCanvasElement }
+/** `clip`: the part of it that shows, when it doesn't fit its scrolling container. `src`: of an image, which looks the same until that changes. */
+export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string }
 export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[]; pictures?: Picture[] }
 
 const VIEW_PAD = 12;
@@ -197,13 +201,37 @@ export function anyVisible(doc: Document, selector: string): boolean {
   return [...doc.querySelectorAll(selector)].some((el) => el.checkVisibility());
 }
 
-/** Canvases of the page that the profile wants to see on the screen. */
-export function readPictures(doc: Document, selector: string): Picture[] {
-  return [...doc.querySelectorAll<HTMLCanvasElement>(selector)].flatMap((canvas) => {
-    if (canvas.localName !== 'canvas' || !canvas.width || !canvas.height || !canvas.checkVisibility()) return [];
+/** Canvases and images of the page that the profile wants to see on the screen. `within`: only those inside elements that match it. */
+export function readPictures(doc: Document, selector: string, within?: string): Picture[] {
+  return [...doc.querySelectorAll<HTMLCanvasElement | HTMLImageElement>(selector)].flatMap((canvas) => {
+    if (!canvas.width || !canvas.height || (within && !canvas.closest(within)) || !canvas.checkVisibility()) return [];
+    const src = canvas.localName === 'img' ? (canvas as HTMLImageElement).currentSrc : undefined;
+    if (src === undefined ? canvas.localName !== 'canvas' : !isDrawable(canvas as HTMLImageElement, doc)) return [];
     const { left, top, width, height } = canvas.getBoundingClientRect();
-    return [{ canvas, x: Math.round(left), y: Math.round(top), w: Math.round(width), h: Math.round(height) }];
+    const picture: Picture = { canvas, x: Math.round(left), y: Math.round(top), w: Math.round(width), h: Math.round(height) };
+    if (src !== undefined) picture.src = src;
+    const clip = clipOf(canvas, picture);
+    if (clip) picture.clip = clip;
+    return clip && (clip.w <= 0 || clip.h <= 0) ? [] : [picture];
   });
+}
+
+/** An image of another site would make our screen unreadable for WebGL. */
+function isDrawable(img: HTMLImageElement, doc: Document): boolean {
+  return img.complete && img.naturalWidth > 0 && (img.currentSrc.startsWith('data:') || new URL(img.currentSrc, doc.baseURI).origin === doc.location.origin);
+}
+
+/** What the page's containers leave of it. Undefined: all of it. */
+function clipOf(el: Element, r: Rect): Rect | undefined {
+  const { body, defaultView } = el.ownerDocument;
+  let [left, top, right, bottom] = [r.x, r.y, r.x + r.w, r.y + r.h];
+  for (let e = el.parentElement; e && e !== body && defaultView; e = e.parentElement) {
+    if (defaultView.getComputedStyle(e).overflow === 'visible') continue;
+    const b = e.getBoundingClientRect();
+    [left, top, right, bottom] = [Math.max(left, b.left), Math.max(top, b.top), Math.min(right, b.right), Math.min(bottom, b.bottom)];
+  }
+  const clip = { x: Math.round(left), y: Math.round(top), w: Math.round(right - left), h: Math.round(bottom - top) };
+  return clip.w >= r.w && clip.h >= r.h ? undefined : clip;
 }
 
 /** Is the page showing a menu, or is it the HUD during play? `menu`: the site's profile knows, no need to guess. */
@@ -224,6 +252,13 @@ export function drawPageUi(ctx: CanvasRenderingContext2D, view: Rect, content: C
   const pad = 10 * s;
   const shape = (x: number, y: number, w: number, h: number, r: number) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
   const toView = () => ctx.setTransform(1, 0, 0, 1, -view.x * s, -view.y * s);
+  const paint = (pictures: Picture[] = []) => {
+    for (const p of pictures) {
+      if (p.clip) { ctx.save(); ctx.beginPath(); ctx.rect(p.clip.x * s, p.clip.y * s, p.clip.w * s, p.clip.h * s); ctx.clip(); }
+      ctx.drawImage(p.canvas, p.x * s, p.y * s, p.w * s, p.h * s);
+      if (p.clip) ctx.restore();
+    }
+  };
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1;
   ctx.clearRect(0, 0, width, height);
@@ -234,7 +269,7 @@ export function drawPageUi(ctx: CanvasRenderingContext2D, view: Rect, content: C
       shape(2, 2, width - 4, height - 4, 20); ctx.fill(); ctx.stroke();
     }
     toView();
-    for (const p of content.pictures ?? []) ctx.drawImage(p.canvas, p.x * s, p.y * s, p.w * s, p.h * s);
+    paint(content.pictures?.filter((p) => !p.src));
     // A backing behind each text, like subtitles. One big backing would turn a HUD in the corners into a grey window.
     for (const i of content.items) {
       ctx.fillStyle = isDark(i.color) ? 'rgba(255,255,255,0.75)' : 'rgba(0,0,0,0.55)';
@@ -262,6 +297,7 @@ export function drawPageUi(ctx: CanvasRenderingContext2D, view: Rect, content: C
       if (value) { ctx.fillStyle = '#ffc85a'; shape(x + w * 0.2, y + h * 0.2, w * 0.6, h * 0.6, 4); ctx.fill(); }
     }
   }
+  paint(content.pictures?.filter((p) => p.src)); // icons are often inside buttons
   ctx.textBaseline = 'middle';
   for (const i of content.items) {
     ctx.globalAlpha = Math.min(1, i.opacity);

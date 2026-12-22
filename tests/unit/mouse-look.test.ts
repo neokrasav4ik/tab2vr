@@ -1,6 +1,6 @@
-import { Euler, PerspectiveCamera, Quaternion } from 'three';
+import { Euler, Matrix4, Object3D, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { standsWith } from '../../src/core/eye-frames';
+import { eyeApart, standsWith } from '../../src/core/eye-frames';
 import { aimPoint } from '../../src/core/marks';
 import { anglesOf, anglesOfRay, MouseAim, wrap } from '../../src/core/mouse-look';
 
@@ -89,4 +89,15 @@ it('standsWith: another camera in the same place', () => {
   main.position.set(1, 2, 3); hand.position.set(1, 2, 3); other.position.set(1, -2, 3);
   for (const c of [main, hand, other]) c.updateMatrixWorld();
   expect([main, hand, other].map((c) => standsWith(c, main))).toEqual([false, true, false]);
+});
+
+it('eyeApart: the eye is around the still camera as it is around the page\'s camera', () => {
+  const still = new Object3D(), page = new Object3D(), eye = new Object3D();
+  still.position.set(5, 0, 0);
+  page.position.set(1, 2, 3); page.rotation.y = Math.PI / 2;
+  eye.position.set(0, 0, -0.1); // ahead of the page's camera
+  page.add(eye);
+  for (const o of [still, page]) o.updateMatrixWorld(true);
+  const place = new Vector3().setFromMatrixPosition(eyeApart(new Matrix4(), still.matrixWorld, page.matrixWorld, eye.matrixWorld));
+  [5, 0, -0.1].forEach((n, i) => expect(place.getComponent(i)).toBeCloseTo(n));
 });

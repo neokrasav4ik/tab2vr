@@ -6,6 +6,8 @@
 //                                               game: composer, moves by the time of the frame, follows the window's size, HTML mark on the red box)
 //   ?matrices=own                     shooter: composes the cameras' matrices itself, places the held box's camera from its own numbers,
 //                                               and takes a frame without any time for a whole step
+//   ?hand=apart                       shooter: the held box is in a scene of its own, around a camera that never moves
+//   ?pause=still                      shooter: without the mouse it draws nothing until its window changes
 //   ?ui=menu | hud | form               HTML interface over the canvas
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -141,7 +143,7 @@ if (mode === 'game' || shooter) {
   });
   Object.assign(state, { game, camera });
 }
-const own = params.get('matrices') === 'own';
+const own = params.get('matrices') === 'own', apart = params.get('hand') === 'apart';
 if (own) camera.matrixAutoUpdate = handCamera.matrixAutoUpdate = false;
 const look = { clock: 0, yaw: 0, pitch: 0, shots: 0, skipped: 0 };
 if (shooter) {
@@ -161,7 +163,8 @@ function play(time: number): void {
   if (own) camera.position.set(0, 1.6, 3);
   if (shooter) {
     camera.rotation.set(look.pitch, look.yaw, 0, 'YXZ');
-    held.position.set(0, 0, -0.6).applyEuler(camera.rotation).add(camera.position);
+    held.position.set(0, 0, -0.6);
+    if (!apart) held.position.applyEuler(camera.rotation).add(camera.position);
   }
   look.clock += time - game.last || 1000;
   if (time > game.last) { game.last = time; game.steps++; }
@@ -169,8 +172,10 @@ function play(time: number): void {
   const eye = { position: camera.position.clone(), quaternion: camera.quaternion.clone() };
   if (own) camera.updateMatrix();
   camera.updateMatrixWorld();
-  handCamera.position.copy(own ? eye.position : camera.position);
-  handCamera.quaternion.copy(own ? eye.quaternion : camera.quaternion);
+  if (!apart) {
+    handCamera.position.copy(own ? eye.position : camera.position);
+    handCamera.quaternion.copy(own ? eye.quaternion : camera.quaternion);
+  }
   if (own) handCamera.updateMatrix();
   handCamera.updateMatrixWorld();
   const p = red.position.clone().project(camera);
@@ -178,8 +183,12 @@ function play(time: number): void {
   game.mark.style.transform = `translate3d(${((p.x + 1) / 2) * size.x}px, ${((1 - p.y) / 2) * size.y}px, 0)`;
 }
 
+const still = params.get('pause') === 'still';
+let redraws = 0;
+addEventListener('resize', () => { redraws = 4; });
+
 function frame(time = 0): void {
-  if (shooter && !document.pointerLockElement && ++look.skipped % 3) return;
+  if (shooter && !document.pointerLockElement && (still ? --redraws < 0 : ++look.skipped % 3)) return;
   if (mode === 'game' || shooter) play(time);
   state.frames++;
   readPad(state);
