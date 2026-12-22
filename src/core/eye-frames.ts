@@ -59,9 +59,15 @@ export function standsWith(camera: PerspectiveCamera, main: PerspectiveCamera, p
   return camera !== main && camera.isPerspectiveCamera && camera.matrixWorld.elements.every((n, i) => Math.abs(n - place.elements[i]!) < 1e-4);
 }
 
-/** Where the eye is around a camera that stays still in a scene of its own: as it is around the page's camera in the world. */
-export function eyeApart(out: Matrix4, still: Matrix4, page: Matrix4, eye: Matrix4): Matrix4 {
-  return out.copy(page).invert().multiply(eye).premultiply(still);
+/**
+ * Where the eye is around a camera that stays still in a scene of its own: as it is around the page's camera in the world.
+ * `parallax`: how much of the difference between the eyes to keep. With less, what this camera draws looks further away and larger,
+ * but takes as much of the view as before, and the eyes need not cross to see it. 1: all of it, 0: flat.
+ */
+export function eyeApart(out: Matrix4, still: Matrix4, page: Matrix4, eye: Matrix4, parallax = 1): Matrix4 {
+  out.copy(page).invert().multiply(eye);
+  for (const i of [12, 13, 14]) out.elements[i]! *= parallax;
+  return out.premultiply(still);
 }
 
 /**
@@ -258,10 +264,10 @@ export class EyeFrames {
   /** That second camera sees from the eye and as wide as the eye does. `apart`: it stays still in a scene of its own. */
   asEye(camera: PerspectiveCamera, draw: () => void, apart = false): void {
     if (apart ? !this.eye || !this.applied : !this.holds(camera)) return draw();
-    const eye = this.eye!.matrixWorld, { pageWorld } = this;
-    if (apart || this.raised) {
+    const eye = this.eye!.matrixWorld, { pageWorld } = this, { weaponParallax } = this.settings;
+    if (apart || this.raised || weaponParallax !== 1) {
       const weapon = this.raised ? sightAt(pageWorld.clone(), pageWorld, eye, this.pos, this.quat, this.raised, AIM_AT) : pageWorld;
-      return this.from(camera, eyeApart(this.mat, apart ? camera.matrixWorld : pageWorld, weapon, eye), () => this.widen(camera, draw));
+      return this.from(camera, eyeApart(this.mat, apart ? camera.matrixWorld : pageWorld, weapon, eye, weaponParallax), () => this.widen(camera, draw));
     }
     if (!standsWith(camera, this.camera)) return this.from(camera, this.mat.copy(this.eye!.matrixWorld), () => this.widen(camera, draw));
     this.widen(camera, draw);

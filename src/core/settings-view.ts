@@ -55,6 +55,10 @@ const CONTROLS: Control[] = [
     kind: 'range', key: 'steadyAim', label: 'Steady aim', min: 0, max: 3, step: 0.25, on: (app) => app.aimsByHand,
     note: ({ settings: { steadyAim: k } }) => (k ? '×' + k.toFixed(2) + ', more is calmer but slower' : 'off'),
   },
+  {
+    kind: 'range', key: 'weaponParallax', label: 'Weapon parallax', min: 0, max: 1, step: 0.05, on: (app) => app.holdsWeapon,
+    note: ({ settings: { weaponParallax: k } }) => Math.round(k * 100) + '%, ' + (k ? 'less is easier for the eyes' : 'flat'),
+  },
   { kind: 'check', key: 'chase', label: 'View from behind' },
   { kind: 'check', key: 'levelHorizon', label: 'Level horizon' },
   { kind: 'check', key: 'menuScreen', label: 'Page menus in VR' },

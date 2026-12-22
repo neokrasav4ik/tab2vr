@@ -192,6 +192,7 @@ export class Tab2VR {
   get usesWebGpu(): boolean { return !!(this.active ?? this.pickView() ?? this.views[0])?.gpu; }
   /** The right controller aims for a page that knows only the mouse. */
   get aimsByHand(): boolean { return !!this.profile?.mouse && !this.profile.mouse.look; }
+  get holdsWeapon(): boolean { return !!this.profile?.eyeFrames && !!this.profile.handCamera; }
   /** Is there a 3D view to go into? */
   get ready(): boolean { return this.pickView() !== null; }
 
