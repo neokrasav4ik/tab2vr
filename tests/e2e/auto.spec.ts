@@ -63,6 +63,19 @@ test('a page that writes the places of both its cameras itself: the world and wh
   expect(e.left.count + e.right.count).toBe(0);
 });
 
+test('the same while the page walks: a step that ends near an eye does not take the turn of the head away', async ({ page }) => {
+  await open(page, 'mode=composer&matrices=walk');
+  await enterVr(page);
+  await stereo(page);
+  await page.evaluate(() => { window.__xrDevice.quaternion.set(0, 1, 0, 0); });
+  await expect.poll(async () => { const e = await eyes(page, 'yellow'); return Math.min(e.left.count, e.right.count); }, 'behind the player').toBeGreaterThan(100);
+  for (let k = 0; k < 8; k++) {
+    const { left, right } = await eyes(page, 'yellow');
+    expect(Math.min(left.count, right.count), 'in every frame').toBeGreaterThan(100);
+    expect(Math.abs(left.count - right.count), 'the same in both').toBeLessThan(left.count * 0.2);
+  }
+});
+
 test('a game that moves on with each of its frames is not twice as fast', async ({ page }) => {
   await open(page, 'mode=composer');
   await enterVr(page);
