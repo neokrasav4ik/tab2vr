@@ -10,6 +10,7 @@
 //   ?pause=still                      shooter: without the mouse it draws nothing until its window changes
 //   ?size=container                   game: takes its size from the element around its canvas, and once more from the renderer before it draws;
 //                                               draws the world into a buffer with a depth texture, which its own shader reads before that
+//   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
 //   ?ui=menu | hud | form               HTML interface over the canvas
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -230,7 +231,11 @@ const still = params.get('pause') === 'still';
 let redraws = 0;
 addEventListener('resize', () => { redraws = 4; });
 
+const rest = Number(params.get('every') ?? 0);
+let drawnAt = -Infinity;
 function frame(time = 0): void {
+  if (state.loading || time - drawnAt < rest) return;
+  drawnAt = time;
   if (shooter && !document.pointerLockElement && (still ? --redraws < 0 : ++look.skipped % 3)) return;
   if (mode === 'game' || shooter) play(time);
   state.frames++;

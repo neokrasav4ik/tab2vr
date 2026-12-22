@@ -3,6 +3,7 @@
 // Both runs get the same time, so the second one moves nothing: the page must count its steps from the time of the frame.
 import type { Matrix4, Quaternion, Vector2, Vector3 } from 'three';
 import { withSize } from './eye-pipeline';
+import type { LastPicture } from './last-picture';
 import { drawAim, drawMarks, type Mark } from './marks';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
@@ -131,6 +132,8 @@ export class EyeFrames {
    * where shots go. So each eye gets the weapon right before itself: the sight is on the same far point for both.
    */
   sighting = false;
+  /** What the page has drawn last, for the frames that it skips. */
+  last: LastPicture | null = null;
   /** 0: the weapon is where the page holds it, 1: before the eyes. */
   private raised = 0;
   private raisedAt = 0;
@@ -228,7 +231,7 @@ export class EyeFrames {
     try {
       withSize(this.renderer as never, this.width, this.height, () => {
         if (!this.sized) this.resize();
-        let runs = 0;
+        let runs = 0, skipped = false;
         eyes.forEach((eye, i) => {
           const { x, y, z, w } = eye.viewport!;
           viewport.set(x, y, z, w);
@@ -240,12 +243,19 @@ export class EyeFrames {
           try {
             this.drawn = false;
             const tries = this.redraws && this.win.performance.now() < this.rest ? 1 : this.tries;
-            for (let k = 0; k < tries && !this.drawn; k++) {
+            // Once the page has skipped the first eye, it must not get further for the second one.
+            for (let k = 0; k < tries && !this.drawn && !skipped; k++) {
               if (k && this.redraws) this.resize();
+              this.last?.begin();
               const n = page(runs);
               if (!runs++) ran = n;
+              this.last?.end(this.drawn);
             }
             if (!this.drawn && tries > 1) this.rest = this.win.performance.now() + REST;
+            if (!this.drawn && this.last?.ready) {
+              skipped = true;
+              this.drawAgain(this.last);
+            }
             if (this.applied) drawMarks(this.win.document, this.renderer, target, eye.viewport!, eye.projectionMatrix, this.marks);
             if (this.applied && this.aiming) drawAim(this.renderer, target, eye.viewport!, eye.projectionMatrix, this.aiming === 'head' ? this.gaze(eyes) : this.aim(eye));
           } finally {
@@ -262,6 +272,13 @@ export class EyeFrames {
       this.target = null;
     }
     return ran;
+  }
+
+  private drawAgain(last: LastPicture): void {
+    const { camera: c, renderer: { shadowMap } } = this;
+    if (!this.applied) c.updateMatrixWorld();
+    shadowMap.autoUpdate = false;
+    last.play((camera, draw) => this.from(camera, c.matrixWorld.clone(), draw));
   }
 
   /** Is this the page's second camera, for what the player holds? It stands with the eye, or where the page has put the first one. */
@@ -339,6 +356,7 @@ export class EyeFrames {
 
   dispose(): void {
     this.restore();
+    this.last?.dispose();
     this.unturn?.();
     for (const c of this.mirrors) delete (c.projectionMatrix as Partial<Matrix4>).copy;
     this.win.removeEventListener('resize', this.onResize);

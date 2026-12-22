@@ -16,6 +16,7 @@ import { KeySender } from './keys';
 import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
 import { LateReads } from './late-reads';
 import { LayerParts, withEyeLayers } from './layers';
+import { LastPicture } from './last-picture';
 import { capturePageErrors, Log } from './log';
 import { FrameQueue, withClock, withLateClock } from './loop';
 import { keepPicturesNear, patchPageScripts } from './page-scripts';
@@ -340,6 +341,7 @@ export class Tab2VR {
     }
     if (candidate) info.isMainScene = this.noteCandidate(v, scene, camera, width, null);
     if (this.eyeFrames?.target) {
+      if (v.depth === 1) this.eyeFrames.last?.note(args, info.isPerspective && standsWith(camera, this.eyeFrames.camera));
       const apart = this.profile?.handCamera === 'apart' && candidate && scene !== v.selector.main;
       this.drawEyeFrame(v, args, target, info.isMainScene, apart);
       return;
@@ -546,7 +548,10 @@ export class Tab2VR {
       this.eyePipeline = new EyePipeline(v.renderer, v.gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale);
     }
     if (this.profile?.headCamera) this.followHead(v, v.camera!);
-    if (this.profile?.eyeFrames && !v.gpu) this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig, this.settings, this.profile.marks ?? [], this.profile.drawsEvery, this.profile.redraws, this.profile.eyeLens, this.profile.eyeTurn, this.profile.eyeDensity);
+    if (this.profile?.eyeFrames && !v.gpu) {
+      this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig, this.settings, this.profile.marks ?? [], this.profile.drawsEvery, this.profile.redraws, this.profile.eyeLens, this.profile.eyeTurn, this.profile.eyeDensity);
+      this.eyeFrames.last = new LastPicture(v.renderer, v.camera!, () => v.depth > 0);
+    }
     const { lock } = this;
     const { mouse } = this.profile ?? {};
     if (lock && mouse?.look) this.stickLook = new StickLook(mouse, (x, y) => lock.move(x, y));
