@@ -161,6 +161,26 @@ it('eyeApart: the eye is around the still camera as it is around the page\'s cam
   [5, 0, -0.1].forEach((n, i) => expect(place.getComponent(i)).toBeCloseTo(n));
 });
 
+it('eyeApart: a quarter of the parallax shows the same as what is held four times further away and four times larger', () => {
+  const still = new Object3D(), page = new Object3D(), eye = new Object3D(), held = new Object3D();
+  still.position.set(5, 0, 0); still.rotation.y = 1;
+  page.position.set(1, 2, 3); page.rotation.y = Math.PI / 2;
+  eye.position.set(0.05, 0.02, -0.1); eye.rotation.set(0.1, 0.2, 0);
+  held.position.set(0.1, -0.1, -0.3);
+  page.add(eye);
+  still.add(held);
+  for (const o of [still, page]) o.updateMatrixWorld(true);
+  const seen = (parallax: number, point: Vector3) => {
+    const v = point.clone().applyMatrix4(eyeApart(new Matrix4(), still.matrixWorld, page.matrixWorld, eye.matrixWorld, parallax).invert());
+    return [v.x / v.z, v.y / v.z];
+  };
+  const near = new Vector3().setFromMatrixPosition(held.matrixWorld);
+  const away = held.position.clone().multiplyScalar(4).applyMatrix4(still.matrixWorld);
+  const [a, b] = [seen(0.25, near), seen(1, away)];
+  a.forEach((n, i) => expect(n).toBeCloseTo(b[i]!));
+  expect(Math.abs(seen(1, near)[0]! - b[0]!)).toBeGreaterThan(0.01);
+});
+
 describe('StickLook', () => {
   /** What the page gets from one second of the stick, at so many frames a second. */
   const push = (stick: { x: number; y: number }, hz: number) => {
