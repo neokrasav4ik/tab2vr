@@ -1,0 +1,24 @@
+{
+  "id": "hell-debug",
+  "match": ["https://html-classic.itch.zone/html/21740611/*"],
+  "settings": { "hud": true },
+  "eyeFrames": true,
+  "eyeDelay": 0.01,
+  "handCamera": "apart",
+  "pixelRatio": 1,
+  "mouse": { "turn": 0.0021 },
+  "keys": {
+    "left-stick-up": "KeyW", "left-stick-down": "KeyS", "left-stick-left": "KeyA", "left-stick-right": "KeyD",
+    "right-trigger": "Mouse0", "left-trigger": "KeyF", "left-grip": "ShiftLeft", "right-grip": "KeyF",
+    "a": "Space", "b": "Wheel", "y-tap": "KeyP"
+  },
+  "shaders": [
+    { "later": true, "find": "vec2 c=vU-.5;float r=dot(c,c);float ca=.0012+hurt*.009+dash*.006;", "replace": "vec2 c=vU-.5+.5*pageProjection[2].xy;float r=dot(c,c);float ca=0.;" },
+    { "later": true, "find": "if(dash>.02)", "replace": "if(false)" },
+    { "later": true, "find": "k*=1.-r*.95;", "replace": "" },
+    { "later": true, "find": "-.5)*.028;k*=1.-fade;", "replace": "-.5)*.004;k*=1.-fade;" },
+    { "later": true, "find": "gl_PointSize=aS>0.?clamp(aS*uH/max(-p.z,.1),1.2,uH*.075):0.;", "replace": "float ea=pageProjection[1][1]/pageProjection[0][0],eH=uH*pageProjection[1][1]*(ea<1.?.5195/ea:1.1504/max(ea,1.45));gl_PointSize=aS>0.?clamp(aS*eH/max(-p.z,.1),1.2,eH*.075):0.;" }
+  ],
+  "menus": ".panel",
+  "pictures": "#face"
+}

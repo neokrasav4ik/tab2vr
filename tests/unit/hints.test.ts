@@ -174,3 +174,10 @@ it('a game with keys only, driven by the triggers: hints name them, also the rig
     .toEqual(['Right trigger', 'Left trigger', 'B', 'Right grip', 'Y', 'X', 'Left grip', 'Press right stick', 'Hold X', 'Press left stick', 'A']);
   expect(hints.stick(['A', 'D'])).toBe('Left stick');
 });
+
+it('a shooter in Russian: hints name the buttons of the controllers', () => {
+  const hints = of('hell-debug');
+  expect(['F', 'Shift', 'Space', 'P', 'LMB'].map((k) => hints.cap(k))).toEqual(['Left trigger', 'Left grip', 'A', 'Y', 'Right trigger']);
+  expect(hints.edits('F — добить клешнями')).toEqual([{ start: 0, end: 1, text: 'Left trigger' }]);
+  expect(hints.stick(['W', 'A', 'S', 'D'])).toBe('Left stick');
+});

@@ -201,7 +201,7 @@ if (mode === 'game' || shooter) {
   });
   Object.assign(state, { game, camera });
 }
-const own = params.get('matrices') === 'own', apart = params.get('hand') === 'apart';
+const own = params.get('matrices') === 'own', apart = params.get('hand') === 'apart', carried = params.get('hand') === 'carried';
 if (own) camera.matrixAutoUpdate = handCamera.matrixAutoUpdate = false;
 const look = { clock: 0, yaw: 0, pitch: 0, shots: 0, skipped: 0 };
 if (shooter) {
@@ -233,6 +233,11 @@ function play(time: number): void {
   if (!apart) {
     handCamera.position.copy(own ? eye.position : camera.position);
     handCamera.quaternion.copy(own ? eye.quaternion : camera.quaternion);
+  }
+  // It is carried along by the camera, after the camera has got its place.
+  if (carried) {
+    held.quaternion.copy(camera.quaternion);
+    held.position.set(0, 0, -0.6).applyQuaternion(camera.quaternion).add(camera.position);
   }
   if (own) handCamera.updateMatrix();
   handCamera.updateMatrixWorld();
