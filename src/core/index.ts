@@ -482,7 +482,7 @@ export class Tab2VR {
     if (problem) return this.log.info(problem);
     const entry = this.entering = new Entry(this.win);
     const { limits } = this;
-    const restoreSize = v ? keepSize(v.renderer) : () => {};
+    const restoreSize: (session?: XRSession) => void = v ? keepSize(v.renderer) : () => {};
     let session: XRSession | null = null;
     let ended = false;
     this.exitReason = null;
@@ -510,7 +510,7 @@ export class Tab2VR {
       if (isOutOfMemory(e)) this.setTrouble(OUT_OF_MEMORY);
       if (session && !ended) await new Entry(this.win).wait(session.end(), limits.end, 'no answer').catch((x) => this.log.error('closing the session', x));
       if (this.active || this.directVr) this.onEnd();
-      if (session) this.attempt('canvas size', restoreSize);
+      if (session) this.attempt('canvas size', () => restoreSize(session!));
       else if (!entry.cancelled) this.log.info(NO_SESSION);
     } finally {
       this.entering = null;
