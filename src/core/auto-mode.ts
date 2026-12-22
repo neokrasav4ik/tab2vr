@@ -28,19 +28,25 @@ export function choosePicture(f: PictureFacts, wanted: boolean, trouble: string 
 }
 
 const PATIENCE = 90; // frames without a picture, though the page draws
+const WAIT = 3000; // ms of such frames: a fast headset shows 90 of them before a page has even begun
+const HITCH = 100; // ms: one frame that took long is no reason to give up sooner
 const ERRORS = 20;
 
 /** Watches whether the full picture works on this page. */
 export class AutoWatch {
   private empty = 0;
+  private waited = 0;
+  private last = 0;
   private errors = 0;
   private shown = false;
 
-  /** After each frame of the headset. `ran`: the page has done something in it. Returns what is wrong, once it is sure. */
-  frame(ran: boolean, drawn: boolean, failed: boolean): string | null {
-    if (drawn) { this.empty = 0; this.shown = true; } else if (ran) this.empty++;
-    if (failed) this.errors++; else if (drawn) this.errors = Math.max(0, this.errors - 0.1);
+  /** After each frame of the headset. `drew`: the page has drawn something in it; `shown`: some of that is its picture; `now`: ms. Returns what is wrong, once it is sure. */
+  frame(drew: boolean, shown: boolean, failed: boolean, now: number): string | null {
+    const took = Math.min(now - this.last, HITCH);
+    this.last = now;
+    if (shown) this.shown = true; else if (drew) { this.empty++; this.waited += took; }
+    if (failed) this.errors++; else if (shown) this.errors = Math.max(0, this.errors - 0.1);
     if (this.errors >= ERRORS) return 'the full picture gave errors';
-    return !this.shown && this.empty >= PATIENCE ? 'the full picture stayed empty' : null;
+    return !this.shown && this.empty >= PATIENCE && this.waited >= WAIT ? 'the full picture stayed empty' : null;
   }
 }
