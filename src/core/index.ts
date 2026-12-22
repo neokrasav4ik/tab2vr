@@ -59,6 +59,8 @@ interface View {
   /** the loop that the page wants to run in VR instead of its usual one */
   xrLoop: XRFrameRequestCallback | null;
   selector: SceneSelector<Scene>;
+  /** scenes that the page draws with their own materials */
+  plain: WeakSet<Scene>;
   cameras: CameraSelector<PerspectiveCamera>;
   camera: PerspectiveCamera | null;
   /** canvas width outside VR (three.js resizes the canvas during a session) */
@@ -218,7 +220,7 @@ export class Tab2VR {
     const gpu = asGpu(renderer);
     const v: View = {
       renderer, gpu, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
-      pageLoop: null, xrLoop: null, selector: new SceneSelector(), cameras: new CameraSelector(), camera: null,
+      pageLoop: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), camera: null,
       canvasWidth: renderer.domElement.width, warmedUp: null, buffered: false, warm: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
@@ -306,6 +308,9 @@ export class Tab2VR {
     };
     // What the player holds must not take over from the world, however long the world takes to load.
     const held = !!this.profile?.handCamera && !!v.camera && info.isPerspective && (inVr && this.eyeFrames ? this.eyeFrames.holds(camera) : standsWith(camera, v.camera));
+    // The world once more in a single material: normals or depth for the page's own shaders (ambient occlusion), not a picture for the player.
+    const helper = !!scene?.overrideMaterial && !info.toScreen && v.plain.has(scene);
+    if (info.isScene && !scene.overrideMaterial) v.plain.add(scene);
     const candidate = info.isScene && info.isPerspective && !info.nested && info.viewSized && !held;
     const width = target && target !== this.xrTarget ? target.width : v.canvasWidth;
     const name = this.profile?.exposureUniform;
@@ -334,7 +339,7 @@ export class Tab2VR {
     }
     // With the pipeline for each eye, the world comes from the pipeline: other draws of it are the page's preparations.
     if (this.eyePipeline && !info.toScreen) info.isMainScene = false;
-    if (this.profile?.depthPrepass && target?.depthTexture) info.isMainScene = false;
+    if (helper || (this.profile?.depthPrepass && target?.depthTexture)) info.isMainScene = false;
     const kind: PassKind = classifyPass(info);
     this.stats[kind]++;
     if (kind === 'main') {
