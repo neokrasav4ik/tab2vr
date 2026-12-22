@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest';
+import { Matrix4, Mesh, OrthographicCamera, PerspectiveCamera, Plane, PlaneGeometry, ShaderMaterial, Scene, Texture, Vector3, WebGLRenderTarget } from 'three';
+import type { WebGLRenderer } from 'three';
+import { LastPicture, viewIn } from '../../src/core/last-picture';
+
+describe('what a full-screen step has copied from the camera', () => {
+  const at = (x: number) => { const c = new PerspectiveCamera(70, 1, 0.1, 100); c.position.set(x, 1.6, 3); c.updateMatrixWorld(); return c; };
+  const left = at(-0.03), right = at(0.03);
+  const both = (c: PerspectiveCamera) => new Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
+  it.each([
+    ['its place in the world', (c: PerspectiveCamera) => c.matrixWorld.clone()],
+    ['the way back', (c: PerspectiveCamera) => c.matrixWorldInverse.clone()],
+    ['both together', both],
+    ['both, back', (c: PerspectiveCamera) => both(c).invert()],
+  ])('%s: the other eye gets its own', (_, of) => {
+    const now = viewIn(of(left), left)!(right) as Matrix4;
+    of(right).elements.forEach((n, i) => expect(now.elements[i]).toBeCloseTo(n, 5));
+  });
+  it('a point: where the camera is', () => {
+    expect((viewIn(left.position.clone(), left)!(right) as Vector3).toArray()).toEqual(right.position.toArray());
+  });
+  it('anything else stays as it is', () => {
+    expect(viewIn(new Matrix4().makeRotationX(1), left)).toBeNull();
+    expect(viewIn(new Vector3(1, 2, 3), left)).toBeNull();
+    expect(viewIn(0.5, left)).toBeNull();
+  });
+});
+
+/** Notes the page's steps, then what is different when they are drawn again. */
+function again(step: (last: LastPicture, on: (target: WebGLRenderTarget) => void, renderer: WebGLRenderer, frame: number) => void, look: (renderer: WebGLRenderer) => unknown): unknown[] {
+  const seen: unknown[] = [];
+  const { last, renderer, on } = noting((r) => { seen.push(look(r)); });
+  for (let frame = 0; frame < 3; frame++) { // the first one is noted with more care
+    last.begin(frame);
+    step(last, on, renderer, frame);
+    last.end(true);
+  }
+  last.play((_, draw) => draw());
+  return seen;
+}
+
+function noting(render: (renderer: WebGLRenderer) => void) {
+  let target: unknown = null;
+  const renderer: WebGLRenderer = {
+    clear() {}, render() { render(renderer); }, getRenderTarget: () => target, setRenderTarget(t: unknown) { target = t; },
+    getClearAlpha: () => 1, getClearColor() {}, setClearColor() {}, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0,
+    clippingPlanes: [], localClippingEnabled: false,
+  } as unknown as WebGLRenderer;
+  const last = new LastPicture(renderer as never, new PerspectiveCamera(), () => false);
+  return { last, renderer, on: (t: WebGLRenderTarget) => { target = t; } };
+}
+
+describe('when the frames of a page are noted', () => {
+  const run = (always = false) => {
+    let drawn = 0;
+    const { last } = noting(() => { drawn++; }), scene = new Scene(), camera = new PerspectiveCamera();
+    const frame = (now: number, draws = true) => {
+      last.begin(now, always);
+      if (draws) last.note([scene, camera] as never, false); else last.missed(now);
+      last.end(draws);
+      return last.ready;
+    };
+    return { last, frame, drawn: () => drawn };
+  };
+
+  it('a page that never skips one: only at first, and what was noted is forgotten', () => {
+    const { last, frame, drawn } = run();
+    expect(frame(1000)).toBe(true);
+    expect(frame(5900)).toBe(true);
+    expect(frame(6100)).toBe(false);
+    last.play((_, draw) => draw());
+    expect(drawn()).toBe(0);
+  });
+  it('from a skipped frame on, for as long as it goes on skipping', () => {
+    const { frame } = run();
+    frame(1000);
+    expect(frame(20000)).toBe(false);
+    expect(frame(20010, false), 'there is nothing to show yet').toBe(false);
+    expect(frame(20020)).toBe(true);
+    expect(frame(24000, false)).toBe(true);
+    expect(frame(28000), 'it has skipped another one').toBe(true);
+    expect(frame(29100)).toBe(false);
+  });
+  it('always, if the other eye gets its picture from it', () => {
+    const { frame } = run(true);
+    frame(1000);
+    expect(frame(60000)).toBe(true);
+  });
+});
+
+describe('a step drawn again', () => {
+  const buffer = new WebGLRenderTarget(4, 4), eye = new OrthographicCamera();
+
+  it('reads what it read the first time, also when that was nothing yet', () => {
+    const past = { value: null as Texture | null }, quad = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { past } }));
+    expect(again((last, on) => {
+      on(buffer);
+      past.value = null;
+      last.note([quad, eye] as never, false);
+      past.value = buffer.texture; // from now on it reads what this very step has drawn
+    }, () => past.value)).toEqual([null]);
+    expect(past.value).toBe(buffer.texture);
+  });
+
+  it('has the shader of that step, when the page has one full-screen mesh for all of them', () => {
+    const [glow, colours] = [new ShaderMaterial(), new ShaderMaterial()], quad = new Mesh(new PlaneGeometry(), glow), scene = new Scene().add(quad);
+    expect(again((last, on) => {
+      on(buffer);
+      quad.material = glow;
+      last.note([scene, eye] as never, false);
+      quad.material = colours;
+      last.note([scene, eye] as never, false);
+    }, () => quad.material)).toEqual([glow, colours]);
+    expect(quad.material).toBe(colours);
+  });
+
+  it('is cut by the planes of that step: a reflection leaves out what is under the water', () => {
+    const water = new Plane(new Vector3(0, 1, 0)), world = new Scene(), camera = new PerspectiveCamera();
+    expect(again((last, on, renderer) => {
+      on(buffer);
+      renderer.clippingPlanes = [water];
+      last.note([world, camera] as never, false);
+      renderer.clippingPlanes = [];
+      last.note([world, camera] as never, false);
+    }, (renderer) => renderer.clippingPlanes)).toEqual([[water], []]);
+  });
+
+  it('hides what the page has hidden for it, also when that step draws only a part of the world', () => {
+    const water = new Mesh(new PlaneGeometry()), shore = new Scene().add(water), world = new Scene().add(shore), camera = new PerspectiveCamera();
+    expect(again((last, on) => {
+      on(buffer);
+      water.visible = false;
+      last.note([shore, camera] as never, false);
+      water.visible = true;
+      last.note([world, camera] as never, false);
+    }, () => water.visible)).toEqual([false, true]);
+    expect(water.visible).toBe(true);
+  });
+
+  it('hides it also when the frame before had no such step: reflections are often new only every other frame', () => {
+    const water = new Mesh(new PlaneGeometry()), world = new Scene().add(water), camera = new PerspectiveCamera();
+    expect(again((last, on, _, frame) => {
+      on(buffer);
+      water.visible = false;
+      if (frame !== 1) last.note([world, camera] as never, false);
+      water.visible = true;
+      last.note([world, camera] as never, false);
+    }, () => water.visible)).toEqual([false, true]);
+  });
+});

@@ -41,8 +41,12 @@ export interface Profile {
   eyeHistory?: boolean;
   /** WebGPU: the page's own pipeline (outlines, glow, colours) runs for each eye, instead of the bare scene for both. */
   eyePipeline?: boolean;
+  /** WebGPU: the page puts its picture together with calls of its own, not in one pipeline: each of its steps is drawn for each eye. */
+  frameSteps?: boolean;
   /** WebGL: the page's whole frame runs for each eye, with its own sky, glow and colours. For pages that count time from the time of the frame. */
   eyeFrames?: boolean;
+  /** With `eyeFrames`: the page draws each frame once, and that is drawn again for the other eye. For pages that would play twice as fast otherwise. */
+  eyeOnce?: boolean;
   /** With `eyeFrames`: what the player holds is drawn by a camera of its own, with a narrower view, from the same place.
    * `apart`: that camera never moves, and what the player holds is a scene of its own around it. */
   handCamera?: boolean | 'apart';

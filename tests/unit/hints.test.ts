@@ -59,6 +59,11 @@ it('Abyssal Infinite: every action in its list of controls has a button', () => 
   expect(hints.lists({ matches: (s: string) => s === '#k b' } as never)).toBe(true);
 });
 
+it('Bike NYC: names on the gamepad', () => {
+  const bike = of('bike-nyc');
+  expect(['RT', 'LT', 'RB', 'LB', 'A', 'Start'].map((k) => bike.cap(k))).toEqual(['Right trigger', 'Left trigger', 'Right grip', 'Left grip', 'A', 'Press left stick']);
+});
+
 it('Pelagos: its hints name the buttons', () => {
   const hints = of('pelagos');
   expect(['WASD', 'WS', 'AD', 'Space', 'Shift', 'E', 'R', 'T', 'B', 'L', 'G', 'C', 'Z', 'Wheel', 'Esc', 'Click', 'Mouse', 'V', 'M'].map((k) => hints.cap(k))).toEqual([

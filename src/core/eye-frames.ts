@@ -3,6 +3,7 @@
 // Both runs get the same time, so the second one moves nothing: the page must count its steps from the time of the frame.
 import type { Matrix4, Quaternion, Vector2, Vector3 } from 'three';
 import { withSize } from './eye-pipeline';
+import type { LastPicture } from './last-picture';
 import { drawAim, drawMarks, type Mark } from './marks';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
@@ -131,6 +132,10 @@ export class EyeFrames {
    * where shots go. So each eye gets the weapon right before itself: the sight is on the same far point for both.
    */
   sighting = false;
+  /** What the page has drawn last, for the frames that it skips. */
+  last: LastPicture | null = null;
+  /** The page draws only for the first eye, and `last` for the other one. */
+  once = false;
   /** 0: the weapon is where the page holds it, 1: before the eyes. */
   private raised = 0;
   private raisedAt = 0;
@@ -148,7 +153,11 @@ export class EyeFrames {
   private readonly quat: Quaternion;
   /** What the page's camera had before the page placed it in this run. */
   private readonly early: { pos: Vector3; quat: Quaternion };
+  /** What it has had since the page placed it. */
+  private readonly given: { pos: Vector3; quat: Quaternion };
   private posed = false;
+  /** `matrixWorldAutoUpdate` of the camera is on only while an eye is drawn. */
+  private unasked = false;
   private followed = false;
   /** With `lens`: the page's own `fov`, `aspect` and `view`, and those of the eye. */
   private lenses: { own: Lens; eye: Lens } | null = null;
@@ -176,6 +185,7 @@ export class EyeFrames {
     this.quat = camera.quaternion.clone();
     this.scl = camera.scale.clone();
     this.early = { pos: this.pos.clone(), quat: this.quat.clone() };
+    this.given = { pos: this.pos.clone(), quat: this.quat.clone() };
     this.mat = camera.matrixWorld.clone();
     this.pageWorld = camera.matrixWorld.clone();
     this.own = ['updateMatrixWorld', 'updateProjectionMatrix'].map((k) => [k, Object.getOwnPropertyDescriptor(camera, k)]);
@@ -228,8 +238,9 @@ export class EyeFrames {
     try {
       withSize(this.renderer as never, this.width, this.height, () => {
         if (!this.sized) this.resize();
-        let runs = 0;
+        let runs = 0, skipped = false;
         eyes.forEach((eye, i) => {
+          if (i && this.once && this.last?.ready) skipped = true;
           const { x, y, z, w } = eye.viewport!;
           viewport.set(x, y, z, w);
           scissor.set(x, y, z, w);
@@ -240,12 +251,20 @@ export class EyeFrames {
           try {
             this.drawn = false;
             const tries = this.redraws && this.win.performance.now() < this.rest ? 1 : this.tries;
-            for (let k = 0; k < tries && !this.drawn; k++) {
+            // Once the page has skipped the first eye, it must not get further for the second one.
+            for (let k = 0; k < tries && !this.drawn && !skipped; k++) {
               if (k && this.redraws) this.resize();
+              this.last?.begin(this.win.performance.now(), this.once);
               const n = page(runs);
               if (!runs++) ran = n;
+              this.last?.end(this.drawn);
             }
             if (!this.drawn && tries > 1) this.rest = this.win.performance.now() + REST;
+            if (!this.drawn) this.last?.missed(this.win.performance.now());
+            if (!this.drawn && this.last?.ready) {
+              skipped = true;
+              this.drawAgain(this.last);
+            }
             if (this.applied) drawMarks(this.win.document, this.renderer, target, eye.viewport!, eye.projectionMatrix, this.marks);
             if (this.applied && this.aiming) drawAim(this.renderer, target, eye.viewport!, eye.projectionMatrix, this.aiming === 'head' ? this.gaze(eyes) : this.aim(eye));
           } finally {
@@ -262,6 +281,41 @@ export class EyeFrames {
       this.target = null;
     }
     return ran;
+  }
+
+  private drawAgain(last: LastPicture): void {
+    const { camera: c, renderer: { shadowMap } } = this;
+    this.draws(c);
+    if (!this.applied) c.updateMatrixWorld();
+    shadowMap.autoUpdate = false;
+    last.play((camera, draw) => this.from(camera, c.matrixWorld.clone(), draw));
+  }
+
+  /** The page is about to draw with its camera. If it writes the camera's place in the world itself, it has never asked it to update. */
+  draws(camera: PerspectiveCamera): void {
+    if (this.once && camera === this.camera && this.applied && this.eye) this.placeAgain();
+    if (camera !== this.camera || !this.eye || this.applied || camera.matrixWorldAutoUpdate !== false) return;
+    camera.matrixWorldAutoUpdate = this.unasked = true;
+    if (camera.parent) this.mat.copy(camera.parent.matrixWorld).invert().multiply(camera.matrixWorld); else this.mat.copy(camera.matrixWorld);
+    this.mat.decompose(camera.position, camera.quaternion, this.scl);
+    camera.updateMatrixWorld(true);
+  }
+
+  /** The page updated its camera once before it placed it for this frame: that was where the camera stood in the frame before. */
+  private placeAgain(): void {
+    const { camera: c, given, early, lenses } = this;
+    const moved = !c.position.equals(given.pos), turned = !c.quaternion.equals(given.quat);
+    // Closer to where the eye is than to where the page had its camera: the page only shakes it.
+    if (!moved && !turned) return;
+    if (moved && c.position.distanceToSquared(given.pos) <= c.position.distanceToSquared(this.pos)) return;
+    if (turned && c.quaternion.angleTo(given.quat) <= c.quaternion.angleTo(this.quat)) return;
+    early.pos.copy(given.pos);
+    early.quat.copy(given.quat);
+    this.posed = true;
+    this.placed = false;
+    this.apply();
+    if (lenses && this.lenses) this.lenses.own = lenses.own;
+    this.update.call(c, true);
   }
 
   /** Is this the page's second camera, for what the player holds? It stands with the eye, or where the page has put the first one. */
@@ -313,7 +367,8 @@ export class EyeFrames {
 
   /** `place`: in the world. */
   private from(c: PerspectiveCamera, place: Matrix4, draw: () => void): void {
-    const own = { position: c.position.clone(), quaternion: c.quaternion.clone(), matrix: c.matrix.clone() };
+    const own = { position: c.position.clone(), quaternion: c.quaternion.clone(), matrix: c.matrix.clone() }, { matrixWorldAutoUpdate } = c, world = c.matrixWorld.clone();
+    c.matrixWorldAutoUpdate = true;
     if (c.parent) place.premultiply(c.parent.matrixWorld.clone().invert());
     place.decompose(c.position, c.quaternion, this.scl);
     c.updateMatrix();
@@ -323,6 +378,8 @@ export class EyeFrames {
       c.quaternion.copy(own.quaternion);
       c.matrix.copy(own.matrix);
       c.updateMatrixWorld(true);
+      c.matrixWorldAutoUpdate = matrixWorldAutoUpdate;
+      if (!matrixWorldAutoUpdate) { c.matrixWorld.copy(world); c.matrixWorldInverse.copy(world).invert(); }
     }
   }
 
@@ -339,6 +396,7 @@ export class EyeFrames {
 
   dispose(): void {
     this.restore();
+    this.last?.dispose();
     this.unturn?.();
     for (const c of this.mirrors) delete (c.projectionMatrix as Partial<Matrix4>).copy;
     this.win.removeEventListener('resize', this.onResize);
@@ -379,6 +437,8 @@ export class EyeFrames {
     this.pageWorld.compose(this.pos, this.quat, c.scale);
     if (c.parent) this.pageWorld.premultiply(c.parent.matrixWorld);
     this.toEye(1);
+    this.given.pos.copy(c.position);
+    this.given.quat.copy(c.quaternion);
     if (this.lens) {
       this.lenses = {
         own: { fov: c.fov, aspect: c.aspect, view: c.view },
@@ -423,6 +483,7 @@ export class EyeFrames {
     }
     this.project.call(c);
     this.update.call(c, true);
+    if (this.unasked) c.matrixWorldAutoUpdate = this.unasked = false;
   }
 
   /**

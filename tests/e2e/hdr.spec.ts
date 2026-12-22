@@ -18,7 +18,7 @@ async function wall(page: Page): Promise<number> {
 for (const three of ['three', 'three-r150']) {
   for (const film of [false, true]) {
     test(`${three}: a page with its own final shader, film colours ${film ? 'on' : 'off'}`, async ({ page }) => {
-      await page.addInitScript((on) => localStorage.setItem('tab2vr.settings', JSON.stringify({ filmColors: on })), film);
+      await page.addInitScript((on) => localStorage.setItem('tab2vr.settings', JSON.stringify({ fullPicture: false, filmColors: on })), film);
       await page.addInitScript({ path: 'dist/test/emulator.js' });
       await page.addInitScript({ path: 'dist/tab2vr.user.js' });
       const errors: string[] = [];

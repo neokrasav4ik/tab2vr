@@ -1,0 +1,90 @@
+import { expect, it } from 'vitest';
+import { Matrix4, PerspectiveCamera, Scene, Vector3 } from 'three';
+import { eyeLens, EyeNumbers, shiftOf } from '../../src/core/eye-numbers';
+import { lend } from '../../src/core/frame-steps';
+
+const view = (x: number) => ({ world: new Matrix4().makeTranslation(x, 1, 0), projection: new Matrix4().makePerspective(-0.13 + x, 0.09 + x, 0.1, -0.12, 0.1, 100) });
+const clip = (v: ReturnType<typeof view>) => new Matrix4().multiplyMatrices(v.projection, v.world.clone().invert());
+const near = (m: Matrix4, to: Matrix4) => m.elements.forEach((n, i) => expect(n).toBeCloseTo(to.elements[i]!, 5));
+
+/** A page that reprojects its last picture: `back` takes a place on the screen to where it was in the frame before. */
+function page() {
+  const camera = new PerspectiveCamera(60, 1, 0.1, 100), numbers = new EyeNumbers(camera);
+  const now = new Matrix4(), was = new Matrix4(), inverse = new Matrix4(), back = new Matrix4(), at = new Vector3();
+  const frame = (x: number) => {
+    numbers.watch(true);
+    camera.position.set(x, 1, 0);
+    camera.updateMatrixWorld();
+    was.copy(now);
+    now.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    back.multiplyMatrices(was, inverse.copy(now).invert());
+    at.setFromMatrixPosition(camera.matrixWorld);
+    numbers.pause();
+  };
+  return { camera, numbers, now, was, back, at, frame };
+}
+const look = (n: EyeNumbers, i: number, v: ReturnType<typeof view>) => n.look(i, v.world, v.projection);
+
+it('what a page calculates from its camera is calculated again for each eye, with the last frame of that same eye', () => {
+  const p = page(), scene = new Scene();
+  for (const x of [0, 0.1, 0.2]) {
+    p.frame(x);
+    look(p.numbers, 0, view(x - 0.03));
+    look(p.numbers, 1, view(x + 0.03));
+  }
+  const own = p.back.clone();
+  for (const [i, side] of [[0, -0.03], [1, 0.03]] as const) {
+    const restore = p.numbers.toEye(i, scene), is = clip(view(0.2 + side)), was = clip(view(0.1 + side));
+    near(p.now, is);
+    near(p.was, was);
+    near(p.back, new Matrix4().multiplyMatrices(was, is.clone().invert()));
+    expect(p.at.x).toBeCloseTo(0.2 + side);
+    expect(p.numbers.madeOf(p.back)).toBeTruthy();
+    restore();
+    expect(p.back.elements, 'and the page finds its own again').toEqual(own.elements);
+    expect(p.numbers.madeOf(p.back)).toBe(null);
+  }
+  p.numbers.dispose();
+});
+
+it('things that hang on the camera, and matrices the page has gone on calculating with, stay as they are', () => {
+  const p = page(), scene = new Scene(), cockpit = new Scene();
+  scene.add(cockpit);
+  for (const x of [0, 0.1, 0.2]) {
+    p.frame(x);
+    p.numbers.watch(false);
+    cockpit.matrixWorld.copy(p.camera.matrixWorld);
+    p.numbers.pause();
+    look(p.numbers, 0, view(5));
+  }
+  p.now.elements[3] = 7;
+  const cockpitWas = cockpit.matrixWorld.clone(), nowWas = p.now.clone(), restore = p.numbers.toEye(0, scene);
+  expect(cockpit.matrixWorld.elements).toEqual(cockpitWas.elements);
+  expect(p.now.elements).toEqual(nowWas.elements);
+  restore();
+  p.numbers.dispose();
+});
+
+it("the eye's lens keeps the page's depth and its shift by a part of a pixel", () => {
+  const camera = new PerspectiveCamera(60, 1, 0.5, 40), eye = view(0).projection, p = camera.projectionMatrix;
+  p.elements[8] = 0.001;
+  p.elements[9] = -0.002;
+  expect(shiftOf(p)).toEqual([0.001, -0.002]);
+  const lens = eyeLens(new Matrix4(), eye, p, shiftOf(p)).elements;
+  expect([lens[0], lens[5], lens[10], lens[14]]).toEqual([eye.elements[0], eye.elements[5], p.elements[10], p.elements[14]]);
+  expect(lens[8]).toBeCloseTo(eye.elements[8]! + 0.001);
+  p.elements[8] = 0.3; // not a shift: a lens that is uneven by itself
+  expect(shiftOf(p)).toEqual([0, 0]);
+});
+
+it('a number of a shader is lent for one draw', () => {
+  const place = new Vector3(1, 2, 3), node = { value: place as unknown }, back = lend(node, new Vector3(4, 5, 6));
+  expect(node.value).toBe(place);
+  expect(place.x).toBe(4);
+  back();
+  expect(place.x).toBe(1);
+  const number = { value: 5 as unknown }, again = lend(number, 6);
+  expect(number.value).toBe(6);
+  again();
+  expect(number.value).toBe(5);
+});
