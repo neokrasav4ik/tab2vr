@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildGamepad, DEFAULT_BUTTONS, InputGate, type Pads } from '../../src/core/input';
 import { Repeater } from '../../src/core/laser';
 import { sliderValue } from '../../src/core/page-pointer';
-import { hitScreen, shapeOf } from '../../src/core/vr-screen';
+import { hitScreen, shapeOf } from '../../src/core/flat-screen';
 
 const pad = (pressed: number[], axes = [0, 0, 0, 0]) => ({
   buttons: Array.from({ length: 6 }, (_, i) => ({ pressed: pressed.includes(i), touched: false, value: +pressed.includes(i) })), axes,

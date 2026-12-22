@@ -2,6 +2,7 @@ import type { Settings } from './settings';
 import type { ButtonMap } from './input';
 import type { KeyMap } from './keys';
 import type { FilmOptions } from './film';
+import type { CameraPlaces } from './gpu-camera';
 import type { Mark } from './marks';
 import type { MouseLook } from './mouse-look';
 import type { PageSetting } from './page-settings';
@@ -29,6 +30,8 @@ export interface Profile {
   headCamera?: boolean;
   /** The page first draws the main scene into a picture with a depth texture, for its own shaders (what lies under the water): that draw stays the page's. Goes with `headCamera`. */
   depthPrepass?: boolean;
+  /** Pages that draw with WebGPU themselves: where their camera is, if it is not found by itself. */
+  gpuCamera?: CameraPlaces;
   /** WebGPU: the page's own pipeline (outlines, glow, colours) runs for each eye, instead of the bare scene for both. */
   eyePipeline?: boolean;
   /** WebGL: the page's whole frame runs for each eye, with its own sky, glow and colours. For pages that count time from the time of the frame. */
@@ -73,6 +76,8 @@ export interface Profile {
   shaders?: ShaderPatch[];
   /** CSS selector of the page's menu screens, for pages where the usual guess (selected items, a lot of text) is wrong. */
   menus?: string;
+  /** CSS selector of what the page hangs over things in its flat picture (names over cars): on the screen in VR it would be in the wrong place, and is left out. */
+  pinned?: string;
   /** Those menus cover the page's HUD: while one is open, only it is shown in VR. */
   menusCover?: boolean;
   /** CSS selector of scrolling menus to shrink in VR until all of their contents fit the window. */

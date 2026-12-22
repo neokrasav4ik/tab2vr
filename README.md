@@ -37,11 +37,12 @@ These sites have been tried with tab2vr and have their own settings built in.
 **Worlds to look at**
 
 - [LightCone](https://edge2.uk/lc): a forest lake with birds that lives by itself, day and night: watch it or fly over it. Left stick: fly, right stick: turn and change height, trigger: faster, A: fly by itself, B: follow a bird, X: view from the hill, Y: the site's panel<br><br><a href="https://edge2.uk/lc"><img src="pictures/lightcone.jpg" width="600" alt="LightCone"></a>
+- [Riffshift](https://riffshift.wasd.fly/): combat racing between the planets. Left stick: steer, right trigger: gas, left trigger: brake and reverse, right grip: boost, A: fire, B: drop a mine, left grip: handbrake, X: next camera, Y: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a frame limit in the game, tab2vr turns the limit off; it stays off when you play without a headset<br><br><a href="https://riffshift.wasd.fly/"><img src="pictures/riffshift.jpg" width="600" alt="Riffshift"></a>
 - [Shopify BFCM](https://bfcm.shopify.com/): a live globe of Black Friday sales, with a skateboarding game in a city inside. Left stick: push and steer, A, B, X or a trigger: jump, right stick: camera, Y: back to the globe. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://bfcm.shopify.com/"><img src="pictures/shopify-bfcm.jpg" width="600" alt="Shopify BFCM"></a>
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
-Other three.js sites that draw with WebGL may work too. Sites that draw with WebGPU are at an early stage: they need three.js r185 or newer and [a browser flag](#sites-that-draw-with-webgpu).
+Other three.js sites that draw with WebGL may work too. Sites that draw with WebGPU are at an early stage: they need three.js r185 or newer, or no three.js at all, and [a browser flag](#sites-that-draw-with-webgpu).
 
 ## Install
 
@@ -89,7 +90,7 @@ If `xrGpuBinding` is `false`, the flag is not on: look at it again and restart t
 
 To undo: set the same flag back to **Default** and press **Relaunch**. Sites that draw with WebGL do not need the flag.
 
-What to expect in VR for now: the page's own effects over the picture (glow, blur, clouds drawn as an effect) are shown only on sites from the list above, and **Film colours**, **WebXR Layers** and **MSAA 4×** are not in the settings, because they are for WebGL only.
+What to expect in VR for now: on three.js sites the page's own effects over the picture (glow, blur, clouds drawn as an effect) are shown only if the site is on the list above. Games that draw with WebGPU themselves, without three.js, keep their effects, but settings that need three.js (shadows, draw distance and the like) are not there. On all of these sites **Film colours**, **WebXR Layers** and **MSAA 4×** are not in the settings, because they are for WebGL only.
 
 ## Tailfin
 

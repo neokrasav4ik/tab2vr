@@ -102,6 +102,14 @@ export function withBox(elements: readonly HTMLElement[], width: number, height:
   } finally { for (const back of undo.reverse()) back(); }
 }
 
+/** `run` sees a window of this size, with this many pixels to a px. */
+export function withWindow(win: Window, width: number, height: number, ratio: number, run: () => void): void {
+  const fake = { innerWidth: width, innerHeight: height, devicePixelRatio: ratio };
+  const own = Object.keys(fake).map((k) => [k, Object.getOwnPropertyDescriptor(win, k)] as const);
+  for (const [k, value] of Object.entries(fake)) Object.defineProperty(win, k, { value, configurable: true, writable: true });
+  try { run(); } finally { for (const [k, d] of own) if (d) Object.defineProperty(win, k, d); }
+}
+
 export class EyeFrames {
   /** Size of one eye's picture, pixels. */
   width = 0;
@@ -418,17 +426,13 @@ export class EyeFrames {
   private resize(): void {
     const { win, renderer, density } = this;
     const [width, height] = [this.width / density, this.height / density];
-    const fake = { innerWidth: width, innerHeight: height, devicePixelRatio: 1 };
-    const own = Object.keys(fake).map((k) => [k, Object.getOwnPropertyDescriptor(win, k)] as const);
     const { getSize, getPixelRatio } = renderer; // of withSize
-    for (const [k, value] of Object.entries(fake)) Object.defineProperty(win, k, { value, configurable: true, writable: true });
     if (density !== 1) {
       renderer.getSize = (size) => size.set(width, height);
       renderer.getPixelRatio = () => density;
     }
-    try { withBox(this.boxes, width, height, () => this.dispatch()); } finally {
+    try { withWindow(win, width, height, 1, () => withBox(this.boxes, width, height, () => this.dispatch())); } finally {
       Object.assign(renderer, { getSize, getPixelRatio });
-      for (const [k, d] of own) if (d) Object.defineProperty(win, k, d);
     }
     this.sized = true;
   }
