@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { gradientColor, shownPart } from '../../src/core/page-art';
+import { drawPageUi, type Box } from '../../src/core/page-ui';
 
 it('a gradient becomes a plate of its average colour', () => {
   expect(gradientColor('linear-gradient(160deg, rgb(40, 40, 100), rgb(20, 20, 40))')).toBe('rgba(30, 30, 70, 1)');
@@ -19,4 +20,19 @@ it('a picture that covers its box is cut, not stretched', () => {
   const p = shownPart({ w: 200, h: 100 }, { w: 400, h: 400 }, 'cover', '50% 50%');
   expect(p).toMatchObject({ y: 100, w: 400, h: 200 });
   expect(shownPart({ w: 100, h: 100 }, { w: 50, h: 20 }, 'auto', '10px 0px')).toMatchObject({ x: -10, w: 100, h: 100 });
+});
+
+it('a dark icon gets a light backing, unless it is on a plate', () => {
+  const icon = (ink: string) => ({ x: 20, y: 20, w: 20, h: 20, src: 'a', ink, canvas: {} as HTMLImageElement });
+  const backings = (ink: string, boxes: Box[] = []) => {
+    let filled = 0;
+    const ctx = new Proxy({ fillStyle: '' } as Record<string, unknown>, {
+      get: (o, k: string) => k === 'fill' ? () => { if (o.fillStyle === 'rgba(255,255,255,0.75)') filled++; } : o[k] ?? (() => {}),
+    }) as unknown as CanvasRenderingContext2D;
+    drawPageUi(ctx, { x: 0, y: 0, w: 100, h: 100 }, { state: 'menu', items: [], boxes, pictures: [icon(ink)] }, '', 'none', { width: 100, height: 100 });
+    return filled;
+  };
+  expect(backings('rgb(27, 22, 16)')).toBe(1);
+  expect(backings('rgb(216, 208, 191)')).toBe(0);
+  expect(backings('rgb(27, 22, 16)', [{ kind: 'plate', x: 0, y: 0, w: 90, h: 90, color: '#fc3' } as Box])).toBe(0);
 });

@@ -36,12 +36,13 @@ export function shownPart(box: { w: number; h: number }, image: { w: number; h: 
   return { x: -x * kx, y: -y * ky, w: box.w * kx, h: box.h * ky };
 }
 
-/** `src`: it looks the same until that changes. `from`: the part of it that shows. */
-export interface Art { canvas: HTMLImageElement; src: string; from?: Rect }
+/** `src`: it looks the same until that changes. `from`: the part of it that shows. `ink`: the text colour, if it is drawn in that. */
+export interface Art { canvas: HTMLImageElement; src: string; from?: Rect; ink?: string }
 
 /** Pictures made of what can't be drawn on a canvas as it is. They take a moment to load, and are there in one of the next updates. */
 export class PageArt {
   private readonly images = new Map<string, HTMLImageElement>();
+  private readonly drawings = new WeakMap<Element, { look: string; src: string; ink?: string }>();
 
   constructor(private readonly win: Window & typeof globalThis) {}
 
@@ -61,14 +62,20 @@ export class PageArt {
   private drawing(svg: SVGSVGElement, cs: CSSStyleDeclaration): Art | null {
     const { width, height } = svg.getBoundingClientRect();
     if (!width || !height) return null;
+    const style = `color:${cs.color};fill:${cs.fill};stroke:${cs.stroke};stroke-width:${cs.strokeWidth}`, look = [width, height, style, svg.innerHTML].join();
+    let known = this.drawings.get(svg);
+    if (known?.look !== look) this.drawings.set(svg, (known = { look, src: this.sourceOf(svg, width, height, style), ...(/currentcolor/i.test(svg.outerHTML) && { ink: cs.color }) }));
+    const canvas = this.load(known.src);
+    return canvas && { canvas, src: known.src, ...(known.ink && { ink: known.ink }) };
+  }
+
+  private sourceOf(svg: SVGSVGElement, width: number, height: number, style: string): string {
     const copy = svg.cloneNode(true) as SVGSVGElement;
     copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
     copy.setAttribute('width', String(Math.ceil(width * 2)));
     copy.setAttribute('height', String(Math.ceil(height * 2)));
-    copy.setAttribute('style', `color:${cs.color};fill:${cs.fill};stroke:${cs.stroke};stroke-width:${cs.strokeWidth}`);
-    const src = 'data:image/svg+xml,' + encodeURIComponent(new this.win.XMLSerializer().serializeToString(copy));
-    const canvas = this.load(src);
-    return canvas && { canvas, src };
+    copy.setAttribute('style', style);
+    return 'data:image/svg+xml,' + encodeURIComponent(new this.win.XMLSerializer().serializeToString(copy));
   }
 
   private load(src: string): HTMLImageElement | null {

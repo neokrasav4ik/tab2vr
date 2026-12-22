@@ -10,9 +10,9 @@
   "handCamera": "apart",
   "pixelRatio": 1,
   "mouse": { "turn": 0.0022, "sight": "Mouse2" },
-  "menus": ".layer-inv > *, .layer-ov > *, .layer-menu > *, .layer-modal > *",
+  "menus": ".layer-inv > *, :root:not(:has(.layer-modal > .ux-set)) .layer-ov > *, .layer-menu > *, .layer-modal > *",
   "menusCover": true,
-  "pictures": ".mmap-cv, .mmap-en, .map-cv, .ipic",
+  "pictures": ".mmap-cv, .mmap-en, .map-cv, .ipic, .layer-inv svg, .layer-inv img, .layer-ov svg, .layer-ov img, .layer-menu svg, .layer-menu img, .layer-modal svg, .layer-modal img",
   "pageSettings": [
     {
       "key": "stn.settings",

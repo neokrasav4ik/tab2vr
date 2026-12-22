@@ -281,7 +281,7 @@ function isDark(color: string): boolean {
 export type ScreenState = 'menu' | 'hud' | 'empty';
 /** `clip`: the part of it that shows, when it doesn't fit its scrolling container. `src`: of an image, which looks the same until that changes.
  * `hole`: a square in the middle of a canvas that is left out, a fraction of its height. */
-export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number; /** the part of the image that shows, its own pixels */ from?: Rect; /** its corners, px */ round?: number }
+export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number; /** the part of the image that shows, its own pixels */ from?: Rect; /** its corners, px */ round?: number; /** the only colour of an icon */ ink?: string }
 export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[]; pictures?: Picture[] }
 
 const VIEW_PAD = 12;
@@ -326,23 +326,34 @@ export function anyVisible(doc: Document, selector: string): boolean {
   return [...doc.querySelectorAll(selector)].some((el) => el.checkVisibility());
 }
 
-/** Canvases, images, icons (svg) and elements with a picture behind them that the profile wants to see on the screen. `within`: only those inside elements that match it. */
-export function readPictures(doc: Document, selector: string, within?: string, hole?: number, art?: PageArt): Picture[] {
-  return [...doc.querySelectorAll<HTMLElement>(selector)].flatMap((el) => {
-    if ((within && !el.closest(within)) || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return [];
-    const box = el.getBoundingClientRect();
-    if (el.localName !== 'canvas') {
-      const found = el.localName === 'img' ? imageOf(el as HTMLImageElement, doc) : art?.of(el);
-      return found && box.width && box.height ? clipped(el, { ...found, ...placeOf(box), ...rounded(el, box) }) : [];
-    }
-    const canvas = el as HTMLCanvasElement;
-    if (!canvas.width || !canvas.height) return [];
-    const own = fills(box, doc) ? unstretched(box, canvas) : null;
-    const picture: Picture = { canvas, ...placeOf(own ?? box), ...rounded(el, box) };
-    if (hole) picture.hole = hole;
-    // Half of an eye may be half a pixel short of the canvas: what the page never wipes there would show as a line along the edge.
-    return clipped(el, picture, own ? { x: picture.x + 1, y: picture.y + 1, w: picture.w - 2, h: picture.h - 2 } : undefined);
-  });
+/** Canvases, images, icons (svg) and elements with a picture behind them that the profile wants to see on the screen. `within`: only those inside elements that match it. Yields after each. */
+export function* readingPictures(doc: Document, selector: string, within?: string, hole?: number, art?: PageArt): Generator<void, Picture[]> {
+  const out: Picture[] = [], clips: Clips = new Map();
+  // A page may keep hundreds of icons in menus that are closed: they are not even looked at.
+  const open = within ? [...doc.querySelectorAll(within)].filter((el) => el.checkVisibility()) : null;
+  const all = open ? new Set(open.flatMap((el) => [...(el.matches(selector) ? [el] : []), ...el.querySelectorAll(selector)])) : doc.querySelectorAll(selector);
+  yield;
+  for (const el of all) {
+    out.push(...pictureOf(el as HTMLElement, doc, clips, hole, art));
+    yield;
+  }
+  return out;
+}
+
+function pictureOf(el: HTMLElement, doc: Document, clips: Clips, hole?: number, art?: PageArt): Picture[] {
+  if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return [];
+  const box = el.getBoundingClientRect();
+  if (el.localName !== 'canvas') {
+    const found = el.localName === 'img' ? imageOf(el as HTMLImageElement, doc) : art?.of(el);
+    return found && box.width && box.height ? clipped(el, { ...found, ...placeOf(box), ...rounded(el, box) }, clips) : [];
+  }
+  const canvas = el as HTMLCanvasElement;
+  if (!canvas.width || !canvas.height) return [];
+  const own = fills(box, doc) ? unstretched(box, canvas) : null;
+  const picture: Picture = { canvas, ...placeOf(own ?? box), ...rounded(el, box) };
+  if (hole) picture.hole = hole;
+  // Half of an eye may be half a pixel short of the canvas: what the page never wipes there would show as a line along the edge.
+  return clipped(el, picture, clips, own ? { x: picture.x + 1, y: picture.y + 1, w: picture.w - 2, h: picture.h - 2 } : undefined);
 }
 
 const placeOf = (r: { left: number; top: number; width: number; height: number }): Rect => ({ x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) });
@@ -352,8 +363,8 @@ function rounded(el: HTMLElement, box: DOMRect): { round?: number } {
   return round ? { round } : {};
 }
 
-function clipped(el: Element, picture: Picture, usual?: Rect): Picture[] {
-  const clip = clipOf(el, picture) ?? usual;
+function clipped(el: Element, picture: Picture, clips: Clips, usual?: Rect): Picture[] {
+  const clip = clipOf(el, picture, clips) ?? usual;
   if (clip) picture.clip = clip;
   return clip && (clip.w <= 0 || clip.h <= 0) ? [] : [picture];
 }
@@ -392,15 +403,27 @@ function isDrawable(img: HTMLImageElement, doc: Document): boolean {
   return img.complete && img.naturalWidth > 0 && (img.currentSrc.startsWith('data:') || new URL(img.currentSrc, doc.baseURI).origin === doc.location.origin);
 }
 
-/** What the page's containers leave of it. Undefined: all of it. */
-function clipOf(el: Element, r: Rect): Rect | undefined {
-  const { body, defaultView } = el.ownerDocument;
-  let [left, top, right, bottom] = [r.x, r.y, r.x + r.w, r.y + r.h];
-  for (let e = el.parentElement; e && e !== body && defaultView; e = e.parentElement) {
-    if (defaultView.getComputedStyle(e).overflow === 'visible') continue;
+/** What each container leaves of its contents, edges: left, top, right, bottom. Null: all of it. */
+type Clips = Map<Element, readonly [number, number, number, number] | null>;
+
+function clipsOf(e: Element | null, clips: Clips): readonly [number, number, number, number] | null {
+  if (!e || e === e.ownerDocument.body) return null;
+  const known = clips.get(e);
+  if (known !== undefined) return known;
+  let edges = clipsOf(e.parentElement, clips);
+  if (e.ownerDocument.defaultView!.getComputedStyle(e).overflow !== 'visible') {
     const b = e.getBoundingClientRect();
-    [left, top, right, bottom] = [Math.max(left, b.left), Math.max(top, b.top), Math.min(right, b.right), Math.min(bottom, b.bottom)];
+    edges = edges ? [Math.max(edges[0], b.left), Math.max(edges[1], b.top), Math.min(edges[2], b.right), Math.min(edges[3], b.bottom)] : [b.left, b.top, b.right, b.bottom];
   }
+  clips.set(e, edges);
+  return edges;
+}
+
+/** What the page's containers leave of it. Undefined: all of it. */
+function clipOf(el: Element, r: Rect, clips: Clips): Rect | undefined {
+  const edges = clipsOf(el.parentElement, clips);
+  if (!edges) return undefined;
+  const left = Math.max(r.x, edges[0]), top = Math.max(r.y, edges[1]), right = Math.min(r.x + r.w, edges[2]), bottom = Math.min(r.y + r.h, edges[3]);
   const clip = { x: Math.round(left), y: Math.round(top), w: Math.round(right - left), h: Math.round(bottom - top) };
   return clip.w >= r.w && clip.h >= r.h ? undefined : clip;
 }
@@ -428,6 +451,9 @@ export function contentIn(content: Content, part: Rect): Content {
   if (pictures?.length) out.pictures = pictures;
   return out;
 }
+
+/** The backing of what is dark. */
+const LIGHT = 'rgba(255,255,255,0.75)';
 
 /** Where a message is, a fraction of the height of the picture. */
 export const MESSAGE_AT = 0.18;
@@ -473,10 +499,17 @@ export function drawPageUi(
       if (b.edge) { ctx.strokeStyle = b.edge; ctx.lineWidth = 2 * s; ctx.stroke(); }
     }
     paint(content.pictures?.filter((p) => !p.src));
+    const onPlate = (i: Rect) => plates.some((b) => alphaOf(b.color ?? 'transparent') > 0.6 && i.x >= b.x - 2 && i.y >= b.y - 2 && i.x + i.w <= b.x + b.w + 2 && i.y + i.h <= b.y + b.h + 2);
+    for (const p of content.pictures ?? []) { // a dark icon of a light tab can't be seen against a night
+      if (!p.ink || p.clip || !isDark(p.ink) || onPlate(p)) continue;
+      ctx.fillStyle = LIGHT;
+      shape(p.x * s - pad / 2, p.y * s - pad / 2, p.w * s + pad, p.h * s + pad, 12);
+      ctx.fill();
+    }
     // A backing behind each text, like subtitles. One big backing would turn a HUD in the corners into a grey window.
     for (const i of content.items) {
-      if (plates.some((b) => alphaOf(b.color ?? 'transparent') > 0.6 && i.x >= b.x - 2 && i.y >= b.y - 2 && i.x + i.w <= b.x + b.w + 2 && i.y + i.h <= b.y + b.h + 2)) continue;
-      ctx.fillStyle = isDark(i.color) ? 'rgba(255,255,255,0.75)' : 'rgba(0,0,0,0.55)';
+      if (onPlate(i)) continue;
+      ctx.fillStyle = isDark(i.color) ? LIGHT : 'rgba(0,0,0,0.55)';
       shape(i.x * s - pad, i.y * s - pad / 2, i.w * s + pad * 2, i.h * s + pad, 12);
       ctx.fill();
     }
