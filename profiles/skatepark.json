@@ -3,7 +3,7 @@
   "match": ["https://starknightt.github.io/skate-park/*"],
   "settings": { "hud": true, "filmColors": true },
   "exposureUniform": "cameraNear",
-  "film": { "finish": { "input": "inputBuffer", "set": { "e0Intensity": 0, "e1UVig": 0, "e2UVig": 0 } } },
+  "film": { "samples": 2, "finish": { "input": "inputBuffer", "set": { "e0Intensity": 0, "e1UVig": 0, "e2UVig": 0 } } },
   "menus": ".pause.show, .help.show",
   "menusCover": true,
   "buttons": { "4": null, "11": null },

@@ -135,3 +135,12 @@ describe('keys on a canvas', () => {
     expect(log.at(-1)).toBe('fillText E 103 14');
   });
 });
+
+it('a game that reads gamepads but shows its keys: hints name the buttons, and only what the gamepad lacks is a real key', () => {
+  const page = profiles.find((p) => p.id === 'skatepark')!, hints = new Hints(page);
+  expect(['Space', 'F', 'E', 'Shift', 'Q', 'T', 'Esc', 'R', 'C', 'H'].map((k) => hints.cap(k)))
+    .toEqual(['A', 'X', 'B', 'Right grip', 'Y', 'Left trigger', 'Left grip', 'Hold left grip', 'Press right stick', 'Right trigger']);
+  expect([hints.stick(['W', 'S']), hints.stick(['A', 'D'])]).toEqual(['Left stick', 'Left stick']);
+  // Steering is as fine as the stick: its keys would turn it into all or nothing.
+  expect(Object.values(page.keys!).filter((k) => !k.startsWith('Mouse')).sort()).toEqual(['Escape', 'KeyC', 'KeyH', 'KeyR']);
+});
