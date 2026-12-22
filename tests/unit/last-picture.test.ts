@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { Matrix4, Mesh, OrthographicCamera, PerspectiveCamera, Plane, PlaneGeometry, ShaderMaterial, Scene, Texture, Vector3, WebGLRenderTarget } from 'three';
+import { Color, Fog, FogExp2, Matrix4, Mesh, OrthographicCamera, PerspectiveCamera, Plane, PlaneGeometry, ShaderMaterial, Scene, Texture, Vector3, WebGLRenderTarget } from 'three';
 import type { WebGLRenderer } from 'three';
-import { LastPicture, viewIn } from '../../src/core/last-picture';
+import { lasting, LastPicture, viewIn } from '../../src/core/last-picture';
 
 describe('what a full-screen step has copied from the camera', () => {
   const at = (x: number) => { const c = new PerspectiveCamera(70, 1, 0.1, 100); c.position.set(x, 1.6, 3); c.updateMatrixWorld(); return c; };
@@ -88,6 +88,23 @@ describe('when the frames of a page are noted', () => {
   });
 });
 
+describe('what need not be drawn again for the other eye', () => {
+  const [mirror, world] = [new WebGLRenderTarget(4, 4), new WebGLRenderTarget(4, 4)] as never[];
+  const names = (...calls: Array<[string, unknown, boolean, boolean?]>) => [...lasting(calls.map(([name, target, apart, clears]) => ({ name, target, apart, args: clears ? null : [] })) as never[])].map((c) => (c as { name: string }).name);
+  it('a reflection, with the wiping before it', () => {
+    expect(names(['wipe', mirror, false, true], ['reflection', mirror, true], ['world', world, false], ['final', null, false])).toEqual(['wipe', 'reflection']);
+  });
+  it('but not when something else goes to the same place', () => {
+    expect(names(['reflection', mirror, true], ['world', world, false], ['blur', mirror, false], ['final', null, false])).toEqual([]);
+  });
+  it('nor when a step in between has read the first of two', () => {
+    expect(names(['one', mirror, true], ['reader', world, false], ['two', mirror, true])).toEqual([]);
+  });
+  it('nor what goes straight to the screen', () => {
+    expect(names(['world', null, false], ['map in the corner', null, true])).toEqual([]);
+  });
+});
+
 describe('a step drawn again', () => {
   const buffer = new WebGLRenderTarget(4, 4), eye = new OrthographicCamera();
 
@@ -114,14 +131,39 @@ describe('a step drawn again', () => {
     expect(quad.material).toBe(colours);
   });
 
+  it('has the air of that step: under the water the page gives its world another fog, only while it draws', () => {
+    const above = new FogExp2(0xffffff, 0.001), below = new FogExp2(0x006677, 0.05), world = new Scene(), camera = new PerspectiveCamera();
+    world.fog = above;
+    expect(again((last, on) => {
+      on(buffer);
+      last.note([world, camera] as never, true);
+      world.fog = below;
+      last.note([world, camera] as never, true);
+      world.fog = above;
+    }, () => world.fog)).toEqual([above, below]);
+    expect(world.fog).toBe(above);
+  });
+
+  it('also when the page has one fog and changes its numbers', () => {
+    const fog = new Fog(0xffffff, 1, 900), world = new Scene(), camera = new PerspectiveCamera();
+    world.fog = fog;
+    expect(again((last, on) => {
+      on(buffer);
+      fog.color.set(0x000000); fog.far = 40;
+      last.note([world, camera] as never, true);
+      fog.color.set(0xffffff); fog.far = 900;
+    }, () => [fog.color.r, fog.far])).toEqual([[0, 40]]);
+    expect([fog.color.equals(new Color(0xffffff)), fog.far]).toEqual([true, 900]);
+  });
+
   it('is cut by the planes of that step: a reflection leaves out what is under the water', () => {
     const water = new Plane(new Vector3(0, 1, 0)), world = new Scene(), camera = new PerspectiveCamera();
     expect(again((last, on, renderer) => {
       on(buffer);
       renderer.clippingPlanes = [water];
-      last.note([world, camera] as never, false);
+      last.note([world, camera] as never, true);
       renderer.clippingPlanes = [];
-      last.note([world, camera] as never, false);
+      last.note([world, camera] as never, true);
     }, (renderer) => renderer.clippingPlanes)).toEqual([[water], []]);
   });
 
@@ -132,7 +174,7 @@ describe('a step drawn again', () => {
       water.visible = false;
       last.note([shore, camera] as never, false);
       water.visible = true;
-      last.note([world, camera] as never, false);
+      last.note([world, camera] as never, true);
     }, () => water.visible)).toEqual([false, true]);
     expect(water.visible).toBe(true);
   });
@@ -142,9 +184,9 @@ describe('a step drawn again', () => {
     expect(again((last, on, _, frame) => {
       on(buffer);
       water.visible = false;
-      if (frame !== 1) last.note([world, camera] as never, false);
+      if (frame !== 1) last.note([world, camera] as never, true);
       water.visible = true;
-      last.note([world, camera] as never, false);
+      last.note([world, camera] as never, true);
     }, () => water.visible)).toEqual([false, true]);
   });
 });

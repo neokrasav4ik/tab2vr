@@ -63,6 +63,15 @@ export function standsWith(camera: PerspectiveCamera, main: PerspectiveCamera, p
 }
 
 /**
+ * This camera leaves out what is on the other side of some plane that is not straight ahead: it draws what a mirror or the surface
+ * of the water shows. Under the water it even stands where the player's does, but its lens has to stay as the page has made it.
+ */
+export function cutsAway(camera: PerspectiveCamera): boolean {
+  const e = camera.projectionMatrix.elements;
+  return Math.abs(e[2]!) > 1e-5 || Math.abs(e[6]!) > 1e-5;
+}
+
+/**
  * Where the eye is around a camera that stays still in a scene of its own: as it is around the page's camera in the world.
  * `parallax`: how much of the difference between the eyes to keep. With less, what this camera draws looks further away and larger,
  * but takes as much of the view as before, and the eyes need not cross to see it. 1: all of it, 0: flat.
@@ -302,6 +311,7 @@ export class EyeFrames {
     const { camera: c, renderer: { shadowMap } } = this;
     this.draws(c);
     if (!this.applied) c.updateMatrixWorld();
+    this.update.call(c, true); // and what hangs on it: the rest of the world stays where it was
     shadowMap.autoUpdate = false;
     last.play((camera, draw) => this.from(camera, c.matrixWorld.clone(), draw));
   }
@@ -335,7 +345,7 @@ export class EyeFrames {
 
   /** Is this the page's second camera, for what the player holds? It stands with the eye, or where the page has put the first one. */
   holds(camera: PerspectiveCamera): boolean {
-    return !!this.eye && this.applied && (standsWith(camera, this.camera) || standsWith(camera, this.camera, this.pageWorld));
+    return !!this.eye && this.applied && !cutsAway(camera) && (standsWith(camera, this.camera) || standsWith(camera, this.camera, this.pageWorld));
   }
 
   /** That second camera sees from the eye and as wide as the eye does. `apart`: it stays still in a scene of its own. */
