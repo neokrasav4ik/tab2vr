@@ -51,6 +51,13 @@ it('pages played with a gamepad: the names on it, as the profile maps them', () 
   expect(says(new Hints(), 'Press A to pedal. Use LT for the front brake')).toBe('Press A to pedal. Use LT for the front brake');
 });
 
+it('Abyssal Infinite: every action in its list of controls has a button', () => {
+  const hints = of('abyssal-infinite');
+  expect(['WASD', 'Q', 'E', 'Shift', 'LMB', 'RMB', 'Wheel', 'Esc', 'Z', 'M', 'H'].map((k) => hints.cap(k)))
+    .toEqual(['Left stick', 'B', 'A', 'Left grip', 'Right trigger', 'Right grip', 'Press right stick', 'Y', 'X', null, null]);
+  expect(hints.lists({ matches: (s: string) => s === '#k b' } as never)).toBe(true);
+});
+
 it('a bold W or 5 is not a key for certain', () => {
   expect(['E', 'Shift', 'WASD', 'W', '5'].map((k) => isLikelyKey(k, 'maybe'))).toEqual([true, true, true, false, false]);
 });
@@ -70,6 +77,11 @@ describe('makeRoom', () => {
     makeRoom(line, 1000);
     expect(line.map((i) => i.x)[0]).toBe(100);
     expect(line[2]!.x + line[2]!.w).toBeLessThanOrEqual(401);
+  });
+  it('a key in a list of controls grows away from what it does', () => {
+    const line = [{ ...item(200, 20, 50), listed: true }, item(222, 10), { ...item(240, 20, 30), listed: true }, item(270, 90)];
+    makeRoom(line, 1000);
+    expect(line.map((i) => i.x)).toEqual([120, 192, 210, 270]);
   });
   it('stays inside the page', () => {
     const line = [item(900, 20, 60), item(930, 60)];

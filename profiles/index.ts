@@ -1,4 +1,5 @@
 import type { Profile } from '../src/core/profile';
+import abyssalInfinite from './abyssal-infinite.json';
 import bfcm from './bfcm.json';
 import deadHeadway from './dead-headway.json';
 import glider from './glider.json';
@@ -18,4 +19,4 @@ import voltane from './voltane.json';
 import waterKeeps from './what-the-water-keeps.json';
 
 // JSON has no tuples, so its button pairs are typed as plain arrays.
-export const profiles = [ridgeline, oldLondonBridge, lightcone, bfcm, voltane, sundownTrails, waterKeeps, skyflare, goldenLine, tailfin, glider, squadronX, gravelRally, deadHeadway, surviveTheNight, redSands, riffshift] as unknown as Profile[];
+export const profiles = [ridgeline, oldLondonBridge, lightcone, bfcm, voltane, sundownTrails, waterKeeps, skyflare, goldenLine, tailfin, glider, squadronX, gravelRally, deadHeadway, surviveTheNight, redSands, riffshift, abyssalInfinite] as unknown as Profile[];

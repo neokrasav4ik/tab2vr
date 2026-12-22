@@ -44,7 +44,8 @@ export class PagePointer {
 
   /** The control `el` belongs to, or null if there is nothing to press. */
   clickable(el: Element | null): Element | null {
-    if (!el || el.localName === 'canvas' || el.closest(':disabled')) return null;
+    if (!el || el.closest(':disabled')) return null;
+    if (el.localName === 'canvas') return el.closest('button,a[href],[role="button"]'); // an icon; the scene itself is no button
     for (let e: Element | null = el; e; e = parentOf(e)) if (e.matches(CLICKABLE)) return e;
     return this.win.getComputedStyle(el).cursor === 'pointer' ? el : null;
   }

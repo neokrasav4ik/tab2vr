@@ -1,7 +1,7 @@
 // Pages that draw with WebGPU themselves, without three.js: finds their picture and their camera, and in VR runs their
 // drawing once for each eye. `Recorder` keeps what they tell the graphics card, `CameraFinder` knows what of it is the camera.
 import { withBox, withWindow } from './eye-frames';
-import { CameraFinder, lensOfEye, MATRICES, matricesOf, UpAxis, vectorOf, type CameraPlaces, type Matrices, type MatrixKind, type PageCamera, type Spot, type VectorKind } from './gpu-camera';
+import { add, CameraFinder, lensOfEye, MATRICES, matricesOf, middleOf, reaches, scale, sidesOf, UpAxis, vectorOf, type CameraPlaces, type Matrices, type MatrixKind, type PageCamera, type Side, type Spot, type VectorKind } from './gpu-camera';
 import { GpuEyes } from './gpu-eyes';
 import { GpuRig } from './gpu-rig';
 import type { GpuScreen } from './gpu-screen';
@@ -15,6 +15,7 @@ interface Eye { camera: PageCamera; matrices: Matrices; /** of its last picture 
 
 const RECENT = 1000; // ms: a camera that hasn't been seen for so long makes way for another one
 const BUFFERS = 64; // whose last contents are kept
+const AHEAD = 0.9; // the page's camera moves on before it draws: a little more than the eyes see
 const DULL = 30; // looks without finding anything of the camera
 const isMatrixKind = (k: Spot['kind']): k is MatrixKind => (MATRICES as readonly string[]).includes(k);
 
@@ -41,7 +42,13 @@ export class GpuPage {
       self.canvases.set(this, { ...c });
     };
     proto.unconfigure = function () { self.canvases.delete(this); unconfigure.call(this); };
-    proto.getCurrentTexture = function () { return self.vr?.canvasTexture(this) ?? getCurrentTexture.call(this); };
+    proto.getCurrentTexture = function () { 
+      const own = self.vr?.canvasTexture(this);
+      if (own) return own;
+      const texture = getCurrentTexture.call(this);
+      if (self.vr) self.recorder.fleeting.add(texture);
+      return texture;
+    };
     this.undo.push(() => { Object.assign(proto, { configure, unconfigure, getCurrentTexture }); });
   }
 
@@ -169,6 +176,8 @@ export class GpuPageInVr {
   private readonly last = new Map<string, Matrices>();
   private readonly unbox: () => void;
   private scale = 0;
+  /** the sides of what each eye sees */
+  private sight: Side[][] = [];
   /** How many of the page's callbacks the last frame ran. */
   ran = 0;
 
@@ -215,6 +224,7 @@ export class GpuPageInVr {
   frame(pose: XRViewerPose | null | undefined, run: () => number, place: () => GpuScreen | null): Shown {
     const { recorder, picture: { canvas }, look } = this.page;
     this.fit();
+    this.lookAhead(pose?.views ?? []);
     const tape = recorder.record(canvas, () => { this.ran = run(); });
     if (tape.drawn) { this.tape = tape; this.seen = look(tape); } else recorder.play(tape, () => null); // what the page prepares while it shows nothing new
     const { tape: shown, seen: { camera, spots, leftovers } } = this;
@@ -234,10 +244,25 @@ export class GpuPageInVr {
     views.forEach((view, i) => {
       const eye = camera && this.eyeOf(camera, view);
       if (eye) for (const { write, spots: s } of leftovers) recorder.put(write, patch(write, s, eye));
-      recorder.play(shown, (w) => { const s = eye && spots.get(w); return s ? patch(w, s, eye) : null; }, !i);
+      recorder.play(shown, (w) => { const s = eye && spots.get(w); return s ? patch(w, s, eye) : null; }, !i, i === views.length - 1);
       this.eyes.show(this.texture, view, screen);
     });
     return tape.drawn ? 'main' : 'repeated';
+  }
+
+  /** What the eyes are about to see, from the page's camera as it was in the last frame. */
+  private lookAhead(views: readonly XRView[]): void {
+    const page = this.seen.camera;
+    this.sight = page && this.rig.standing ? views.map((v) => {
+      const lens = lensOfEye(v.projectionMatrix, page), eye = this.rig.place(v.transform);
+      return sidesOf({ ...eye, ...lens, sx: lens.sx * AHEAD, sy: lens.sy * AHEAD, at: add(eye.at, scale(page.at, -1)) });
+    }) : [];
+  }
+
+  /** Is any of this box in view? Its middle, from the page's camera, and half its size. Undefined: not known yet. */
+  sees(x: number, y: number, z: number, ex: number, ey: number, ez: number): boolean | undefined {
+    const { sight } = this;
+    return sight.length ? sight.some((sides) => reaches(sides, x, y, z, ex, ey, ez)) : undefined;
   }
 
   private eyeOf(page: PageCamera, view: XRView): Eye {
@@ -275,6 +300,11 @@ export class GpuPageInVr {
 /** The page's data with its camera moved to this eye. */
 function patch(write: Write, spots: readonly Spot[], eye: Eye): Uint8Array<ArrayBuffer> {
   const data = write.data.slice(), numbers = new Float32Array(data.buffer, 0, data.length >> 2);
-  for (const { at, kind, before } of spots) numbers.set(isMatrixKind(kind) ? ((before && eye.before) || eye.matrices)[kind] : vectorOf(eye.camera, kind as VectorKind), at);
+  const { camera } = eye, rays = (['right', 'up'] as const).every((k) => spots.some((s) => s.kind === k && s.wide));
+  for (const { at, kind, before, wide } of spots) {
+    if (isMatrixKind(kind)) { numbers.set(((before && eye.before) || eye.matrices)[kind], at); continue; }
+    numbers.set(rays && kind === 'forward' ? middleOf(camera) : vectorOf(camera, kind as VectorKind), at);
+    if (wide) numbers[at + 3] = 1 / (kind === 'right' ? camera.sx : camera.sy);
+  }
   return data;
 }

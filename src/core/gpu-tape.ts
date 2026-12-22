@@ -14,6 +14,11 @@ type Op =
   | { kind: 'submit'; buffers: Array<Commands | GPUCommandBuffer> }
   | { kind: 'once'; act: () => void };
 
+/** Is this the first eye that plays a tape, the last one, or both? */
+interface Turn { first: boolean; last: boolean }
+/** One pass starts the clock and another one stops it. */
+const isWholeFrame = (t: GPURenderPassTimestampWrites): boolean => (t.beginningOfPassWriteIndex === undefined) !== (t.endOfPassWriteIndex === undefined);
+
 const CALLS = Symbol('tab2vr calls'), TEXTURE = Symbol('tab2vr texture'), BUFFERS = Symbol('tab2vr buffers');
 type Marked = { [CALLS]?: Call[]; [TEXTURE]?: GPUTexture; [BUFFERS]?: GPUBuffer[] };
 
@@ -57,6 +62,8 @@ export class Tape {
   /** the page has drawn its picture */
   drawn = false;
   played = false;
+  /** also for the last eye */
+  finished = false;
   /** what it wants to know when the card is done with this frame */
   readonly after: Array<() => void> = [];
 
@@ -196,7 +203,7 @@ export class Recorder {
         return;
       }
       if (buffers.every((b) => !Array.isArray(b))) return own.apply(this, a);
-      self.submit(buffers, true); // started inside of a frame, finished after it
+      self.submit(buffers, { first: true, last: true }); // started inside of a frame, finished after it
     });
     for (const name of ['writeTexture', 'copyExternalImageToTexture']) this.replace(undo, queue, name, (own) => function (this: GPUQueue, ...a) {
       const { tape } = self;
@@ -240,16 +247,19 @@ export class Recorder {
     return tape;
   }
 
-  /** `data`: the write as this eye needs it. Null: as the page made it. `all`: something else may have been drawn since the last play. */
-  play(tape: Tape, data: (w: Write) => Uint8Array<ArrayBuffer> | null, all = true): void {
-    const first = !tape.played;
+  /** `data`: the write as this eye needs it. Null: as the page made it. `all`: something else may have been drawn since the last play.
+   * `last`: no other eye comes after this one. What the page measures and reads back goes from the first eye to the last. */
+  play(tape: Tape, data: (w: Write) => Uint8Array<ArrayBuffer> | null, all = true, last = true): void {
+    const turn: Turn = { first: !tape.played, last: last && !tape.finished }, { first } = turn;
     for (const op of tape.ops) {
       if (op.kind === 'once') { if (first) op.act(); continue; }
-      if (op.kind === 'submit') { this.submit(op.buffers, first); continue; }
+      if (op.kind === 'submit') { this.submit(op.buffers, turn); continue; }
       const { write } = op, own = data(write);
       if (own || all || this.rewritten.has(write.buffer)) this.put(write, own ?? write.data);
     }
     tape.played = true;
+    if (!turn.last) return;
+    tape.finished = true;
     for (const act of tape.after.splice(0)) act();
   }
 
@@ -257,22 +267,24 @@ export class Recorder {
     this.raw.queue['writeBuffer']!.call(this.device!.queue, ...([buffer, offset, data] as never[]));
   }
 
-  private submit(buffers: Array<Commands | GPUCommandBuffer>, first: boolean): void {
-    const ready = buffers.flatMap((b) => (Array.isArray(b) ? [this.encode(b, first)] : first ? [b] : []));
+  private submit(buffers: Array<Commands | GPUCommandBuffer>, turn: Turn): void {
+    const ready = buffers.flatMap((b) => (Array.isArray(b) ? [this.encode(b, turn)] : turn.first ? [b] : []));
     if (ready.length) this.raw.queue['submit']!.call(this.device!.queue, ready as never);
   }
 
-  private encode(calls: Commands, first: boolean): GPUCommandBuffer {
+  private encode(calls: Commands, { first, last }: Turn): GPUCommandBuffer {
     const { encoder: raw } = this.raw;
     const encoder = this.raw.device['createCommandEncoder']!.call(this.device) as GPUCommandEncoder;
     for (const { name, args, pass } of calls) {
       if (!pass) {
-        if (first || !this.isOnce(name, args)) raw[name]!.apply(encoder, args as never[]);
+        if (last || !this.isOnce(name, args)) raw[name]!.apply(encoder, args as never[]);
         continue;
       }
-      if (!first && this.isSettled(pass)) continue;
-      const { timestampWrites, ...rest } = pass.descriptor;
-      const target = raw[pass.kind]!.call(encoder, (first ? pass.descriptor : rest) as never);
+      const settled = this.isSettled(pass);
+      if (!first && settled) continue;
+      const { timestampWrites: times, ...rest } = pass.descriptor;
+      const timed = times && (isWholeFrame(times) && !settled ? (times.beginningOfPassWriteIndex === undefined ? last : first) : first);
+      const target = raw[pass.kind]!.call(encoder, (timed ? pass.descriptor : rest) as never);
       const methods = pass.kind === 'beginRenderPass' ? this.raw.render : this.raw.compute;
       for (const c of pass.calls) methods[c.name]!.apply(target, c.args as never[]);
     }
@@ -290,7 +302,8 @@ export class Recorder {
   /** Has this pass done all it had to in the first play? What it draws is then the same for every eye, or adds up. */
   private isSettled({ kind, descriptor: d, calls }: PassRecord): boolean {
     if (kind === 'beginComputePass') return !calls.some((c) => c.name === 'setBindGroup' && (c.args[1] as Marked | null)?.[BUFFERS]?.some((b) => this.cameras.has(b)));
-    const sizeOf = (v: GPUTexture | GPUTextureView | undefined) => (v && 'width' in v ? v : (v as Marked | undefined)?.[TEXTURE]);
+    if ([...(d.colorAttachments ?? [])].some((a) => a && [a.view, a.resolveTarget].some((v) => v && this.fleeting.has(textureOf(v)!)))) return true;
+    const sizeOf = (v: GPUTexture | GPUTextureView | undefined) => (v ? textureOf(v) : undefined);
     const colors = [...(d.colorAttachments ?? [])].filter((a) => !!a);
     if (!colors.length) { // a shadow map
       const depth = sizeOf(d.depthStencilAttachment?.view);
@@ -299,9 +312,13 @@ export class Recorder {
     return colors.every((a) => { const t = sizeOf(a.view); return a.loadOp === 'load' && !!t && !isViewShaped(t, this.view); });
   }
 
+  /** Pictures of the page's other canvases (a preview in a menu): they are gone once the frame is over. */
+  readonly fleeting = new WeakSet<GPUTexture>();
   /** Buffers that hold the page's camera. */
   cameras = new WeakSet<GPUBuffer>();
 }
+
+const textureOf = (v: GPUTexture | GPUTextureView): GPUTexture | undefined => ('width' in v ? v : (v as Marked)[TEXTURE]);
 
 /** What the page gets instead of the real thing while it is being recorded. */
 function stand(proto: object, calls: Call[], label = ''): object {

@@ -1,0 +1,25 @@
+{
+  "id": "abyssal-infinite",
+  "match": ["https://abyssal-infinite.wasd.fly/*"],
+  "settings": { "hud": true },
+  "followPitch": 0.5,
+  "mouse": { "turn": 0.0022, "look": 1.8 },
+  "keys": {
+    "left-stick-up": "KeyW", "left-stick-down": "KeyS", "left-stick-left": "KeyA", "left-stick-right": "KeyD",
+    "left-grip": "ShiftLeft", "right-trigger": "Mouse0", "right-grip": "Mouse2", "a": "KeyE", "b": "KeyQ", "x": "KeyZ",
+    "y-tap": "Escape", "left-stick-press-tap": "WheelUp", "right-stick-press-tap": "Wheel"
+  },
+  "menus": ".m #m, .l #m, #u:not([hidden])",
+  "menusCover": true,
+  "pictures": ".g #sn, .m #ct, .m #cs canvas",
+  "picturesNear": "#sn, #ct, #cs canvas",
+  "bars": "#hb, #st",
+  "keyCaps": "#k b",
+  "pageSettings": [{"key": "abyssalGfx", "when": [""], "set": ",3,,,,,,,2,"}],
+  "scripts": [
+    { "find": "(=([\\w$]+)\\*[\\w$]+\\+([\\w$]+)\\*[\\w$]+\\+([\\w$]+)\\*[\\w$]+\\+([\\w$]+)\\*[\\w$]+\\([\\w$]+\\)\\+([\\w$]+)\\*[\\w$]+\\([\\w$]+\\)\\+\\5\\*[\\w$]+\\([\\w$]+\\);[\\w$]+\\.vis=)([\\w$]+>=0&&[^;]+);",
+      "replace": "$1globalThis.__tab2vr?.sees?.($2,$3,$4,$5,$6,$5)??($7);" },
+    { "find": "(=([\\w$]+)\\*[\\w$]+\\+([\\w$]+)\\*[\\w$]+\\+([\\w$]+)\\*[\\w$]+\\+([\\w$]+)\\*[\\w$]+\\([\\w$]+\\)\\+([\\w$]+)\\*[\\w$]+\\([\\w$]+\\)\\+\\5\\*[\\w$]+\\([\\w$]+\\);)([\\w$]+>=0&&[^;{}]+&&\\(([\\w$]+)=[^;{}]+\\))\\}",
+      "replace": "$1$8=globalThis.__tab2vr?.sees?.($2,$3,$4,$5,$6,$5);$8??($8=!1,$7)}" }
+  ]
+}

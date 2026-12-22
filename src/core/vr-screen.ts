@@ -1,6 +1,6 @@
 // The screen with the page's menus on pages with three.js, drawn over the finished VR picture. Built from the page's own three.js classes.
 import type { BufferAttribute, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Texture, Vector3 } from 'three';
-import { CURSOR, DOT, DOWN, drawArrow, drawDot, drawRay, FlatScreen, rayStrip, tileCanvas, TILES, UPLOADS, type Tile } from './flat-screen';
+import { CURSOR, DOT, DOWN, drawArrow, drawDot, drawRay, FlatScreen, rayStrip, tileCanvas, TILES, type Tile } from './flat-screen';
 import type { Laser } from './laser';
 import type { Rig } from './rig';
 import { baseCtor, type Object3D, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
@@ -97,10 +97,7 @@ export class VrScreen extends FlatScreen<MeshTile> {
   /** `cursor`: mouse position as fractions of the page, or null. Call after the main scene has been drawn. */
   draw(render: WebGLRenderer['render'], rig: Rig, cursor: { x: number; y: number } | null, laser: Laser | null): void {
     const { distance } = this.shape;
-    for (const t of this.tiles.filter((x) => x.waiting).slice(0, UPLOADS)) {
-      t.waiting = false;
-      t.texture.needsUpdate = t.mesh.visible = true;
-    }
+    for (const t of this.next()) t.texture.needsUpdate = t.mesh.visible = true;
     this.place(rig);
     this.cursor.visible = !!cursor;
     this.cursor.scale.setScalar(CURSOR * distance);

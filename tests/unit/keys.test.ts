@@ -27,6 +27,17 @@ describe('KeySender', () => {
     expect(poll({ right: pad([]) })).toEqual(['up Space']);
     expect(keys.holds('Space')).toBe(false);
   });
+  it('the wheel, both ways, only for what has the mouse', () => {
+    const turned: number[] = [], element = { dispatchEvent: (e: { deltaY: number }) => turned.push(e.deltaY) };
+    class WheelEvent { constructor(readonly type: string, init: object) { Object.assign(this, init); } }
+    const doc = { pointerLockElement: null as object | null, body: null, activeElement: null };
+    const wheel = new KeySender({ document: doc, WheelEvent } as never, { a: 'WheelUp', b: 'Wheel' });
+    const press = (i: number) => { for (const p of [{ right: pad([i]) }, {}] as Pads[]) { gate.update(p); wheel.poll(p, gate); } };
+    press(4);
+    doc.pointerLockElement = element;
+    press(4); press(5);
+    expect(turned).toEqual([-100, 100]);
+  });
   it('sticks: diagonals, and no chatter at the edge', () => {
     expect(poll({ left: pad([], [0, 0, -0.7, -0.7]) })).toEqual(['down KeyW', 'down KeyA']);
     expect(poll({ left: pad([], [0, 0, -0.1, -0.4]) })).toEqual(['up KeyA']);

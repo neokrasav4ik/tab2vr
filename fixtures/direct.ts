@@ -3,6 +3,7 @@
 //   ?still               the camera is written only when it changes, and it doesn't
 //   ?limit=20            the page skips frames to stay at this rate
 //   ?origin              the camera starts in the middle of the world, looking along an axis, and then goes to its place
+//   ?preview             a second canvas shows something small, too
 //   ?ui=menu | hud | form   HTML interface over the canvas
 import { mountPage, readPad } from './page';
 
@@ -34,6 +35,10 @@ const device = await adapter!.requestDevice();
 const context = canvas.getContext('webgpu')!;
 const format = navigator.gpu.getPreferredCanvasFormat();
 context.configure({ device, format });
+
+const preview = params.has('preview') ? document.createElement('canvas') : null, small = preview?.getContext('webgpu');
+if (preview) { preview.width = 64; preview.height = 72; preview.style.cssText = 'position:fixed;left:0;bottom:0'; document.body.append(preview); }
+small?.configure({ device, format });
 
 const module = device.createShaderModule({ code: `
 struct Camera { toScreen: mat4x4f, toWorld: mat4x4f, eye: vec4f, ball: vec4f }
@@ -131,6 +136,7 @@ function frame(time: number): void {
   scene(shade, lamp.group, shadow);
   scene(draw, map.group, mapDepth, mapColor);
   scene(draw, player.group, depth, color);
+  if (small) encoder.beginRenderPass({ colorAttachments: [{ view: small.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 1, g: 1, b: 1, a: 1 } }] }).end();
   const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' }] });
   pass.setPipeline(finish);
   pass.setBindGroup(0, last);

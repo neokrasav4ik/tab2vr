@@ -86,6 +86,39 @@ it("shadows, the page's measurements and what adds up are done once", () => {
   expect(done.filter((s) => !/submit/.test(s))).toEqual(['depth 3', 'half 3']);
 });
 
+it('a clock that one pass starts and another one stops runs for all eyes', async () => {
+  const { win, recorder, device, texture, pass, record } = setup();
+  const screen = texture('screen', 1000, 1100).createView(), results = new win.GPUBuffer('results', 64, 1);
+  const tape = record(() => {
+    pass('first', screen, { timestampWrites: { beginningOfPassWriteIndex: 0 } });
+    pass('own', screen, { timestampWrites: { beginningOfPassWriteIndex: 2, endOfPassWriteIndex: 3 } });
+    pass('last', screen, { timestampWrites: { endOfPassWriteIndex: 1 } });
+    const e = device.createCommandEncoder() as never as { copyBufferToBuffer(...a: unknown[]): void; finish(): object };
+    e.copyBufferToBuffer(new win.GPUBuffer('times', 64, 0), 0, results, 0, 64);
+    device.queue.submit([e.finish()]);
+    void results.mapAsync();
+  });
+  const played = (last: boolean) => { done = []; recorder.play(tape, asIs, false, last); return done.filter((s) => !/submit/.test(s)); };
+  expect(played(false)).toEqual(['first timed 3', 'own timed 3', 'last 3']);
+  expect(played(true)).toEqual(['first 3', 'own 3', 'last timed 3', 'copy times results', 'map results']);
+  expect(played(true), 'shown again later').toEqual(['first 3', 'own 3', 'last 3']);
+});
+
+it("the picture of the page's other canvas is drawn once: it is gone after the frame", () => {
+  const { recorder, texture, pass, record } = setup();
+  const preview = texture('preview', 1000, 1100);
+  recorder.fleeting.add(preview as never);
+  const tape = record(() => {
+    pass('preview', preview.createView());
+    pass('smooth preview', {}, { colorAttachments: [{ view: texture('samples', 1000, 1100).createView(), resolveTarget: preview.createView(), loadOp: 'clear', storeOp: 'discard' }] });
+    pass('scene', texture('screen', 1000, 1100).createView());
+  });
+  recorder.play(tape, asIs);
+  done = [];
+  recorder.play(tape, asIs, false);
+  expect(done.filter((s) => !/submit/.test(s))).toEqual(['scene 3']);
+});
+
 it('a buffer that is filled several times in a frame has the right data at every moment, for every eye', () => {
   const { recorder, device, big, texture, pass, record } = setup();
   const frame = () => record(() => {

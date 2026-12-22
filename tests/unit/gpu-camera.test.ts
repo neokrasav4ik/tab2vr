@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { add, CameraFinder, isRightHanded, lensOfEye, matricesOf, readCamera, scale, UpAxis, type PageCamera, type Vec } from '../../src/core/gpu-camera';
+import { add, CameraFinder, isRightHanded, lensOfEye, matricesOf, middleOf, reaches, readCamera, scale, sidesOf, UpAxis, type PageCamera, type Vec } from '../../src/core/gpu-camera';
 import { GpuRig, levelled } from '../../src/core/gpu-rig';
 import { DEFAULT_SETTINGS } from '../../src/core/settings';
 
@@ -44,6 +44,28 @@ it('finds what the page has made out of its camera', () => {
   expect(spots).toEqual([
     { at: 0, kind: 'viewProjection', before: false }, { at: 16, kind: 'viewProjectionInverse', before: false }, { at: 32, kind: 'at', before: false },
   ]);
+});
+
+it('finds the size of the view beside its directions', () => {
+  const c = camera([12, 3, -40], [1, -0.2, 0.7]), rays = [...c.right, 1 / c.sx, ...c.up, 1 / c.sy, ...c.forward, 0.1];
+  expect(look(new CameraFinder(), buffer(c, rays)).spots.slice(3)).toEqual([
+    { at: 36, kind: 'right', before: false, wide: true }, { at: 40, kind: 'up', before: false, wide: true }, { at: 44, kind: 'forward', before: false },
+  ]);
+  expect(look(new CameraFinder(), buffer(c, [...c.right, 7])).spots.at(-1)).toEqual({ at: 36, kind: 'right', before: false });
+});
+
+it('rays through the picture of an eye go where its matrix puts them', () => {
+  const eye = camera([1, 2, 3], [1, 0.3, 0.5], { sx: 0.9, ox: 0.24, sy: 0.83, oy: 0.19 }), m = viewProjection(eye), [x, y] = [0.7, -0.4];
+  const p = add(eye.at, scale(add(middleOf(eye), scale(eye.right, x / eye.sx), scale(eye.up, y / eye.sy)), 20));
+  const clip = [0, 1, 3].map((r) => m[r]! * p[0] + m[4 + r]! * p[1] + m[8 + r]! * p[2] + m[12 + r]!) as unknown as Vec;
+  expect([clip[0] / clip[2], clip[1] / clip[2]]).toEqual(near([x, y]));
+});
+
+it('knows whether a box is in view', () => {
+  const sides = sidesOf(camera([0, 0, 0], [0, 0, -1], { sx: 1, ox: 0.5, sy: 1 })); // sees from -1.5 to 0.5 at a distance of 1
+  const at = (x: number, z: number, e = 0.1) => reaches(sides, x, 0, z, e, e, e);
+  expect([at(-14, -10), at(-16, -10), at(4, -10), at(6, -10)]).toEqual([true, false, true, false]);
+  expect([at(6, -10, 2), at(0, 10), at(0, 1, 3)]).toEqual([true, false, true]);
 });
 
 it('finds the camera of the last frame', () => {

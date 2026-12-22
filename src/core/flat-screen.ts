@@ -117,6 +117,19 @@ export abstract class FlatScreen<T extends Tile = Tile> {
     }
   }
 
+  private turn = 0;
+  /** The next few parts to hand over. Everyone's turn comes, even if the first ones change all the time. */
+  protected next(): T[] {
+    const n = this.tiles.length, out: T[] = [];
+    for (let i = 0; i < n && out.length < UPLOADS; i++) {
+      const at = (this.turn + i) % n, t = this.tiles[at]!;
+      if (t.waiting) out.push(t);
+      if (out.length === UPLOADS) this.turn = at + 1;
+    }
+    for (const t of out) t.waiting = false;
+    return out;
+  }
+
   /** Where a controller's ray meets the screen, as it stood in the last frame. */
   hit(ray: Ray): ScreenHit | null { return hitScreen(ray, { pos: this.pos, yaw: this.follower.yaw, k: this.k, shape: this.shape }); }
 

@@ -6,6 +6,7 @@ import type { CameraPlaces } from './gpu-camera';
 import type { Mark } from './marks';
 import type { MouseLook } from './mouse-look';
 import type { PageSetting } from './page-settings';
+import type { ScriptPatch } from './page-scripts';
 import type { ShaderPatch } from './shader-patches';
 
 /** A site profile is pure data. Everything is optional: most sites should work without one. */
@@ -32,6 +33,9 @@ export interface Profile {
   depthPrepass?: boolean;
   /** Pages that draw with WebGPU themselves: where their camera is, if it is not found by itself. */
   gpuCamera?: CameraPlaces;
+  /** Pages that draw with WebGPU themselves: changes in the script inside of the page. `__tab2vr.sees(x, y, z, ex, ey, ez)` tells it whether a box
+   * is in view of the headset: its middle, from the page's camera, and half its size. Undefined without VR. */
+  scripts?: ScriptPatch[];
   /** WebGPU: the page's own pipeline (outlines, glow, colours) runs for each eye, instead of the bare scene for both. */
   eyePipeline?: boolean;
   /** WebGL: the page's whole frame runs for each eye, with its own sky, glow and colours. For pages that count time from the time of the frame. */
@@ -84,6 +88,12 @@ export interface Profile {
   fitMenus?: string;
   /** CSS selector of 2D canvases and images in the menus and the HUD (a map, a radar, icons), to show on the screen in VR together with the text. */
   pictures?: string;
+  /** CSS selector of bars in the HUD (health, fuel): an element with another one inside that is as long as the bar is full. */
+  bars?: string;
+  /** CSS selector of 2D canvases among the `pictures` that the page is to draw on the processor. For small ones that change all the time: the graphics card would have to be waited for. */
+  picturesNear?: string;
+  /** CSS selector of keys in the page's list of controls, where nothing else tells that they are keys. */
+  keyCaps?: string;
   /** The middle of those canvases to leave out, a fraction of their height: the page's crosshair, which belongs into the world. */
   picturesHole?: number;
   /** Leave out the gradients that the page draws across those canvases to darken the edges of the view. */

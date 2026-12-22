@@ -1,5 +1,5 @@
 // The screen with the page's menus on pages without three.js: one picture and three small ones, drawn with WebGPU.
-import { CURSOR, DOT, DOWN, drawArrow, drawDot, drawRay, FlatScreen, rayStrip, tileCanvas, TILES, UPLOADS } from './flat-screen';
+import { CURSOR, DOT, DOWN, drawArrow, drawDot, drawRay, FlatScreen, rayStrip, tileCanvas, TILES, type Tile } from './flat-screen';
 import type { Laser } from './laser';
 
 /** Column-major a * b. */
@@ -8,6 +8,21 @@ export function multiply(a: ArrayLike<number>, b: ArrayLike<number>): number[] {
     const c = i & ~3, r = i & 3;
     return a[r]! * b[c]! + a[4 + r]! * b[c + 1]! + a[8 + r]! * b[c + 2]! + a[12 + r]! * b[c + 3]!;
   });
+}
+
+function same(a: Uint32Array, b: Uint32Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/** Colors as the card blends them. */
+export function premultiply(data: Uint8ClampedArray): void {
+  for (let i = 3; i < data.length; i += 4) {
+    const a = data[i]!;
+    if (a === 255) continue;
+    for (let c = i - 3; c < i; c++) data[c] = (data[c]! * a) / 255;
+  }
 }
 
 /** A square of 1 x 1 → w x h at this place. */
@@ -20,6 +35,8 @@ export class GpuScreen extends FlatScreen {
   protected readonly pos = { x: 0, y: 0, z: 0 };
   private readonly textures: Array<GPUTexture | null> = [null];
   private readonly groups: Array<GPUBindGroup | null> = [null, null, null, null];
+  /** What each part looks like on the card. */
+  private shown = new WeakMap<Tile, Uint32Array>();
   private pipeline: GPURenderPipeline | null = null;
   /** Where each part is in the headset's space, in the order it is drawn. */
   private readonly places: Array<number[] | null> = [null, null, null, null];
@@ -43,7 +60,18 @@ export class GpuScreen extends FlatScreen {
     this.device.queue.copyExternalImageToTexture({ source, origin: [from, from] }, { texture, origin: [x, y], premultipliedAlpha: true }, [w, h]);
   }
 
+  /** The pixels are written, not copied from the canvas: that would wait until the card is done with the frame. */
+  private handOver(t: Tile, texture: GPUTexture): void {
+    const [x, y, w, h] = [t.part.x + 1, t.part.y + 1, t.part.w - 2, t.part.h - 2]; // one texture: it needs no pixels around
+    const { data } = t.ctx.getImageData(1, 1, w, h), all = new Uint32Array(data.buffer), before = this.shown.get(t);
+    if (before && same(all, before)) return; // the page's canvases are drawn again even if nothing has changed there
+    this.shown.set(t, all.slice());
+    premultiply(data);
+    this.device.queue.writeTexture({ texture, origin: [x, y] }, data, { bytesPerRow: w * 4, rowsPerImage: h }, [w, h]);
+  }
+
   protected resized(): void {
+    this.shown = new WeakMap();
     this.textures[0]?.destroy();
     this.textures[0] = this.texture(this.pixels.width, this.pixels.height); // empty
     this.groups[0] = null;
@@ -57,11 +85,7 @@ export class GpuScreen extends FlatScreen {
   /** Once a frame. `head`: in the headset's space. */
   place(head: XRRigidTransform, cursor: { x: number; y: number } | null, laser: Laser | null): void {
     const { shape, pos } = this, { distance } = shape, [picture] = this.textures;
-    if (picture) for (const t of this.tiles.filter((o) => o.waiting).slice(0, UPLOADS)) {
-      t.waiting = false;
-      const { x, y, w, h } = t.part;
-      this.upload(t.ctx.canvas, 1, picture, x + 1, y + 1, w - 2, h - 2); // one texture: it needs no pixels around
-    }
+    if (picture) for (const t of this.next()) this.handOver(t, picture);
     const { position: p, orientation: q } = head;
     const heading = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.x * q.x + q.y * q.y));
     const k = this.snap ? 1 : 0.2;
