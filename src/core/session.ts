@@ -5,17 +5,26 @@ import type { WebGLRenderer } from './three';
 import { asGpu } from './webgpu';
 
 /**
- * three.js picks WebXR Layers when XRWebGLBinding has createProjectionLayer. On Windows/Chromium that path
- * may deliver no frames (white screen), so the method is hidden while three.js sets the session up.
+ * On Windows/Chromium WebXR Layers may deliver no frames (white screen), so they are hidden while three.js sets the session up.
+ * It picks them when XRWebGLBinding has createProjectionLayer (from r173 on), or when the session's state has `layers` (up to r171):
+ * an old one would call the hidden method if only that were gone.
  */
 export function hideLayers(win: Window, log: Log): () => void {
-  const proto = (win as unknown as { XRWebGLBinding?: { prototype: object } }).XRWebGLBinding?.prototype;
-  const d = proto && Object.getOwnPropertyDescriptor(proto, 'createProjectionLayer');
-  if (!proto || !d) return () => {};
-  if (!d.configurable) { log.info('cannot hide WebXR Layers'); return () => {}; }
-  delete (proto as Record<string, unknown>)['createProjectionLayer'];
-  return () => { Object.defineProperty(proto, 'createProjectionLayer', d); };
+  const { XRWebGLBinding: binding, XRRenderState: state } = win as unknown as Record<'XRWebGLBinding' | 'XRRenderState', { prototype: object } | undefined>;
+  const undo = [hide(binding?.prototype, 'createProjectionLayer', log), hide(state?.prototype, 'layers', log)];
+  return () => { for (const back of undo) back(); };
 }
+
+function hide(proto: object | undefined, key: string, log: Log): () => void {
+  const d = proto && Object.getOwnPropertyDescriptor(proto, key);
+  if (!proto || !d) return () => {};
+  if (!d.configurable) { log.info('cannot hide WebXR Layers: ' + key); return () => {}; }
+  delete (proto as Record<string, unknown>)[key];
+  return () => { Object.defineProperty(proto, key, d); };
+}
+
+/** Can three.js draw to WebXR Layers here? The browser may have only a part of them: then an old three.js must not try. */
+const hasLayers = (win: Window) => 'createProjectionLayer' in ((win as unknown as { XRWebGLBinding?: { prototype: object } }).XRWebGLBinding?.prototype ?? {});
 
 export interface XrInfo { width: number; height: number; scale: number; layer: string; frameRate: number | null }
 
@@ -34,7 +43,7 @@ export async function bindSession(win: Window, renderer: WebGLRenderer, session:
   // (crbug.com/529457611): with a smaller layer each eye sees parts of both pictures. EyePipeline applies the scale inside instead.
   const gpu = asGpu(renderer), scale = gpu ? 1 : s.framebufferScale;
   xr.setFramebufferScaleFactor(scale);
-  const restore = !gpu && s.hideLayers ? hideLayers(win, log) : () => {};
+  const restore = !gpu && (s.hideLayers || !hasLayers(win)) ? hideLayers(win, log) : () => {};
   try { await xr.setSession(session); } finally { restore(); }
   const l = xr.getBaseLayer?.() as (XRWebGLLayer & Partial<XRProjectionLayer>) | null | undefined;
   const width = l?.framebufferWidth ?? l?.textureWidth ?? 0;
@@ -139,19 +148,22 @@ export class EndListeners {
 }
 
 /**
- * A session that ends before three.js has noted the canvas's size leaves the canvas with none.
- * The returned function gives the size back in that case; any other size is the page's business.
+ * A session that ends before three.js has noted the canvas's size leaves the canvas with none. One that ends a little later leaves it
+ * with the size of the headset's picture: up to r18x the end of a session that has not fully started is an error inside three.js.
+ * The returned function gives the size back in these cases; any other size is the page's business.
  */
-export function keepSize(renderer: WebGLRenderer): () => void {
+export function keepSize(renderer: WebGLRenderer): (session?: XRSession) => void {
   const size = () => {
     const v = { x: 0, y: 0, set(x: number, y: number) { v.x = x; v.y = y; return v; } };
     renderer.getSize(v as unknown as Parameters<WebGLRenderer['getSize']>[0]);
     return { width: v.x, height: v.y, ratio: renderer.getPixelRatio() };
   };
   const before = size();
-  return () => {
-    const now = size();
-    if (now.width && now.height && now.ratio) return;
+  return (session) => {
+    const now = size(), { baseLayer, layers } = session?.renderState ?? {};
+    const layer = (baseLayer ?? layers?.[0]) as (Partial<XRWebGLLayer> & Partial<XRProjectionLayer>) | null | undefined;
+    const headsets = !!layer && now.ratio === 1 && now.width === (layer.framebufferWidth ?? layer.textureWidth) && now.height === (layer.framebufferHeight ?? layer.textureHeight);
+    if (now.width && now.height && now.ratio && !headsets) return;
     renderer.setPixelRatio(before.ratio);
     renderer.setSize(before.width, before.height, false);
   };
