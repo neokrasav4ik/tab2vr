@@ -28,7 +28,12 @@ const header = `// ==UserScript==
 // @match        https://survivethenightgame.com/*
 // @match        https://red-sands.vercel.app/*
 // @match        https://riffshift.wasd.fly/*
+// @match        https://www.londonrush.online/*
+// @match        https://londonrush.online/*
+// @match        https://starknightt.github.io/skate-park/*
+// @match        https://planet0drive.vercel.app/*
 // @match        https://abyssal-infinite.wasd.fly/*
+// @match        https://pelagos.wasd.fly/*
 // @match        http://127.0.0.1:37269/*
 // @run-at       document-start
 // @grant        none

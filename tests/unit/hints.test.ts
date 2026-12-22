@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Hints, isLikelyKey, makeRoom } from '../../src/core/hints';
 import { renameKeyCaps } from '../../src/core/key-caps';
 import { applyEdits, joinSticks, type TextItem } from '../../src/core/page-ui';
+import { matchesUrl } from '../../src/core/profile';
 import { profiles } from '../../profiles';
 
 const of = (id: string) => new Hints(profiles.find((p) => p.id === id));
@@ -156,4 +157,30 @@ describe('keys on a canvas', () => {
     cap(100, 20, 'E');
     expect(log.at(-1)).toBe('fillText E 103 14');
   });
+});
+
+it('a game with its own gamepad controls that names only keys: hints name the buttons, and nothing presses those keys a second time', () => {
+  const url = 'https://www.londonrush.online/?ref=photo';
+  const london = profiles.find((p) => p.match.some((m) => matchesUrl(m, url)))!, hints = new Hints(london);
+  expect(london.id).toBe('london-rush');
+  expect(['E', 'F', 'Enter', 'Esc', 'M', 'I'].map((k) => hints.cap(k))).toEqual(['A', 'Y', 'A', 'Press left stick', 'Hold left grip', 'Hold X']);
+  expect(says(hints, 'Teddy bear — press E / tap to start')).toBe('Teddy bear — press A / tap to start');
+  // The game presses these itself when it reads the gamepad; two keys let go at once would pause it.
+  for (const key of Object.keys(london.sameKeys!)) expect(Object.values(london.keys!)).not.toContain(key);
+});
+
+it('a game that reads gamepads but shows its keys: hints name the buttons, and only what the gamepad lacks is a real key', () => {
+  const page = profiles.find((p) => p.id === 'skatepark')!, hints = new Hints(page);
+  expect(['Space', 'F', 'E', 'Shift', 'Q', 'T', 'Esc', 'R', 'C', 'H'].map((k) => hints.cap(k)))
+    .toEqual(['A', 'X', 'B', 'Right grip', 'Y', 'Left trigger', 'Left grip', 'Hold left grip', 'Press right stick', 'Right trigger']);
+  expect([hints.stick(['W', 'S']), hints.stick(['A', 'D'])]).toEqual(['Left stick', 'Left stick']);
+  // Steering is as fine as the stick: its keys would turn it into all or nothing.
+  expect(Object.values(page.keys!).filter((k) => !k.startsWith('Mouse')).sort()).toEqual(['Escape', 'KeyC', 'KeyH', 'KeyR']);
+});
+
+it('a game with keys only, driven by the triggers: hints name them, also the right mouse button, which this game takes as a key', () => {
+  const hints = of('planet0-drive');
+  expect(['W', 'S', 'Space', 'E', 'C', 'H', 'F', 'G', 'I', 'Esc', 'RMB'].map((k) => hints.cap(k)))
+    .toEqual(['Right trigger', 'Left trigger', 'B', 'Right grip', 'Y', 'X', 'Left grip', 'Press right stick', 'Hold X', 'Press left stick', 'A']);
+  expect(hints.stick(['A', 'D'])).toBe('Left stick');
 });
