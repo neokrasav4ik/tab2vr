@@ -135,3 +135,10 @@ describe('keys on a canvas', () => {
     expect(log.at(-1)).toBe('fillText E 103 14');
   });
 });
+
+it('a game with keys only, driven by the triggers: hints name them, also the right mouse button, which this game takes as a key', () => {
+  const hints = of('planet0-drive');
+  expect(['W', 'S', 'Space', 'E', 'C', 'H', 'F', 'G', 'I', 'Esc', 'RMB'].map((k) => hints.cap(k)))
+    .toEqual(['Right trigger', 'Left trigger', 'B', 'Right grip', 'Y', 'X', 'Left grip', 'Press right stick', 'Hold X', 'Press left stick', 'A']);
+  expect(hints.stick(['A', 'D'])).toBe('Left stick');
+});
