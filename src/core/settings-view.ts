@@ -4,7 +4,7 @@ import type { Tab2VR } from './index';
 import type { Settings } from './settings';
 
 type Keys<T> = { [K in keyof Settings]: Settings[K] extends T ? K : never }[keyof Settings];
-interface Common { label: string; note?: (app: Tab2VR) => string; /** does nothing on WebGPU pages */ webgl?: boolean; /** pages that it is for */ on?: (app: Tab2VR) => boolean }
+interface Common { label: string; note?: (app: Tab2VR) => string; /** does nothing on WebGPU pages */ webgl?: boolean; /** only for pages with three.js: it is about their lights and materials */ three?: boolean; /** pages that it is for */ on?: (app: Tab2VR) => boolean }
 type Control =
   | (Common & { kind: 'check'; key: Keys<boolean>; invert?: boolean })
   | (Common & { kind: 'range'; key: Keys<number>; min: number; max: number; step: number; maxIsOff?: boolean; /** the slider holds the binary logarithm */ log?: boolean })
@@ -29,18 +29,18 @@ const CONTROLS: Control[] = [
     },
     note: (app) => (app.session?.frameRate ? 'now ' + app.session.frameRate + ' Hz' : app.presenting ? '' : 'more in VR'),
   },
-  { kind: 'check', key: 'shadows', label: 'Shadows' },
-  { kind: 'check', key: 'softShadows', label: 'Soft shadows' },
+  { kind: 'check', key: 'shadows', three: true, label: 'Shadows' },
+  { kind: 'check', key: 'softShadows', three: true, label: 'Soft shadows' },
   {
-    kind: 'choice', key: 'shadowSize', label: 'Shadow detail',
+    kind: 'choice', key: 'shadowSize', three: true, label: 'Shadow detail',
     options: () => [[0, 'Page'], [512, '512'], [1024, '1024'], [2048, '2048'], [4096, '4096']],
   },
   {
-    kind: 'choice', key: 'shadowEvery', label: 'Update shadows',
+    kind: 'choice', key: 'shadowEvery', three: true, label: 'Update shadows',
     options: () => [[1, 'Every frame'], [2, '1 of 2'], [3, '1 of 3'], [4, '1 of 4']],
   },
   {
-    kind: 'range', key: 'drawDistance', label: 'Draw distance', min: 50, max: 2500, step: 50, maxIsOff: true,
+    kind: 'range', key: 'drawDistance', three: true, label: 'Draw distance', min: 50, max: 2500, step: 50, maxIsOff: true,
     note: (app) => (app.settings.drawDistance ? app.settings.drawDistance + ' m' : 'as on the page'),
   },
   { kind: 'range', key: 'exposure', label: 'Brightness', min: 0.5, max: 2, step: 0.05, note: (app) => '×' + app.settings.exposure.toFixed(2) },
@@ -130,6 +130,7 @@ export class SettingsView {
     this.updates.push(() => setText(note, c.note?.(app) ?? ''));
     if (c.on) row.hidden = !c.on(app);
     if (c.webgl) this.updates.push(() => { row.hidden = app.usesWebGpu; });
+    if (c.three) this.updates.push(() => { row.hidden = app.isDirect; });
     return row;
   }
 

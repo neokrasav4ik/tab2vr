@@ -1,7 +1,7 @@
 // Controller rays pointing at the screen in VR: trigger = mouse button, stick = scrolling and sliders, B = close.
 import { InputGate, type Hand, type Pads } from './input';
 import { PagePointer } from './page-pointer';
-import type { Ray, ScreenHit, VrScreen } from './vr-screen';
+import type { FlatScreen, Ray, ScreenHit } from './flat-screen';
 
 /**
  * off: the game has the controllers; menu: the page shows a menu, only presses on its buttons are taken from the game;
@@ -73,7 +73,7 @@ export class LaserPointer {
   }
 
   /** Once per headset frame, before the page reads its gamepad. */
-  poll(mode: LaserMode, screen: VrScreen | null, rays: Partial<Record<Hand, Ray>>, pads: Pads, now: number): Laser | null {
+  poll(mode: LaserMode, screen: FlatScreen | null, rays: Partial<Record<Hand, Ray>>, pads: Pads, now: number): Laser | null {
     if (mode !== this.mode) { this.reset(); this.mode = mode; }
     const full = mode === 'page' || mode === 'settings';
     this.gate.all = full;
@@ -156,7 +156,7 @@ export class LaserPointer {
   }
 
   /** Takes the tremble out of the hand; quick moves are followed at once. */
-  private smooth(hit: ScreenHit, screen: VrScreen): void {
+  private smooth(hit: ScreenHit, screen: FlatScreen): void {
     const { at } = this;
     if (at) {
       const k = Math.min(1, 0.25 + Math.hypot(hit.x - at.x, hit.y - at.y) * 15);

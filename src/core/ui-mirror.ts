@@ -1,15 +1,12 @@
 // Keeps the screen in VR in step with the page's menus and HUD.
-import type { Laser } from './laser';
+import { shapeOf, type FlatScreen, type Part } from './flat-screen';
 import type { Log } from './log';
 import { MenuFitter } from './fit-menus';
 import { Hints } from './hints';
 import { renameKeyCaps } from './key-caps';
 import { anyVisible, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readPictures, viewOf, withoutShades, type ScreenState } from './page-ui';
 import type { Profile } from './profile';
-import type { Rig } from './rig';
 import type { Settings } from './settings';
-import type { Scene, WebGLRenderer, WebGLRenderTarget } from './three';
-import { shapeOf, VrScreen, type Part } from './vr-screen';
 
 const UPDATE_MS = 200;
 const STEP_MS = 1; // how long an update may hold up the page at a time
@@ -17,6 +14,17 @@ const NEXT_STEP = 4;
 const HUD_PIXELS = 1280; // it changes all the time: keep the uploads small
 const MOUSE_MS = 3000;
 const MESSAGE_MS = 2000;
+
+/** How this page's screen is made and drawn. */
+export interface ScreenHost<S extends FlatScreen> {
+  /** One screen for each of these: the page's renderer or its graphics device. */
+  owner: object;
+  /** What the screen is made from: if that fails, another one may do. */
+  from: object;
+  make(): S;
+  /** `cursor`: mouse position as fractions of the page. */
+  draw(screen: S, cursor: { x: number; y: number } | null): void;
+}
 
 export class UiMirror {
   state: ScreenState = 'empty';
@@ -35,14 +43,14 @@ export class UiMirror {
   private step: number | null = null;
   private spent = 0;
   private again = false;
-  private readonly screens = new WeakMap<WebGLRenderer, VrScreen>();
-  private screen: VrScreen | null = null;
+  private readonly screens = new WeakMap<object, FlatScreen>();
+  private screen: FlatScreen | null = null;
   private timer: number | null = null;
   private drawn = '';
   private size = { width: 0, distance: 0 };
   private message = { text: '', until: 0 };
   private mouse = { x: 0, y: 0, at: -Infinity };
-  private failed: Scene | null = null;
+  private failed: object | null = null;
   private errors = 0;
   private readonly bare = new Map<Element, () => void>();
   private readonly renamed = new Map<Element, () => void>();
@@ -86,7 +94,7 @@ export class UiMirror {
   say(text: string, ms = MESSAGE_MS): void { this.message = { text, until: this.now() + ms }; }
 
   /** The screen, if there is something on it. */
-  get visible(): VrScreen | null { return this.enabled() && this.drawn ? this.screen : null; }
+  get visible(): FlatScreen | null { return this.enabled() && this.drawn ? this.screen : null; }
 
   /** Show the result of a press without waiting for the next regular update. */
   refreshSoon(): void {
@@ -97,26 +105,27 @@ export class UiMirror {
   snap(): void { if (this.screen) this.screen.snap = true; }
 
   /** Call once per headset frame, after the scene has been drawn. */
-  draw(renderer: WebGLRenderer, render: WebGLRenderer['render'], scene: Scene, target: WebGLRenderTarget | null, rig: Rig, laser: Laser | null): void {
-    this.screen ??= this.create(renderer, scene, target);
-    if (!this.visible) return;
+  draw<S extends FlatScreen>(host: ScreenHost<S>): void {
+    this.screen ??= this.create(host);
+    const screen = this.visible;
+    if (!screen) return;
     const { bar, mouse } = this;
     const x = mouse.x / this.win.innerWidth, y = mouse.y / this.win.innerHeight;
     const cursor = this.mouseActive() && x >= 0 && y >= 0 && x <= 1 && y <= 1 ? { x, y: cursorY(mouse, bar, this.barShift) / this.win.innerHeight } : null;
-    this.visible.draw(render, rig, cursor, laser);
+    host.draw(screen as S, cursor);
   }
 
-  private create(renderer: WebGLRenderer, scene: Scene, target: WebGLRenderTarget | null): VrScreen | null {
-    const known = this.screens.get(renderer);
+  private create({ owner, from, make }: ScreenHost<FlatScreen>): FlatScreen | null {
+    const known = this.screens.get(owner);
     if (known) { known.snap = true; return known; }
-    if (this.failed === scene) return null;
+    if (this.failed === from) return null;
     try {
-      const s = new VrScreen(this.win.document, renderer, scene, target);
-      this.screens.set(renderer, s);
+      const s = make();
+      this.screens.set(owner, s);
       this.log.info('menu screen ready');
       return s;
     } catch (e) {
-      this.failed = scene; // another scene may do
+      this.failed = from; // another scene may do
       this.log.error('no menu screen in VR', e);
       return null;
     }
@@ -147,7 +156,7 @@ export class UiMirror {
     if (this.again) { this.again = false; this.update(); }
   }
 
-  private *updating(screen: VrScreen): Generator<void, void> {
+  private *updating(screen: FlatScreen): Generator<void, void> {
     const { settings } = this;
     if (!this.enabled()) { this.state = 'empty'; this.barShift = 0; this.fitter.restore(); return; }
     if (this.page.fitMenus) this.fitter.update(this.page.fitMenus);
