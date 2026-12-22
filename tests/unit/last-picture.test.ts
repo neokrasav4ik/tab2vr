@@ -27,7 +27,7 @@ describe('what a full-screen step has copied from the camera', () => {
 });
 
 /** Notes the page's steps, then what is different when they are drawn again. */
-function again(step: (last: LastPicture, on: (target: WebGLRenderTarget) => void, renderer: WebGLRenderer) => void, look: (renderer: WebGLRenderer) => unknown): unknown[] {
+function again(step: (last: LastPicture, on: (target: WebGLRenderTarget) => void, renderer: WebGLRenderer, frame: number) => void, look: (renderer: WebGLRenderer) => unknown): unknown[] {
   const seen: unknown[] = [];
   let target: unknown = null;
   const renderer: WebGLRenderer = {
@@ -36,9 +36,9 @@ function again(step: (last: LastPicture, on: (target: WebGLRenderTarget) => void
     clippingPlanes: [], localClippingEnabled: false,
   } as unknown as WebGLRenderer;
   const last = new LastPicture(renderer as never, new PerspectiveCamera(), () => false);
-  for (let frame = 0; frame < 2; frame++) { // the first one is noted with more care
+  for (let frame = 0; frame < 3; frame++) { // the first one is noted with more care
     last.begin();
-    step(last, (t) => { target = t; }, renderer);
+    step(last, (t) => { target = t; }, renderer, frame);
     last.end(true);
   }
   last.play((_, draw) => draw());
@@ -92,5 +92,16 @@ describe('a step drawn again', () => {
       last.note([world, camera] as never, false);
     }, () => water.visible)).toEqual([false, true]);
     expect(water.visible).toBe(true);
+  });
+
+  it('hides it also when the frame before had no such step: reflections are often new only every other frame', () => {
+    const water = new Mesh(new PlaneGeometry()), world = new Scene().add(water), camera = new PerspectiveCamera();
+    expect(again((last, on, _, frame) => {
+      on(buffer);
+      water.visible = false;
+      if (frame !== 1) last.note([world, camera] as never, false);
+      water.visible = true;
+      last.note([world, camera] as never, false);
+    }, () => water.visible)).toEqual([false, true]);
   });
 });

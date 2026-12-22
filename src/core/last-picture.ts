@@ -70,6 +70,8 @@ export class LastPicture {
   private noted: Call[] | null = null;
   private playing = false;
   private readonly known = new WeakSet<object>();
+  /** Worlds that the page has drawn more than once in one of its frames. Not in each of them: a reflection may be new only now and then. */
+  private readonly shared = new WeakSet<object>();
   private readonly restore: () => void;
 
   /** `drawing`: the renderer is in the middle of a draw, and clears for itself. */
@@ -97,6 +99,11 @@ export class LastPicture {
   /** The page's frame is over. `drawn`: with a picture. */
   end(drawn: boolean): void {
     if (drawn && this.noted) this.calls = this.noted;
+    const roots = new Set<Object3D>();
+    for (const { scene, args } of this.noted ?? []) if (scene) {
+      const root = rootOf(args![0]);
+      if (roots.has(root)) this.shared.add(root); else roots.add(root);
+    }
     this.noted = null;
   }
 
@@ -150,7 +157,7 @@ export class LastPicture {
       target.addEventListener('dispose', () => { this.known.delete(target); if (this.calls.some((c) => c.target === target)) this.calls = []; });
     }
     const [object, camera] = (args ?? []) as [Object3D?, PerspectiveCamera?], scene = object as Scene | undefined;
-    const root = scene && rootOf(scene), often = scene?.isScene && (!this.ready || this.calls.filter((c) => c.args && rootOf(c.args[0]) === root).length > 1);
+    const often = scene?.isScene && (!this.ready || this.shared.has(rootOf(scene)));
     const color: Color = { r: 0, g: 0, b: 0, alpha: r.getClearAlpha() };
     r.getClearColor({ copy: ({ r, g, b }: Color) => Object.assign(color, { r, g, b }) } as never);
     return {
