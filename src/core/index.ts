@@ -986,6 +986,7 @@ export class Tab2VR {
     try {
       const hands = readHands(session.inputSources);
       for (const h of this.holds) h.poll(hands, now());
+      if (this.directVr !== vr) return; // one of them has just ended VR
       const pose = frame.getViewerPose(vr.space);
       this.watchZero(vr.space, pose);
       this.noteEyes(pose?.views);

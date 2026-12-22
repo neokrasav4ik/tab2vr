@@ -1,0 +1,84 @@
+// What a page's menus look like besides their texts: icons, pictures in the background of elements, the plates under them.
+import type { Rect } from './page-ui';
+
+const KEPT = 300; // pictures
+
+/** Average colour of a CSS gradient, or null if this isn't one. */
+export function gradientColor(image: string): string | null {
+  if (!/gradient\(/.test(image)) return null;
+  const sum = [0, 0, 0, 0], colors = [...image.matchAll(/rgba?\(([^)]+)\)/g)].map((m) => m[1]!.split(/[\s,/]+/).filter(Boolean).map(Number));
+  if (!colors.length) return null;
+  for (const [r = 0, g = 0, b = 0, a = 1] of colors) [r * a, g * a, b * a, a].forEach((n, i) => { sum[i]! += n; });
+  const alpha = sum[3]!;
+  if (!alpha) return null;
+  return `rgba(${sum.slice(0, 3).map((n) => Math.round(n / alpha)).join(', ')}, ${Math.round((alpha / colors.length) * 100) / 100})`;
+}
+
+/** `value` of a CSS length or percentage; `whole`: what 100 % are. Null: neither of them. */
+const lengthOf = (value: string | undefined, whole: number): number | null => {
+  const m = /^(-?[\d.]+)(px|%)$/.exec(value ?? '');
+  return m ? (m[2] === '%' ? (+m[1]! / 100) * whole : +m[1]!) : null;
+};
+
+/** The part of a picture that shows in a box of this size, pixels of the picture. `size`, `position`: as computed for a CSS background. */
+export function shownPart(box: { w: number; h: number }, image: { w: number; h: number }, size: string, position: string): Rect {
+  let w = image.w, h = image.h;
+  if (size === 'cover' || size === 'contain') {
+    const k = Math[size === 'cover' ? 'max' : 'min'](box.w / image.w, box.h / image.h);
+    w *= k; h *= k;
+  } else {
+    const [a, b] = size.split(' '), sw = lengthOf(a, box.w), sh = lengthOf(b, box.h);
+    [w, h] = [sw ?? (sh === null ? w : (sh * w) / h), sh ?? (sw === null ? h : (sw * h) / w)];
+  }
+  const [px, py] = position.split(' ');
+  const x = lengthOf(px, box.w - w) ?? 0, y = lengthOf(py, box.h - h) ?? 0;
+  const [kx, ky] = [image.w / (w || 1), image.h / (h || 1)];
+  return { x: -x * kx, y: -y * ky, w: box.w * kx, h: box.h * ky };
+}
+
+/** `src`: it looks the same until that changes. `from`: the part of it that shows. */
+export interface Art { canvas: HTMLImageElement; src: string; from?: Rect }
+
+/** Pictures made of what can't be drawn on a canvas as it is. They take a moment to load, and are there in one of the next updates. */
+export class PageArt {
+  private readonly images = new Map<string, HTMLImageElement>();
+
+  constructor(private readonly win: Window & typeof globalThis) {}
+
+  of(el: Element): Art | null {
+    const cs = this.win.getComputedStyle(el);
+    if (el.localName === 'svg') return this.drawing(el as SVGSVGElement, cs);
+    const url = /^url\("([^"]+)"\)/.exec(cs.backgroundImage)?.[1];
+    if (!url || (!url.startsWith('data:') && new URL(url, el.baseURI).origin !== this.win.location.origin)) return null; // another site's would spoil our canvas
+    const canvas = this.load(url);
+    if (!canvas) return null;
+    const { offsetWidth: w, offsetHeight: h } = el as HTMLElement;
+    const from = shownPart({ w, h }, { w: canvas.naturalWidth, h: canvas.naturalHeight }, cs.backgroundSize.split(',')[0]!, cs.backgroundPosition.split(',')[0]!);
+    return { canvas, src: url, from };
+  }
+
+  /** On its own, an icon knows nothing of the page's styles: it takes its colours along. */
+  private drawing(svg: SVGSVGElement, cs: CSSStyleDeclaration): Art | null {
+    const { width, height } = svg.getBoundingClientRect();
+    if (!width || !height) return null;
+    const copy = svg.cloneNode(true) as SVGSVGElement;
+    copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    copy.setAttribute('width', String(Math.ceil(width * 2)));
+    copy.setAttribute('height', String(Math.ceil(height * 2)));
+    copy.setAttribute('style', `color:${cs.color};fill:${cs.fill};stroke:${cs.stroke};stroke-width:${cs.strokeWidth}`);
+    const src = 'data:image/svg+xml,' + encodeURIComponent(new this.win.XMLSerializer().serializeToString(copy));
+    const canvas = this.load(src);
+    return canvas && { canvas, src };
+  }
+
+  private load(src: string): HTMLImageElement | null {
+    let image = this.images.get(src);
+    if (!image) {
+      image = new this.win.Image();
+      image.src = src;
+      this.images.set(src, image);
+      if (this.images.size > KEPT) this.images.delete(this.images.keys().next().value!);
+    }
+    return image.complete && image.naturalWidth ? image : null;
+  }
+}

@@ -1,6 +1,7 @@
 // Reads the page's HTML interface (menus, HUD) as a list of texts and boxes, and draws it on a canvas.
 // Browsers can't render HTML into a texture, so this is a simplified copy: text, buttons, form controls, selection.
 
+import { gradientColor, shownPart, type PageArt } from './page-art';
 import { isLikelyKey, keyCapOf, makeRoom, type Edit, type Hints } from './hints';
 
 export const PANEL_TAG = 'tab2vr-panel';
@@ -23,9 +24,12 @@ export interface TextItem extends Rect {
   edge?: number;
 }
 export interface Box extends Rect {
-  kind: 'button' | 'selected' | 'check' | 'range' | 'bar';
+  kind: 'plate' | 'button' | 'selected' | 'check' | 'range' | 'bar';
   own: boolean;
   color?: string;
+  /** plate: how round its corners are, px, and the colour of its edge */
+  round?: number;
+  edge?: string;
   /** checkbox: 0 / 1; slider and bar: 0…1 */
   value?: number;
 }
@@ -47,7 +51,7 @@ export function readPageUi(win: Window & typeof globalThis, cover?: string, hint
 }
 
 /** The same in small steps: big pages take longer than there is between two frames of the headset. */
-export function* readingPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints, pinned?: string, bars?: string): Generator<void, Layout> {
+export function* readingPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints, pinned?: string, bars?: string, plates?: string): Generator<void, Layout> {
   const doc = win.document;
   const width = win.innerWidth, height = win.innerHeight;
   const out: Layout = { width, height, items: [], boxes: [], dialog: false };
@@ -159,18 +163,23 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     const input = tag === 'input' ? (el as HTMLInputElement) : null;
     const button = tag === 'button' || el.getAttribute('role') === 'button' || (input && /^(button|submit|reset)$/.test(input.type));
     const full = bars && !own && el.matches(bars) ? el.firstElementChild : null;
+    const plate = !!plates && !own && el.matches(plates);
     const selected = !own && (el.matches(SELECTED) || el === doc.activeElement);
-    if (!button && !selected && !full && !input && tag !== 'select' && tag !== 'textarea') return;
+    if (!button && !selected && !plate && !full && !input && tag !== 'select' && tag !== 'textarea') return;
     const r = el.getBoundingClientRect();
     const { opacity, clip } = inherited(el);
     const cs = win.getComputedStyle(el);
     if (cs.visibility !== 'visible' || opacity < MIN_OPACITY || !shown(r, clip)) return;
     const box = (kind: Box['kind'], more: Partial<Box> = {}) => out.boxes.push({ ...rect(r), kind, own, ...more });
 
-    if (full) box('bar', { color: win.getComputedStyle(full).backgroundColor, value: Math.round((full.getBoundingClientRect().width / r.width) * 100) / 100 });
+    if (plate) {
+      const color = colorOf(cs), edge = parseFloat(cs.borderTopWidth) && alphaOf(cs.borderTopColor) > 0.1 ? cs.borderTopColor : undefined;
+      if (color || edge) box('plate', { round: roundOf(cs, el, r), ...(color && { color }), ...(edge && { edge }) });
+    }
+    if (full) box('bar', { color: colorOf(win.getComputedStyle(full)) ?? '#fff', value: Math.round((full.getBoundingClientRect().width / r.width) * 100) / 100 });
     // A focused game container is not a selected menu item.
     if (selected && r.width * r.height < width * height * 0.5 && tag !== 'canvas') box('selected');
-    if (button && alphaOf(cs.backgroundColor) > 0.1) box('button', { color: cs.backgroundColor });
+    if (button && !plate && alphaOf(cs.backgroundColor) > 0.1) box('button', { color: cs.backgroundColor });
     if (input) {
       if (input.type === 'checkbox' || input.type === 'radio') box('check', { value: +input.checked });
       else if (input.type === 'range') {
@@ -253,6 +262,17 @@ export function alphaOf(color: string): number {
   return m ? +m[1]! : 1;
 }
 
+/** The colour of what is behind the contents of an element. */
+function colorOf(cs: CSSStyleDeclaration): string | null {
+  return alphaOf(cs.backgroundColor) > 0.1 ? cs.backgroundColor : gradientColor(cs.backgroundImage);
+}
+
+/** Its corners, px of the page: the element may be shown larger or smaller than it is. */
+function roundOf(cs: CSSStyleDeclaration, el: Element, r: { width: number; height: number }): number {
+  const v = cs.borderTopLeftRadius, n = parseFloat(v) || 0;
+  return Math.round(v.includes('%') ? (Math.min(r.width, r.height) * n) / 100 : n * (r.width / ((el as HTMLElement).offsetWidth || r.width)));
+}
+
 function isDark(color: string): boolean {
   const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(color);
   return !!m && 0.3 * +m[1]! + 0.6 * +m[2]! + 0.1 * +m[3]! < 90;
@@ -261,7 +281,7 @@ function isDark(color: string): boolean {
 export type ScreenState = 'menu' | 'hud' | 'empty';
 /** `clip`: the part of it that shows, when it doesn't fit its scrolling container. `src`: of an image, which looks the same until that changes.
  * `hole`: a square in the middle of a canvas that is left out, a fraction of its height. */
-export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number }
+export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number; /** the part of the image that shows, its own pixels */ from?: Rect; /** its corners, px */ round?: number }
 export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[]; pictures?: Picture[] }
 
 const VIEW_PAD = 12;
@@ -306,23 +326,43 @@ export function anyVisible(doc: Document, selector: string): boolean {
   return [...doc.querySelectorAll(selector)].some((el) => el.checkVisibility());
 }
 
-/** Canvases and images of the page that the profile wants to see on the screen. `within`: only those inside elements that match it. */
-export function readPictures(doc: Document, selector: string, within?: string, hole?: number): Picture[] {
-  return [...doc.querySelectorAll<HTMLCanvasElement | HTMLImageElement>(selector)].flatMap((canvas) => {
-    if (!canvas.width || !canvas.height || (within && !canvas.closest(within)) || !canvas.checkVisibility()) return [];
-    const src = canvas.localName === 'img' ? (canvas as HTMLImageElement).currentSrc : undefined;
-    if (src === undefined ? canvas.localName !== 'canvas' : !isDrawable(canvas as HTMLImageElement, doc)) return [];
-    const box = canvas.getBoundingClientRect();
-    const own = src === undefined && fills(box, doc) ? unstretched(box, canvas) : null;
-    const { left, top, width, height } = own ?? box;
-    const picture: Picture = { canvas, x: Math.round(left), y: Math.round(top), w: Math.round(width), h: Math.round(height) };
-    if (src !== undefined) picture.src = src;
-    else if (hole) picture.hole = hole;
+/** Canvases, images, icons (svg) and elements with a picture behind them that the profile wants to see on the screen. `within`: only those inside elements that match it. */
+export function readPictures(doc: Document, selector: string, within?: string, hole?: number, art?: PageArt): Picture[] {
+  return [...doc.querySelectorAll<HTMLElement>(selector)].flatMap((el) => {
+    if ((within && !el.closest(within)) || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return [];
+    const box = el.getBoundingClientRect();
+    if (el.localName !== 'canvas') {
+      const found = el.localName === 'img' ? imageOf(el as HTMLImageElement, doc) : art?.of(el);
+      return found && box.width && box.height ? clipped(el, { ...found, ...placeOf(box), ...rounded(el, box) }) : [];
+    }
+    const canvas = el as HTMLCanvasElement;
+    if (!canvas.width || !canvas.height) return [];
+    const own = fills(box, doc) ? unstretched(box, canvas) : null;
+    const picture: Picture = { canvas, ...placeOf(own ?? box), ...rounded(el, box) };
+    if (hole) picture.hole = hole;
     // Half of an eye may be half a pixel short of the canvas: what the page never wipes there would show as a line along the edge.
-    const clip = clipOf(canvas, picture) ?? (own ? { x: picture.x + 1, y: picture.y + 1, w: picture.w - 2, h: picture.h - 2 } : undefined);
-    if (clip) picture.clip = clip;
-    return clip && (clip.w <= 0 || clip.h <= 0) ? [] : [picture];
+    return clipped(el, picture, own ? { x: picture.x + 1, y: picture.y + 1, w: picture.w - 2, h: picture.h - 2 } : undefined);
   });
+}
+
+const placeOf = (r: { left: number; top: number; width: number; height: number }): Rect => ({ x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) });
+
+function rounded(el: HTMLElement, box: DOMRect): { round?: number } {
+  const round = el.localName === 'svg' ? 0 : roundOf(el.ownerDocument.defaultView!.getComputedStyle(el), el, box);
+  return round ? { round } : {};
+}
+
+function clipped(el: Element, picture: Picture, usual?: Rect): Picture[] {
+  const clip = clipOf(el, picture) ?? usual;
+  if (clip) picture.clip = clip;
+  return clip && (clip.w <= 0 || clip.h <= 0) ? [] : [picture];
+}
+
+function imageOf(img: HTMLImageElement, doc: Document): Pick<Picture, 'canvas' | 'src' | 'from'> | null {
+  if (!img.width || !img.height || !isDrawable(img, doc)) return null;
+  const { objectFit, objectPosition } = doc.defaultView!.getComputedStyle(img);
+  const from = objectFit === 'cover' ? shownPart({ w: img.width, h: img.height }, { w: img.naturalWidth, h: img.naturalHeight }, 'cover', objectPosition) : undefined;
+  return { canvas: img, src: img.currentSrc, ...(from && { from }) };
 }
 
 const fills = (r: DOMRect, doc: Document) => r.width >= doc.documentElement.clientWidth - 1 && r.height >= doc.documentElement.clientHeight - 1;
@@ -405,15 +445,18 @@ export function drawPageUi(
   const paint = (pictures: Picture[] = []) => {
     for (const p of pictures) {
       ctx.save();
+      if (p.round) { shape(p.x * s, p.y * s, p.w * s, p.h * s, p.round * s); ctx.clip(); }
       if (p.clip) { ctx.beginPath(); ctx.rect(p.clip.x * s, p.clip.y * s, p.clip.w * s, p.clip.h * s); ctx.clip(); }
       if (p.hole) {
         const a = p.h * p.hole;
         ctx.beginPath(); ctx.rect(p.x * s, p.y * s, p.w * s, p.h * s); ctx.rect((p.x + (p.w - a) / 2) * s, (p.y + (p.h - a) / 2) * s, a * s, a * s); ctx.clip('evenodd');
       }
-      ctx.drawImage(p.canvas, p.x * s, p.y * s, p.w * s, p.h * s);
+      if (p.from) ctx.drawImage(p.canvas, p.from.x, p.from.y, p.from.w, p.from.h, p.x * s, p.y * s, p.w * s, p.h * s);
+      else ctx.drawImage(p.canvas, p.x * s, p.y * s, p.w * s, p.h * s);
       ctx.restore();
     }
   };
+  const plates = content.boxes.filter((b) => b.kind === 'plate');
   toPicture();
   ctx.globalAlpha = 1;
   ctx.clearRect(0, 0, width, height);
@@ -424,9 +467,15 @@ export function drawPageUi(
       shape(2, 2, width - 4, height - 4, 20); ctx.fill(); ctx.stroke();
     }
     toView();
+    for (const b of plates) {
+      shape(b.x * s, b.y * s, b.w * s, b.h * s, Math.min(b.round ?? 0, b.h / 2) * s);
+      if (b.color) { ctx.fillStyle = b.color; ctx.fill(); }
+      if (b.edge) { ctx.strokeStyle = b.edge; ctx.lineWidth = 2 * s; ctx.stroke(); }
+    }
     paint(content.pictures?.filter((p) => !p.src));
     // A backing behind each text, like subtitles. One big backing would turn a HUD in the corners into a grey window.
     for (const i of content.items) {
+      if (plates.some((b) => alphaOf(b.color ?? 'transparent') > 0.6 && i.x >= b.x - 2 && i.y >= b.y - 2 && i.x + i.w <= b.x + b.w + 2 && i.y + i.h <= b.y + b.h + 2)) continue;
       ctx.fillStyle = isDark(i.color) ? 'rgba(255,255,255,0.75)' : 'rgba(0,0,0,0.55)';
       shape(i.x * s - pad, i.y * s - pad / 2, i.w * s + pad * 2, i.h * s + pad, 12);
       ctx.fill();
@@ -434,7 +483,7 @@ export function drawPageUi(
   }
   toView();
   const order: Box['kind'][] = ['button', 'bar', 'range', 'selected', 'check'];
-  for (const b of [...content.boxes].sort((a, c) => order.indexOf(a.kind) - order.indexOf(c.kind))) {
+  for (const b of content.boxes.filter((o) => o.kind !== 'plate').sort((a, c) => order.indexOf(a.kind) - order.indexOf(c.kind))) {
     const [x, y, w, h] = [b.x * s, b.y * s, b.w * s, b.h * s];
     const value = Math.max(0, Math.min(1, b.value ?? 0));
     if (b.kind === 'button') { ctx.fillStyle = b.color ?? '#444'; shape(x, y, w, h, 8); ctx.fill(); }

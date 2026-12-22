@@ -379,6 +379,38 @@ for (const dialog of [false, true]) {
   });
 }
 
+for (const [what, html] of Object.entries({
+  icon: '<svg class="art" width="200" height="200" viewBox="0 0 10 10" style="color:#0ff"><rect width="10" height="10" fill="currentColor"/></svg>',
+  background: '<i class="art" style="display:block;width:200px;height:200px;background-size:200% 100%;background-position:100% 0"></i>',
+  plate: '<div class="card" style="width:200px;height:200px;background:linear-gradient(#0ff,#0ff)"></div>',
+})) test(`a menu's ${what} is on the screen`, async ({ page }) => {
+  await page.addInitScript(() => {
+    const find = Array.prototype.find;
+    Array.prototype.find = function (this: Array<{ id?: string }>, ...args: Parameters<typeof find>) {
+      if (!this.some((p) => p?.id === 'ridgeline-mtb')) return find.apply(this, args);
+      Array.prototype.find = find;
+      return { id: 'test', match: [], pictures: '.art', plates: '.card' };
+    } as typeof find;
+  });
+  await open(page, 'three=three&ui=menu');
+  const cyan = async () => (await eyes(page, 'cyan')).left.count;
+  await page.waitForTimeout(500);
+  const before = await cyan();
+  await page.evaluate((h) => {
+    document.body.insertAdjacentHTML('beforeend', `<div id="art" style="position:fixed;z-index:1000;left:40px;top:300px">${h}</div>`);
+    const el = document.querySelector<HTMLElement>('i.art');
+    if (!el) return;
+    // The left half is red, the right one cyan: only that one shows.
+    const paint = Object.assign(document.createElement('canvas'), { width: 64, height: 32 }), c = paint.getContext('2d')!;
+    for (const [i, color] of ['#f00', '#0ff'].entries()) { c.fillStyle = color; c.fillRect(i * 32, 0, 32, 32); }
+    el.style.backgroundImage = `url("${paint.toDataURL()}")`;
+  }, html);
+  await expect.poll(cyan).toBeGreaterThan(before + 200);
+  await page.evaluate(() => document.querySelector('#art')!.remove());
+  await expect.poll(cyan, 'and gone with it').toBeLessThan(before + 50);
+  expect(await errors(page)).toEqual([]);
+});
+
 test('a menu that covers the HUD: only it is shown, with its pictures, and a double click works', async ({ page }) => {
   await page.addInitScript(() => {
     const find = Array.prototype.find;

@@ -5,6 +5,7 @@ import { MenuFitter } from './fit-menus';
 import { Hints } from './hints';
 import { renameKeyCaps } from './key-caps';
 import { anyVisible, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readPictures, viewOf, withoutShades, withoutUnder, type ScreenState } from './page-ui';
+import { PageArt } from './page-art';
 import { PictureGate } from './picture-gate';
 import type { Profile } from './profile';
 import type { Settings } from './settings';
@@ -65,13 +66,15 @@ export class UiMirror {
   private readonly renamed = new Map<Element, () => void>();
   private readonly hints: Hints;
   private readonly gate = new PictureGate();
+  private readonly art: PageArt;
 
   constructor(
     private readonly win: Window & typeof globalThis, private readonly log: Log, private readonly settings: Settings,
     private readonly panel: { readonly settingsRect: DOMRect | null; readonly barRect: DOMRect | null }, private readonly adjusting: () => boolean,
-    private readonly page: Pick<Profile, 'menus' | 'menusCover' | 'pictures' | 'picturesHole' | 'picturesBare' | 'picturesRedrawn' | 'fitMenus' | 'keys' | 'buttons' | 'mouse' | 'sameKeys' | 'pinned' | 'bars' | 'keyCaps'> = {},
+    private readonly page: Pick<Profile, 'menus' | 'menusCover' | 'pictures' | 'picturesHole' | 'picturesBare' | 'picturesRedrawn' | 'fitMenus' | 'keys' | 'buttons' | 'mouse' | 'sameKeys' | 'pinned' | 'bars' | 'plates' | 'keyCaps'> = {},
   ) {
     this.hints = new Hints(page);
+    this.art = new PageArt(win);
     this.fitter = new MenuFitter(win);
     // Trusted: not the events our own pointer sends.
     win.addEventListener('mousemove', (e) => {
@@ -191,7 +194,7 @@ export class UiMirror {
     if (!this.enabled()) { this.state = 'empty'; this.barShift = 0; this.fitter.restore(); return; }
     if (this.page.fitMenus) this.fitter.update(this.page.fitMenus);
     yield;
-    const layout = yield* readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars);
+    const layout = yield* readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates);
     yield;
     const menu = this.page.menus ? anyVisible(this.win.document, this.page.menus) : undefined;
     yield;
@@ -203,7 +206,7 @@ export class UiMirror {
     let content = chooseContent(layout, { hud: settings.hud, settingsOpen, mouseActive: this.mouseActive() || this.pointing, menu, pictures });
     if (content.state === 'menu' && this.state !== 'menu') screen.snap = true;
     if (this.page.pictures && content.state !== 'empty' && !settingsOpen) {
-      content.pictures = readPictures(this.win.document, this.page.pictures, content.state === 'menu' && this.page.menusCover ? this.page.menus : undefined, this.page.picturesHole);
+      content.pictures = readPictures(this.win.document, this.page.pictures, content.state === 'menu' && this.page.menusCover ? this.page.menus : undefined, this.page.picturesHole, this.art);
       for (const { canvas } of content.pictures) if ('getContext' in canvas && !this.renamed.has(canvas)) this.renamed.set(canvas, renameKeyCaps(canvas, this.hints));
       if (this.page.picturesBare) {
         for (const { canvas } of content.pictures) if ('getContext' in canvas && !this.bare.has(canvas)) this.bare.set(canvas, withoutShades(canvas));
