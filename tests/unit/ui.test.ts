@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Graphics } from '../../src/core/graphics';
 import { alphaOf, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, type Layout, type TextItem, unstretched, viewOf, withoutShades } from '../../src/core/page-ui';
 import { clearSettings, DEFAULT_SETTINGS, loadSettings, saveSettings } from '../../src/core/settings';
-import { YawFollower } from '../../src/core/vr-screen';
+import { YawFollower } from '../../src/core/flat-screen';
 
 const text = (own = false) => ({ text: 'x', own }) as TextItem;
 const layout = (p: Partial<Layout>): Layout => ({ width: 100, height: 100, items: [], boxes: [], dialog: false, ...p });

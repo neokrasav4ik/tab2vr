@@ -64,14 +64,15 @@ export class GpuDevices {
 
   ready(renderer: GpuRenderer): boolean {
     const { device } = renderer.backend;
-    return !!device && this.devices.has(device);
+    return !!device && this.has(device);
   }
+  has(device: object): boolean { return this.devices.has(device); }
 }
 
 /** Why this page can't go into VR, in the player's words. Null: it can. */
-export function gpuProblem(s: { revision: string; webgpu: boolean; binding: boolean; deviceReady: boolean; lost: boolean }): string | null {
+export function gpuProblem(s: { /** null: no three.js */ revision: string | null; webgpu: boolean; binding: boolean; deviceReady: boolean; lost: boolean }): string | null {
   if (s.lost) return 'the graphics device was lost: reload the page. If it happens again, restart the browser';
-  if (parseInt(s.revision, 10) < MIN_REVISION) return `the page draws with WebGPU in three.js r${s.revision}: VR needs r${MIN_REVISION} or newer`;
+  if (s.revision !== null && parseInt(s.revision, 10) < MIN_REVISION) return `the page draws with WebGPU in three.js r${s.revision}: VR needs r${MIN_REVISION} or newer`;
   if (!s.webgpu) return 'the page uses WebGPURenderer without WebGPU: VR does not support it yet';
   if (!s.binding) return 'WebGPU in VR is off in this browser: open chrome://flags/#webxr-webgpu-binding, choose Enabled and restart the browser';
   if (!s.deviceReady) return 'the page started without the headset: connect it and reload the page';
@@ -79,7 +80,11 @@ export function gpuProblem(s: { revision: string; webgpu: boolean; binding: bool
 }
 
 export function gpuDescription(r: GpuRenderer): string {
-  const i = r.backend.device?.adapterInfo;
+  return deviceDescription(r.backend.device);
+}
+
+export function deviceDescription(device: Pick<GpuDevice, 'adapterInfo'> | undefined): string {
+  const i = device?.adapterInfo;
   return ['WebGPU', i?.vendor, i?.architecture, i?.description].filter(Boolean).join(' ');
 }
 

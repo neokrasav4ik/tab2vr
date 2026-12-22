@@ -1,0 +1,14 @@
+{
+  "id": "london-rush",
+  "match": ["https://www.londonrush.online/*", "https://londonrush.online/*", "https://londonrush.vercel.app/*"],
+  "settings": { "hud": true },
+  "menus": "#title, #overlay:not(.hidden), #phone:not(.hidden), #photo, .share-sheet",
+  "menusCover": true,
+  "pictures": "canvas#minimap, canvas#speedo, canvas#bm",
+  "buttons": { "2": null, "4": null, "9": ["left", 3], "10": null, "11": null },
+  "keys": {
+    "x-tap": "KeyH", "x-hold": "KeyI", "left-grip-tap": "KeyG", "left-grip-hold": "KeyM", "right-stick-press-tap": "KeyR",
+    "a": "Mouse3", "b": "Mouse4", "y": "Mouse5", "right-grip": "Mouse6", "right-trigger": "Mouse7", "left-stick-press": "Mouse8"
+  },
+  "sameKeys": { "KeyE": "Mouse3", "Enter": "Mouse3", "Space": "Mouse4", "KeyF": "Mouse5", "KeyV": "Mouse6", "KeyX": "Mouse7", "Escape": "Mouse8" }
+}

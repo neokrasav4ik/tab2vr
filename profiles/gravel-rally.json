@@ -10,5 +10,6 @@
     { "later": true, "find": "c += uColor * vec3( 0.7, 0.7, 1.0 ) * ( 0.04 * ghost( uSun * -1.1, 0.16 ) );", "replace": "c = vec3( 0.0 );" }
   ],
   "menus": ".menu-root, .overlay:not(.hidden), .photo-ui:not(.hidden), .replay-ui:not(.hidden)",
+  "startsAgain": { "scripts": "/static/js/", "root": "#root", "globals": ["rspackChunkrsbuild_project", "__rally", "__rallyMenu", "__rallyProbe"], "keep": ["grade"] },
   "buttons": { "2": null, "9": ["left", 4] }
 }

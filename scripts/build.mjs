@@ -27,6 +27,11 @@ const header = `// ==UserScript==
 // @match        https://dead-headway.vercel.app/*
 // @match        https://survivethenightgame.com/*
 // @match        https://red-sands.vercel.app/*
+// @match        https://riffshift.wasd.fly/*
+// @match        https://www.londonrush.online/*
+// @match        https://londonrush.online/*
+// @match        https://starknightt.github.io/skate-park/*
+// @match        https://planet0drive.vercel.app/*
 // @match        http://127.0.0.1:37269/*
 // @run-at       document-start
 // @grant        none
@@ -48,6 +53,7 @@ const scene = (three) => build({
 
 await Promise.all([
   build({ ...common, entryPoints: ['fixtures/webgpu.ts'], outfile: 'dist/test/webgpu.js', format: 'esm', target: 'chrome140' }),
+  build({ ...common, entryPoints: ['fixtures/direct.ts'], outfile: 'dist/test/direct.js', format: 'esm', target: 'chrome140' }),
   build({ ...common, entryPoints: ['tests/e2e/emulator-webgpu.ts'], outfile: 'dist/test/emulator-webgpu.js', format: 'iife' }),
   build({
     ...common, entryPoints: ['src/extension/background.ts', 'src/extension/popup.ts'], outdir: 'dist/extension', format: 'esm',
