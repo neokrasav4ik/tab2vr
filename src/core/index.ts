@@ -12,7 +12,7 @@ import { GpuPage, type GpuPageInVr } from './gpu-page';
 import { GpuScreen } from './gpu-screen';
 import { Graphics } from './graphics';
 import { HeadCamera } from './head-camera';
-import { HoldButton, readHands, VirtualGamepad, type Hand } from './input';
+import { CAREFUL_NAMES, HoldButton, readHands, VirtualGamepad, type Hand } from './input';
 import { ControlChoice, type Vec } from './controls';
 import { isWheel, KeySender } from './keys';
 import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
@@ -207,6 +207,7 @@ export class Tab2VR {
     if (this.profile?.mouse || !this.own) this.lock = new PointerLock(win, !this.own);
     if (!this.own) {
       this.controls = new ControlChoice(readJson(safeLocalStorage(), CONTROLS_KEY) ?? {});
+      this.gamepad.careful = true;
       stayAwake(win, () => this.presenting);
       const page = new PagePointer(win), { lock, keys } = this;
       keys.unlock = () => !!lock?.letGo();
@@ -667,7 +668,7 @@ export class Tab2VR {
     this.keys.use(controls.keys);
     if (controls.wheel && !this.keys.wheel) this.log.note('controls: the left stick is a wheel');
     this.keys.wheel = controls.wheel;
-    this.ui.setControls({ keys: controls.keys, mouse: controls.mouse });
+    this.ui.setControls({ keys: controls.keys, mouse: controls.mouse, ...(controls.channel === 'gamepad' && { padNames: CAREFUL_NAMES }) });
     if (channel === controls.channel && person === controls.person) return;
     this.useMouse();
     if (this.rig) this.rig.heading = null;
@@ -1087,6 +1088,7 @@ export class Tab2VR {
       try { this.pollLaser(v.renderer.xr.getReferenceSpace(), frame); } catch (e) { this.log.error('controller pointer', e); }
       if (this.controls && v.camera) this.watchControls(placeOf(v.camera), hands);
       this.keys.poll(hands, this.gamepad.gate, now());
+      this.gamepad.poll(hands, now());
       this.pollMouse(v, hands.right);
       if (v.selector.main && this.frameStats.frames % PATCH_EVERY === 0) {
         this.patches?.apply(v.selector.main);
@@ -1154,6 +1156,7 @@ export class Tab2VR {
       }
       try { this.pollLaser(vr.space, frame); } catch (e) { this.log.error('controller pointer', e); }
       this.keys.poll(hands, this.gamepad.gate, now());
+      this.gamepad.poll(hands, now());
       this.stickLook?.poll(this.lookStick(hands.right), now());
       const shown = vr.frame(pose, () => this.frames.flush(time), () => {
         let screen: GpuScreen | null = null;

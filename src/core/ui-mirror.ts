@@ -97,7 +97,7 @@ export class UiMirror {
   }
 
   /** The page is played with other buttons from now on. */
-  setControls(page: Pick<Profile, 'keys' | 'mouse'>): void { this.hints = new Hints({ ...this.page, ...page }); }
+  setControls(page: Pick<Profile, 'keys' | 'mouse'> & { padNames?: Record<string, string> }): void { this.hints = new Hints({ ...this.page, ...page }); }
 
   start(): void {
     this.stop();

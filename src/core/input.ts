@@ -12,6 +12,11 @@ export const DEFAULT_BUTTONS: ButtonMap = {
   10: ['left', 3], 11: ['right', 3],
 };
 
+/** Pages without a profile. Many of them start all over again with the upper button (Y, 3), and there Y is also what leaves VR.
+ * So Y is a pause here, as with a keyboard, and the page gets its own Y only together with the left grip. */
+const Y = { button: 5, grip: 1, tap: 500, least: 120, most: 700 }; // ms
+export const CAREFUL_NAMES: Record<string, string> = { 3: 'left grip + Y', 9: 'Y' };
+
 export type Pads = Partial<Record<Hand, Gamepad>>;
 
 export function readHands(sources: Iterable<XRInputSource> | undefined): Pads {
@@ -76,7 +81,14 @@ export class VirtualGamepad {
   readonly gate = new InputGate();
   /** The page is played with something else: it must not see two at once. */
   silent = false;
+  /** Nothing that may start the game again goes with a single button. */
+  careful = false;
   private reads = 0;
+  /** Y was pressed; null: it is not, or it was meant for something else */
+  private ySince: number | null = null;
+  private yUp = true;
+  /** the pause: when it was asked for, and how often the page has seen it since */
+  private pause: { at: number; seen: number } | null = null;
   private readonly map: ButtonMap;
   constructor(private readonly win: Window, private readonly session: () => XRSession | null, overrides: ButtonMap = {}) {
     this.map = { ...DEFAULT_BUTTONS, ...overrides };
@@ -85,13 +97,33 @@ export class VirtualGamepad {
     nav.getGamepads = () => {
       if (!this.session()) return native();
       this.reads++;
+      if (this.pause) this.pause.seen++;
       return [this.silent ? null : this.read(), null, null, null];
     };
   }
   /** How often the page has asked since the last time. */
   takeReads(): number { const n = this.reads; this.reads = 0; return n; }
+  /** Once per headset frame, after the pointer has taken what is meant for the screen in VR. */
+  poll({ left }: Pads, now: number): void {
+    if (!this.careful) return;
+    const on = !!left?.buttons[Y.button]?.pressed, hidden = this.gate.hides('left', Y.button);
+    if (on && this.yUp) this.ySince = hidden || left!.buttons[Y.grip]?.pressed ? null : now;
+    else if (on && hidden) this.ySince = null;
+    else if (!on && this.ySince !== null) {
+      if (now - this.ySince < Y.tap) this.pause = { at: now, seen: 0 };
+      this.ySince = null;
+    }
+    this.yUp = !on;
+    // Pages that draw seldom have to see it, too.
+    if (this.pause && now - this.pause.at > ((this.pause.seen > 1) ? Y.least : Y.most)) this.pause = null;
+  }
   read(): Gamepad {
-    return buildGamepad(readHands(this.session()?.inputSources), this.map, this.win.performance.now(), this.gate);
+    const hands = readHands(this.session()?.inputSources), pad = buildGamepad(hands, this.map, this.win.performance.now(), this.gate);
+    if (!this.careful) return pad;
+    const set = (i: number, on: boolean) => { (pad.buttons as GamepadButton[])[i] = { pressed: on, touched: on, value: +on }; };
+    set(3, pad.buttons[3]!.pressed && !!hands.left?.buttons[Y.grip]?.pressed && this.ySince === null);
+    set(9, !!this.pause);
+    return pad;
   }
   /** Many games start polling only after this event. */
   announce(connected: boolean): void {

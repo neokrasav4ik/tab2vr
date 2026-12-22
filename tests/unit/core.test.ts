@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { profiles } from '../../profiles';
 import { FrameStats, hints, takeGlError } from '../../src/core/diag';
-import { buildGamepad, DEFAULT_BUTTONS, HoldButton, type ButtonMap } from '../../src/core/input';
+import { buildGamepad, DEFAULT_BUTTONS, HoldButton, VirtualGamepad, type ButtonMap } from '../../src/core/input';
 import { Log } from '../../src/core/log';
 import { FrameQueue } from '../../src/core/loop';
 import { findProfile, matchesUrl } from '../../src/core/profile';
@@ -131,4 +131,47 @@ describe('diagnostics', () => {
     expect(hints({ frames: 1000, interval: 15.5, js: 14 }, 120)).toEqual([]);
     expect(hints({ frames: 1000, interval: 8.3, js: 4 }, 120)).toEqual([]);
   });
+});
+
+describe('a gamepad for pages without a profile', () => {
+  const play = (careful: boolean) => {
+    let left = pad([]);
+    const nav = {} as Navigator, win = { navigator: nav, performance: { now: () => 0 } } as unknown as Window;
+    const g = new VirtualGamepad(win, () => ({ inputSources: [{ handedness: 'left', get gamepad() { return left; } }] }) as unknown as XRSession);
+    g.careful = careful;
+    let t = 0;
+    /** What the page sees, frame by frame. */
+    const seen = (buttons: number[], ms: number) => {
+      const all = new Set<number>();
+      left = pad(buttons);
+      for (const end = t + ms; t < end; t += 14) { g.gate.update({ left }); g.poll({ left }, t); nav.getGamepads()[0]!.buttons.forEach((b, i) => { if (b.pressed) all.add(i); }); }
+      return [...all];
+    };
+    return { seen, g };
+  };
+  it('Y is a pause when it is let go, and nothing else', () => {
+    const { seen } = play(true);
+    expect(seen([5], 200)).toEqual([]);
+    expect(seen([], 60)).toEqual([9]);
+    seen([], 200);
+    expect(seen([], 200), 'once').toEqual([]);
+  });
+  it('held to leave VR, it is nothing at all', () => {
+    const { seen } = play(true);
+    expect([...seen([5], 1600), ...seen([], 300)]).toEqual([]);
+  });
+  it('with the left grip it is Y', () => {
+    const { seen } = play(true);
+    seen([1], 100);
+    expect(seen([1, 5], 200)).toEqual([3, 4]);
+    expect(seen([1], 300)).toEqual([4]);
+  });
+  it('not when it was meant for the screen in VR', () => {
+    const { seen, g } = play(true);
+    g.gate.all = true;
+    seen([5], 100);
+    g.gate.all = false;
+    expect([...seen([5], 100), ...seen([], 300)]).toEqual([]);
+  });
+  it('pages with a profile get Y as it is', () => expect(play(false).seen([5], 100)).toEqual([3]));
 });
