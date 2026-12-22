@@ -43,7 +43,18 @@ interface State { own: Record<string, unknown>; color: Color; alpha: number; tar
   quad: { material: { vertexNode?: unknown }; vertexNode: unknown } | null }
 
 const FEW_DRAWS = 16; // more is a world, not a full-screen step: its numbers stay as they are for the whole frame
-const MAX_REPEATS = 5;
+const MAX_REPEATS = 5; // more: the page is loading, or the graphics card can't keep up
+
+/** What there is to draw in a world: another number, and there may be things in it whose shaders are not ready. */
+export function contentsOf(world: Object3D): number {
+  let sum = 0;
+  world.traverseVisible((o) => {
+    sum = (sum * 31 + o.id) | 0;
+    const { material } = o as Mesh;
+    for (const m of Array.isArray(material) ? material : material ? [material] : []) sum = (sum * 31 + m.id * 7 + m.version) | 0;
+  });
+  return sum;
+}
 
 interface Copyable { clone(): Copyable; copy(o: Copyable): unknown }
 const isTexture = (v: unknown): v is PageTexture => !!(v as PageTexture | null)?.isTexture;
@@ -81,6 +92,9 @@ export class FrameSteps {
   /** Slow pages may draw the world in one frame and only show it in the next one: how they show it. */
   private showing: Step[] = [];
   private skipped = 0;
+  /** After many skipped frames: what was in the page's world, and that it is another one now. */
+  private contents: string | null = null;
+  private dark = false;
   /** Where the page's frame has ended. Between the frames three.js looks at this to prepare the headset's buffer. */
   private left: WebGLRenderTarget | null = null;
   /** the step that is being drawn, for the notes about what it reads */
@@ -126,7 +140,7 @@ export class FrameSteps {
         if (this.drew) this.others();
       });
     } finally {
-      if (this.drew) this.skipped = 0; else this.steps = last;
+      if (this.drew) { this.skipped = 0; this.dark = false; } else this.steps = last;
       this.left = r.getRenderTarget() as WebGLRenderTarget | null;
       r.setRenderTarget(null);
     }
@@ -171,11 +185,21 @@ export class FrameSteps {
     return true;
   }
 
-  /** The page has skipped a frame: its last steps again, from where the head is now. False: there are none yet. */
+  /**
+   * The page has skipped a frame: its last steps again, from where the head is now. False: there are none yet.
+   * A page that skips many may be loading. As soon as its world is another one, there is only darkness until the page draws again:
+   * all the new shaders would be prepared at once.
+   */
   repeat(target: WebGLRenderTarget, clear: () => void): boolean {
     if (!this.steps.length) return false;
     this.target = target;
-    if (++this.skipped > MAX_REPEATS) { this.eyes = this.place(); this.eyes.forEach((_, i) => this.toScreen(i, clear)); return true; }
+    this.numbers.skipped();
+    if (++this.skipped >= MAX_REPEATS) {
+      const contents = this.dark ? null : this.steps.filter((s) => s.camera && s.object).map((s) => contentsOf(s.object!)).join();
+      if (this.skipped === MAX_REPEATS) this.contents = contents;
+      else if (contents !== this.contents) this.dark = true;
+      if (this.dark) { this.eyes = this.place(); this.eyes.forEach((_, i) => this.toScreen(i, clear)); return true; }
+    }
     this.begun = false;
     if (this.saw) this.numbers.again();
     this.begin();
@@ -396,7 +420,10 @@ export class FrameSteps {
       const scene = (object as unknown as { scene: object }).scene;
       let all = this.ofWorlds.get(scene);
       if (!all) this.ofWorlds.set(scene, all = new Set());
-      for (const g of object.getBindings()) for (const { textureNode } of g.bindings) if (textureNode && isTexture(textureNode.value) && isPicture(textureNode.value)) all.add(textureNode);
+      for (const g of object.getBindings()) for (const { textureNode, uniforms } of g.bindings) {
+        if (textureNode && isTexture(textureNode.value) && isPicture(textureNode.value)) all.add(textureNode);
+        for (const { nodeUniform } of uniforms ?? []) this.numbers.seen(nodeUniform?.node?.value);
+      }
     } else if (draws <= FEW_DRAWS) this.noteBindings(object.getBindings());
   }
 
@@ -408,7 +435,7 @@ export class FrameSteps {
         this.note(textureNode);
         if (textureNode.isStorageTextureNode && isTexture(textureNode.value) && !step.writes.includes(textureNode.value)) step.writes.push(textureNode.value);
       }
-      for (const { nodeUniform } of uniforms ?? []) if (nodeUniform?.node) this.note(nodeUniform.node);
+      for (const { nodeUniform } of uniforms ?? []) if (nodeUniform?.node) { this.numbers.seen(nodeUniform.node.value); this.note(nodeUniform.node); }
     }
   }
 
