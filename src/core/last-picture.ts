@@ -22,7 +22,7 @@ interface Call {
   level: number;
   color: Color;
   scene: Pick<Scene, 'overrideMaterial' | 'background'> | null;
-  /** what the page has hidden for this draw, if it draws the scene more than once in a frame */
+  /** what the page has hidden for this draw, if it draws the scene, or a part of the same world, more than once in a frame */
   hidden: Object3D[] | null;
   /** What each mesh wears: many pages have one full-screen mesh and give it another material for every step. */
   worn: Array<[Mesh, Mesh['material']]>;
@@ -44,6 +44,8 @@ const isMatrix = (v: unknown): v is Matrix4 => !!(v as { isMatrix4?: boolean } |
 const isPlace = (v: unknown): v is Vector3 => !!(v as Vector3 | null)?.isVector3;
 const isCopyable = (v: unknown): v is Copyable => typeof v === 'object' && !!v && !(v as { isTexture?: boolean }).isTexture && typeof (v as Copyable).clone === 'function' && typeof (v as Copyable).copy === 'function';
 const near = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => { for (let i = 0; i < a.length; i++) if (Math.abs(a[i]! - b[i]!) > 1e-5 * Math.max(1, Math.abs(b[i]!))) return false; return true; };
+
+function rootOf(object: Object3D): Object3D { let o = object; while (o.parent) o = o.parent; return o; }
 
 function hiddenIn(object: Object3D, found: Object3D[] = []): Object3D[] {
   if (!object.visible) found.push(object);
@@ -148,7 +150,7 @@ export class LastPicture {
       target.addEventListener('dispose', () => { this.known.delete(target); if (this.calls.some((c) => c.target === target)) this.calls = []; });
     }
     const [object, camera] = (args ?? []) as [Object3D?, PerspectiveCamera?], scene = object as Scene | undefined;
-    const often = scene?.isScene && (!this.ready || this.calls.filter((c) => c.args?.[0] === scene).length > 1);
+    const root = scene && rootOf(scene), often = scene?.isScene && (!this.ready || this.calls.filter((c) => c.args && rootOf(c.args[0]) === root).length > 1);
     const color: Color = { r: 0, g: 0, b: 0, alpha: r.getClearAlpha() };
     r.getClearColor({ copy: ({ r, g, b }: Color) => Object.assign(color, { r, g, b }) } as never);
     return {

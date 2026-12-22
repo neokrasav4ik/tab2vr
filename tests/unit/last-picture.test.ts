@@ -36,9 +36,11 @@ function again(step: (last: LastPicture, on: (target: WebGLRenderTarget) => void
     clippingPlanes: [], localClippingEnabled: false,
   } as unknown as WebGLRenderer;
   const last = new LastPicture(renderer as never, new PerspectiveCamera(), () => false);
-  last.begin();
-  step(last, (t) => { target = t; }, renderer);
-  last.end(true);
+  for (let frame = 0; frame < 2; frame++) { // the first one is noted with more care
+    last.begin();
+    step(last, (t) => { target = t; }, renderer);
+    last.end(true);
+  }
   last.play((_, draw) => draw());
   return seen;
 }
@@ -50,6 +52,7 @@ describe('a step drawn again', () => {
     const past = { value: null as Texture | null }, quad = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { past } }));
     expect(again((last, on) => {
       on(buffer);
+      past.value = null;
       last.note([quad, eye] as never, false);
       past.value = buffer.texture; // from now on it reads what this very step has drawn
     }, () => past.value)).toEqual([null]);
@@ -60,6 +63,7 @@ describe('a step drawn again', () => {
     const [glow, colours] = [new ShaderMaterial(), new ShaderMaterial()], quad = new Mesh(new PlaneGeometry(), glow), scene = new Scene().add(quad);
     expect(again((last, on) => {
       on(buffer);
+      quad.material = glow;
       last.note([scene, eye] as never, false);
       quad.material = colours;
       last.note([scene, eye] as never, false);
@@ -76,5 +80,17 @@ describe('a step drawn again', () => {
       renderer.clippingPlanes = [];
       last.note([world, camera] as never, false);
     }, (renderer) => renderer.clippingPlanes)).toEqual([[water], []]);
+  });
+
+  it('hides what the page has hidden for it, also when that step draws only a part of the world', () => {
+    const water = new Mesh(new PlaneGeometry()), shore = new Scene().add(water), world = new Scene().add(shore), camera = new PerspectiveCamera();
+    expect(again((last, on) => {
+      on(buffer);
+      water.visible = false;
+      last.note([shore, camera] as never, false);
+      water.visible = true;
+      last.note([world, camera] as never, false);
+    }, () => water.visible)).toEqual([false, true]);
+    expect(water.visible).toBe(true);
   });
 });
