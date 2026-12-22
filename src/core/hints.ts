@@ -41,7 +41,7 @@ export class Hints {
   private readonly controls = new Map<string, Control>();
   private readonly keyboard: boolean;
 
-  constructor(private readonly page: Pick<Profile, 'keys' | 'buttons' | 'mouse' | 'sameKeys'> = {}) {
+  constructor(private readonly page: Pick<Profile, 'keys' | 'buttons' | 'mouse' | 'sameKeys' | 'keyCaps'> = {}) {
     // A key may have several controls: the plainest one is named.
     const rank = (c: string) => (c.endsWith('-hold') ? 2 : c.endsWith('-tap') ? 1 : 0);
     const map = Object.entries(page.keys ?? {}).sort(([a], [b]) => rank(a) - rank(b)) as Array<[Control, string]>;
@@ -52,6 +52,9 @@ export class Hints {
     }
     this.keyboard = map.length > 0;
   }
+
+  /** Is this element one of the keys in the page's list of what they do? */
+  lists(el: Element): boolean { return !!this.page.keyCaps && el.matches(this.page.keyCaps); }
 
   /** A text that is nothing but the name of a key, on a picture of one. Null: leave it.
    * Outside play the page gets no right button and no wheel of the mouse from the controllers: `mouse` is false then. */
@@ -169,7 +172,7 @@ function textAfter(el: Element): string { return el.nextSibling?.textContent ?? 
 /** A single letter in bold may as well be a grade, a digit the number of a slot. */
 export function isLikelyKey(text: string, cap: 'yes' | 'maybe'): boolean { return !(cap === 'yes' ? /^\s*\d\s*$/ : /^\s*[\dWASD]\s*$/).test(text); }
 
-interface Placed { x: number; y: number; w: number; h: number; own: boolean; /** how much wider than on the page */ grown?: number; /** part of a paragraph: how far to the right that goes */ edge?: number }
+interface Placed { x: number; y: number; w: number; h: number; own: boolean; /** how much wider than on the page */ grown?: number; /** part of a paragraph: how far to the right that goes */ edge?: number; /** grows to the left */ listed?: boolean }
 
 /** The names of buttons are longer than those of keys: moves what stands to the right of them on the same line. */
 export function makeRoom(items: Placed[], width: number): void {
@@ -185,6 +188,12 @@ export function makeRoom(items: Placed[], width: number): void {
     while (first > 0 && before[first]!.x - before[first - 1]!.right < apart) first--;
     while (last < row.length - 1 && before[last + 1]!.x - before[last]!.right < apart) last++;
     const run = row.slice(first, last + 1);
+    if (grown.listed) {
+      const end = run.findLastIndex((i) => i.listed && i.grown);
+      let back = run.reduce((sum, i) => sum + (i.listed ? i.grown ?? 0 : 0), 0);
+      run.slice(0, end + 1).forEach((i) => { i.x = Math.max(0, i.x - back); back -= i.grown ?? 0; done.add(i); });
+      continue;
+    }
     const [left, right] = [before[first]!.x, before[last]!.right];
     let shift = 0;
     for (const i of run) { i.x += shift; shift += i.grown ?? 0; done.add(i); }

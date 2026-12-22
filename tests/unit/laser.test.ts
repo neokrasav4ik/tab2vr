@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildGamepad, DEFAULT_BUTTONS, InputGate, type Pads } from '../../src/core/input';
 import { Repeater } from '../../src/core/laser';
-import { sliderValue } from '../../src/core/page-pointer';
+import { PagePointer, sliderValue } from '../../src/core/page-pointer';
 import { hitScreen, shapeOf } from '../../src/core/flat-screen';
 
 const pad = (pressed: number[], axes = [0, 0, 0, 0]) => ({
@@ -75,4 +75,11 @@ it('sliderValue keeps to the steps', () => {
   expect(sliderValue(-5, 5, 0.05, 0.503)).toBe(0.05);
   expect(sliderValue(0, 100, 30, 2)).toBe(90);
   expect(sliderValue(50, 2500, 50, -1)).toBe(50);
+});
+
+it('an icon drawn on a canvas belongs to its button, a scene to nobody', () => {
+  const pointer = new PagePointer({} as never), button = { localName: 'button' };
+  const canvas = (inside: object | null) => ({ localName: 'canvas', closest: (s: string) => (s === ':disabled' ? null : inside) }) as never;
+  expect(pointer.clickable(canvas(button))).toBe(button);
+  expect(pointer.clickable(canvas(null))).toBeNull();
 });

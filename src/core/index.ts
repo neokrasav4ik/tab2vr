@@ -18,6 +18,7 @@ import { LateReads } from './late-reads';
 import { LayerParts, withEyeLayers } from './layers';
 import { capturePageErrors, Log } from './log';
 import { FrameQueue, withClock, withLateClock } from './loop';
+import { keepPicturesNear, patchPageScripts } from './page-scripts';
 import { applyPageSettings } from './page-settings';
 import { anglesOf, anglesOfRay, MouseAim, PointerLock, StickLook } from './mouse-look';
 import { Panel } from './panel';
@@ -186,6 +187,8 @@ export class Tab2VR {
       new HoldButton('right', 3, 800, () => this.panel.toggleSettings()),
     ];
     this.devices = new GpuDevices(win, this.log);
+    if (this.profile?.scripts) patchPageScripts(win, this.profile.scripts, this.log);
+    if (this.profile?.picturesNear) keepPicturesNear(win, this.profile.picturesNear);
     if (GpuPage.supported(win)) this.direct = new GpuPage(win, this.log, this.profile?.gpuCamera);
     installCapture({ win, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how) });
     this.panel = new Panel(win, this);
@@ -202,6 +205,9 @@ export class Tab2VR {
       (e) => this.log.info('headset check failed: ' + (e as Error).message),
     );
   }
+
+  /** For scripts of a page that are changed by its profile, see `scripts` there. */
+  readonly sees = (...box: Parameters<GpuPageInVr['sees']>): boolean | undefined => this.directVr?.sees(...box);
 
   get presenting(): boolean { return this.session !== null; }
   /** On WebGPU pages the headset's buffer has a fixed size: only pages that run their own pipeline can draw at another one. */
@@ -570,7 +576,8 @@ export class Tab2VR {
     this.frameStats = new FrameStats();
     this.idleFrames = 0;
     const vr = this.directVr = page.enter(session, space, this.settings, this.profile?.followPitch);
-    const { width, height, layerName } = vr.eyes;
+    const { width, height, layerName } = vr.eyes, { lock } = this, { mouse } = this.profile ?? {};
+    if (lock && mouse?.look) this.stickLook = new StickLook(mouse, (x, y) => lock.move(x, y));
     this.xrInfo = { width, height, scale: 1, layer: layerName, frameRate: session.frameRate ?? null };
     const loop: XRFrameRequestCallback = (time, frame) => {
       if (this.directVr !== vr) return;
@@ -790,14 +797,19 @@ export class Tab2VR {
   }
 
   /** The page's view turns to where the right controller points; the player's own view doesn't. Third person: the stick turns both. */
+  /** The stick that turns the view, while the page has the mouse. */
+  private lookStick(pad: Gamepad | undefined): { x: number; y: number } {
+    const { gate } = this.gamepad, free = !!this.lock?.element && !gate.all && !gate.hides('right', 'stick') && !pad?.buttons[3]?.pressed;
+    return free ? { x: pad?.axes[2] ?? 0, y: pad?.axes[3] ?? 0 } : { x: 0, y: 0 };
+  }
+
   private pollMouse(v: View, pad: Gamepad | undefined): void {
     const { mouseAim: aim, stickLook, rig, lock } = this;
     if (!(aim || stickLook) || !rig || !lock || !v.camera) return;
-    const { gate } = this.gamepad;
     const playing = !!lock.element;
     const ray = this.aimRay && anglesOfRay(this.aimRay.dir);
-    const free = playing && !gate.all; // the settings are open: the hand is busy with them
-    const stick = free && !gate.hides('right', 'stick') && !pad?.buttons[3]?.pressed ? { x: pad?.axes[2] ?? 0, y: pad?.axes[3] ?? 0 } : { x: 0, y: 0 };
+    const free = playing && !this.gamepad.gate.all; // the settings are open: the hand is busy with them
+    const stick = this.lookStick(pad);
     if (!aim) {
       stickLook!.poll(stick, this.win.performance.now());
       const { sight } = this.profile?.mouse ?? {};
@@ -883,7 +895,7 @@ export class Tab2VR {
   }
 
   private disconnectDirect(vr: GpuPageInVr): void {
-    this.directVr = this.laser = null;
+    this.directVr = this.laser = this.stickLook = null;
     this.attempt('pointer', () => this.pointer.reset());
     this.attempt('keys', () => this.keys.release());
     this.attempt('mouse', () => this.lock?.stop());
@@ -985,6 +997,7 @@ export class Tab2VR {
       }
       try { this.pollLaser(vr.space, frame); } catch (e) { this.log.error('controller pointer', e); }
       this.keys.poll(hands, this.gamepad.gate, now());
+      this.stickLook?.poll(this.lookStick(hands.right), now());
       const shown = vr.frame(pose, () => this.frames.flush(time), () => {
         let screen: GpuScreen | null = null;
         if (pose) this.ui.draw<GpuScreen>({

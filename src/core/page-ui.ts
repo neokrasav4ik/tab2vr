@@ -15,16 +15,18 @@ export interface TextItem extends Rect {
   own: boolean;
   /** how much wider than on the page: a longer name of a button */
   grown?: number;
+  /** a key in a list of controls: it grows to the left, away from what it does */
+  listed?: boolean;
   /** the letter of the keyboard that stood there */
   key?: string;
   /** part of a paragraph: how far to the right that goes */
   edge?: number;
 }
 export interface Box extends Rect {
-  kind: 'button' | 'selected' | 'check' | 'range';
+  kind: 'button' | 'selected' | 'check' | 'range' | 'bar';
   own: boolean;
   color?: string;
-  /** checkbox: 0 / 1; slider: 0…1 */
+  /** checkbox: 0 / 1; slider and bar: 0…1 */
   value?: number;
 }
 export interface Layout { width: number; height: number; items: TextItem[]; boxes: Box[]; dialog: boolean }
@@ -45,7 +47,7 @@ export function readPageUi(win: Window & typeof globalThis, cover?: string, hint
 }
 
 /** The same in small steps: big pages take longer than there is between two frames of the headset. */
-export function* readingPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints, pinned?: string): Generator<void, Layout> {
+export function* readingPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints, pinned?: string, bars?: string): Generator<void, Layout> {
   const doc = win.document;
   const width = win.innerWidth, height = win.innerHeight;
   const out: Layout = { width, height, items: [], boxes: [], dialog: false };
@@ -92,13 +94,13 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   };
 
   const editsOf = (raw: string, el: Element): Edit[] => {
-    const cap = keyCapOf(el);
-    const name = cap !== 'no' && (el.localName === 'kbd' || isLikelyKey(raw, cap)) ? hints!.cap(raw, !!doc.pointerLockElement) : null;
+    const listed = hints!.lists(el), cap = listed ? 'yes' : keyCapOf(el);
+    const name = cap !== 'no' && (el.localName === 'kbd' || isLikelyKey(raw, cap)) ? hints!.cap(raw, listed || !!doc.pointerLockElement) : null;
     if (name) return [{ start: raw.search(/\S/), end: raw.trimEnd().length, text: name }];
     return el.closest('button,a,[role="button"]') ? [] : hints!.edits(raw);
   };
   /** The last text gets another wording: how much wider is it now? */
-  const reword = (before: string, after: string, cs: CSSStyleDeclaration) => {
+  const reword = (before: string, after: string, cs: CSSStyleDeclaration, listed = false) => {
     const item = out.items.at(-1)!;
     item.text = cs.textTransform === 'uppercase' ? after.toUpperCase() : after;
     const k = widthOf(doc, item.text, cs) / (widthOf(doc, cs.textTransform === 'uppercase' ? before.toUpperCase() : before, cs) || 1);
@@ -106,6 +108,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     if (w !== item.w) item.grown = w - item.w;
     item.w = w;
     if (before.length === 1) item.key = before;
+    if (listed) item.listed = true;
   };
 
   const readText = (node: Text, own: boolean) => {
@@ -123,7 +126,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       if (!shown(rects[0]!, clip)) return;
       const text = tidy(raw);
       addText(rects[0]!, text, cs, opacity, own, zoomOf(el));
-      if (edits.length) reword(text, tidy(applyEdits(raw, edits)), cs);
+      if (edits.length) reword(text, tidy(applyEdits(raw, edits)), cs, hints!.lists(el));
       return;
     }
     // Wrapped text: word by word.
@@ -155,14 +158,16 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     const tag = el.localName;
     const input = tag === 'input' ? (el as HTMLInputElement) : null;
     const button = tag === 'button' || el.getAttribute('role') === 'button' || (input && /^(button|submit|reset)$/.test(input.type));
+    const full = bars && !own && el.matches(bars) ? el.firstElementChild : null;
     const selected = !own && (el.matches(SELECTED) || el === doc.activeElement);
-    if (!button && !selected && !input && tag !== 'select' && tag !== 'textarea') return;
+    if (!button && !selected && !full && !input && tag !== 'select' && tag !== 'textarea') return;
     const r = el.getBoundingClientRect();
     const { opacity, clip } = inherited(el);
     const cs = win.getComputedStyle(el);
     if (cs.visibility !== 'visible' || opacity < MIN_OPACITY || !shown(r, clip)) return;
     const box = (kind: Box['kind'], more: Partial<Box> = {}) => out.boxes.push({ ...rect(r), kind, own, ...more });
 
+    if (full) box('bar', { color: win.getComputedStyle(full).backgroundColor, value: Math.round((full.getBoundingClientRect().width / r.width) * 100) / 100 });
     // A focused game container is not a selected menu item.
     if (selected && r.width * r.height < width * height * 0.5 && tag !== 'canvas') box('selected');
     if (button && alphaOf(cs.backgroundColor) > 0.1) box('button', { color: cs.backgroundColor });
@@ -422,12 +427,16 @@ export function drawPageUi(
     }
   }
   toView();
-  const order: Box['kind'][] = ['button', 'range', 'selected', 'check'];
+  const order: Box['kind'][] = ['button', 'bar', 'range', 'selected', 'check'];
   for (const b of [...content.boxes].sort((a, c) => order.indexOf(a.kind) - order.indexOf(c.kind))) {
     const [x, y, w, h] = [b.x * s, b.y * s, b.w * s, b.h * s];
     const value = Math.max(0, Math.min(1, b.value ?? 0));
     if (b.kind === 'button') { ctx.fillStyle = b.color ?? '#444'; shape(x, y, w, h, 8); ctx.fill(); }
-    else if (b.kind === 'range') {
+    else if (b.kind === 'bar') {
+      const t = Math.max(h, 6 * s), top = y + (h - t) / 2;
+      ctx.fillStyle = 'rgba(0,0,0,0.55)'; shape(x - 2 * s, top - 2 * s, w + 4 * s, t + 4 * s, t / 2); ctx.fill();
+      if (value) { ctx.fillStyle = b.color ?? '#fff'; shape(x, top, w * value, t, t / 2); ctx.fill(); }
+    } else if (b.kind === 'range') {
       const cy = y + h / 2, t = Math.max(4 * s, h * 0.18);
       ctx.fillStyle = 'rgba(255,255,255,0.35)'; shape(x, cy - t / 2, w, t, t / 2); ctx.fill();
       ctx.fillStyle = '#2a6df4'; shape(x, cy - t / 2, w * value, t, t / 2); ctx.fill();

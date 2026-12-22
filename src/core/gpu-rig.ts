@@ -32,6 +32,9 @@ export class GpuRig {
 
   constructor(private readonly up: Vec, private readonly pitch = 0) {}
 
+  /** Does it know the page's camera yet? */
+  get standing(): boolean { return !!this.body; }
+
   follow(page: Pose, s: Settings): void {
     const b = s.levelHorizon ? levelled(page, this.up, this.pitch) : page;
     const up = s.up + (s.chase ? s.chaseUp : 0), forward = s.forward - (s.chase ? s.chaseBack : 0);

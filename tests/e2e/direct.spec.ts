@@ -70,6 +70,16 @@ for (const query of ['', 'zup', 'still', 'origin', 'limit=5']) {
   });
 }
 
+test("the page's second canvas is drawn once, also when a frame is shown again", async ({ page }) => {
+  const errors = await open(page, 'preview&limit=5');
+  await enterVr(page);
+  await expect.poll(async () => (await report(page)).passes['repeated']).toBeGreaterThan(5);
+  const r = await report(page), red = await eyes(page, 'red');
+  expect(Math.min(red.left.count, red.right.count)).toBeGreaterThan(100);
+  expect(r.log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test('without a distance between the eyes both see the same', async ({ page }) => {
   const errors = await open(page, 'still');
   await enterVr(page);

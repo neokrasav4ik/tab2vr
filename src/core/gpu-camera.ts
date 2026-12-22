@@ -51,6 +51,22 @@ const fromRows = (rows: ReadonlyArray<readonly number[]>): Float64Array => {
 };
 const plane = (v: Vec, at: Vec, k = 1): number[] => [v[0] * k, v[1] * k, v[2] * k, -dot(v, at) * k];
 
+/** A plane that ends the view on one side: in view is where dot(normal, p) + d >= 0. */
+export type Side = readonly [x: number, y: number, z: number, d: number];
+
+export function sidesOf(c: PageCamera): Side[] {
+  const side = (v: Vec, s: number, o: number): Side => {
+    const n = add(scale(c.forward, 1 - o), scale(v, -s));
+    return [...n, -dot(n, c.at)];
+  };
+  return [side(c.right, c.sx, c.ox), side(c.right, -c.sx, -c.ox), side(c.up, c.sy, c.oy), side(c.up, -c.sy, -c.oy)];
+}
+
+/** Does a box (its middle and half its size) reach into the view? Now and then it says so for one that just misses a corner. */
+export function reaches(sides: readonly Side[], x: number, y: number, z: number, ex: number, ey: number, ez: number): boolean {
+  return sides.every(([a, b, c, d]) => a * x + b * y + c * z + d + Math.abs(a) * ex + Math.abs(b) * ey + Math.abs(c) * ez >= 0);
+}
+
 /** Everything pages make out of a camera. `z`: 1 or -1, which way the page's camera space goes. */
 export const MATRICES = ['viewProjection', 'viewProjectionInverse', 'view', 'viewInverse', 'projection', 'projectionInverse', 'turnedView', 'turnedViewInverse', 'turnedProjection', 'turnedProjectionInverse'] as const;
 export type MatrixKind = (typeof MATRICES)[number];
@@ -114,7 +130,15 @@ const toleranceOf = (kind: VectorKind, v: Vec): number => (kind === 'at' ? 1e-4 
 interface Place { kind: VectorKind; /** values of the camera's vector that it has followed */ seen: Vec[]; wrong: boolean }
 
 /** Something the page made out of its camera: `at` counts numbers from the start of the data. `before`: the camera of its last frame. */
-export interface Spot { at: number; kind: MatrixKind | VectorKind; before: boolean }
+export interface Spot {
+  at: number; kind: MatrixKind | VectorKind; before: boolean;
+  /** the number after the vector is half the width (`right`) or height (`up`) of the view at a distance of 1 */
+  wide?: boolean;
+}
+
+/** Shaders that build rays from forward + right * x + up * y, with x and y from -1 to 1, need a forward through the middle of
+ * the picture. An eye of the headset doesn't look there. */
+export function middleOf(c: PageCamera): Vec { return add(c.forward, scale(c.right, -c.ox / c.sx), scale(c.up, -c.oy / c.sy)); }
 
 /** Data of a profile, for pages where the usual guess is wrong. Places are numbers (4 bytes) from the start of the buffer. */
 export interface CameraPlaces {
@@ -187,7 +211,9 @@ export class CameraFinder {
       }
       if (found) { out.push(found); i += 12; continue; }
       const kind = vectors && this.vector(data, i, from + i, size, now);
-      if (kind) out.push({ at: i, kind, before: false });
+      if (!kind) continue;
+      const half = kind === 'right' ? 1 / now.sx : kind === 'up' ? 1 / now.sy : 0;
+      out.push({ at: i, kind, before: false, ...(half && i + 3 < data.length && Math.abs(data[i + 3]! / half - 1) < 1e-4 && { wide: true }) });
     }
     return out;
   }

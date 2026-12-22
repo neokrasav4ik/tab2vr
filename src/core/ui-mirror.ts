@@ -62,7 +62,7 @@ export class UiMirror {
   constructor(
     private readonly win: Window & typeof globalThis, private readonly log: Log, private readonly settings: Settings,
     private readonly panel: { readonly settingsRect: DOMRect | null; readonly barRect: DOMRect | null }, private readonly adjusting: () => boolean,
-    private readonly page: Pick<Profile, 'menus' | 'menusCover' | 'pictures' | 'picturesHole' | 'picturesBare' | 'picturesRedrawn' | 'fitMenus' | 'keys' | 'buttons' | 'mouse' | 'sameKeys' | 'pinned'> = {},
+    private readonly page: Pick<Profile, 'menus' | 'menusCover' | 'pictures' | 'picturesHole' | 'picturesBare' | 'picturesRedrawn' | 'fitMenus' | 'keys' | 'buttons' | 'mouse' | 'sameKeys' | 'pinned' | 'bars' | 'keyCaps'> = {},
   ) {
     this.hints = new Hints(page);
     this.fitter = new MenuFitter(win);
@@ -175,7 +175,7 @@ export class UiMirror {
     if (!this.enabled()) { this.state = 'empty'; this.barShift = 0; this.fitter.restore(); return; }
     if (this.page.fitMenus) this.fitter.update(this.page.fitMenus);
     yield;
-    const layout = yield* readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned);
+    const layout = yield* readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars);
     yield;
     const menu = this.page.menus ? anyVisible(this.win.document, this.page.menus) : undefined;
     yield;
