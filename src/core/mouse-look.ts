@@ -13,7 +13,10 @@ export interface MouseLook {
    * The player looks around freely, and shots go where the head looks: the page's camera is the eye by the time it shoots.
    */
   look?: number;
-  /** With `look`: the code of `keys` that takes aim. The crosshair is shown while it is held. */
+  /**
+   * The code of `keys` that takes aim. First person: while it is held, the hand is steadied more, and with `handCamera` the sight
+   * of the weapon stands before each eye, on the point where shots go. With `look`: the crosshair is shown while it is held.
+   */
   sight?: string;
   /** CSS selector of what gets the mouse when VR starts, for pages without a menu, where a click on the picture starts the game. */
   takes?: string;
@@ -21,6 +24,8 @@ export interface MouseLook {
 
 const STEP = 30;
 const CORRECT = 0.12; // share of the remaining error sent with each frame, over the hand's own moves
+const SIGHT_CORRECT = 0.2; // while the player takes aim: pages then turn less for the same mouse, and the view would trail behind
+const LEAST = 0.01; // pixels
 const SETTLE = 3; // frames for the page to place its camera after it has taken the mouse
 const JUMP = 0.1; // radians: the page has put the player somewhere else
 const DRIFT = 0.03;
@@ -40,6 +45,40 @@ export function anglesOfRay([x, y, z]: readonly [number, number, number]): Angle
   return { yaw: Math.atan2(-x, -z), pitch: Math.atan2(y, Math.hypot(x, z)) };
 }
 
+// A hand held out in the air never rests: it trembles by a few tenths of a degree and drifts. The slower it points, the more
+// of that is left out; a fast move goes through almost as it is (the "1 euro" filter by Casiez, Roussel and Vogel).
+const REST_HZ = 0.9; // cut-off for a hand at rest
+const SIGHT_HZ = 0.5; // the same while the player takes aim
+const HZ_PER_SPEED = 14; // more for each radian a second
+const SPEED_HZ = 1.5; // cut-off for the speed itself, or the trembling would count as a move
+const LOST = 0.25; // seconds without the hand: what it did before says nothing any more
+
+export class SteadyHand {
+  private raw: Angles | null = null;
+  private out: Angles = { yaw: 0, pitch: 0 };
+  private speed: Angles = { yaw: 0, pitch: 0 };
+
+  reset(): void { this.raw = null; }
+
+  /** `dt`: seconds since the last time; `amount`: 0 lets everything through, 1 is usual, more is steadier; `sight`: the player takes aim. */
+  poll(ray: Angles, dt: number, amount: number, sight = false): Angles {
+    const { raw, out, speed } = this;
+    this.raw = ray;
+    if (!raw || amount <= 0 || dt > LOST) {
+      this.speed = { yaw: 0, pitch: 0 };
+      return this.out = ray;
+    }
+    if (dt <= 0) return out;
+    const k = share(SPEED_HZ, dt);
+    this.speed = { yaw: speed.yaw + (wrap(ray.yaw - raw.yaw) / dt - speed.yaw) * k, pitch: speed.pitch + ((ray.pitch - raw.pitch) / dt - speed.pitch) * k };
+    // One cut-off for both ways, or a slanting move would bend.
+    const a = share(((sight ? SIGHT_HZ : REST_HZ) + HZ_PER_SPEED * Math.hypot(this.speed.yaw, this.speed.pitch)) / amount, dt);
+    return this.out = { yaw: wrap(out.yaw + wrap(ray.yaw - out.yaw) * a), pitch: out.pitch + (ray.pitch - out.pitch) * a };
+  }
+}
+/** How much of the way to the new value a low-pass filter goes in `dt`. */
+function share(hz: number, dt: number): number { return 1 - Math.exp(-2 * Math.PI * hz * dt); }
+
 export class MouseAim {
   /** Where the player's body faces in the scene, radians; null: where the page's camera does. */
   heading: number | null = null;
@@ -47,6 +86,8 @@ export class MouseAim {
   /** the page's view when it last had the mouse */
   private last = 0;
   private hand: Angles | null = null;
+  private readonly steady = new SteadyHand();
+  private time = 0;
   private rest = { x: 0, y: 0 };
   private armed = false;
 
@@ -54,12 +95,14 @@ export class MouseAim {
 
   /**
    * Once per headset frame, before the page's. `view`: the page's camera; `ray`: the controller, relative to the body;
-   * `stick`: the turning stick; `locked`: the page has the mouse.
+   * `stick`: the turning stick; `locked`: the page has the mouse; `now`: ms; `steady`: see `SteadyHand`; `sight`: the player takes aim.
    */
-  poll(view: Angles, ray: Angles | null, stick: { x: number; y: number }, locked: boolean): void {
+  poll(view: Angles, ray: Angles | null, stick: { x: number; y: number }, locked: boolean, now: number, steady = 1, sight = false): void {
+    const dt = (now - this.time) / 1000;
+    this.time = now;
     if (!locked) {
       this.frames = 0;
-      this.hand = null;
+      this.letGo();
       if (this.heading !== null && Math.abs(wrap(view.yaw - this.last)) > DRIFT) this.heading = null; // a menu with a view of its own
       return;
     }
@@ -67,11 +110,18 @@ export class MouseAim {
     if (this.heading === null || (this.frames === SETTLE + 1 && Math.abs(wrap(view.yaw - this.last)) > JUMP)) this.heading = view.yaw;
     this.last = view.yaw;
     this.turn(stick);
-    if (!ray) { this.hand = null; return; }
-    const to = { yaw: this.heading + ray.yaw, pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, ray.pitch)) };
+    if (!ray) return this.letGo();
+    const held = this.steady.poll(ray, dt, steady, sight); // the hand only: a turn of the body is sharp
+    const to = { yaw: this.heading + held.yaw, pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, held.pitch)) };
     const from = this.hand ?? to;
     this.hand = to;
-    this.send(wrap(to.yaw - from.yaw) + wrap(to.yaw - view.yaw) * CORRECT, to.pitch - from.pitch + (to.pitch - view.pitch) * CORRECT);
+    const k = sight ? SIGHT_CORRECT : CORRECT;
+    this.send(wrap(to.yaw - from.yaw) + wrap(to.yaw - view.yaw) * k, to.pitch - from.pitch + (to.pitch - view.pitch) * k);
+  }
+
+  private letGo(): void {
+    this.hand = null;
+    this.steady.reset();
   }
 
   private turn({ x, y }: { x: number; y: number }): void {
@@ -81,12 +131,12 @@ export class MouseAim {
     this.heading = wrap(this.heading! - (Math.sign(x) * (this.options.step ?? STEP) * Math.PI) / 180);
   }
 
-  /** A mouse moves by whole pixels: what is left goes with the next move. */
+  /** In parts of a pixel: a whole one can be a tenth of a degree, and the crosshair would hop. The smallest moves wait for the next. */
   private send(yaw: number, pitch: number): void {
     const x = this.rest.x - yaw / this.options.turn, y = this.rest.y - pitch / this.options.turn;
-    const [px, py] = [Math.round(x), Math.round(y)];
-    this.rest = { x: x - px, y: y - py };
-    if (px || py) this.move(px, py);
+    const go = Math.hypot(x, y) >= LEAST;
+    this.rest = go ? { x: 0, y: 0 } : { x, y };
+    if (go) this.move(x, y);
   }
 }
 
@@ -160,7 +210,10 @@ export class PointerLock {
   }
 
   move(x: number, y: number): void {
-    this.element?.dispatchEvent(new this.win.MouseEvent('mousemove', { movementX: x, movementY: y, bubbles: true, cancelable: true, composed: true, view: this.win }));
+    if (!this.element) return;
+    const e = new this.win.MouseEvent('mousemove', { bubbles: true, cancelable: true, composed: true, view: this.win });
+    Object.defineProperties(e, { movementX: { value: x }, movementY: { value: y } }); // the event itself would drop the parts of a pixel
+    this.element.dispatchEvent(e);
   }
 
   private set(element: Element | null): void {

@@ -166,6 +166,8 @@ export class Tab2VR {
   /** On WebGPU pages the headset's buffer has a fixed size: only pages that run their own pipeline can draw at another one. */
   get scaling(): 'restart' | 'live' | 'none' { return !this.usesWebGpu ? 'restart' : this.profile?.eyePipeline ? 'live' : 'none'; }
   get usesWebGpu(): boolean { return !!(this.active ?? this.pickView() ?? this.views[0])?.gpu; }
+  /** The right controller aims for a page that knows only the mouse. */
+  get aimsByHand(): boolean { return !!this.profile?.mouse && !this.profile.mouse.look; }
   /** Is there a 3D view to go into? */
   get ready(): boolean { return this.pickView() !== null; }
 
@@ -607,9 +609,16 @@ export class Tab2VR {
       if (this.eyeFrames) this.eyeFrames.aiming = playing && sight && this.keys.holds(sight) ? 'head' : null;
       return;
     }
-    aim.poll(anglesOf(v.camera.quaternion), ray && free ? { yaw: ray.yaw - rig.centerYaw, pitch: ray.pitch } : null, stick, playing);
+    const { sight } = this.profile!.mouse!;
+    const sighting = playing && !!sight && this.keys.holds(sight);
+    aim.poll(
+      anglesOf(v.camera.quaternion), ray && free ? { yaw: ray.yaw - rig.centerYaw, pitch: ray.pitch } : null, stick, playing,
+      this.win.performance.now(), this.settings.steadyAim, sighting,
+    );
     rig.heading = aim.heading;
-    if (this.eyeFrames) this.eyeFrames.aiming = playing ? 'page' : null;
+    if (!this.eyeFrames) return;
+    this.eyeFrames.aiming = playing ? 'page' : null;
+    this.eyeFrames.sighting = sighting;
   }
 
   get frameRates(): number[] { return [...(this.session?.supportedFrameRates ?? [])]; }

@@ -17,7 +17,7 @@ export interface Profile {
   buttons?: ButtonMap;
   /** Controls of the headset → keyboard and mouse buttons, for pages that don't read gamepads. */
   keys?: KeyMap;
-  /** Pages that need a mouse. First person: the right controller aims, the right stick turns the body. Third person (`look`): the stick turns the camera, the head aims. */
+  /** Pages that need a mouse. First person: the right controller aims, the right stick turns the body, `sight` looks through the sight of the weapon. Third person (`look`): the stick turns the camera, the head aims. */
   mouse?: MouseLook;
   /** With `filmColors`: the uniform of the page's final shader that holds its current exposure. */
   exposureUniform?: string;
