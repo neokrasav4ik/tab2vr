@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest';
+import { Hints, isLikelyKey, makeRoom } from '../../src/core/hints';
+import { renameKeyCaps } from '../../src/core/key-caps';
+import { applyEdits, joinSticks, type TextItem } from '../../src/core/page-ui';
+import { profiles } from '../../profiles';
+
+const of = (id: string) => new Hints(profiles.find((p) => p.id === id));
+const says = (h: Hints, text: string) => applyEdits(text, h.edits(text));
+
+describe('hints of keyboard games name the buttons of the controllers', () => {
+  const night = of('survive-the-night'), headway = of('dead-headway'), red = of('red-sands'), squadron = of('squadron-x');
+
+  it.each([
+    ['E', 'A'], ['LMB', 'Right trigger'], ['RMB', 'Left trigger'], ['Space', 'Right stick ↑'], ['Left Ctrl', 'Right stick ↓'], ['Left Shift', 'Left grip'],
+    ['F', 'X'], ['M', 'Hold X'], ['H', 'Hold B'], ['Esc', 'Press left stick'], ['Mouse wheel', 'B'], ['WASD', 'Left stick'],
+    ['B', 'B key'], ['G', null], ['1', null], ['Tab', null], ['Medkit', null], ['', null],
+  ])('a key: %s → %s', (key, name) => { expect(night.cap(key)).toBe(name); });
+
+  it.each([
+    ['Hold [E] at the bus.', 'Hold [A] at the bus.'], ['Survivors vault it [Space]; zombies must break it.', 'Survivors vault it [Right stick ↑]; zombies must break it.'],
+    ['[W][A][S][D] to move, [Left Shift] to run', '[Left stick] to move, [Left grip] to run'],
+    ['Press E to search', 'Press A to search'], ['Press H to heal', 'Hold B to heal'], ['Press Esc', 'Press left stick'], ['+2 more [5]', '+2 more [5]'],
+    ['Hold on, press the attack. A to B, plan C: 40%', 'Hold on, press the attack. A to B, plan C: 40%'], ['Hold the line, space is limited', 'Hold the line, space is limited'],
+  ])('%s', (a, b) => { expect(says(night, a)).toBe(b); });
+
+  it('sentences', () => {
+    expect(says(headway, 'Space to climb back onto the platform.')).toBe('Right stick ↑ to climb back onto the platform.');
+    expect(says(headway, 'F for the flashlight.')).toBe('X for the flashlight.');
+    expect(says(headway, 'Computer: WASD or arrow keys to move, mouse to aim, click to shoot, Q or right click to zoom in, R to reload, G for a grenade, 1 and 2 or the wheel to switch'))
+      .toBe('Computer: left stick to move, right controller to aim, right trigger to shoot, left trigger to zoom in, right grip to reload, press left stick for a grenade, 1 and 2 or B to switch');
+    expect(says(squadron, 'WSAD/QE — fly · Mouse — aim · Shift — boost')).toBe('Left stick/right stick — fly · Mouse — aim · left trigger — boost');
+    expect(says(squadron, 'Space — fire · F — torpedo · T — cycle target · R — nearest · X — match speed')).toBe('Right trigger — fire · right grip — torpedo · A — cycle target · R — nearest · X key — match speed');
+  });
+
+  it('keys drawn apart', () => {
+    expect(['W A S D', 'A D', 'SHIFT', 'CTRL', 'W', 'S E'].map((k) => red.cap(k))).toEqual(['Left stick', 'Left stick', 'Left grip', 'B', 'Left stick ↑', null]);
+  });
+});
+
+it('four keys in a row are one stick; two of the wrong ones are not', () => {
+  const key = (k: string, x: number) => ({ text: 'Left stick ↑', key: k, x, y: 0, w: 60, h: 20, grown: 40 }) as TextItem;
+  const hints = of('dead-headway');
+  expect(joinSticks(['W', 'A', 'S', 'D'].map((k, i) => key(k, i * 25)), hints)).toMatchObject([{ text: 'Left stick', x: 0, w: 50, grown: -45 }]);
+  expect(joinSticks([key('W', 0), key('A', 25)], hints)).toHaveLength(2);
+  expect(hints.cap('RMB', false), 'no right click in menus').toBeNull();
+});
+
+it('pages played with a gamepad: the names on it, as the profile maps them', () => {
+  const trails = of('sundown-trails');
+  expect(['RT', 'RB', 'LB', 'Select', 'Start', 'A', 'M', 'Left stick'].map((k) => trails.cap(k))).toEqual(['Right trigger', 'Right grip', null, 'Left grip', 'Press left stick', 'A', null, null]);
+  expect(says(new Hints(), 'Press A to pedal. Use LT for the front brake')).toBe('Press A to pedal. Use LT for the front brake');
+});
+
+it('a bold W or 5 is not a key for certain', () => {
+  expect(['E', 'Shift', 'WASD', 'W', '5'].map((k) => isLikelyKey(k, 'maybe'))).toEqual([true, true, true, false, false]);
+});
+
+describe('makeRoom', () => {
+  const item = (x: number, w: number, grown?: number) => ({ x, y: 10, w: w + (grown ?? 0), h: 20, own: false, ...(grown && { grown }) });
+  it('moves the rest of the line, and keeps a line in the middle there', () => {
+    const line = [item(440, 20, 40), item(470, 90)];
+    makeRoom(line, 1000);
+    expect(line.map((i) => i.x)).toEqual([420, 490]);
+    const left = [item(20, 20, 40), item(50, 90), item(800, 50), { ...item(50, 90), y: 60 }];
+    makeRoom(left, 1000);
+    expect(left.map((i) => i.x), 'what is far away or on another line stays').toEqual([20, 90, 800, 50]);
+  });
+  it('squeezes a line of a paragraph', () => {
+    const line = [item(100, 100), { ...item(210, 90, 200), edge: 300 }, item(310, 90)];
+    makeRoom(line, 1000);
+    expect(line.map((i) => i.x)[0]).toBe(100);
+    expect(line[2]!.x + line[2]!.w).toBeLessThanOrEqual(401);
+  });
+  it('stays inside the page', () => {
+    const line = [item(900, 20, 60), item(930, 60)];
+    makeRoom(line, 1000);
+    expect(line.map((i) => i.x)).toEqual([850, 940]);
+  });
+});
+
+describe('keys on a canvas', () => {
+  const setup = () => {
+    const log: string[] = [];
+    const note = (n: string) => (...a: unknown[]) => { log.push([n, ...a.map((v) => (typeof v === 'number' ? Math.round(v) : v))].join(' ')); };
+    class Context {
+      font = '10px serif'; fillStyle = '#fff';
+      measureText(s: string) { return { width: s.length * 6 }; }
+    }
+    const c = Context.prototype as unknown as Record<string, unknown>;
+    for (const m of ['fillText', 'strokeText', 'clearRect', 'roundRect', 'arcTo']) c[m] = note(m);
+    for (const m of ['beginPath', 'moveTo', 'lineTo', 'fill', 'stroke', 'save', 'restore']) c[m] = () => {};
+    const ctx = new Context() as unknown as CanvasRenderingContext2D;
+    const pending: Array<() => void> = [];
+    const undo = renameKeyCaps({ getContext: () => ctx } as unknown as HTMLCanvasElement, of('red-sands'), (f) => pending.push(f));
+    const cap = (x: number, w: number, name: string, y = 0) => {
+      ctx.beginPath(); ctx.arcTo(x + w, y, x + w, y + 20, 2); ctx.arcTo(x, y + 20, x, y, 2);
+      [...name].forEach((s, i) => ctx.fillText(s, x + 3 + i * 6, y + 14));
+    };
+    return { log, ctx, cap, undo, pending };
+  };
+  it('a box with a key gets the name of the button, a letter without a box stays', () => {
+    const { log, ctx, cap } = setup();
+    ctx.fillText('E', 50, 14); // of the compass
+    cap(100, 20, 'E');
+    ctx.fillText('T', 130, 14);
+    expect(log.filter((l) => /^fillText/.test(l))).toEqual(['fillText E 50 14', 'fillText A 110 14', 'fillText T 130 14']);
+  });
+  it('a longer name gets a wider box, and the rest of the row moves', () => {
+    const { log, ctx, cap } = setup();
+    cap(100, 30, 'LMB'); // RIGHT TRIGGER: 78 + 12 px
+    ctx.fillText('F', 140, 14);
+    cap(170, 20, 'R'); // RIGHT GRIP: 60 + 12 px
+    ctx.fillText('L', 200, 14);
+    ctx.fillText('x', 200, 90);
+    expect(log.filter((l) => /^fillText/.test(l))).toEqual(['fillText RIGHT TRIGGER 145 14', 'fillText F 200 14', 'fillText RIGHT GRIP 266 14', 'fillText L 312 14', 'fillText x 200 90']);
+    ctx.clearRect(0, 0, 999, 999);
+    ctx.fillText('L', 200, 14);
+    expect(log.at(-1)).toBe('fillText L 200 14');
+  });
+  it('a row right above keeps its shape', () => {
+    const { log, cap } = setup();
+    cap(100, 30, 'LMB', 24);
+    log.length = 0;
+    cap(150, 20, 'E');
+    expect(log.filter((l) => /^arcTo/.test(l))).toEqual(['arcTo 170 0 170 20 2', 'arcTo 150 20 150 0 2']);
+  });
+  it('other boxes keep their text, and all of it can be undone', () => {
+    const { log, ctx, cap, pending, undo } = setup();
+    cap(100, 30, 'OK');
+    log.length = 0;
+    pending.forEach((f) => f());
+    expect(log).toEqual(['fillText O 103 14', 'fillText K 109 14']);
+    undo();
+    cap(100, 20, 'E');
+    expect(log.at(-1)).toBe('fillText E 103 14');
+  });
+});

@@ -8,6 +8,7 @@
   "drawsEvery": 6,
   "pixelRatio": 1,
   "mouse": { "turn": 0.0022 },
+  "sameKeys": { "KeyQ": "Mouse2" },
   "keys": {
     "left-stick-up": "KeyW", "left-stick-down": "KeyS", "left-stick-left": "KeyA", "left-stick-right": "KeyD", "left-stick-press": "KeyG",
     "right-stick-up": "Space", "right-stick-down": "KeyC",

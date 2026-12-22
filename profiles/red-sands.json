@@ -12,6 +12,7 @@
   "pictures": "canvas#rs-hud",
   "picturesHole": 0.16,
   "picturesBare": true,
+  "sameKeys": { "ControlLeft": "KeyC" },
   "keys": {
     "left-stick-up": "KeyW", "left-stick-down": "KeyS", "left-stick-left": "KeyA", "left-stick-right": "KeyD",
     "left-grip": "ShiftLeft", "left-trigger": "Mouse2", "right-trigger": "Mouse0", "right-grip": "KeyR",

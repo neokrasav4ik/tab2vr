@@ -2,6 +2,8 @@
 import type { Laser } from './laser';
 import type { Log } from './log';
 import { MenuFitter } from './fit-menus';
+import { Hints } from './hints';
+import { renameKeyCaps } from './key-caps';
 import { anyVisible, barRoomOf, barShiftOf, chooseContent, drawPageUi, liftOwn, readPageUi, readPictures, viewOf, withoutShades, type ScreenState } from './page-ui';
 import type { Profile } from './profile';
 import type { Rig } from './rig';
@@ -36,12 +38,15 @@ export class UiMirror {
   private failed: Scene | null = null;
   private errors = 0;
   private readonly bare = new Map<Element, () => void>();
+  private readonly renamed = new Map<Element, () => void>();
+  private readonly hints: Hints;
 
   constructor(
     private readonly win: Window & typeof globalThis, private readonly log: Log, private readonly settings: Settings,
     private readonly panel: { readonly settingsRect: DOMRect | null; readonly barRect: DOMRect | null }, private readonly adjusting: () => boolean,
-    private readonly page: Pick<Profile, 'menus' | 'menusCover' | 'pictures' | 'picturesHole' | 'picturesBare' | 'fitMenus'> = {},
+    private readonly page: Pick<Profile, 'menus' | 'menusCover' | 'pictures' | 'picturesHole' | 'picturesBare' | 'fitMenus' | 'keys' | 'buttons' | 'mouse' | 'sameKeys'> = {},
   ) {
+    this.hints = new Hints(page);
     this.fitter = new MenuFitter(win);
     // Trusted: not the events our own pointer sends.
     win.addEventListener('mousemove', (e) => { if (e.isTrusted) this.mouse = { x: e.clientX, y: e.clientY, at: this.now() }; }, true);
@@ -65,8 +70,7 @@ export class UiMirror {
     this.state = 'empty';
     this.texts = this.barShift = 0;
     this.fitter.restore();
-    for (const undo of this.bare.values()) undo();
-    this.bare.clear();
+    for (const changed of [this.renamed, this.bare]) { for (const undo of changed.values()) undo(); changed.clear(); }
   }
 
   /** Short message in front of the eyes. */
@@ -117,7 +121,7 @@ export class UiMirror {
     const t0 = this.now();
     try {
       if (this.page.fitMenus) this.fitter.update(this.page.fitMenus);
-      const layout = readPageUi(this.win, this.page.menusCover ? this.page.menus : undefined);
+      const layout = readPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints);
       const { settingsRect } = this.panel;
       const settingsOpen = !!settingsRect;
       if (!this.size.width || !this.adjusting()) this.size = { width: settingsOpen ? settings.settingsWidth : settings.menuWidth, distance: settings.menuDistance };
@@ -129,6 +133,7 @@ export class UiMirror {
       if (content.state === 'menu' && this.state !== 'menu') screen.snap = true;
       if (this.page.pictures && content.state !== 'empty' && !settingsOpen) {
         content.pictures = readPictures(this.win.document, this.page.pictures, content.state === 'menu' && this.page.menusCover ? this.page.menus : undefined, this.page.picturesHole);
+        for (const { canvas } of content.pictures) if ('getContext' in canvas && !this.renamed.has(canvas)) this.renamed.set(canvas, renameKeyCaps(canvas, this.hints));
         if (this.page.picturesBare) {
           for (const { canvas } of content.pictures) if ('getContext' in canvas && !this.bare.has(canvas)) this.bare.set(canvas, withoutShades(canvas));
         }
