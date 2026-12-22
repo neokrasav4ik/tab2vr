@@ -11,9 +11,9 @@ import { KeySender } from './keys';
 import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
 import { LayerParts, withEyeLayers } from './layers';
 import { capturePageErrors, Log } from './log';
-import { FrameQueue } from './loop';
+import { FrameQueue, withLateClock } from './loop';
 import { applyPageSettings } from './page-settings';
-import { anglesOf, anglesOfRay, MouseAim, PointerLock } from './mouse-look';
+import { anglesOf, anglesOfRay, MouseAim, PointerLock, StickLook } from './mouse-look';
 import { Panel } from './panel';
 import { CameraSelector, classifyPass, isViewSized, SceneSelector, type PassKind } from './passes';
 import type { Profile } from './profile';
@@ -81,6 +81,7 @@ export class Tab2VR {
   /** for pages that aim with the mouse */
   private readonly lock: PointerLock | null = null;
   private mouseAim: MouseAim | null = null;
+  private stickLook: StickLook | null = null;
   private film: Film | null = null;
   private filmFailed = false;
   /** the page's own final shader, if the profile names its exposure */
@@ -427,9 +428,11 @@ export class Tab2VR {
         this.eyePipeline = new EyePipeline(v.renderer, v.gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale);
       }
       if (this.profile?.headCamera) this.followHead(v, v.camera!);
-      if (this.profile?.eyeFrames && !v.gpu) this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig, this.settings, this.profile.marks ?? [], this.profile.drawsEvery, this.profile.redraws);
+      if (this.profile?.eyeFrames && !v.gpu) this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig, this.settings, this.profile.marks ?? [], this.profile.drawsEvery, this.profile.redraws, this.profile.eyeLens);
       const { lock } = this;
-      if (lock && this.profile?.mouse) this.mouseAim = new MouseAim(this.profile.mouse, (x, y) => lock.move(x, y));
+      const { mouse } = this.profile ?? {};
+      if (lock && mouse?.look) this.stickLook = new StickLook(mouse, (x, y) => lock.move(x, y));
+      else if (lock && mouse) this.mouseAim = new MouseAim(mouse, (x, y) => lock.move(x, y));
       const view = this.headCamera?.viewProjection ?? (this.eyeFrames ? v.camera!.matrixWorldInverse : undefined);
       if (this.profile?.shaders && view && !v.gpu) this.patches = new ShaderPatches(this.profile.shaders, view, v.camera!.projectionMatrix);
       this.patchShaders(v.selector.main!);
@@ -588,18 +591,24 @@ export class Tab2VR {
     this.laser = this.pointer.poll(this.laserMode(), this.ui.visible, rays, pads, this.win.performance.now());
   }
 
-  /** The page's view turns to where the right controller points; the player's own view doesn't. */
+  /** The page's view turns to where the right controller points; the player's own view doesn't. Third person: the stick turns both. */
   private pollMouse(v: View, pad: Gamepad | undefined): void {
-    const { mouseAim: aim, rig, lock } = this;
-    if (!aim || !rig || !lock || !v.camera) return;
+    const { mouseAim: aim, stickLook, rig, lock } = this;
+    if (!(aim || stickLook) || !rig || !lock || !v.camera) return;
     const { gate } = this.gamepad;
     const playing = !!lock.element;
     const ray = this.aimRay && anglesOfRay(this.aimRay.dir);
     const free = playing && !gate.all; // the settings are open: the hand is busy with them
     const stick = free && !gate.hides('right', 'stick') && !pad?.buttons[3]?.pressed ? { x: pad?.axes[2] ?? 0, y: pad?.axes[3] ?? 0 } : { x: 0, y: 0 };
+    if (!aim) {
+      stickLook!.poll(stick, this.win.performance.now());
+      const { sight } = this.profile?.mouse ?? {};
+      if (this.eyeFrames) this.eyeFrames.aiming = playing && sight && this.keys.holds(sight) ? 'head' : null;
+      return;
+    }
     aim.poll(anglesOf(v.camera.quaternion), ray && free ? { yaw: ray.yaw - rig.centerYaw, pitch: ray.pitch } : null, stick, playing);
     rig.heading = aim.heading;
-    if (this.eyeFrames) this.eyeFrames.aiming = playing;
+    if (this.eyeFrames) this.eyeFrames.aiming = playing ? 'page' : null;
   }
 
   get frameRates(): number[] { return [...(this.session?.supportedFrameRates ?? [])]; }
@@ -629,7 +638,7 @@ export class Tab2VR {
     this.filmFailed = this.restarting = false;
     this.attempt('pointer', () => this.pointer.reset());
     this.attempt('keys', () => this.keys.release());
-    this.mouseAim = null;
+    this.mouseAim = this.stickLook = null;
     this.attempt('mouse', () => this.lock?.stop());
     this.attempt('film', () => film?.dispose());
     if (session) this.attempt('gamepad', () => this.gamepad.announce(false));
@@ -687,7 +696,7 @@ export class Tab2VR {
       this.headCamera?.beginFrame();
       if (v.camera) this.copies?.watch(v.camera);
       if (this.eyeFrames) this.recenterIfAsked();
-      const ran = this.eyeFrames && this.xrTarget ? this.eyeFrames.run(this.xrTarget, (n) => this.runPage(v, time + n * (this.profile?.eyeDelay ?? 0))) : this.runPage(v, time);
+      const ran = this.eyeFrames && this.xrTarget ? this.eyeFrames.run(this.xrTarget, this.eyeRuns(v, time)) : this.runPage(v, time);
       this.copies?.pause();
       this.idleFrames = ran ? 0 : this.idleFrames + 1;
       if (this.idleFrames === 120) this.log.info('the page has stopped drawing frames: it is loading, or it started before tab2vr');
@@ -710,6 +719,16 @@ export class Tab2VR {
       this.parts.endFrame();
       this.frameStats.end(now());
     }
+  }
+
+  /** The page's frame for one eye after another, all of them at the same time of the page. */
+  private eyeRuns(v: View, time: number): (n: number) => number {
+    const { eyeDelay = 0, eyeClock } = this.profile ?? {};
+    const start = this.win.performance.now();
+    return (n) => {
+      const run = () => this.runPage(v, time + n * eyeDelay);
+      return n && eyeClock ? withLateClock(this.win, this.win.performance.now() - start - n * eyeDelay, run) : run();
+    };
   }
 
   /** The page's own frame. Returns how many of its callbacks ran. */

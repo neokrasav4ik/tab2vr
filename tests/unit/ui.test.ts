@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Graphics } from '../../src/core/graphics';
-import { alphaOf, barRoomOf, barShiftOf, chooseContent, drawPageUi, liftOwn, type Layout, type TextItem, viewOf } from '../../src/core/page-ui';
+import { alphaOf, barRoomOf, barShiftOf, chooseContent, drawPageUi, liftOwn, type Layout, type TextItem, viewOf, withoutShades } from '../../src/core/page-ui';
 import { clearSettings, DEFAULT_SETTINGS, loadSettings, saveSettings } from '../../src/core/settings';
 import { YawFollower } from '../../src/core/vr-screen';
 
@@ -31,6 +31,26 @@ describe('chooseContent', () => {
   it('open settings hide the page', () => {
     expect(chooseContent(play, { ...off, settingsOpen: true }).items).toEqual([text(true)]);
   });
+});
+
+it('a HUD that is only a picture is shown, too', () => {
+  expect(chooseContent(layout({}), { ...off, hud: true, menu: false, pictures: true }).state).toBe('hud');
+  expect(chooseContent(layout({}), { ...off, hud: false, menu: false, pictures: true }).state).toBe('empty');
+});
+
+it('gradients across the whole picture are left out, until it is undone', () => {
+  const drawn: unknown[] = [];
+  class Context { fillStyle: unknown = '#000'; scale = 2; getTransform() { return { a: this.scale }; } fillRect(...a: number[]) { drawn.push(a[2]); } }
+  const ctx = new Context(), canvas = { width: 200, getContext: () => ctx } as unknown as HTMLCanvasElement;
+  const undo = withoutShades(canvas), gradient = { addColorStop() {} };
+  ctx.fillRect(0, 0, 100, 10);
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 100, 10);
+  ctx.fillRect(0, 0, 40, 10);
+  expect(drawn).toEqual([100, 40]);
+  undo();
+  ctx.fillRect(0, 0, 100, 10);
+  expect(drawn).toEqual([100, 40, 100]);
 });
 
 it('pictures of the page are drawn in their place, under the text', () => {

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { enterVr, eyes, frames, xrFrames } from './helpers';
 
-interface Game { frames: number; game: { steps: number; sizes: string[] }; camera: { position: { x: number; y: number; z: number }; aspect: number } }
+interface Game { frames: number; game: { steps: number; sizes: string[] }; camera: { position: { x: number; y: number; z: number }; fov: number; aspect: number; matrixWorldInverse: { copy(...a: unknown[]): unknown } } }
 const game = (page: Page) => page.evaluate(() => {
   const { frames, game: { steps, sizes }, camera: { position: p, aspect } } = window.__fixture as unknown as Game;
   return { frames, steps, sizes: [...sizes], position: [p.x, p.y, p.z], aspect };
@@ -15,10 +15,17 @@ for (const three of ['three', 'three-r150']) {
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(`/?three=${three}&mode=game`);
     await page.evaluate(() => {
-      (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyeFrames: true, marks: [{ at: '#mark', shape: 'box', size: 6, color: [0, 1, 1] }] };
+      (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyeFrames: true, eyeLens: true, marks: [{ at: '#mark', shape: 'box', size: 6, color: [0, 1, 1] }] };
     });
     await expect.poll(() => frames(page)).toBeGreaterThan(5);
     const before = await game(page);
+    await page.evaluate(() => { // what the page may read from its camera
+      const c = (window.__fixture as unknown as Game).camera, { copy } = c.matrixWorldInverse, seen = new Set<string>();
+      Object.assign(window, { __lenses: seen });
+      c.matrixWorldInverse.copy = function (...a) { seen.add(`${c.fov.toFixed(1)} ${c.aspect.toFixed(2)}`); return copy.apply(this, a); };
+    });
+    const lens = () => page.evaluate(() => { const { fov, aspect } = (window.__fixture as unknown as Game).camera; return [fov, aspect]; });
+    const own = await lens();
 
     await enterVr(page);
     await page.waitForTimeout(500);
@@ -29,6 +36,9 @@ for (const three of ['three', 'three-r150']) {
       expect(mark[eye].count, 'the mark is drawn').toBeGreaterThan(20);
       expect(Math.abs(mark[eye].x - red[eye].x), 'the mark is on the box').toBeLessThan(0.03);
     }
+
+    expect(await page.evaluate(() => [...(window as unknown as { __lenses: Set<string> }).__lenses]), 'as wide as the eye while it draws').toContain('90.0 0.89');
+    expect((await lens())[0], 'between the frames it is its own').toBe(own[0]);
 
     await page.evaluate(() => window.__xrDevice.position.set(0.2, 1.6, 0)); // the head moves aside: the camera of the page must not
     const a = await game(page), xrA = await xrFrames(page);

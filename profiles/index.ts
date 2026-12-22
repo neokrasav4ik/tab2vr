@@ -7,6 +7,7 @@ import gravelRally from './gravel-rally.json';
 import ironsight from './ironsight.json';
 import lightcone from './lightcone.json';
 import oldLondonBridge from './old-london-bridge.json';
+import redSands from './red-sands.json';
 import ridgeline from './ridgeline-mtb.json';
 import skyflare from './skyflare.json';
 import squadronX from './squadron-x.json';
@@ -17,4 +18,4 @@ import voltane from './voltane.json';
 import waterKeeps from './what-the-water-keeps.json';
 
 // JSON has no tuples, so its button pairs are typed as plain arrays.
-export const profiles = [ridgeline, oldLondonBridge, lightcone, bfcm, voltane, sundownTrails, waterKeeps, skyflare, goldenLine, tailfin, glider, squadronX, gravelRally, deadHeadway, ironsight, surviveTheNight] as unknown as Profile[];
+export const profiles = [ridgeline, oldLondonBridge, lightcone, bfcm, voltane, sundownTrails, waterKeeps, skyflare, goldenLine, tailfin, glider, squadronX, gravelRally, deadHeadway, ironsight, surviveTheNight, redSands] as unknown as Profile[];

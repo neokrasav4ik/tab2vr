@@ -24,6 +24,13 @@ export function withDepthRange(projection: Matrix4, near: number, far: number): 
   e[14] = (-2 * far * near) / (far - near);
 }
 
+/** The narrowest usual view (even to all sides) that holds everything this projection shows: `fov` in degrees, and `aspect`. */
+export function lensOf(projection: Matrix4, zoom = 1): { fov: number; aspect: number } {
+  const e = projection.elements;
+  const x = (1 + Math.abs(e[8]!)) / e[0]!, y = (1 + Math.abs(e[9]!)) / e[5]!;
+  return { fov: (Math.atan(y * zoom) * 360) / Math.PI, aspect: x / y };
+}
+
 /** Another camera in the same place, looking the same way: the page draws with it what the player holds. */
 export function standsWith(camera: PerspectiveCamera, main: PerspectiveCamera, place: Matrix4 = main.matrixWorld): boolean {
   return camera !== main && camera.isPerspectiveCamera && camera.matrixWorld.elements.every((n, i) => Math.abs(n - place.elements[i]!) < 1e-4);
@@ -45,8 +52,8 @@ export class EyeFrames {
   target: WebGLRenderTarget | null = null;
   /** The page has drawn its picture for this eye. */
   drawn = false;
-  /** Show where the page's camera aims: the head looks elsewhere. */
-  aiming = false;
+  /** Show where the page's camera aims, when the head looks elsewhere, or the middle of what the head sees. */
+  aiming: 'page' | 'head' | null = null;
   private eye: EyeCamera | null = null;
   private applied = false;
   private placed = false;
@@ -63,6 +70,8 @@ export class EyeFrames {
   private readonly early: { pos: Vector3; quat: Quaternion };
   private posed = false;
   private followed = false;
+  /** With `lens`: the page's own `fov` and `aspect`, and those of the eye. */
+  private lenses: { own: ReturnType<typeof lensOf>; eye: ReturnType<typeof lensOf> } | null = null;
   private readonly scl: Vector3;
   private readonly mat: Matrix4;
   /** Where the page itself has put its camera in this run, world. */
@@ -72,7 +81,7 @@ export class EyeFrames {
   constructor(
     private readonly win: Window & typeof globalThis, private readonly renderer: WebGLRenderer, readonly camera: PerspectiveCamera,
     private readonly rig: Rig, private readonly settings: Settings, private readonly marks: readonly Mark[],
-    private readonly tries = 1, private readonly redraws = false,
+    private readonly tries = 1, private readonly redraws = false, private readonly lens = false,
   ) {
     this.pos = camera.position.clone();
     this.quat = camera.quaternion.clone();
@@ -134,7 +143,7 @@ export class EyeFrames {
             }
             if (!this.drawn && tries > 1) this.rest = this.win.performance.now() + REST;
             if (this.applied) drawMarks(this.win.document, this.renderer, target, eye.viewport!, eye.projectionMatrix, this.marks);
-            if (this.applied && this.aiming) drawAim(this.renderer, target, eye.viewport!, eye.projectionMatrix, this.aim(eye));
+            if (this.applied && this.aiming) drawAim(this.renderer, target, eye.viewport!, eye.projectionMatrix, this.aiming === 'head' ? this.gaze(eyes) : this.aim(eye));
           } finally {
             this.restore();
             shadowMap.autoUpdate = autoUpdate;
@@ -194,6 +203,11 @@ export class EyeFrames {
     return p.applyMatrix4(this.mat.copy(eye.matrixWorld).invert());
   }
 
+  /** The same point for both eyes. Shots leave from the first one: that is the eye the page sees when it shoots. */
+  private gaze(eyes: readonly EyeCamera[]): Vector3 {
+    return this.pos.clone().set(0, 0, -AIM_AT).applyMatrix4(eyes[0]!.matrixWorld).applyMatrix4(this.mat.copy(this.eye!.matrixWorld).invert());
+  }
+
   dispose(): void {
     this.restore();
     this.win.removeEventListener('resize', this.onResize);
@@ -234,6 +248,10 @@ export class EyeFrames {
     this.pageWorld.compose(this.pos, this.quat, c.scale);
     if (c.parent) this.pageWorld.premultiply(c.parent.matrixWorld);
     this.toEye(1);
+    if (this.lens) {
+      this.lenses = { own: { fov: c.fov, aspect: c.aspect }, eye: lensOf(c.projectionMatrix, c.zoom) };
+      Object.assign(c, this.lenses.eye);
+    }
   }
 
   private toEye(margin: number): void {
@@ -262,6 +280,12 @@ export class EyeFrames {
     c.position.copy(this.pos);
     c.quaternion.copy(this.quat);
     recompose(c);
+    if (this.lenses) { // unless the page has changed them since
+      const { own, eye } = this.lenses;
+      if (c.fov === eye.fov) c.fov = own.fov;
+      if (c.aspect === eye.aspect) c.aspect = own.aspect;
+      this.lenses = null;
+    }
     this.project.call(c);
     this.update.call(c, true);
   }

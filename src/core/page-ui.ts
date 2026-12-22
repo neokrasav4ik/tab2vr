@@ -170,8 +170,9 @@ function isDark(color: string): boolean {
 }
 
 export type ScreenState = 'menu' | 'hud' | 'empty';
-/** `clip`: the part of it that shows, when it doesn't fit its scrolling container. `src`: of an image, which looks the same until that changes. */
-export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string }
+/** `clip`: the part of it that shows, when it doesn't fit its scrolling container. `src`: of an image, which looks the same until that changes.
+ * `hole`: a square in the middle of a canvas that is left out, a fraction of its height. */
+export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number }
 export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[]; pictures?: Picture[] }
 
 const VIEW_PAD = 12;
@@ -202,7 +203,7 @@ export function anyVisible(doc: Document, selector: string): boolean {
 }
 
 /** Canvases and images of the page that the profile wants to see on the screen. `within`: only those inside elements that match it. */
-export function readPictures(doc: Document, selector: string, within?: string): Picture[] {
+export function readPictures(doc: Document, selector: string, within?: string, hole?: number): Picture[] {
   return [...doc.querySelectorAll<HTMLCanvasElement | HTMLImageElement>(selector)].flatMap((canvas) => {
     if (!canvas.width || !canvas.height || (within && !canvas.closest(within)) || !canvas.checkVisibility()) return [];
     const src = canvas.localName === 'img' ? (canvas as HTMLImageElement).currentSrc : undefined;
@@ -210,10 +211,24 @@ export function readPictures(doc: Document, selector: string, within?: string): 
     const { left, top, width, height } = canvas.getBoundingClientRect();
     const picture: Picture = { canvas, x: Math.round(left), y: Math.round(top), w: Math.round(width), h: Math.round(height) };
     if (src !== undefined) picture.src = src;
+    else if (hole) picture.hole = hole;
     const clip = clipOf(canvas, picture);
     if (clip) picture.clip = clip;
     return clip && (clip.w <= 0 || clip.h <= 0) ? [] : [picture];
   });
+}
+
+/** Keeps a canvas free of the gradients the page draws across its whole width to darken the edges of the view:
+ * on a screen in the air they are dark bars. Returns what undoes it. */
+export function withoutShades(canvas: HTMLCanvasElement): () => void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return () => {};
+  const fill = ctx.fillRect;
+  ctx.fillRect = function (x, y, w, h) {
+    if (typeof this.fillStyle === 'object' && 'addColorStop' in this.fillStyle && Math.abs(w * this.getTransform().a) >= canvas.width - 1) return;
+    fill.call(this, x, y, w, h);
+  };
+  return () => { delete (ctx as Partial<CanvasRenderingContext2D>).fillRect; };
 }
 
 /** An image of another site would make our screen unreadable for WebGL. */
@@ -234,15 +249,15 @@ function clipOf(el: Element, r: Rect): Rect | undefined {
   return clip.w >= r.w && clip.h >= r.h ? undefined : clip;
 }
 
-/** Is the page showing a menu, or is it the HUD during play? `menu`: the site's profile knows, no need to guess. */
-export function chooseContent(l: Layout, o: { hud: boolean; settingsOpen: boolean; mouseActive: boolean; menu?: boolean }): Content {
+/** Is the page showing a menu, or is it the HUD during play? `menu`: the site's profile knows, no need to guess. `pictures`: the HUD has some, even if there is no text. */
+export function chooseContent(l: Layout, o: { hud: boolean; settingsOpen: boolean; mouseActive: boolean; menu?: boolean; pictures?: boolean }): Content {
   if (o.settingsOpen) return { state: 'menu', items: l.items.filter((i) => i.own), boxes: l.boxes.filter((b) => b.own) };
   const items = l.items.filter((i) => !i.own);
   const menu = o.menu ?? (items.length > 10 || l.boxes.some((b) => b.kind === 'selected'));
   if (o.mouseActive || l.dialog || menu) {
     return { state: 'menu', items: l.items, boxes: l.boxes };
   }
-  if (!o.hud || !items.length) return { state: 'empty', items: [], boxes: [] };
+  if (!o.hud || !(items.length || o.pictures)) return { state: 'empty', items: [], boxes: [] };
   return { state: 'hud', items, boxes: l.boxes.filter((b) => !b.own) };
 }
 
@@ -254,9 +269,14 @@ export function drawPageUi(ctx: CanvasRenderingContext2D, view: Rect, content: C
   const toView = () => ctx.setTransform(1, 0, 0, 1, -view.x * s, -view.y * s);
   const paint = (pictures: Picture[] = []) => {
     for (const p of pictures) {
-      if (p.clip) { ctx.save(); ctx.beginPath(); ctx.rect(p.clip.x * s, p.clip.y * s, p.clip.w * s, p.clip.h * s); ctx.clip(); }
+      ctx.save();
+      if (p.clip) { ctx.beginPath(); ctx.rect(p.clip.x * s, p.clip.y * s, p.clip.w * s, p.clip.h * s); ctx.clip(); }
+      if (p.hole) {
+        const a = p.h * p.hole;
+        ctx.beginPath(); ctx.rect(p.x * s, p.y * s, p.w * s, p.h * s); ctx.rect((p.x + (p.w - a) / 2) * s, (p.y + (p.h - a) / 2) * s, a * s, a * s); ctx.clip('evenodd');
+      }
       ctx.drawImage(p.canvas, p.x * s, p.y * s, p.w * s, p.h * s);
-      if (p.clip) ctx.restore();
+      ctx.restore();
     }
   };
   ctx.setTransform(1, 0, 0, 1, 0, 0);

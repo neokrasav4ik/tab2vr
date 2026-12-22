@@ -2,7 +2,7 @@
 import type { Laser } from './laser';
 import type { Log } from './log';
 import { MenuFitter } from './fit-menus';
-import { anyVisible, barRoomOf, barShiftOf, chooseContent, drawPageUi, liftOwn, readPageUi, readPictures, viewOf, type ScreenState } from './page-ui';
+import { anyVisible, barRoomOf, barShiftOf, chooseContent, drawPageUi, liftOwn, readPageUi, readPictures, viewOf, withoutShades, type ScreenState } from './page-ui';
 import type { Profile } from './profile';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
@@ -35,11 +35,12 @@ export class UiMirror {
   private mouse = { x: 0, y: 0, at: -Infinity };
   private failed: Scene | null = null;
   private errors = 0;
+  private readonly bare = new Map<Element, () => void>();
 
   constructor(
     private readonly win: Window & typeof globalThis, private readonly log: Log, private readonly settings: Settings,
     private readonly panel: { readonly settingsRect: DOMRect | null; readonly barRect: DOMRect | null }, private readonly adjusting: () => boolean,
-    private readonly page: Pick<Profile, 'menus' | 'menusCover' | 'pictures' | 'fitMenus'> = {},
+    private readonly page: Pick<Profile, 'menus' | 'menusCover' | 'pictures' | 'picturesHole' | 'picturesBare' | 'fitMenus'> = {},
   ) {
     this.fitter = new MenuFitter(win);
     // Trusted: not the events our own pointer sends.
@@ -64,6 +65,8 @@ export class UiMirror {
     this.state = 'empty';
     this.texts = this.barShift = 0;
     this.fitter.restore();
+    for (const undo of this.bare.values()) undo();
+    this.bare.clear();
   }
 
   /** Short message in front of the eyes. */
@@ -121,10 +124,14 @@ export class UiMirror {
       let content = chooseContent(layout, {
         hud: settings.hud, settingsOpen, mouseActive: this.mouseActive() || this.pointing,
         menu: this.page.menus ? anyVisible(this.win.document, this.page.menus) : undefined,
+        pictures: !!this.page.pictures && anyVisible(this.win.document, this.page.pictures),
       });
       if (content.state === 'menu' && this.state !== 'menu') screen.snap = true;
       if (this.page.pictures && content.state !== 'empty' && !settingsOpen) {
-        content.pictures = readPictures(this.win.document, this.page.pictures, content.state === 'menu' && this.page.menusCover ? this.page.menus : undefined);
+        content.pictures = readPictures(this.win.document, this.page.pictures, content.state === 'menu' && this.page.menusCover ? this.page.menus : undefined, this.page.picturesHole);
+        if (this.page.picturesBare) {
+          for (const { canvas } of content.pictures) if ('getContext' in canvas && !this.bare.has(canvas)) this.bare.set(canvas, withoutShades(canvas));
+        }
       }
       this.state = content.state;
       this.texts = content.items.length;
