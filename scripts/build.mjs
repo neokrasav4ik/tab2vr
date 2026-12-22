@@ -33,6 +33,7 @@ const header = `// ==UserScript==
 // @match        https://starknightt.github.io/skate-park/*
 // @match        https://planet0drive.vercel.app/*
 // @match        https://abyssal-infinite.wasd.fly/*
+// @match        https://bikenyc.netlify.app/*
 // @match        http://127.0.0.1:37269/*
 // @run-at       document-start
 // @grant        none
