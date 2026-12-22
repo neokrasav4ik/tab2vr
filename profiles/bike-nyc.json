@@ -1,0 +1,10 @@
+{
+  "id": "bike-nyc",
+  "match": ["https://bikenyc.netlify.app/*"],
+  "settings": { "hud": true },
+  "eyePipeline": true,
+  "headCamera": true,
+  "menus": ".pause.open",
+  "pictures": ".disc canvas",
+  "buttons": { "9": ["left", 3], "10": null, "13": ["right", 3] }
+}

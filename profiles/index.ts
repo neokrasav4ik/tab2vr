@@ -1,5 +1,6 @@
 import type { Profile } from '../src/core/profile';
 import bfcm from './bfcm.json';
+import bikeNyc from './bike-nyc.json';
 import deadHeadway from './dead-headway.json';
 import glider from './glider.json';
 import goldenLine from './golden-line.json';
@@ -21,4 +22,4 @@ import voltane from './voltane.json';
 import waterKeeps from './what-the-water-keeps.json';
 
 // JSON has no tuples, so its button pairs are typed as plain arrays.
-export const profiles = [ridgeline, oldLondonBridge, lightcone, bfcm, voltane, sundownTrails, waterKeeps, skyflare, goldenLine, tailfin, glider, squadronX, gravelRally, deadHeadway, surviveTheNight, redSands, riffshift, londonRush, skatepark, planet0Drive] as unknown as Profile[];
+export const profiles = [ridgeline, oldLondonBridge, lightcone, bfcm, voltane, sundownTrails, waterKeeps, skyflare, goldenLine, tailfin, glider, squadronX, gravelRally, deadHeadway, surviveTheNight, redSands, riffshift, londonRush, skatepark, planet0Drive, bikeNyc] as unknown as Profile[];
