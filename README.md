@@ -90,7 +90,7 @@ If `xrGpuBinding` is `false`, the flag is not on: look at it again and restart t
 
 To undo: set the same flag back to **Default** and press **Relaunch**. Sites that draw with WebGL do not need the flag.
 
-What to expect in VR for now: the page's own effects over the picture (glow, blur, clouds drawn as an effect) are shown only on sites from the list above, and **Film colours**, **WebXR Layers** and **MSAA 4×** are not in the settings, because they are for WebGL only.
+What to expect in VR for now: on three.js sites the page's own effects over the picture (glow, blur, clouds drawn as an effect) are shown only if the site is on the list above. Games that draw with WebGPU themselves, without three.js, keep their effects, but settings that need three.js (shadows, draw distance and the like) are not there. On all of these sites **Film colours**, **WebXR Layers** and **MSAA 4×** are not in the settings, because they are for WebGL only.
 
 ## Tailfin
 
