@@ -4,6 +4,7 @@
   "settings": { "hud": true },
   "eyeFrames": true,
   "eyeDelay": 0.01,
+  "eyeLens": true,
   "drawsEvery": 3,
   "redraws": true,
   "handCamera": "apart",

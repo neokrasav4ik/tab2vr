@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { lensOf, withDepthRange } from '../../src/core/eye-frames';
+import { evenLens, EyeFrames, lensOf, viewOf, withDepthRange } from '../../src/core/eye-frames';
 import { clip, placeOf, strokes } from '../../src/core/marks';
 
 describe('marks', () => {
@@ -48,4 +48,39 @@ it('what an eye sees, as the view of a usual camera', () => {
   const { fov, aspect } = lensOf(eye), up = Math.tan((fov * Math.PI) / 360);
   expect(up).toBeCloseTo(1.1);
   expect(up * aspect).toBeCloseTo(1.4);
+  // Its part for this eye gives the same projection to a camera that the page makes for itself.
+  for (const zoom of [1, 1.5]) for (const p of [eye, new PerspectiveCamera().projectionMatrix.makePerspective(-0.09, 0.14, 0.12, -0.1, 0.1, 100)]) {
+    const copy = new PerspectiveCamera(50, 1, 0.1, 100);
+    Object.assign(copy, lensOf(p, zoom), { zoom, view: viewOf(p) });
+    copy.updateProjectionMatrix();
+    copy.projectionMatrix.elements.forEach((n, i) => expect(n).toBeCloseTo(p.elements[i]!));
+  }
+});
+
+it('a mirror of the page holds what both eyes see', () => {
+  const camera = new PerspectiveCamera(70, 1, 0.1, 100), own = camera.projectionMatrix.clone();
+  const win = { addEventListener() {}, removeEventListener() {} } as unknown as Window & typeof globalThis;
+  const frames = new EyeFrames(win, {} as never, camera, {} as never, {} as never, []);
+  camera.projectionMatrix.makePerspective(-0.14, 0.09, 0.1, -0.11, 0.1, 100);
+  Object.assign(frames, { eye: camera, applied: true });
+
+  const mirror = new PerspectiveCamera(), other = new PerspectiveCamera(30);
+  mirror.position.y = -2;
+  mirror.updateMatrixWorld();
+  mirror.projectionMatrix.copy(camera.projectionMatrix);
+  frames.mirror(mirror);
+  frames.mirror(other); // sees something else
+  expect(Object.hasOwn(other.projectionMatrix, 'copy')).toBe(false);
+  mirror.projectionMatrix.copy(camera.projectionMatrix);
+  const { fov, aspect } = lensOf(camera.projectionMatrix), even = lensOf(mirror.projectionMatrix);
+  expect(mirror.projectionMatrix.elements[8]).toBe(0);
+  expect(even.fov).toBeCloseTo(fov);
+  expect(even.aspect).toBeCloseTo(aspect);
+  expect(evenLens(own.clone(), own)).toEqual(own);
+
+  Object.assign(frames, { eye: null, applied: false });
+  mirror.projectionMatrix.copy(own); // out of the headset nothing changes
+  expect(mirror.projectionMatrix).toEqual(expect.objectContaining({ elements: own.elements }));
+  frames.dispose();
+  expect(Object.hasOwn(mirror.projectionMatrix, 'copy')).toBe(false);
 });

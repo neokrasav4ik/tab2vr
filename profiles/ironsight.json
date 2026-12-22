@@ -5,6 +5,7 @@
   ],
   "eyeFrames": true,
   "eyeDelay": 0.01,
+  "eyeLens": true,
   "handCamera": true,
   "mouse": {
     "turn": 0.000384,
@@ -28,6 +29,10 @@
     "y": "KeyB"
   },
   "shaders": [
+    {"later": true, "find": "return vec3( ndc.x * uProjection.x * depth, ndc.y * uProjection.y * depth, -depth );", "replace": "return vec3( ( ndc + pageProjection[2].xy ) / vec2( pageProjection[0].x, pageProjection[1].y ) * depth, -depth );"},
+    {"later": true, "find": "vec2 ndc = vec2( v.x / ( uProjection.x * d ), v.y / ( uProjection.y * d ) );", "replace": "vec2 ndc = v.xy / d * vec2( pageProjection[0].x, pageProjection[1].y ) - pageProjection[2].xy;"},
+    {"later": true, "find": "float pixelsPerMetre = 0.5 * uResolution.y * uProjection.z / depth;", "replace": "float pixelsPerMetre = 0.5 * uResolution.y * pageProjection[1].y / depth;"},
+    {"later": true, "find": "vec3 viewPos = vec3(corner.x * uShaftTanHalfFov.x * d, corner.y * uShaftTanHalfFov.y * d, -d);", "replace": "vec3 viewPos = vec3((corner + pageProjection[2].xy) / vec2(pageProjection[0].x, pageProjection[1].y) * d, -d);"},
     {"later": true, "find": "vec2 blur = tileVelocity * uShutter;", "replace": "vec2 blur = vec2(0.0);"},
     {"later": true, "find": "if (gatherCoc < 0.6) {", "replace": "if (true) {"},
     {"later": true, "find": "exposed *= 1.0 - uVignette * rFrame * rFrame;", "replace": ""},

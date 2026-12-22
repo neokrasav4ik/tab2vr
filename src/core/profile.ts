@@ -38,8 +38,11 @@ export interface Profile {
   eyeDelay?: number;
   /** With `eyeFrames`: the page asks `performance.now()` for the time, not its frame. Its second run is told the time of the first one, plus `eyeDelay`. */
   eyeClock?: boolean;
-  /** With `eyeFrames`: the page works out what its camera sees from `fov` and `aspect` (for its own shadows): they are the eye's while it draws. */
-  eyeLens?: boolean;
+  /** With `eyeFrames`: the page works out what its camera sees from `fov` and `aspect` (for its own shadows): they are the eye's while it draws.
+   * `exact`: its `view` too, for pages that make a projection of their own out of these (for what lies far away). */
+  eyeLens?: boolean | 'exact';
+  /** With `eyeFrames`: the page draws what a mirror shows (a wet floor) with a copy of its camera's projection. */
+  mirrors?: boolean;
   /** With `eyeFrames`: at times (in a pause) the page draws only every n-th of its frames. They are run until one is drawn. */
   drawsEvery?: number;
   /** With `drawsEvery`: in a pause the page draws nothing until the size of its window changes. */

@@ -4,6 +4,7 @@
   "settings": { "hud": true },
   "eyeFrames": true,
   "handCamera": true,
+  "mirrors": true,
   "drawsEvery": 6,
   "pixelRatio": 1,
   "mouse": { "turn": 0.0022 },

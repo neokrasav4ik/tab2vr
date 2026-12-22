@@ -15,6 +15,7 @@ const AIM_AT = 12;
 /** The page has not drawn even after a change of its window: how long to leave it alone, ms. */
 const REST = 2000;
 
+type Lens = Pick<PerspectiveCamera, 'fov' | 'aspect' | 'view'>;
 type EyeCamera = PerspectiveCamera & { viewport?: { x: number; y: number; z: number; w: number } };
 
 /** A projection of the headset with the page's own near and far: the page's shaders read distances from its depth. */
@@ -29,6 +30,26 @@ export function lensOf(projection: Matrix4, zoom = 1): { fov: number; aspect: nu
   const e = projection.elements;
   const x = (1 + Math.abs(e[8]!)) / e[0]!, y = (1 + Math.abs(e[9]!)) / e[5]!;
   return { fov: (Math.atan(y * zoom) * 360) / Math.PI, aspect: x / y };
+}
+
+/** Which part of the view of `lensOf` this projection shows, as the `view` of a camera: together they give the same projection, uneven sides included. */
+export function viewOf(projection: Matrix4): NonNullable<PerspectiveCamera['view']> {
+  const e = projection.elements;
+  const x = 1 + Math.abs(e[8]!), y = 1 + Math.abs(e[9]!);
+  return {
+    enabled: true, fullWidth: (2 * x) / e[0]!, fullHeight: (2 * y) / e[5]!,
+    offsetX: (e[8]! - 1 + x) / e[0]!, offsetY: (y - e[9]! - 1) / e[5]!, width: 2 / e[0]!, height: 2 / e[5]!,
+  };
+}
+
+/** The even projection that holds everything `eye` shows, to whichever side its lens sees further; near and far stay. */
+export function evenLens(out: Matrix4, eye: Matrix4): Matrix4 {
+  out.copy(eye);
+  const e = out.elements;
+  e[0]! /= 1 + Math.abs(e[8]!);
+  e[5]! /= 1 + Math.abs(e[9]!);
+  e[8] = e[9] = 0;
+  return out;
 }
 
 /** Another camera in the same place, looking the same way: the page draws with it what the player holds. */
@@ -70,8 +91,10 @@ export class EyeFrames {
   private readonly early: { pos: Vector3; quat: Quaternion };
   private posed = false;
   private followed = false;
-  /** With `lens`: the page's own `fov` and `aspect`, and those of the eye. */
-  private lenses: { own: ReturnType<typeof lensOf>; eye: ReturnType<typeof lensOf> } | null = null;
+  /** With `lens`: the page's own `fov`, `aspect` and `view`, and those of the eye. */
+  private lenses: { own: Lens; eye: Lens } | null = null;
+  /** Cameras of the page that draw what a mirror shows, with a copy of the eye's projection. */
+  private readonly mirrors = new Set<PerspectiveCamera>();
   private readonly scl: Vector3;
   private readonly mat: Matrix4;
   /** Where the page itself has put its camera in this run, world. */
@@ -81,7 +104,7 @@ export class EyeFrames {
   constructor(
     private readonly win: Window & typeof globalThis, private readonly renderer: WebGLRenderer, readonly camera: PerspectiveCamera,
     private readonly rig: Rig, private readonly settings: Settings, private readonly marks: readonly Mark[],
-    private readonly tries = 1, private readonly redraws = false, private readonly lens = false,
+    private readonly tries = 1, private readonly redraws = false, private readonly lens: boolean | 'exact' = false,
   ) {
     this.pos = camera.position.clone();
     this.quat = camera.quaternion.clone();
@@ -173,6 +196,19 @@ export class EyeFrames {
     this.widen(camera, draw);
   }
 
+  /**
+   * In a mirror left and right change places, and one picture may have to serve both eyes: the uneven lens of one eye
+   * would leave a part of it empty. From its second draw on, such a camera gets an even lens that holds both.
+   */
+  mirror(camera: PerspectiveCamera): void {
+    if (!this.applied || !camera.isPerspectiveCamera || camera === this.camera || this.mirrors.has(camera) || this.holds(camera)) return;
+    const p = camera.projectionMatrix, eye = this.camera.projectionMatrix;
+    if (![0, 5].every((i) => Math.abs(p.elements[i]! - eye.elements[i]!) < 1e-6)) return;
+    this.mirrors.add(camera);
+    const { copy } = p;
+    p.copy = (from) => (from === eye && this.eye ? evenLens(copy.call(p, from), p) : copy.call(p, from));
+  }
+
   private widen(camera: PerspectiveCamera, draw: () => void): void {
     const { projectionMatrix: p, projectionMatrixInverse: inverse } = camera;
     const own = [p.clone(), inverse.clone()] as const;
@@ -210,6 +246,7 @@ export class EyeFrames {
 
   dispose(): void {
     this.restore();
+    for (const c of this.mirrors) delete (c.projectionMatrix as Partial<Matrix4>).copy;
     this.win.removeEventListener('resize', this.onResize);
     for (const [k, d] of this.own) {
       if (d) Object.defineProperty(this.camera, k, d);
@@ -249,7 +286,10 @@ export class EyeFrames {
     if (c.parent) this.pageWorld.premultiply(c.parent.matrixWorld);
     this.toEye(1);
     if (this.lens) {
-      this.lenses = { own: { fov: c.fov, aspect: c.aspect }, eye: lensOf(c.projectionMatrix, c.zoom) };
+      this.lenses = {
+        own: { fov: c.fov, aspect: c.aspect, view: c.view },
+        eye: { ...lensOf(c.projectionMatrix, c.zoom), view: this.lens === 'exact' ? viewOf(c.projectionMatrix) : c.view },
+      };
       Object.assign(c, this.lenses.eye);
     }
   }
@@ -284,6 +324,7 @@ export class EyeFrames {
       const { own, eye } = this.lenses;
       if (c.fov === eye.fov) c.fov = own.fov;
       if (c.aspect === eye.aspect) c.aspect = own.aspect;
+      if (c.view === eye.view) c.view = own.view;
       this.lenses = null;
     }
     this.project.call(c);
