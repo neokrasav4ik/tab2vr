@@ -126,7 +126,11 @@ export function isVector(m: Numbers, i: number, v: Vec, tolerance: number): bool
 export const rowsOf = (viewProjection: Numbers): Vec[] => [0, 1, 3].map((r) => [viewProjection[r]!, viewProjection[4 + r]!, viewProjection[8 + r]!]);
 const isRows = (m: Numbers, i: number, viewProjection: Numbers): boolean => rowsOf(viewProjection).every((v, k) => isVector(m, i + k * 4, v, 1e-3 * (1 + length(v))));
 
-/** 90 degrees both ways: the rows are the camera's own directions then, which say where it looks now. */
+/** What shaders build rays from: ahead + x * right + y * up, with x and y from -1 to 1 across the picture. */
+export const raysOf = (c: PageCamera): Vec[] => [scale(c.right, 1 / c.sx), scale(c.up, 1 / c.sy), middleOf(c)];
+const isRays = (m: Numbers, i: number, c: PageCamera): boolean => [scale(c.right, 1 / c.sx), scale(c.up, 1 / c.sy), c.forward].every((v, k) => isVector(m, i + k * 4, v, 1e-4 * (1 + length(v))));
+
+/** 90 degrees both ways: the rows are the camera's own directions then, and so are the rays, which say where it looks now. */
 const isSquare = (c: Lens): boolean => Math.abs(c.sx - 1) < 2e-3 && Math.abs(c.sy - 1) < 2e-3;
 
 /** Zeros, and directions along an axis, are everywhere: that they are equal says nothing. */
@@ -138,8 +142,9 @@ interface Place { kind: VectorKind; /** values of the camera's vector that it ha
 
 /** Something the page made out of its camera: `at` counts numbers from the start of the data. `before`: the camera of its last frame. */
 export interface Spot {
-  /** `rows`: three vectors, 4 numbers apart, that turn a direction into a place in the picture: what a page looks up an older picture with. */
-  at: number; kind: MatrixKind | VectorKind | 'rows'; before: boolean;
+  /** `rows`: three vectors, 4 numbers apart, that turn a direction into a place in the picture: what a page looks up an older picture with.
+   * `rays`: the way back, right and up as long as half the picture at a distance of 1, and forward. */
+  at: number; kind: MatrixKind | VectorKind | 'rows' | 'rays'; before: boolean;
   /** the number after the vector is half the width (`right`) or height (`up`) of the view at a distance of 1 */
   wide?: boolean;
 }
@@ -219,6 +224,7 @@ export class CameraFinder {
       }
       if (found) { out.push(found); i += 12; continue; }
       if (i + 11 <= data.length && cameras.some((o) => !isSquare(o.c) && isRows(data, i, o.m.viewProjection))) { out.push({ at: i, kind: 'rows', before: true }); i += 8; continue; }
+      if (i + 11 <= data.length && !isSquare(now) && isRays(data, i, now)) { out.push({ at: i, kind: 'rays', before: false }); i += 8; continue; }
       const kind = vectors && this.vector(data, i, from + i, size, now);
       if (!kind) continue;
       const half = kind === 'right' ? 1 / now.sx : kind === 'up' ? 1 / now.sy : 0;

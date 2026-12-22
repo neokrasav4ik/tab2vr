@@ -45,7 +45,7 @@ it('Pelagos: the headset decides which parts of the sea are there, without it th
 
 it('Pelagos: the hint for the parachute names the button', () => {
   const text = 'h(v===1?"Mouse|Open the canopy;A D|Turn":v?"A D|Turn;W|Faster;S|Hold back;Mouse|Let the canopy go":"")';
-  const changed = pelagos.scripts.slice(1).reduce((t, p) => patchText(t, p)!, text);
+  const changed = pelagos.scripts.slice(1, 3).reduce((t, p) => patchText(t, p)!, text);
   const says = (v: number, globalThis: object) => { let said = ''; run(changed, { v, globalThis, h: (s: string) => { said = s; } }); return said; };
   expect([says(1, {}), says(2, {})]).toEqual(['Mouse|Open the canopy;A D|Turn', 'A D|Turn;W|Faster;S|Hold back;Mouse|Let the canopy go']);
   const vr = { __tab2vr: { sees: () => true } };

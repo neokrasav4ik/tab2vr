@@ -1,7 +1,7 @@
 // Pages that draw with WebGPU themselves, without three.js: finds their picture and their camera, and in VR runs their
 // drawing once for each eye. `Recorder` keeps what they tell the graphics card, `CameraFinder` knows what of it is the camera.
 import { withBox, withWindow } from './eye-frames';
-import { add, CameraFinder, lensOfEye, MATRICES, matricesOf, middleOf, reaches, rowsOf, scale, sidesOf, UpAxis, vectorOf, type CameraPlaces, type Matrices, type MatrixKind, type PageCamera, type Side, type Spot, type VectorKind } from './gpu-camera';
+import { add, CameraFinder, lensOfEye, MATRICES, matricesOf, middleOf, raysOf, reaches, rowsOf, scale, sidesOf, UpAxis, vectorOf, type CameraPlaces, type Matrices, type MatrixKind, type PageCamera, type Side, type Spot, type VectorKind } from './gpu-camera';
 import { GpuEyes } from './gpu-eyes';
 import { GpuRig } from './gpu-rig';
 import type { GpuScreen } from './gpu-screen';
@@ -304,6 +304,7 @@ function patch(write: Write, spots: readonly Spot[], eye: Eye): Uint8Array<Array
   const { camera } = eye, rays = (['right', 'up'] as const).every((k) => spots.some((s) => s.kind === k && s.wide));
   for (const { at, kind, before, wide } of spots) {
     if (kind === 'rows') { rowsOf((eye.before ?? eye.matrices).viewProjection).forEach((v, k) => numbers.set(v, at + k * 4)); continue; }
+    if (kind === 'rays') { raysOf(camera).forEach((v, k) => numbers.set(v, at + k * 4)); continue; }
     if (isMatrixKind(kind)) { numbers.set(((before && eye.before) || eye.matrices)[kind], at); continue; }
     numbers.set(rays && kind === 'forward' ? middleOf(camera) : vectorOf(camera, kind as VectorKind), at);
     if (wide) numbers[at + 3] = 1 / (kind === 'right' ? camera.sx : camera.sy);
