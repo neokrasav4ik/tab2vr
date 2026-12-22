@@ -193,6 +193,7 @@ export class FrameSteps {
   repeat(target: WebGLRenderTarget, clear: () => void): boolean {
     if (!this.steps.length) return false;
     this.target = target;
+    this.numbers.skipped();
     if (++this.skipped >= MAX_REPEATS) {
       const contents = this.dark ? null : this.steps.filter((s) => s.camera && s.object).map((s) => contentsOf(s.object!)).join();
       if (this.skipped === MAX_REPEATS) this.contents = contents;

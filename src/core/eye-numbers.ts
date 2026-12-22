@@ -132,16 +132,18 @@ export class EyeNumbers {
 
   pause(): void { this.watching = false; }
 
+  /** The same frame of the page once more, from another place. */
+  again(): void { for (const v of this.views) v.before = v.now; }
+
   /**
-   * The page has skipped this frame, its last one is drawn once more from another place. What it calculated then is still what is now,
+   * The page has not drawn its world in this frame, the last one is drawn once more. What it calculated then is still what is now,
    * and doesn't get old: without its notes the picture would be compared with the page's own view, not the eye's, and smear.
    */
-  again(): void {
-    for (const v of this.views) v.before = v.now;
+  skipped(): void {
     if (!this.counted) return;
+    this.counted = false;
     this.from = this.lastFrom;
     for (const n of this.notes.values()) n.seen++;
-    this.counted = false;
   }
 
   /** What eye `i` sees in this frame. */

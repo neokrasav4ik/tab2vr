@@ -54,7 +54,7 @@ it('frames that the page skips are its last frame from another place, however ma
     p.numbers.watch(true);
     if (k % 2) p.at.setFromMatrixPosition(p.camera.matrixWorld);
     p.numbers.pause();
-    p.numbers.again();
+    p.numbers.skipped();
     look(p.numbers, 0, view(0.2 + k));
     const restore = p.numbers.toEye(0, scene), is = clip(view(0.2 + k)), was = clip(view(0.2 + k - 1));
     near(p.now, is);
