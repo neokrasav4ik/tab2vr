@@ -136,8 +136,8 @@ test("effects that the page draws with copies of its camera's matrices are in th
   expect(errors).toEqual([]);
 });
 
-test('a page that draws its picture step by step: every step for each eye, with a memory of its own', async ({ page }, info) => {
-  const errors = await open(page, 'mode=steps');
+for (const [how, query] of [['', ''], [', shown one frame later', '&pairs']] as const) test(`a page that draws its picture step by step${how}: every step for each eye, with a memory of its own`, async ({ page }, info) => {
+  const errors = await open(page, 'mode=steps' + query);
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], frameSteps: true }; });
   const flat = await eyes(page, 'red');
   expect(flat.left.count + flat.right.count, 'the page before VR').toBeGreaterThan(100);
@@ -153,7 +153,7 @@ test('a page that draws its picture step by step: every step for each eye, with 
   await page.evaluate(() => { window.__xrDevice.position.set(0, 1.6, 0); window.__xrDevice.quaternion.set(0, 1, 0, 0); });
   await expect.poll(async () => { const e = await eyes(page, 'yellow'); return Math.min(e.left.count, e.right.count); }, 'the head turns the camera').toBeGreaterThan(2000);
   const r = await report(page);
-  expect(r.passes['main']).toBeGreaterThanOrEqual(r.frames.count - 2);
+  expect((r.passes['main'] ?? 0) + (r.passes['repeated'] ?? 0)).toBeGreaterThanOrEqual(r.frames.count - 2);
   expect(r.log.filter((l) => /error/i.test(l))).toEqual([]);
 
   await page.evaluate(() => { window.__xrDevice.quaternion.set(0, 0, 0, 1); window.__fixture!.loading = true; });

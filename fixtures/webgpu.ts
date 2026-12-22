@@ -5,6 +5,7 @@
 //       hands its loop to renderer.xr when a session starts, and keeps the usual one; ball: the pipeline draws a ball
 //       over the red box itself, with matrices of the camera that the page copies once a frame; steps: no pipeline, the page draws
 //       the world into a buffer, smooths it with its last pictures, measures how bright it is, and finishes it, with a quad for each step
+//   ?pairs                              with steps: like a slow page, draws the world in one frame, after the picture before, and shows it in the next
 //   ?fire                               the red box leaves a transparent hole in the picture, as fire may do
 //   ?ui=menu | hud | form               HTML interface over the canvas
 //   ?webgl                              WebGPURenderer without WebGPU
@@ -98,7 +99,16 @@ if (mode === 'steps') {
   addEventListener('resize', size);
   size();
   const draw = (q: THREE.QuadMesh, to: THREE.RenderTarget | null) => { renderer.setRenderTarget(to); q.render(renderer); };
+  const pairs = params.has('pairs');
+  let drawn = false;
   steps = () => {
+    if (pairs) {
+      const { toneMapping } = renderer;
+      renderer.toneMapping = THREE.NoToneMapping;
+      draw(finish, null);
+      renderer.toneMapping = toneMapping;
+      if ((drawn = !drawn)) return;
+    }
     was.copy(now);
     now.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     back.value.multiplyMatrices(was, turned.copy(now).invert());
@@ -113,7 +123,7 @@ if (mode === 'steps') {
     draw(measure, lights[turn]!);
     picture.value = pictures[turn]!.texture;
     light.value = lights[turn]!.texture;
-    draw(finish, null);
+    if (!pairs) draw(finish, null);
     renderer.toneMapping = toneMapping;
   };
 }

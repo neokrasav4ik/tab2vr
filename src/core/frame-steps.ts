@@ -73,6 +73,10 @@ export class FrameSteps {
   /** The world, or what is seen of it, is being put together. */
   private begun = false;
   private drew = false;
+  /** The world has been drawn since the eyes last looked: that view is what the page's memory shows. */
+  private saw = false;
+  /** Slow pages may draw the world in one frame and only show it in the next one: how they show it. */
+  private showing: Step[] = [];
   private skipped = 0;
   /** the step that is being drawn, for the notes about what it reads */
   private noting: { step: Step; draws: number } | null = null;
@@ -102,8 +106,8 @@ export class FrameSteps {
     this.target = target;
     const width = Math.round(target.width * this.scale()), height = Math.round(target.height * this.scale());
     if (width !== this.width || height !== this.height) this.resize(width, height);
-    this.numbers.watch(this.drew);
-    this.begun = this.drew = false;
+    this.numbers.watch(this.saw);
+    this.begun = this.drew = this.saw = false;
     const last = this.steps;
     this.steps = [];
     this.running = true;
@@ -111,6 +115,7 @@ export class FrameSteps {
     try {
       withSize(this.renderer as never, width, height, () => {
         try { ran = page(); } finally { this.numbers.pause(); this.running = false; }
+        this.showAtOnce(last);
         if (this.drew) this.others();
       });
     } finally {
@@ -120,6 +125,23 @@ export class FrameSteps {
   }
 
   get drawn(): boolean { return this.drew; }
+
+  /**
+   * The page has only shown what it drew before (some move it a little, to seem faster). The head has moved too: this frame counts as skipped,
+   * and the world is drawn anew. And a world that would be shown in the next frame is shown now.
+   */
+  private showAtOnce(last: readonly Step[]): void {
+    if (!this.saw) {
+      if (!this.drew || !last.some((s) => s.camera)) return;
+      this.showing = this.steps.filter((s) => s.toScreen);
+      this.drew = false;
+    } else if (this.showing.length && !this.steps[this.steps.length - 1]!.toScreen) {
+      this.steps = [...this.steps.filter((s) => !s.toScreen), ...this.showing];
+      const undo = this.numbers.toEye(0, this.world()), now = this.stateNow(null, this.renderer.getRenderTarget() as WebGLRenderTarget | null);
+      try { for (const s of this.showing) this.redraw(0, s); } finally { this.setState(now); undo(); }
+      this.drew = true;
+    }
+  }
 
   /** A call of the page's renderer. False: it is not a step of the player's picture. */
   takes(args: RenderArgs, toScreen: boolean): boolean {
@@ -136,6 +158,7 @@ export class FrameSteps {
     };
     this.live(step);
     if (toScreen) this.drew = true;
+    if (step.camera) this.saw = true;
     return true;
   }
 
@@ -145,8 +168,9 @@ export class FrameSteps {
     this.target = target;
     if (++this.skipped > MAX_REPEATS) { this.eyes = this.place(); this.eyes.forEach((_, i) => this.toScreen(i, clear)); return true; }
     this.begun = false;
-    this.numbers.again();
+    if (this.saw) this.numbers.again();
     this.begin();
+    this.saw = this.steps.some((s) => s.camera);
     withSize(this.renderer as never, this.width, this.height, () => { this.eyes.forEach((_, i) => this.again(i)); });
     return true;
   }
@@ -178,6 +202,7 @@ export class FrameSteps {
     this.width = width;
     this.height = height;
     this.steps = []; // the buffers they were for are gone
+    this.showing = [];
     withBox(this.boxes, width, height, () => withWindow(this.win, width, height, 1, () => withSize(this.renderer as never, width, height, () => this.leave())));
   }
 
@@ -217,16 +242,7 @@ export class FrameSteps {
     try {
       for (const step of this.steps) {
         if (i && step.writes.length && step.writes.every(isSummary)) continue;
-        this.readsOfWorld(step);
-        for (const { value } of step.readings ?? []) if (isTexture(value)) this.memory.reads(value);
-        this.setState(step.state);
-        const undo = (step.readings ?? []).map(({ node, held, value, made }) => {
-          const { value: now } = node;
-          node.value = held; // some nodes hold another object by now, which is not ours to write to
-          const back = made ? this.numbers.lend(held as Target, this.numbers.valueFor(made, i)) : lend(node, value);
-          return () => { back(); node.value = now; };
-        });
-        try { this.drawFor(i, step); } finally { for (const f of undo.reverse()) f(); }
+        this.redraw(i, step);
         for (const t of step.writes) this.memory.writes(t);
       }
     } finally {
@@ -234,6 +250,20 @@ export class FrameSteps {
       back();
     }
     this.memory.end();
+  }
+
+  /** With the numbers it had when the page asked for it. */
+  private redraw(i: number, step: Step): void {
+    this.readsOfWorld(step);
+    for (const { value } of step.readings ?? []) if (isTexture(value)) this.memory.reads(value);
+    this.setState(step.state);
+    const undo = (step.readings ?? []).map(({ node, held, value, made }) => {
+      const { value: now } = node;
+      node.value = held; // some nodes hold another object by now, which is not ours to write to
+      const back = made ? this.numbers.lend(held as Target, this.numbers.valueFor(made, i)) : lend(node, value);
+      return () => { back(); node.value = now; };
+    });
+    try { this.drawFor(i, step); } finally { for (const f of undo.reverse()) f(); }
   }
 
   private drawFor(i: number, step: Step): void {
@@ -367,7 +397,8 @@ export class FrameSteps {
   private note(node: ValueNode): void {
     const { step } = this.noting!, { value } = node;
     if (!step.readings || value === undefined || value === null || step.readings.some((r) => r.node === node)) return;
-    if ((node.getUpdateType?.() ?? 'none') !== 'none' || this.numbers.owns(value)) return; // three.js or the page sets it for each draw
+    // three.js or the page sets it for each draw (with a texture it is only how that lies)
+    if ((!isTexture(value) && (node.getUpdateType?.() ?? 'none') !== 'none') || this.numbers.owns(value)) return;
     if (typeof value === 'object' && !isTexture(value) && !isCopyable(value)) return; // buffers
     step.readings.push({ node, held: value, value: isCopyable(value) ? value.clone() : value, made: this.numbers.madeOf(value) });
   }
