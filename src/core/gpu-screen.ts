@@ -50,7 +50,7 @@ export class GpuScreen extends FlatScreen {
   }
 
   protected clear(t: (typeof this.tiles)[number]): void {
-    t.ctx.clearRect(0, 0, t.part.w, t.part.h);
+    t.ctx.reset(); // whoever drew here last may have left it moved or turned
     t.waiting = true;
   }
 

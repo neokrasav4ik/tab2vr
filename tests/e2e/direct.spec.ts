@@ -113,6 +113,8 @@ test('HUD during play', async ({ page }, info) => {
   await enterVr(page);
   await expect.poll(async () => { const e = await eyes(page, 'cyan'); return Math.min(e.left.count, e.right.count); }).toBeGreaterThan(100);
   await info.attach('hud', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.evaluate(() => { for (const el of document.querySelectorAll('div')) if (el.textContent === '██████' && !el.children.length) el.remove(); });
+  await expect.poll(async () => { const e = await eyes(page, 'cyan'); return e.left.count + e.right.count; }, 'what the page has taken away is gone').toBe(0);
   expect(errors).toEqual([]);
 });
 
