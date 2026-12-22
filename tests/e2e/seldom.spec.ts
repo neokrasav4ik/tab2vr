@@ -41,3 +41,22 @@ for (const three of ['three', 'three-r150']) for (const mode of ['composer', 'hd
     expect(errors).toEqual([]);
   });
 }
+
+test('a page that writes the matrices of its camera itself: the head turns the view', async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=composer&matrices=world');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyeFrames: true, eyeDelay: 0.01, handCamera: true, pixelRatio: 1 }; });
+  await expect.poll(() => frames(page)).toBeGreaterThan(3);
+  const flat = await eyes(page, 'red');
+  await enterVr(page);
+  await page.waitForTimeout(300);
+  const red = await eyes(page, 'red');
+  expect(red.left.x - red.right.x, 'stereo').toBeGreaterThan(0.01);
+  await page.evaluate(() => window.__xrDevice.quaternion.set(0, 1, 0, 0));
+  await expect.poll(() => both(page, 'yellow'), 'behind the player').toBeGreaterThan(100);
+  await page.evaluate(() => { window.__xrDevice.quaternion.set(0, 0, 0, 1); window.__tab2vr.exit(); });
+  await page.waitForTimeout(500);
+  const back = await eyes(page, 'red');
+  expect(Math.abs(back.left.count - flat.left.count), 'the page is as before').toBeLessThan(flat.left.count * 0.05);
+});

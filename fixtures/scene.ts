@@ -6,6 +6,7 @@
 //                                               game: composer, moves by the time of the frame, follows the window's size, HTML mark on the red box)
 //   ?matrices=own                     shooter: composes the cameras' matrices itself, places the held box's camera from its own numbers,
 //                                               and takes a frame without any time for a whole step
+//   ?matrices=world                   any: writes where its camera is in the world itself, and switches three.js's own calculation off
 //   ?hand=apart                       shooter: the held box is in a scene of its own, around a camera that never moves
 //   ?pause=still                      shooter: without the mouse it draws nothing until its window changes
 //   ?size=container                   game: takes its size from the element around its canvas, and once more from the renderer before it draws;
@@ -240,6 +241,11 @@ function frame(time = 0): void {
   if (mode === 'game' || shooter) play(time);
   state.frames++;
   readPad(state);
+  if (params.get('matrices') === 'world') {
+    camera.matrixAutoUpdate = camera.matrixWorldAutoUpdate = false;
+    camera.matrixWorld.makeTranslation(0, 1.6, 3);
+    camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+  }
   spinner.rotation.y += 0.02;
   if (engine) engine.render();
   else if (composer) {

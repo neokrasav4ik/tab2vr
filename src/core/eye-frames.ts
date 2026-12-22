@@ -154,6 +154,8 @@ export class EyeFrames {
   /** What the page's camera had before the page placed it in this run. */
   private readonly early: { pos: Vector3; quat: Quaternion };
   private posed = false;
+  /** `matrixWorldAutoUpdate` of the camera is on only while an eye is drawn. */
+  private unasked = false;
   private followed = false;
   /** With `lens`: the page's own `fov`, `aspect` and `view`, and those of the eye. */
   private lenses: { own: Lens; eye: Lens } | null = null;
@@ -284,6 +286,15 @@ export class EyeFrames {
     last.play((camera, draw) => this.from(camera, c.matrixWorld.clone(), draw));
   }
 
+  /** The page is about to draw with its camera. If it writes the camera's place in the world itself, it has never asked it to update. */
+  draws(camera: PerspectiveCamera): void {
+    if (camera !== this.camera || !this.eye || this.applied || camera.matrixWorldAutoUpdate !== false) return;
+    camera.matrixWorldAutoUpdate = this.unasked = true;
+    if (camera.parent) this.mat.copy(camera.parent.matrixWorld).invert().multiply(camera.matrixWorld); else this.mat.copy(camera.matrixWorld);
+    this.mat.decompose(camera.position, camera.quaternion, this.scl);
+    camera.updateMatrixWorld(true);
+  }
+
   /** Is this the page's second camera, for what the player holds? It stands with the eye, or where the page has put the first one. */
   holds(camera: PerspectiveCamera): boolean {
     return !!this.eye && this.applied && (standsWith(camera, this.camera) || standsWith(camera, this.camera, this.pageWorld));
@@ -333,7 +344,8 @@ export class EyeFrames {
 
   /** `place`: in the world. */
   private from(c: PerspectiveCamera, place: Matrix4, draw: () => void): void {
-    const own = { position: c.position.clone(), quaternion: c.quaternion.clone(), matrix: c.matrix.clone() };
+    const own = { position: c.position.clone(), quaternion: c.quaternion.clone(), matrix: c.matrix.clone() }, { matrixWorldAutoUpdate } = c, world = c.matrixWorld.clone();
+    c.matrixWorldAutoUpdate = true;
     if (c.parent) place.premultiply(c.parent.matrixWorld.clone().invert());
     place.decompose(c.position, c.quaternion, this.scl);
     c.updateMatrix();
@@ -343,6 +355,8 @@ export class EyeFrames {
       c.quaternion.copy(own.quaternion);
       c.matrix.copy(own.matrix);
       c.updateMatrixWorld(true);
+      c.matrixWorldAutoUpdate = matrixWorldAutoUpdate;
+      if (!matrixWorldAutoUpdate) { c.matrixWorld.copy(world); c.matrixWorldInverse.copy(world).invert(); }
     }
   }
 
@@ -444,6 +458,7 @@ export class EyeFrames {
     }
     this.project.call(c);
     this.update.call(c, true);
+    if (this.unasked) c.matrixWorldAutoUpdate = this.unasked = false;
   }
 
   /**
