@@ -208,14 +208,26 @@ export function readPictures(doc: Document, selector: string, within?: string, h
     if (!canvas.width || !canvas.height || (within && !canvas.closest(within)) || !canvas.checkVisibility()) return [];
     const src = canvas.localName === 'img' ? (canvas as HTMLImageElement).currentSrc : undefined;
     if (src === undefined ? canvas.localName !== 'canvas' : !isDrawable(canvas as HTMLImageElement, doc)) return [];
-    const { left, top, width, height } = canvas.getBoundingClientRect();
+    const box = canvas.getBoundingClientRect();
+    const own = src === undefined && fills(box, doc) ? unstretched(box, canvas) : null;
+    const { left, top, width, height } = own ?? box;
     const picture: Picture = { canvas, x: Math.round(left), y: Math.round(top), w: Math.round(width), h: Math.round(height) };
     if (src !== undefined) picture.src = src;
     else if (hole) picture.hole = hole;
-    const clip = clipOf(canvas, picture);
+    // Half of an eye may be half a pixel short of the canvas: what the page never wipes there would show as a line along the edge.
+    const clip = clipOf(canvas, picture) ?? (own ? { x: picture.x + 1, y: picture.y + 1, w: picture.w - 2, h: picture.h - 2 } : undefined);
     if (clip) picture.clip = clip;
     return clip && (clip.w <= 0 || clip.h <= 0) ? [] : [picture];
   });
+}
+
+const fills = (r: DOMRect, doc: Document) => r.width >= doc.documentElement.clientWidth - 1 && r.height >= doc.documentElement.clientHeight - 1;
+
+/** In VR the page may lay out its full-window canvas for the shape of an eye, while its place on the page keeps the shape of the window. Null: they have the same shape. */
+export function unstretched(box: { left: number; top: number; width: number; height: number }, own: { width: number; height: number }): { left: number; top: number; width: number; height: number } | null {
+  if (Math.abs((own.width * box.height) / (own.height * box.width) - 1) < 0.02) return null;
+  const k = Math.min(box.width / own.width, box.height / own.height), [width, height] = [own.width * k, own.height * k];
+  return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height };
 }
 
 /** Keeps a canvas free of the gradients the page draws across its whole width to darken the edges of the view:

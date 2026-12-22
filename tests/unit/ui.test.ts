@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Graphics } from '../../src/core/graphics';
-import { alphaOf, barRoomOf, barShiftOf, chooseContent, drawPageUi, liftOwn, type Layout, type TextItem, viewOf, withoutShades } from '../../src/core/page-ui';
+import { alphaOf, barRoomOf, barShiftOf, chooseContent, drawPageUi, liftOwn, type Layout, type TextItem, unstretched, viewOf, withoutShades } from '../../src/core/page-ui';
 import { clearSettings, DEFAULT_SETTINGS, loadSettings, saveSettings } from '../../src/core/settings';
 import { YawFollower } from '../../src/core/vr-screen';
 
@@ -67,6 +67,12 @@ it('pictures of the page are drawn in their place, under the text', () => {
     { get: (t, k) => (k in t ? t[k as never] : () => {}), set: () => true }) as CanvasRenderingContext2D;
   drawPageUi(clipped, { x: 0, y: 0, w: 100, h: 100 }, { state: 'menu', items: [], boxes: [], pictures: [{ canvas, x: 10, y: -20, w: 30, h: 90, clip: { x: 10, y: 5, w: 30, h: 40 } }] }, '', 'none');
   expect(clips, 'only what its container shows').toEqual(['20,10,60,80', 'clip', 'image']);
+});
+
+it('a full-window canvas laid out for an eye keeps its proportions on the screen', () => {
+  const box = { left: 0, top: 0, width: 1280, height: 720 };
+  expect(unstretched(box, { width: 1200, height: 1200 })).toEqual({ left: 280, top: 0, width: 720, height: 720 });
+  expect(unstretched(box, { width: 2560, height: 1440 }), 'nothing to do').toBeNull();
 });
 
 it('our row of buttons moves above the page, the page stays', () => {

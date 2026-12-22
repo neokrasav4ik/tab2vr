@@ -8,6 +8,8 @@
 //                                               and takes a frame without any time for a whole step
 //   ?hand=apart                       shooter: the held box is in a scene of its own, around a camera that never moves
 //   ?pause=still                      shooter: without the mouse it draws nothing until its window changes
+//   ?size=container                   game: takes its size from the element around its canvas, and once more from the renderer before it draws;
+//                                               draws the world into a buffer with a depth texture, which its own shader reads before that
 //   ?ui=menu | hud | form               HTML interface over the canvas
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -21,7 +23,10 @@ const params = new URLSearchParams(location.search);
 const mode = params.get('mode') ?? 'raf';
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
-document.body.append(renderer.domElement);
+const container = params.get('size') === 'container' ? document.createElement('div') : null;
+if (container) container.style.cssText = 'position:fixed;inset:0';
+document.body.append(container ?? renderer.domElement);
+container?.append(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x4060a0);
@@ -127,6 +132,41 @@ if (mode === 'layers') {
   scene.add(flat);
 }
 
+// A buffer that comes to its size in two steps when the page is told one size and the renderer has another.
+const engine = container && (() => {
+  const world = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(innerWidth, innerHeight) });
+  const fog = new THREE.WebGLRenderTarget(16, 16), size = new THREE.Vector2(), corner = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const quad = (map: THREE.Texture) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      uniforms: { map: { value: map } }, depthTest: false,
+      vertexShader: 'varying vec2 st; void main() { st = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'uniform sampler2D map; varying vec2 st; void main() { gl_FragColor = vec4(texture2D(map, st).rgb, 1.0); }',
+    }));
+    m.frustumCulled = false;
+    return m;
+  };
+  const reader = quad(world.depthTexture!), final = quad(world.texture);
+  const setSize = (w: number, h: number) => {
+    if (world.width === w && world.height === h) return;
+    Object.assign(world.depthTexture!.image, { width: w, height: h });
+    world.depthTexture!.needsUpdate = true;
+    world.setSize(w, h);
+  };
+  return {
+    setSize,
+    render() {
+      renderer.setRenderTarget(fog);
+      renderer.render(reader, corner);
+      renderer.getDrawingBufferSize(size);
+      setSize(size.x, size.y);
+      renderer.setRenderTarget(world);
+      renderer.render(scene, camera);
+      renderer.setRenderTarget(null);
+      renderer.render(final, corner);
+    },
+  };
+})();
+
 const state = mountPage(params);
 
 // What a game does with its camera and its window.
@@ -135,11 +175,14 @@ if (mode === 'game' || shooter) {
   game.mark.id = 'mark';
   document.body.append(game.mark);
   addEventListener('resize', () => {
-    renderer.setSize(innerWidth, innerHeight);
-    composer!.setSize(innerWidth, innerHeight);
-    camera.aspect = innerWidth / innerHeight;
+    const w = container?.clientWidth ?? innerWidth, h = container?.clientHeight ?? innerHeight;
+    renderer.setSize(w, h);
+    composer!.setSize(w, h);
+    const k = renderer.getPixelRatio();
+    engine?.setSize(Math.floor(w * k), Math.floor(h * k));
+    camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    game.sizes.push(innerWidth + 'x' + innerHeight);
+    game.sizes.push(w + 'x' + h);
   });
   Object.assign(state, { game, camera });
 }
@@ -193,7 +236,8 @@ function frame(time = 0): void {
   state.frames++;
   readPad(state);
   spinner.rotation.y += 0.02;
-  if (composer) composer.render();
+  if (engine) engine.render();
+  else if (composer) composer.render();
   else if (hdr) {
     if (before) {
       lamp.visible = false;

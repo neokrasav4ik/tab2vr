@@ -6,6 +6,7 @@
   "eyeClock": true,
   "eyeDelay": 0.2,
   "eyeLens": true,
+  "eyeDensity": 2,
   "mouse": { "turn": 0.0022, "look": 1.8, "sight": "Mouse2", "takes": "canvas[data-engine]" },
   "menus": "#rs-menu.on",
   "menusCover": true,

@@ -68,3 +68,36 @@ for (const three of ['three', 'three-r150']) {
     expect(errors).toEqual([]);
   });
 }
+
+for (const density of [1, 2]) {
+  test(`the page takes its size from the element around its canvas, density ${density}`, async ({ page }) => {
+    await page.addInitScript({ path: 'dist/test/emulator.js' });
+    await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto('/?mode=game&size=container');
+    await page.evaluate((eyeDensity) => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyeFrames: true, eyeDensity }; }, density);
+    await expect.poll(() => frames(page)).toBeGreaterThan(5);
+    const container = await page.evaluateHandle(() => document.querySelector('canvas')!.parentElement!);
+
+    for (let i = 0; i < 2; i++) { // out and in again
+      await enterVr(page);
+      await page.waitForTimeout(500);
+      const red = await eyes(page, 'red');
+      expect(red.left.count, 'the world is drawn').toBeGreaterThan(100);
+      expect(red.right.count).toBeGreaterThan(100);
+      expect((await game(page)).sizes.at(-1)).toBe(`${640 / density}x${720 / density}`);
+      expect(await container.evaluate((e) => [e.clientWidth, e.getBoundingClientRect().width, Object.getOwnPropertyNames(e)]), 'only while it is told').toEqual([1280, 1280, []]);
+
+      await page.evaluate(() => window.dispatchEvent(new Event('resize'))); // the player changes the window
+      await page.waitForTimeout(300);
+      expect((await eyes(page, 'red')).left.count, 'still drawn').toBeGreaterThan(100);
+      expect((await page.evaluate(() => window.__tab2vr.report() as { log: string[] })).log.filter((l) => /GL error: [1-9]/.test(l))).toEqual([]);
+
+      await page.getByRole('button', { name: 'Exit VR' }).click();
+      await expect(page.getByRole('button', { name: 'Enter VR' })).toBeVisible();
+      await expect.poll(async () => (await game(page)).sizes.at(-1)).toBe('1280x720');
+    }
+    expect(errors).toEqual([]);
+  });
+}

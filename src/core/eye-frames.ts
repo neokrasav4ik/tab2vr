@@ -65,6 +65,28 @@ export function eyeApart(out: Matrix4, still: Matrix4, page: Matrix4, eye: Matri
 /** The camera and what follows it, however the page updates it: some set `matrixAutoUpdate` to false and compose the matrix themselves. */
 function recompose(c: PerspectiveCamera): void { if (!c.matrixAutoUpdate) c.updateMatrix(); }
 
+/** What a page may read to learn how big its picture has to be. */
+const BOX = { clientWidth: 0, offsetWidth: 0, clientHeight: 1, offsetHeight: 1 } as const;
+
+/** While `run` runs, these elements say that they are `width` x `height`. Nothing moves on the page. */
+export function withBox(elements: readonly HTMLElement[], width: number, height: number, run: () => void): void {
+  const undo: Array<() => void> = [];
+  const fake = (el: HTMLElement, k: string, d: PropertyDescriptor) => {
+    const own = Object.getOwnPropertyDescriptor(el, k);
+    Object.defineProperty(el, k, { ...d, configurable: true });
+    undo.push(() => { if (own) Object.defineProperty(el, k, own); else delete (el as unknown as Record<string, unknown>)[k]; });
+  };
+  try {
+    for (const el of elements) {
+      for (const [k, i] of Object.entries(BOX)) fake(el, k, { get: () => (i ? height : width) });
+      const { x, y } = el.getBoundingClientRect();
+      const rect = { x, y, left: x, top: y, width, height, right: x + width, bottom: y + height };
+      fake(el, 'getBoundingClientRect', { value: () => ({ ...rect, toJSON: () => rect }), writable: true });
+    }
+    run();
+  } finally { for (const back of undo.reverse()) back(); }
+}
+
 export class EyeFrames {
   /** Size of one eye's picture, pixels. */
   width = 0;
@@ -100,6 +122,8 @@ export class EyeFrames {
   private readonly mat: Matrix4;
   /** Where the page itself has put its camera in this run, world. */
   private readonly pageWorld: Matrix4;
+  /** The canvas and what holds it: pages take the size of their picture from either, or from the window. */
+  private readonly boxes: HTMLElement[];
   private readonly onResize = () => { if (!this.resizing) this.sized = false; };
 
   constructor(
@@ -107,7 +131,10 @@ export class EyeFrames {
     private readonly rig: Rig, private readonly settings: Settings, private readonly marks: readonly Mark[],
     private readonly tries = 1, private readonly redraws = false, private readonly lens: boolean | 'exact' = false,
     turns = false,
+    private readonly density = 1,
   ) {
+    const canvas = renderer.domElement; // before the session: an emulator takes the canvas away from its place
+    this.boxes = canvas.parentElement ? [canvas, canvas.parentElement] : [canvas];
     this.pos = camera.position.clone();
     this.quat = camera.quaternion.clone();
     this.scl = camera.scale.clone();
@@ -162,8 +189,7 @@ export class EyeFrames {
     let ran = 0;
     try {
       withSize(this.renderer as never, this.width, this.height, () => {
-        const resize = () => this.resize({ innerWidth: this.width, innerHeight: this.height, devicePixelRatio: 1 });
-        if (!this.sized) resize();
+        if (!this.sized) this.resize();
         let runs = 0;
         eyes.forEach((eye, i) => {
           const { x, y, z, w } = eye.viewport!;
@@ -177,7 +203,7 @@ export class EyeFrames {
             this.drawn = false;
             const tries = this.redraws && this.win.performance.now() < this.rest ? 1 : this.tries;
             for (let k = 0; k < tries && !this.drawn; k++) {
-              if (k && this.redraws) resize();
+              if (k && this.redraws) this.resize();
               const n = page(runs);
               if (!runs++) ran = n;
             }
@@ -349,12 +375,24 @@ export class EyeFrames {
     this.update.call(c, true);
   }
 
-  /** The page sizes its buffers when its window changes: let it think that the window is one eye. */
-  private resize(fake: Record<string, number>): void {
-    const own = Object.keys(fake).map((k) => [k, Object.getOwnPropertyDescriptor(this.win, k)] as const);
-    for (const [k, value] of Object.entries(fake)) Object.defineProperty(this.win, k, { value, configurable: true, writable: true });
-    try { this.dispatch(); } finally {
-      for (const [k, d] of own) if (d) Object.defineProperty(this.win, k, d);
+  /**
+   * The page sizes its buffers when its window changes: let it think that the window is one eye, wherever it looks.
+   * Told two sizes one after another, it may keep a buffer of the first one, and then nothing at all is drawn into the rest.
+   */
+  private resize(): void {
+    const { win, renderer, density } = this;
+    const [width, height] = [this.width / density, this.height / density];
+    const fake = { innerWidth: width, innerHeight: height, devicePixelRatio: 1 };
+    const own = Object.keys(fake).map((k) => [k, Object.getOwnPropertyDescriptor(win, k)] as const);
+    const { getSize, getPixelRatio } = renderer; // of withSize
+    for (const [k, value] of Object.entries(fake)) Object.defineProperty(win, k, { value, configurable: true, writable: true });
+    if (density !== 1) {
+      renderer.getSize = (size) => size.set(width, height);
+      renderer.getPixelRatio = () => density;
+    }
+    try { withBox(this.boxes, width, height, () => this.dispatch()); } finally {
+      Object.assign(renderer, { getSize, getPixelRatio });
+      for (const [k, d] of own) if (d) Object.defineProperty(win, k, d);
     }
     this.sized = true;
   }

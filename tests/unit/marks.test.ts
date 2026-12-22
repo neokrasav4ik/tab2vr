@@ -60,7 +60,7 @@ it('what an eye sees, as the view of a usual camera', () => {
 it('a mirror of the page holds what both eyes see', () => {
   const camera = new PerspectiveCamera(70, 1, 0.1, 100), own = camera.projectionMatrix.clone();
   const win = { addEventListener() {}, removeEventListener() {} } as unknown as Window & typeof globalThis;
-  const frames = new EyeFrames(win, {} as never, camera, {} as never, {} as never, []);
+  const frames = new EyeFrames(win, { domElement: {} } as never, camera, {} as never, {} as never, []);
   camera.projectionMatrix.makePerspective(-0.14, 0.09, 0.1, -0.11, 0.1, 100);
   Object.assign(frames, { eye: camera, applied: true });
 
@@ -91,7 +91,7 @@ it("directions from the page's copy of its camera's rotation are the eye's while
   const win = { addEventListener() {}, removeEventListener() {} } as unknown as Window & typeof globalThis;
   const page = new Quaternion().setFromAxisAngle(Y, 0.5), other = new Quaternion().setFromAxisAngle(Y, 0.6);
   camera.quaternion.copy(page);
-  const frames = new EyeFrames(win, {} as never, camera, {} as never, {} as never, [], 1, false, false, true);
+  const frames = new EyeFrames(win, { domElement: {} } as never, camera, {} as never, {} as never, [], 1, false, false, true);
   const yaw = (q: Quaternion) => { const v = new Vector3(0, 0, -1).applyQuaternion(q); return Math.atan2(-v.x, -v.z); };
   expect(yaw(page), 'before the camera is placed: shots').toBeCloseTo(0.5);
 

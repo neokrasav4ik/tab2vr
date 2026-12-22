@@ -43,6 +43,9 @@ export interface Profile {
   eyeLens?: boolean | 'exact';
   /** With `eyeFrames`: the page picks what it draws (grass, trees) and turns its smoke by a copy of its camera's rotation: directions made from it are the eye's while it draws. */
   eyeTurn?: boolean;
+  /** With `eyeFrames`: an eye is a window this many times smaller, and the page's renderer has this many pixels for each of its pixels.
+   * The world stays as sharp, and a HUD that the page draws on a canvas of the same size gets larger letters. 2: no rounding on the way back to the size of the eye. */
+  eyeDensity?: number;
   /** With `eyeFrames`: the page draws what a mirror shows (a wet floor) with a copy of its camera's projection. */
   mirrors?: boolean;
   /** With `eyeFrames`: at times (in a pause) the page draws only every n-th of its frames. They are run until one is drawn. */
