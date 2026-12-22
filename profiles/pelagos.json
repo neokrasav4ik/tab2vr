@@ -1,0 +1,30 @@
+{
+  "id": "pelagos",
+  "match": ["https://pelagos.wasd.fly/*"],
+  "settings": { "hud": true },
+  "mouse": { "turn": 0.0022, "look": 1.8 },
+  "keys": {
+    "left-stick-up": "KeyW", "left-stick-down": "KeyS", "left-stick-left": "KeyA", "left-stick-right": "KeyD",
+    "left-grip": "ShiftLeft", "right-grip-tap": "KeyB", "right-grip-hold": "KeyV", "right-trigger": "Pointer0", "right-trigger-hold": "KeyG",
+    "a-tap": "KeyE", "a-hold": "KeyC", "b": "Space", "x-tap": "KeyL", "x-hold": "Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7 Digit8 Digit9 Digit0",
+    "y-tap": "Escape", "left-trigger-tap": "KeyR", "left-trigger-hold": "KeyT",
+    "left-stick-press-tap": "WheelUp", "right-stick-press-tap": "Wheel", "right-stick-press-hold": "KeyZ"
+  },
+  "sameKeys": { "Mouse0": "Pointer0" },
+  "menus": ".m #m, .l #m, #u:not([hidden]), #ex:not([hidden])",
+  "menusCover": true,
+  "pictures": "#cp, .m #ct",
+  "picturesNear": "#cp, #ct, canvas[width=\"112\"]",
+  "keyCaps": "#k b, #kb b, #nn b",
+  "eyeHistory": true,
+  "pageSettings": [{ "key": "pelagosGfx", "when": [""], "set": "3,2" }],
+  "scripts": [
+    { "find": "(function [\\w$]+\\([\\w$]+,[\\w$]+,[\\w$]+\\)\\{const ([\\w$]+)=[^;{}]+,([\\w$]+)=[^;{},]+,([\\w$]+)=[^;{},]+,([\\w$]+)=[^;{},]+,([\\w$]+)=-[\\w$]+-[\\w$]+,([\\w$]+)=[\\w$]+-[\\w$]+;)(for\\(let [\\w$]+=0;[\\w$]+<16;)",
+      "replace": "$1const seen=globalThis.__tab2vr?.sees?.(($2+$3)/2,($6+$7)/2,($4+$5)/2,($3-$2)/2,($7-$6)/2,($5-$4)/2);if(seen!==void 0)return seen;$8" },
+    { "find": "\"Mouse(\\|Open the canopy;)", "replace": "(globalThis.__tab2vr?.sees?.(0,0,0,1e9,1e9,1e9)?\"Click\":\"Mouse\")+\"$1" },
+    { "find": "(;S\\|Hold back;)Mouse(\\|Let the canopy go\")", "replace": "$1\"+(globalThis.__tab2vr?.sees?.(0,0,0,1e9,1e9,1e9)?\"Click\":\"Mouse\")+\"$2" },
+    {"find": "(wtN\\.z\\*wk,)dot\\(i\\.rel,F\\.camFwd\\.xyz\\)", "replace": "$1(F.viewProj*vec4f(i.rel,1.0)).w"},
+    {"find": "(,n\\.z\\*wk,)dot\\(i\\.rel,F\\.camFwd\\.xyz\\)", "replace": "$1(F.viewProj*vec4f(i.rel,1.0)).w"},
+    {"find": "(fn wProj\\(p:vec3f\\)->vec3f\\{)[^{}]*\\}", "replace": "$1let c=F.viewProj*vec4f(p,0.0);return vec3f(c.x/c.w*0.5 + 0.5,0.5 - c.y/c.w*0.5,c.w);}"}
+  ]
+}

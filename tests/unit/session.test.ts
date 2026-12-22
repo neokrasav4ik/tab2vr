@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { EndListeners, Entry, keepSize, stopLateStart } from '../../src/core/session';
+import { EndListeners, Entry, hideLayers, keepSize, stopLateStart } from '../../src/core/session';
 import { GRAPHICS_LOST, isOutOfMemory, OUT_OF_MEMORY } from '../../src/core/trouble';
 import { textPlace } from '../../src/core/waiting-room';
 
@@ -45,6 +45,9 @@ it('a canvas left without a size gets it back; one that the page has resized sta
   r.w = 500;
   restore();
   expect(r.w).toBe(500);
+  Object.assign(r, { w: 4300, h: 2304, k: 1 });
+  restore({ renderState: { baseLayer: { framebufferWidth: 4300, framebufferHeight: 2304 } } } as never); // three.js has left the size of the headset's picture
+  expect(r).toMatchObject({ w: 800, h: 600, k: 2 });
   Object.assign(r, { w: 0, h: 0, k: null });
   restore();
   expect(r).toMatchObject({ w: 800, h: 600, k: 2 });
@@ -81,4 +84,15 @@ it('the text of the waiting room is straight ahead, and level however the head i
   near(textPlace(pose(0)).right, [1, 0, 0]);
   near(textPlace(pose(Math.PI / 2)).middle, [-1, 1.6, 3]);
   near(textPlace(pose(Math.PI / 2)).right, [0, 0, -1]);
+});
+
+it('WebXR Layers are hidden from every three.js, and come back', () => {
+  class XRWebGLBinding { createProjectionLayer() {} }
+  class XRRenderState { get layers() { return []; } }
+  const state = new XRRenderState(), seen = () => ['createProjectionLayer' in XRWebGLBinding.prototype, state.layers];
+  const back = hideLayers({ XRWebGLBinding, XRRenderState } as never, { info: vi.fn() } as never);
+  expect(seen()).toEqual([false, undefined]);
+  back();
+  expect(seen()).toEqual([true, []]);
+  expect(() => hideLayers({} as never, { info: vi.fn() } as never)()).not.toThrow();
 });

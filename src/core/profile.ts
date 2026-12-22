@@ -37,6 +37,8 @@ export interface Profile {
   /** Pages that draw with WebGPU themselves: changes in the script inside of the page. `__tab2vr.sees(x, y, z, ex, ey, ez)` tells it whether a box
    * is in view of the headset: its middle, from the page's camera, and half its size. Undefined without VR. */
   scripts?: ScriptPatch[];
+  /** Pages that draw with WebGPU themselves: they blend a picture (clouds) with the one of the frame before. Each eye gets its own older picture. */
+  eyeHistory?: boolean;
   /** WebGPU: the page's own pipeline (outlines, glow, colours) runs for each eye, instead of the bare scene for both. */
   eyePipeline?: boolean;
   /** WebGL: the page's whole frame runs for each eye, with its own sky, glow and colours. For pages that count time from the time of the frame. */
