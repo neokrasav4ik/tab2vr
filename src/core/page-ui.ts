@@ -1,6 +1,8 @@
 // Reads the page's HTML interface (menus, HUD) as a list of texts and boxes, and draws it on a canvas.
 // Browsers can't render HTML into a texture, so this is a simplified copy: text, buttons, form controls, selection.
 
+import { isLikelyKey, keyCapOf, makeRoom, type Edit, type Hints } from './hints';
+
 export const PANEL_TAG = 'tab2vr-panel';
 
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -11,6 +13,12 @@ export interface TextItem extends Rect {
   opacity: number;
   /** belongs to the tab2vr panel, not to the page */
   own: boolean;
+  /** how much wider than on the page: a longer name of a button */
+  grown?: number;
+  /** the letter of the keyboard that stood there */
+  key?: string;
+  /** part of a paragraph: how far to the right that goes */
+  edge?: number;
 }
 export interface Box extends Rect {
   kind: 'button' | 'selected' | 'check' | 'range';
@@ -30,8 +38,8 @@ interface Clip { left: number; top: number; right: number; bottom: number }
 /** What an element gets from its ancestors. `absClip` is for its absolutely positioned descendants. */
 interface Inherited { opacity: number; clip: Clip | null; absClip: Clip | null }
 
-/** `cover`: CSS selector of what hides everything else on the page while it is there. */
-export function readPageUi(win: Window & typeof globalThis, cover?: string): Layout {
+/** `cover`: CSS selector of what hides everything else on the page while it is there. `hints`: names the buttons of the controllers where the page names keys. */
+export function readPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints): Layout {
   const doc = win.document;
   const width = win.innerWidth, height = win.innerHeight;
   const out: Layout = { width, height, items: [], boxes: [], dialog: false };
@@ -77,6 +85,23 @@ export function readPageUi(win: Window & typeof globalThis, cover?: string): Lay
     });
   };
 
+  const editsOf = (raw: string, el: Element): Edit[] => {
+    const cap = keyCapOf(el);
+    const name = cap !== 'no' && (el.localName === 'kbd' || isLikelyKey(raw, cap)) ? hints!.cap(raw, !!doc.pointerLockElement) : null;
+    if (name) return [{ start: raw.search(/\S/), end: raw.trimEnd().length, text: name }];
+    return el.closest('button,a,[role="button"]') ? [] : hints!.edits(raw);
+  };
+  /** The last text gets another wording: how much wider is it now? */
+  const reword = (before: string, after: string, cs: CSSStyleDeclaration) => {
+    const item = out.items.at(-1)!;
+    item.text = cs.textTransform === 'uppercase' ? after.toUpperCase() : after;
+    const k = widthOf(doc, item.text, cs) / (widthOf(doc, cs.textTransform === 'uppercase' ? before.toUpperCase() : before, cs) || 1);
+    const w = Math.round(item.w * k);
+    if (w !== item.w) item.grown = w - item.w;
+    item.w = w;
+    if (before.length === 1) item.key = before;
+  };
+
   const readText = (node: Text, own: boolean) => {
     const raw = node.data;
     const el = node.parentElement ?? ((node.getRootNode() as ShadowRoot).host as Element | undefined);
@@ -87,16 +112,36 @@ export function readPageUi(win: Window & typeof globalThis, cover?: string): Lay
     const cs = win.getComputedStyle(el);
     const { opacity, clip } = inherited(el);
     if (cs.visibility !== 'visible' || opacity < MIN_OPACITY) return;
+    const edits = own || !hints ? [] : editsOf(raw, el);
     if (rects.length === 1) {
-      if (shown(rects[0]!, clip)) addText(rects[0]!, raw.replace(/\s+/g, ' ').trim(), cs, opacity, own, zoomOf(el));
+      if (!shown(rects[0]!, clip)) return;
+      const text = tidy(raw);
+      addText(rects[0]!, text, cs, opacity, own, zoomOf(el));
+      if (edits.length) reword(text, tidy(applyEdits(raw, edits)), cs);
       return;
     }
     // Wrapped text: word by word.
+    const edge = Math.max(...[...rects].map((r) => r.right));
     for (const m of raw.matchAll(/\S+/g)) {
       range.setStart(node, m.index);
       range.setEnd(node, m.index + m[0].length);
       const r = range.getBoundingClientRect();
-      if (shown(r, clip)) addText(r, m[0], cs, opacity, own, zoomOf(el));
+      if (!shown(r, clip)) continue;
+      const end = m.index + m[0].length, inside = edits.filter((e) => e.start < end && e.end > m.index);
+      // A name of several words is drawn in the place of the first one.
+      if (inside.length && inside.every((e) => e.start < m.index)) {
+        if (inside[0]!.end >= end) continue;
+        addText(r, m[0].slice(inside[0]!.end - m.index), cs, opacity, own, zoomOf(el));
+        continue;
+      }
+      addText(r, m[0], cs, opacity, own, zoomOf(el));
+      if (!inside.length) continue;
+      reword(m[0], applyEdits(m[0], inside.map((e) => ({ ...e, start: e.start - m.index, end: Math.min(e.end, end) - m.index }))), cs);
+      const item = out.items.at(-1)!;
+      range.setStart(node, m.index);
+      range.setEnd(node, Math.max(end, inside.at(-1)!.end));
+      item.grown = item.w - Math.round(range.getClientRects()[0]?.width ?? r.width); // the words it replaces on this line
+      item.edge = edge;
     }
   };
 
@@ -152,7 +197,38 @@ export function readPageUi(win: Window & typeof globalThis, cover?: string): Lay
   const modal = dialogs.filter((d) => d.matches(':modal')).at(-1);
   const covers = modal || !cover ? [] : [...doc.querySelectorAll(cover)].filter((el) => el.checkVisibility());
   for (const el of covers.length ? [...covers, ...doc.querySelectorAll(PANEL_TAG)] : [modal ?? doc.body]) walk(el, false);
+  if (hints) out.items = joinSticks(out.items, hints);
+  makeRoom(out.items, width);
   return out;
+}
+
+/** Four pictures of keys in a row, W A S D, are one stick. */
+export function joinSticks(items: TextItem[], hints: Pick<Hints, 'stick'>): TextItem[] {
+  const out: TextItem[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const n = [4, 2].find((k) => i + k <= items.length && items.slice(i, i + k).every((t) => t.key) && hints.stick(items.slice(i, i + k).map((t) => t.key!)));
+    if (!n) { out.push(items[i]!); continue; }
+    const run = items.slice(i, i + n), first = run[0]!, text = hints.stick(run.map((t) => t.key!))!;
+    const left = Math.min(...run.map((t) => t.x)), right = Math.max(...run.map((t) => t.x + t.w - (t.grown ?? 0)));
+    const w = Math.round((first.w * text.length) / first.text.length);
+    out.push({ ...first, text: first.text === first.text.toUpperCase() ? text.toUpperCase() : text, x: left, w, grown: w - (right - left) });
+    i += n - 1;
+  }
+  return out;
+}
+
+const tidy = (s: string) => s.replace(/\s+/g, ' ').trim();
+
+export function applyEdits(text: string, edits: Edit[]): string {
+  return [...edits].reverse().reduce((s, e) => s.slice(0, e.start) + e.text + s.slice(e.end), text);
+}
+
+let ruler: CanvasRenderingContext2D | null = null;
+function widthOf(doc: Document, text: string, cs: CSSStyleDeclaration): number {
+  ruler ??= doc.createElement('canvas').getContext('2d');
+  if (!ruler) return text.length;
+  ruler.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  return ruler.measureText(text).width + (parseFloat(cs.letterSpacing) || 0) * text.length;
 }
 
 /** CSS zoom: sizes in computed styles don't include it, rectangles do. */

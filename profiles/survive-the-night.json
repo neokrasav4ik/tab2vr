@@ -20,6 +20,7 @@
       "set": { "viewBob": false, "cameraShake": 0, "weaponSway": false, "filmGrain": 0, "fullscreen": false }
     }
   ],
+  "sameKeys": { "ControlLeft": "KeyC" },
   "keys": {
     "left-stick-up": "KeyW", "left-stick-down": "KeyS", "left-stick-left": "KeyA", "left-stick-right": "KeyD", "left-stick-press-tap": "Escape",
     "right-stick-up": "Space", "right-stick-down": "KeyC", "right-stick-press-tap": "Digit5 KeyQ",
