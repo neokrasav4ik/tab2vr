@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Matrix4, Mesh, OrthographicCamera, PerspectiveCamera, PlaneGeometry, ShaderMaterial, Scene, Texture, Vector3, WebGLRenderTarget } from 'three';
+import { Matrix4, Mesh, OrthographicCamera, PerspectiveCamera, Plane, PlaneGeometry, ShaderMaterial, Scene, Texture, Vector3, WebGLRenderTarget } from 'three';
 import type { WebGLRenderer } from 'three';
 import { LastPicture, viewIn } from '../../src/core/last-picture';
 
@@ -27,16 +27,17 @@ describe('what a full-screen step has copied from the camera', () => {
 });
 
 /** Notes the page's steps, then what is different when they are drawn again. */
-function again(step: (last: LastPicture, on: (target: WebGLRenderTarget) => void) => void, look: () => unknown): unknown[] {
+function again(step: (last: LastPicture, on: (target: WebGLRenderTarget) => void, renderer: WebGLRenderer) => void, look: (renderer: WebGLRenderer) => unknown): unknown[] {
   const seen: unknown[] = [];
   let target: unknown = null;
-  const renderer = {
-    clear() {}, render() { seen.push(look()); }, getRenderTarget: () => target, setRenderTarget(t: unknown) { target = t; },
+  const renderer: WebGLRenderer = {
+    clear() {}, render() { seen.push(look(renderer)); }, getRenderTarget: () => target, setRenderTarget(t: unknown) { target = t; },
     getClearAlpha: () => 1, getClearColor() {}, setClearColor() {}, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0,
+    clippingPlanes: [], localClippingEnabled: false,
   } as unknown as WebGLRenderer;
   const last = new LastPicture(renderer as never, new PerspectiveCamera(), () => false);
   last.begin();
-  step(last, (t) => { target = t; });
+  step(last, (t) => { target = t; }, renderer);
   last.end(true);
   last.play((_, draw) => draw());
   return seen;
@@ -64,5 +65,16 @@ describe('a step drawn again', () => {
       last.note([scene, eye] as never, false);
     }, () => quad.material)).toEqual([glow, colours]);
     expect(quad.material).toBe(colours);
+  });
+
+  it('is cut by the planes of that step: a reflection leaves out what is under the water', () => {
+    const water = new Plane(new Vector3(0, 1, 0)), world = new Scene(), camera = new PerspectiveCamera();
+    expect(again((last, on, renderer) => {
+      on(buffer);
+      renderer.clippingPlanes = [water];
+      last.note([world, camera] as never, false);
+      renderer.clippingPlanes = [];
+      last.note([world, camera] as never, false);
+    }, (renderer) => renderer.clippingPlanes)).toEqual([[water], []]);
   });
 });

@@ -32,7 +32,7 @@ interface Call {
   uniforms: Kept[];
 }
 
-const STATE = ['autoClear', 'autoClearColor', 'autoClearDepth', 'autoClearStencil', 'toneMapping', 'toneMappingExposure', 'outputColorSpace', 'outputEncoding', 'sortObjects'] as const;
+const STATE = ['autoClear', 'autoClearColor', 'autoClearDepth', 'autoClearStencil', 'toneMapping', 'toneMappingExposure', 'outputColorSpace', 'outputEncoding', 'sortObjects', 'clippingPlanes', 'localClippingEnabled'] as const; // planes: reflections leave out what is under the water
 /** What pages hand to the shaders of their full-screen steps. */
 const VIEWS: readonly View[] = [
   (c) => c.projectionMatrixInverse, (c) => c.matrixWorld, (c) => c.projectionMatrix, (c) => c.matrixWorldInverse,
