@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { Matrix4, Mesh, OrthographicCamera, PerspectiveCamera, PlaneGeometry, ShaderMaterial, Scene, Texture, Vector3, WebGLRenderTarget } from 'three';
+import type { WebGLRenderer } from 'three';
+import { LastPicture, viewIn } from '../../src/core/last-picture';
+
+describe('what a full-screen step has copied from the camera', () => {
+  const at = (x: number) => { const c = new PerspectiveCamera(70, 1, 0.1, 100); c.position.set(x, 1.6, 3); c.updateMatrixWorld(); return c; };
+  const left = at(-0.03), right = at(0.03);
+  const both = (c: PerspectiveCamera) => new Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
+  it.each([
+    ['its place in the world', (c: PerspectiveCamera) => c.matrixWorld.clone()],
+    ['the way back', (c: PerspectiveCamera) => c.matrixWorldInverse.clone()],
+    ['both together', both],
+    ['both, back', (c: PerspectiveCamera) => both(c).invert()],
+  ])('%s: the other eye gets its own', (_, of) => {
+    const now = viewIn(of(left), left)!(right) as Matrix4;
+    of(right).elements.forEach((n, i) => expect(now.elements[i]).toBeCloseTo(n, 5));
+  });
+  it('a point: where the camera is', () => {
+    expect((viewIn(left.position.clone(), left)!(right) as Vector3).toArray()).toEqual(right.position.toArray());
+  });
+  it('anything else stays as it is', () => {
+    expect(viewIn(new Matrix4().makeRotationX(1), left)).toBeNull();
+    expect(viewIn(new Vector3(1, 2, 3), left)).toBeNull();
+    expect(viewIn(0.5, left)).toBeNull();
+  });
+});
+
+/** Notes the page's steps, then what is different when they are drawn again. */
+function again(step: (last: LastPicture, on: (target: WebGLRenderTarget) => void) => void, look: () => unknown): unknown[] {
+  const seen: unknown[] = [];
+  let target: unknown = null;
+  const renderer = {
+    clear() {}, render() { seen.push(look()); }, getRenderTarget: () => target, setRenderTarget(t: unknown) { target = t; },
+    getClearAlpha: () => 1, getClearColor() {}, setClearColor() {}, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0,
+  } as unknown as WebGLRenderer;
+  const last = new LastPicture(renderer as never, new PerspectiveCamera(), () => false);
+  last.begin();
+  step(last, (t) => { target = t; });
+  last.end(true);
+  last.play((_, draw) => draw());
+  return seen;
+}
+
+describe('a step drawn again', () => {
+  const buffer = new WebGLRenderTarget(4, 4), eye = new OrthographicCamera();
+
+  it('reads what it read the first time, also when that was nothing yet', () => {
+    const past = { value: null as Texture | null }, quad = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { past } }));
+    expect(again((last, on) => {
+      on(buffer);
+      last.note([quad, eye] as never, false);
+      past.value = buffer.texture; // from now on it reads what this very step has drawn
+    }, () => past.value)).toEqual([null]);
+    expect(past.value).toBe(buffer.texture);
+  });
+
+  it('has the shader of that step, when the page has one full-screen mesh for all of them', () => {
+    const [glow, colours] = [new ShaderMaterial(), new ShaderMaterial()], quad = new Mesh(new PlaneGeometry(), glow), scene = new Scene().add(quad);
+    expect(again((last, on) => {
+      on(buffer);
+      last.note([scene, eye] as never, false);
+      quad.material = colours;
+      last.note([scene, eye] as never, false);
+    }, () => quad.material)).toEqual([glow, colours]);
+    expect(quad.material).toBe(colours);
+  });
+});

@@ -1,0 +1,182 @@
+// Pages that draw less often than the headset: some keep to 60 frames a second or fewer, some draw a menu now and then. Asked for the
+// second eye right after the first one, they do nothing, and that eye would stay black. So what the page has drawn last is noted, call
+// by call, and drawn again for an eye that got nothing: the same moment of the game, seen from where that eye is now.
+import type { Matrix4, Vector3 } from 'three';
+import type { Material, Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
+
+type RenderArgs = Parameters<WebGLRenderer['render']>;
+interface Color { r: number; g: number; b: number; alpha: number }
+interface Uniform { value: unknown }
+type WithUniforms = Material & { uniforms?: Record<string, Uniform> };
+interface Copyable { clone(): unknown; copy(o: unknown): unknown }
+type View = (camera: PerspectiveCamera) => Matrix4 | Vector3;
+/** `live`: the page has copied it from its camera, so it has to be the eye's. */
+interface Kept { uniform: Uniform; value: unknown; live: View | null }
+interface Call {
+  args: RenderArgs | null;
+  /** of `renderer.clear`, when it is that */
+  clear: Parameters<WebGLRenderer['clear']>;
+  state: Record<string, unknown>;
+  target: WebGLRenderTarget | null;
+  face: number;
+  level: number;
+  color: Color;
+  scene: Pick<Scene, 'overrideMaterial' | 'background'> | null;
+  /** what the page has hidden for this draw, if it draws the scene more than once in a frame */
+  hidden: Object3D[] | null;
+  /** What each mesh wears: many pages have one full-screen mesh and give it another material for every step. */
+  worn: Array<[Mesh, Mesh['material']]>;
+  layers: number;
+  /** The page has put this camera where its first one is. */
+  follows: boolean;
+  uniforms: Kept[];
+}
+
+const STATE = ['autoClear', 'autoClearColor', 'autoClearDepth', 'autoClearStencil', 'toneMapping', 'toneMappingExposure', 'outputColorSpace', 'outputEncoding', 'sortObjects'] as const;
+/** What pages hand to the shaders of their full-screen steps. */
+const VIEWS: readonly View[] = [
+  (c) => c.projectionMatrixInverse, (c) => c.matrixWorld, (c) => c.projectionMatrix, (c) => c.matrixWorldInverse,
+  (c) => c.projectionMatrix.clone().multiply(c.matrixWorldInverse), (c) => c.projectionMatrix.clone().multiply(c.matrixWorldInverse).invert(),
+];
+const place: View = (c) => c.position.clone().setFromMatrixPosition(c.matrixWorld);
+
+const isMatrix = (v: unknown): v is Matrix4 => !!(v as { isMatrix4?: boolean } | null)?.isMatrix4;
+const isPlace = (v: unknown): v is Vector3 => !!(v as Vector3 | null)?.isVector3;
+const isCopyable = (v: unknown): v is Copyable => typeof v === 'object' && !!v && !(v as { isTexture?: boolean }).isTexture && typeof (v as Copyable).clone === 'function' && typeof (v as Copyable).copy === 'function';
+const near = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => { for (let i = 0; i < a.length; i++) if (Math.abs(a[i]! - b[i]!) > 1e-5 * Math.max(1, Math.abs(b[i]!))) return false; return true; };
+
+function hiddenIn(object: Object3D, found: Object3D[] = []): Object3D[] {
+  if (!object.visible) found.push(object);
+  else for (const c of object.children) hiddenIn(c, found);
+  return found;
+}
+
+function wornIn(object: Object3D): Call['worn'] {
+  const worn: Call['worn'] = [];
+  object.traverseVisible((o) => { const { material } = o as Mesh; if (material) worn.push([o as Mesh, material]); });
+  return worn;
+}
+
+/** Which of the camera's numbers this is. */
+export function viewIn(value: unknown, camera: PerspectiveCamera): View | null {
+  if (isMatrix(value)) return VIEWS.find((v) => near(value.elements, (v(camera) as Matrix4).elements)) ?? null;
+  return isPlace(value) && near(value.toArray(), (place(camera) as Vector3).toArray()) ? place : null;
+}
+
+export class LastPicture {
+  private calls: Call[] = [];
+  private noted: Call[] | null = null;
+  private playing = false;
+  private readonly known = new WeakSet<object>();
+  private readonly restore: () => void;
+
+  /** `drawing`: the renderer is in the middle of a draw, and clears for itself. */
+  constructor(private readonly renderer: WebGLRenderer, private readonly camera: PerspectiveCamera, drawing: () => boolean) {
+    const own = Object.getOwnPropertyDescriptor(renderer, 'clear'), { clear } = renderer, self = this;
+    const mine: WebGLRenderer['clear'] = function (this: WebGLRenderer, ...args) {
+      if (self.noted && !self.playing && !drawing() && renderer.getRenderTarget()) self.noted.push(self.call(null, args, false));
+      clear.apply(this, args);
+    };
+    renderer.clear = mine;
+    this.restore = () => {
+      if (renderer.clear !== mine) return;
+      if (own) Object.defineProperty(renderer, 'clear', own); else delete (renderer as Partial<WebGLRenderer>).clear;
+    };
+  }
+
+  get ready(): boolean { return this.calls.length > 0; }
+
+  /** The page's frame starts. */
+  begin(): void { this.noted = []; }
+
+  /** The page draws something, on its own and not from inside of another draw. `follows`: with a camera that stands where its first one does. */
+  note(args: RenderArgs, follows: boolean): void { if (!this.playing) this.noted?.push(this.call(args, [], follows)); }
+
+  /** The page's frame is over. `drawn`: with a picture. */
+  end(drawn: boolean): void {
+    if (drawn && this.noted) this.calls = this.noted;
+    this.noted = null;
+  }
+
+  /** The same picture from where the page's camera is now. `stand`: draws with a camera put where that one is. */
+  play(stand: (camera: PerspectiveCamera, draw: () => void) => void): void {
+    const r = this.renderer, now = this.call(null, [], false);
+    this.playing = true;
+    try {
+      for (const c of this.calls) {
+        this.set(c);
+        const draw = () => { if (c.args) this.draw(c, c.args); else r.clear(...c.clear); };
+        if (c.follows) stand(c.args![1] as PerspectiveCamera, draw); else draw();
+      }
+    } finally {
+      this.playing = false;
+      this.set(now);
+    }
+  }
+
+  dispose(): void {
+    this.restore();
+    this.calls = [];
+    this.noted = null;
+  }
+
+  private draw({ scene, worn, layers, uniforms, hidden }: Call, args: RenderArgs): void {
+    const [object, camera] = args as [Object3D, PerspectiveCamera], own = camera.layers.mask, changed = worn.filter(([m, material]) => m.material !== material).map(([m, material]) => ({ m, material, now: m.material }));
+    const { overrideMaterial, background } = object as Scene;
+    const seen = hidden && hiddenIn(object).filter((o) => !hidden.includes(o)), hide = hidden?.filter((o) => o.visible);
+    for (const o of seen ?? []) o.visible = true;
+    for (const o of hide ?? []) o.visible = false;
+    if (scene) Object.assign(object, scene);
+    for (const { m, material } of changed) m.material = material;
+    camera.layers.mask = layers;
+    const values = uniforms.map(({ uniform }) => uniform.value);
+    for (const { uniform, value, live } of uniforms) uniform.value = live ? live(this.camera) : value;
+    try { this.renderer.render(...args); } finally {
+      uniforms.forEach(({ uniform }, i) => { uniform.value = values[i]; });
+      for (const o of seen ?? []) o.visible = false;
+      for (const o of hide ?? []) o.visible = true;
+      camera.layers.mask = own;
+      for (const { m, now } of changed) m.material = now;
+      if (scene) Object.assign(object, { overrideMaterial, background });
+    }
+  }
+
+  private call(args: RenderArgs | null, clear: Call['clear'], follows: boolean): Call {
+    const r = this.renderer, target = r.getRenderTarget() as WebGLRenderTarget | null, own = r as unknown as Record<string, unknown>;
+    if (target && !this.known.has(target)) { // the page has thrown this picture away, with all that was made for it
+      this.known.add(target);
+      target.addEventListener('dispose', () => { this.known.delete(target); if (this.calls.some((c) => c.target === target)) this.calls = []; });
+    }
+    const [object, camera] = (args ?? []) as [Object3D?, PerspectiveCamera?], scene = object as Scene | undefined;
+    const often = scene?.isScene && (!this.ready || this.calls.filter((c) => c.args?.[0] === scene).length > 1);
+    const color: Color = { r: 0, g: 0, b: 0, alpha: r.getClearAlpha() };
+    r.getClearColor({ copy: ({ r, g, b }: Color) => Object.assign(color, { r, g, b }) } as never);
+    return {
+      args, clear, follows, target, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
+      state: Object.fromEntries(STATE.filter((k) => k in own).map((k) => [k, own[k]])),
+      scene: scene?.isScene ? { overrideMaterial: scene.overrideMaterial, background: scene.background } : null,
+      hidden: often ? hiddenIn(scene) : null, worn: object && (often || !camera!.isPerspectiveCamera) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,
+      uniforms: object && !camera!.isPerspectiveCamera ? this.uniformsOf(object) : [],
+    };
+  }
+
+  private set({ state, target, face, level, color: { alpha, ...color } }: Call): void {
+    Object.assign(this.renderer, state);
+    this.renderer.setClearColor({ isColor: true, ...color } as never, alpha);
+    this.renderer.setRenderTarget(target, face, level);
+  }
+
+  /** Pages use one shader for several steps, with other numbers for each. */
+  private uniformsOf(object: Object3D): Kept[] {
+    const kept: Kept[] = [];
+    object.traverseVisible((o) => {
+      const { material } = o as Mesh;
+      for (const m of (material ? [material].flat() : []) as WithUniforms[]) for (const uniform of Object.values(m.uniforms ?? {})) {
+        const { value } = uniform;
+        const live = viewIn(value, this.camera);
+        kept.push({ uniform, live, value: live ? null : isCopyable(value) ? value.clone() : Array.isArray(value) ? value.map((v: unknown) => (isCopyable(v) ? v.clone() : v)) : value });
+      }
+    });
+    return kept;
+  }
+}
