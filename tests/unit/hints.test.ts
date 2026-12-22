@@ -59,6 +59,13 @@ it('Abyssal Infinite: every action in its list of controls has a button', () => 
   expect(hints.lists({ matches: (s: string) => s === '#k b' } as never)).toBe(true);
 });
 
+it('Pelagos: its hints name the buttons', () => {
+  const hints = of('pelagos');
+  expect(['WASD', 'WS', 'AD', 'Space', 'Shift', 'E', 'R', 'T', 'B', 'L', 'G', 'C', 'Z', 'Wheel', 'Esc', 'Click', 'Mouse', 'V', 'M'].map((k) => hints.cap(k))).toEqual([
+    'Left stick', 'Left stick', 'Left stick', 'B', 'Left grip', 'A', 'Left trigger', 'Hold left trigger', 'Right grip', 'X', 'Hold right trigger', 'Hold A', 'Hold right stick',
+    'Press right stick', 'Y', 'Right trigger', 'Right stick', 'Hold right grip', null]);
+});
+
 it('a bold W or 5 is not a key for certain', () => {
   expect(['E', 'Shift', 'WASD', 'W', '5'].map((k) => isLikelyKey(k, 'maybe'))).toEqual([true, true, true, false, false]);
 });
@@ -83,6 +90,9 @@ describe('makeRoom', () => {
     const line = [{ ...item(200, 20, 50), listed: true }, item(222, 10), { ...item(240, 20, 30), listed: true }, item(270, 90)];
     makeRoom(line, 1000);
     expect(line.map((i) => i.x)).toEqual([120, 192, 210, 270]);
+    const edge = [{ ...item(20, 20, 50), listed: true }, item(45, 90)];
+    makeRoom(edge, 1000);
+    expect(edge.map((i) => i.x), 'no room to the left').toEqual([0, 75]);
   });
   it('stays inside the page', () => {
     const line = [item(900, 20, 60), item(930, 60)];

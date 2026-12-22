@@ -191,7 +191,7 @@ export class Tab2VR {
     this.devices = new GpuDevices(win, this.log);
     if (this.profile?.scripts) patchPageScripts(win, this.profile.scripts, this.log);
     if (this.profile?.picturesNear) keepPicturesNear(win, this.profile.picturesNear);
-    if (GpuPage.supported(win)) this.direct = new GpuPage(win, this.log, this.profile?.gpuCamera);
+    if (GpuPage.supported(win)) this.direct = new GpuPage(win, this.log, this.profile?.gpuCamera, this.profile?.eyeHistory);
     installCapture({ win, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how) });
     this.panel = new Panel(win, this);
     this.ui = new UiMirror(win, this.log, this.settings, this.panel, () => this.pointer.adjusting, this.profile ?? undefined);

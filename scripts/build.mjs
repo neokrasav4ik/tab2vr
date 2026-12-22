@@ -34,6 +34,7 @@ const header = `// ==UserScript==
 // @match        https://planet0drive.vercel.app/*
 // @match        https://abyssal-infinite.wasd.fly/*
 // @match        https://html-classic.itch.zone/html/21740611/*
+// @match        https://pelagos.wasd.fly/*
 // @match        http://127.0.0.1:37269/*
 // @run-at       document-start
 // @grant        none

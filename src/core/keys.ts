@@ -14,7 +14,7 @@ type Name = keyof typeof CONTROLS | 'right-stick-press';
 /** `-tap`: pressed and soon let go; `-hold`: held for a while. For buttons only: one button can do two things. */
 export type Control = keyof typeof CONTROLS | `${Name}-tap` | `${Name}-hold`;
 /**
- * control → KeyboardEvent.code; Mouse0, Mouse2: the left and the right mouse button; Wheel, WheelUp: one step of the wheel, down or up.
+ * control → KeyboardEvent.code; Mouse0, Mouse2: the left and the right mouse button; Pointer0: the left one for pages that wait for `pointerdown`; Wheel, WheelUp: one step of the wheel, down or up.
  * Several codes with spaces between them take turns, press by press.
  */
 export type KeyMap = Partial<Record<Control, string>>;
@@ -102,7 +102,7 @@ export class KeySender {
 
   private fire(type: 'keydown' | 'keyup', code: string): void {
     const { document: doc, KeyboardEvent } = this.win;
-    if (/^(Mouse\d|Wheel(Up)?)$/.test(code)) return this.mouse(type === 'keydown', code);
+    if (/^(Mouse\d|Pointer0|Wheel(Up)?)$/.test(code)) return this.mouse(type === 'keydown', code);
     const shiftKey = this.down.has('ShiftLeft') || this.down.has('ShiftRight');
     (doc.activeElement ?? doc.body).dispatchEvent(new KeyboardEvent(type, { ...describeKey(code), shiftKey, bubbles: true, cancelable: true, composed: true }));
   }
@@ -114,6 +114,7 @@ export class KeySender {
     const init = { bubbles: true, cancelable: true, composed: true };
     if (code.startsWith('Wheel')) { if (down) to?.dispatchEvent(new WheelEvent('wheel', { ...init, deltaY: code === 'WheelUp' ? -100 : 100 })); return; }
     const button = Number(code.at(-1));
+    if (code === 'Pointer0') { to?.dispatchEvent(new this.win.PointerEvent(down ? 'pointerdown' : 'pointerup', { ...init, pointerType: 'mouse', button, buttons: down ? 1 : 0 })); return; }
     to?.dispatchEvent(new MouseEvent(down ? 'mousedown' : 'mouseup', { ...init, button, buttons: down ? [1, 4, 2][button] ?? 0 : 0 }));
   }
 }

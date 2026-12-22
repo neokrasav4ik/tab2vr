@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { add, CameraFinder, isRightHanded, lensOfEye, matricesOf, middleOf, reaches, readCamera, scale, sidesOf, UpAxis, type PageCamera, type Vec } from '../../src/core/gpu-camera';
+import { add, CameraFinder, isRightHanded, lensOfEye, matricesOf, middleOf, raysOf, reaches, readCamera, scale, sidesOf, UpAxis, type PageCamera, type Vec } from '../../src/core/gpu-camera';
 import { GpuRig, levelled } from '../../src/core/gpu-rig';
 import { DEFAULT_SETTINGS } from '../../src/core/settings';
 
@@ -59,6 +59,28 @@ it('rays through the picture of an eye go where its matrix puts them', () => {
   const p = add(eye.at, scale(add(middleOf(eye), scale(eye.right, x / eye.sx), scale(eye.up, y / eye.sy)), 20));
   const clip = [0, 1, 3].map((r) => m[r]! * p[0] + m[4 + r]! * p[1] + m[8 + r]! * p[2] + m[12 + r]!) as unknown as Vec;
   expect([clip[0] / clip[2], clip[1] / clip[2]]).toEqual(near([x, y]));
+});
+
+it('finds what looks up a place in the last picture, also while the page stands still', () => {
+  const a = camera([1, 2, 3], [1, 0.2, 1]), b = camera([1.2, 2, 3], [1, 0.1, 1.1]);
+  const rows = (c: PageCamera) => [...scale(c.right, c.sx), 7, ...scale(c.up, c.sy), 7, ...c.forward, 0.9];
+  const seen = (f: CameraFinder, c: PageCamera, older: PageCamera, before?: PageCamera) => look(f, buffer(c, rows(older)), before).spots.filter((s) => s.at >= 36);
+  const f = new CameraFinder(), first = look(f, buffer(a, rows(a)));
+  expect(first.spots.at(-1)).toEqual({ at: 36, kind: 'rows', before: true });
+  expect(seen(f, b, a, first.camera)).toEqual([{ at: 36, kind: 'rows', before: true }]);
+  const square = camera([1, 2, 3], [1, 0.2, 1], { sx: 1, sy: 1 });
+  expect(new CameraFinder().spots(new Float32Array(rows(square)), 0, 48, square, null).map((s) => s.kind), 'where it looks now').toEqual(['right', 'up', 'forward']);
+});
+
+it('finds what rays through the picture are built from, and makes them for an uneven eye', () => {
+  const c = camera([1, 2, 3], [1, 0.2, 1]), rays = [...scale(c.right, 1 / c.sx), 7, ...scale(c.up, 1 / c.sy), 7, ...c.forward, 0.1];
+  const same = camera([1, 2, 3], [1, 0.2, 1], { sx: 1.8 }), of = (s: PageCamera) => [...scale(s.right, 1 / s.sx), 7, ...scale(s.up, 1 / s.sy), 7, ...s.forward, 0.1];
+  const spots = (s: PageCamera, data: number[]) => new CameraFinder().spots(new Float32Array(data), 0, 48, s, null);
+  expect(spots(same, of(same))).toEqual([{ at: 0, kind: 'rays', before: false }]);
+  expect(spots(same, rays).map((s) => s.kind)).not.toContain('rays');
+  const eye = camera([0, 0, 0], [1, 0.3, 0.5], { sx: 0.9, ox: 0.24, sy: 0.83, oy: 0.19 }), m = viewProjection(eye), [r, u, f] = raysOf(eye) as [Vec, Vec, Vec];
+  const p = add(f, scale(r, 0.7), scale(u, -0.4)), clip = [0, 1, 3].map((k) => m[k]! * p[0] + m[4 + k]! * p[1] + m[8 + k]! * p[2]);
+  expect([clip[0]! / clip[2]!, clip[1]! / clip[2]!]).toEqual(near([0.7, -0.4]));
 });
 
 it('knows whether a box is in view', () => {
