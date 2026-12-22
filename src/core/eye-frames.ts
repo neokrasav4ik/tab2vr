@@ -266,12 +266,13 @@ export class EyeFrames {
             // Once the page has skipped the first eye, it must not get further for the second one.
             for (let k = 0; k < tries && !this.drawn && !skipped; k++) {
               if (k && this.redraws) this.resize();
-              this.last?.begin();
+              this.last?.begin(this.win.performance.now(), this.once);
               const n = page(runs);
               if (!runs++) ran = n;
               this.last?.end(this.drawn);
             }
             if (!this.drawn && tries > 1) this.rest = this.win.performance.now() + REST;
+            if (!this.drawn) this.last?.missed(this.win.performance.now());
             if (!this.drawn && this.last?.ready) {
               skipped = true;
               this.drawAgain(this.last);
