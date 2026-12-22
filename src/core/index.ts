@@ -341,7 +341,7 @@ export class Tab2VR {
     }
     if (candidate) info.isMainScene = this.noteCandidate(v, scene, camera, width, null);
     if (this.eyeFrames?.target) {
-      if (v.depth === 1) this.eyeFrames.last?.note(args, info.isPerspective && standsWith(camera, this.eyeFrames.camera));
+      if (v.depth === 1) this.eyeFrames.last?.note(args, info.isPerspective && (standsWith(camera, this.eyeFrames.camera) || this.eyeFrames.holds(camera)));
       const apart = this.profile?.handCamera === 'apart' && candidate && scene !== v.selector.main;
       this.drawEyeFrame(v, args, target, info.isMainScene, apart);
       return;
