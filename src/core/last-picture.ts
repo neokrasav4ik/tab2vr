@@ -166,7 +166,6 @@ export class LastPicture {
       const { material } = o as Mesh;
       for (const m of (material ? [material].flat() : []) as WithUniforms[]) for (const uniform of Object.values(m.uniforms ?? {})) {
         const { value } = uniform;
-        if (value === undefined || value === null) continue;
         const live = viewIn(value, this.camera);
         kept.push({ uniform, live, value: live ? null : isCopyable(value) ? value.clone() : Array.isArray(value) ? value.map((v: unknown) => (isCopyable(v) ? v.clone() : v)) : value });
       }
