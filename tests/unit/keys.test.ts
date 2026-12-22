@@ -38,6 +38,13 @@ describe('KeySender', () => {
     press(4); press(5);
     expect(turned).toEqual([-100, 100]);
   });
+  it('a press of the mouse for pages that wait for the pointer', () => {
+    const got: string[] = [], element = { dispatchEvent: (e: { type: string; button: number; buttons: number }) => got.push(`${e.type} ${e.button} ${e.buttons}`) };
+    class PointerEvent { constructor(readonly type: string, init: object) { Object.assign(this, init); } }
+    const k = new KeySender({ document: { pointerLockElement: element, body: null, activeElement: null }, PointerEvent } as never, { a: 'Pointer0' });
+    for (const p of [{ right: pad([4]) }, {}] as Pads[]) { gate.update(p); k.poll(p, gate); }
+    expect(got).toEqual(['pointerdown 0 1', 'pointerup 0 0']);
+  });
   it('sticks: diagonals, and no chatter at the edge', () => {
     expect(poll({ left: pad([], [0, 0, -0.7, -0.7]) })).toEqual(['down KeyW', 'down KeyA']);
     expect(poll({ left: pad([], [0, 0, -0.1, -0.4]) })).toEqual(['up KeyA']);

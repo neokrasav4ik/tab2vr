@@ -61,6 +61,17 @@ it('rays through the picture of an eye go where its matrix puts them', () => {
   expect([clip[0] / clip[2], clip[1] / clip[2]]).toEqual(near([x, y]));
 });
 
+it('finds what looks up a place in the last picture, also while the page stands still', () => {
+  const a = camera([1, 2, 3], [1, 0.2, 1]), b = camera([1.2, 2, 3], [1, 0.1, 1.1]);
+  const rows = (c: PageCamera) => [...scale(c.right, c.sx), 7, ...scale(c.up, c.sy), 7, ...c.forward, 0.9];
+  const seen = (f: CameraFinder, c: PageCamera, older: PageCamera, before?: PageCamera) => look(f, buffer(c, rows(older)), before).spots.filter((s) => s.at >= 36);
+  const f = new CameraFinder(), first = look(f, buffer(a, rows(a)));
+  expect(first.spots.at(-1)).toEqual({ at: 36, kind: 'rows', before: true });
+  expect(seen(f, b, a, first.camera)).toEqual([{ at: 36, kind: 'rows', before: true }]);
+  const square = camera([1, 2, 3], [1, 0.2, 1], { sx: 1, sy: 1 });
+  expect(new CameraFinder().spots(new Float32Array(rows(square)), 0, 48, square, null).map((s) => s.kind), 'where it looks now').toEqual(['right', 'up', 'forward']);
+});
+
 it('knows whether a box is in view', () => {
   const sides = sidesOf(camera([0, 0, 0], [0, 0, -1], { sx: 1, ox: 0.5, sy: 1 })); // sees from -1.5 to 0.5 at a distance of 1
   const at = (x: number, z: number, e = 0.1) => reaches(sides, x, 0, z, e, e, e);

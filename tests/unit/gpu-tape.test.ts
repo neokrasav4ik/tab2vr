@@ -176,3 +176,34 @@ it('knows the shape of the view', () => {
   expect(isViewShaped({ width: 2048, height: 2048 }, view)).toBe(false);
   expect([...bytesOf(new Uint16Array([1, 2, 3]), 1, 1)]).toEqual([2, 0]);
 });
+
+it('a picture that the page goes on with in its next frame is kept for each eye', () => {
+  const win = fakeWindow(), made: Array<{ usage: number }> = [];
+  class Texture extends win.GPUTexture {
+    readonly format = 'rgba16float';
+    constructor(name: string, w: number, h: number, readonly usage: number) { super(name, w, h); }
+  }
+  const { GPUDevice: { prototype: device }, GPUCommandEncoder: { prototype: encoder } } = win;
+  Object.assign(device, { createTexture(this: unknown, d: { label?: string; size: number[]; usage: number }) { made.push(d); return new Texture(d.label ?? 'kept' + made.length, d.size[0]!, d.size[1]!, d.usage); } });
+  Object.assign(encoder, { copyTextureToTexture(a: { texture: Texture }, b: { texture: Texture }) { done.push(`copy ${a.texture.name} ${b.texture.name}`); } });
+  const recorder = new Recorder(win as never, { wrote: () => {}, gone: () => {} }, true), card = new win.GPUDevice() as InstanceType<typeof win.GPUDevice> & { createTexture(d: object): Texture; createBindGroup(d: object): object };
+  recorder.start(card as never);
+  const clouds = ['one', 'two'].map((label) => card.createTexture({ label, size: [500, 550], usage: 0x14 }));
+  const map = card.createTexture({ label: 'map', size: [256, 256], usage: 0x14 });
+  expect(clouds[0]!.usage & 3, 'can be copied').toBe(3);
+  made.length = 0;
+  const frame = (n: number) => recorder.record(view, () => {
+    recorder.tape!.drawn = true;
+    const e = card.createCommandEncoder() as unknown as { beginRenderPass(d: object): { setBindGroup(i: number, g: object): void; draw(n: number): void; end(): void }; finish(): object };
+    const p = e.beginRenderPass({ label: 'clouds', colorAttachments: [{ view: clouds[n]!.createView(), loadOp: 'clear', storeOp: 'store' }] });
+    p.setBindGroup(0, card.createBindGroup({ entries: [{ binding: 0, resource: clouds[1 - n]!.createView() }, { binding: 1, resource: map.createView() }] }));
+    p.draw(3);
+    p.end();
+    card.queue.submit([e.finish()]);
+  });
+  const play = (n: number) => { const tape = frame(n); done = []; recorder.play(tape, asIs, true, false, 'left'); recorder.play(tape, asIs, false, true, 'right'); return done.filter((s) => !/submit/.test(s)); };
+  expect(play(0), 'nothing older yet').toEqual(['clouds 3', 'copy one kept1', 'clouds 3', 'copy one kept2']);
+  expect(play(1)).toEqual(['copy kept1 one', 'clouds 3', 'copy two kept1', 'copy kept2 one', 'clouds 3', 'copy two kept2']);
+  recorder.stop();
+  expect(done.filter((s) => /destroy/.test(s))).toEqual(['destroy kept1', 'destroy kept2']);
+});

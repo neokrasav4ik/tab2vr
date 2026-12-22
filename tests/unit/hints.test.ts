@@ -58,6 +58,13 @@ it('Abyssal Infinite: every action in its list of controls has a button', () => 
   expect(hints.lists({ matches: (s: string) => s === '#k b' } as never)).toBe(true);
 });
 
+it('Pelagos: its hints name the buttons', () => {
+  const hints = of('pelagos');
+  expect(['WASD', 'WS', 'AD', 'Space', 'Shift', 'E', 'R', 'T', 'B', 'L', 'G', 'C', 'Z', 'Wheel', 'Esc', 'Click', 'Mouse', 'V', 'M'].map((k) => hints.cap(k))).toEqual([
+    'Left stick', 'Left stick', 'Left stick', 'B', 'Left grip', 'A', 'Left trigger', 'Hold left trigger', 'Right grip', 'X', 'Hold right trigger', 'Hold A', 'Hold right stick',
+    'Press right stick', 'Y', 'Right trigger', 'Right stick', null, null]);
+});
+
 it('a bold W or 5 is not a key for certain', () => {
   expect(['E', 'Shift', 'WASD', 'W', '5'].map((k) => isLikelyKey(k, 'maybe'))).toEqual([true, true, true, false, false]);
 });

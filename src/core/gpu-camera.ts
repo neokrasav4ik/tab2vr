@@ -122,6 +122,13 @@ export function isVector(m: Numbers, i: number, v: Vec, tolerance: number): bool
   return Math.abs(m[i]! - v[0]) <= tolerance && Math.abs(m[i + 1]! - v[1]) <= tolerance && Math.abs(m[i + 2]! - v[2]) <= tolerance;
 }
 
+/** Where a direction goes in the picture: x and y, each before the division by the last one. */
+export const rowsOf = (viewProjection: Numbers): Vec[] => [0, 1, 3].map((r) => [viewProjection[r]!, viewProjection[4 + r]!, viewProjection[8 + r]!]);
+const isRows = (m: Numbers, i: number, viewProjection: Numbers): boolean => rowsOf(viewProjection).every((v, k) => isVector(m, i + k * 4, v, 1e-3 * (1 + length(v))));
+
+/** 90 degrees both ways: the rows are the camera's own directions then, which say where it looks now. */
+const isSquare = (c: Lens): boolean => Math.abs(c.sx - 1) < 2e-3 && Math.abs(c.sy - 1) < 2e-3;
+
 /** Zeros, and directions along an axis, are everywhere: that they are equal says nothing. */
 export function isTelling(v: Vec): boolean { return v.filter((n) => Math.abs(n) > 1e-2).length >= 2; }
 
@@ -131,7 +138,8 @@ interface Place { kind: VectorKind; /** values of the camera's vector that it ha
 
 /** Something the page made out of its camera: `at` counts numbers from the start of the data. `before`: the camera of its last frame. */
 export interface Spot {
-  at: number; kind: MatrixKind | VectorKind; before: boolean;
+  /** `rows`: three vectors, 4 numbers apart, that turn a direction into a place in the picture: what a page looks up an older picture with. */
+  at: number; kind: MatrixKind | VectorKind | 'rows'; before: boolean;
   /** the number after the vector is half the width (`right`) or height (`up`) of the view at a distance of 1 */
   wide?: boolean;
 }
@@ -210,6 +218,7 @@ export class CameraFinder {
         if (kind) { found = { at: i, kind, before: o.before }; break; }
       }
       if (found) { out.push(found); i += 12; continue; }
+      if (i + 11 <= data.length && cameras.some((o) => !isSquare(o.c) && isRows(data, i, o.m.viewProjection))) { out.push({ at: i, kind: 'rows', before: true }); i += 8; continue; }
       const kind = vectors && this.vector(data, i, from + i, size, now);
       if (!kind) continue;
       const half = kind === 'right' ? 1 / now.sx : kind === 'up' ? 1 / now.sy : 0;

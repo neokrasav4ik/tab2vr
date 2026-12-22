@@ -1,7 +1,7 @@
 // Pages that draw with WebGPU themselves, without three.js: finds their picture and their camera, and in VR runs their
 // drawing once for each eye. `Recorder` keeps what they tell the graphics card, `CameraFinder` knows what of it is the camera.
 import { withBox, withWindow } from './eye-frames';
-import { add, CameraFinder, lensOfEye, MATRICES, matricesOf, middleOf, reaches, scale, sidesOf, UpAxis, vectorOf, type CameraPlaces, type Matrices, type MatrixKind, type PageCamera, type Side, type Spot, type VectorKind } from './gpu-camera';
+import { add, CameraFinder, lensOfEye, MATRICES, matricesOf, middleOf, reaches, rowsOf, scale, sidesOf, UpAxis, vectorOf, type CameraPlaces, type Matrices, type MatrixKind, type PageCamera, type Side, type Spot, type VectorKind } from './gpu-camera';
 import { GpuEyes } from './gpu-eyes';
 import { GpuRig } from './gpu-rig';
 import type { GpuScreen } from './gpu-screen';
@@ -32,9 +32,10 @@ export class GpuPage {
 
   static supported(win: Win): boolean { return Recorder.supported(win) && 'GPUCanvasContext' in win; }
 
-  constructor(private readonly win: Win, private readonly log: Log, known?: CameraPlaces) {
+  /** `history`: see `eyeHistory` in the profile. */
+  constructor(private readonly win: Win, private readonly log: Log, known?: CameraPlaces, history = false) {
     this.finder = new CameraFinder(known);
-    this.recorder = new Recorder(win, { wrote: (w) => this.wrote(w), gone: (b) => { this.kept.delete(b); } });
+    this.recorder = new Recorder(win, { wrote: (w) => this.wrote(w), gone: (b) => { this.kept.delete(b); } }, history);
     const proto = win.GPUCanvasContext.prototype, { configure, unconfigure, getCurrentTexture } = proto, self = this;
     proto.configure = function (c) {
       configure.call(this, c);
@@ -244,7 +245,7 @@ export class GpuPageInVr {
     views.forEach((view, i) => {
       const eye = camera && this.eyeOf(camera, view);
       if (eye) for (const { write, spots: s } of leftovers) recorder.put(write, patch(write, s, eye));
-      recorder.play(shown, (w) => { const s = eye && spots.get(w); return s ? patch(w, s, eye) : null; }, !i, i === views.length - 1);
+      recorder.play(shown, (w) => { const s = eye && spots.get(w); return s ? patch(w, s, eye) : null; }, !i, i === views.length - 1, view.eye);
       this.eyes.show(this.texture, view, screen);
     });
     return tape.drawn ? 'main' : 'repeated';
@@ -302,6 +303,7 @@ function patch(write: Write, spots: readonly Spot[], eye: Eye): Uint8Array<Array
   const data = write.data.slice(), numbers = new Float32Array(data.buffer, 0, data.length >> 2);
   const { camera } = eye, rays = (['right', 'up'] as const).every((k) => spots.some((s) => s.kind === k && s.wide));
   for (const { at, kind, before, wide } of spots) {
+    if (kind === 'rows') { rowsOf((eye.before ?? eye.matrices).viewProjection).forEach((v, k) => numbers.set(v, at + k * 4)); continue; }
     if (isMatrixKind(kind)) { numbers.set(((before && eye.before) || eye.matrices)[kind], at); continue; }
     numbers.set(rays && kind === 'forward' ? middleOf(camera) : vectorOf(camera, kind as VectorKind), at);
     if (wide) numbers[at + 3] = 1 / (kind === 'right' ? camera.sx : camera.sy);
