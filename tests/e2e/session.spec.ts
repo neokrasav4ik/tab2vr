@@ -219,8 +219,9 @@ test('WebGL context lost and restored: VR starts again, although three.js believ
   await expect.poll(() => status(page)).toContain('paging file');
   await expect(enter(page), 'there is nothing to go into').toBeDisabled();
   await expect.poll(() => log(page)).toContain('WebGL context restored');
-  expect(await status(page)).not.toContain('paging file');
+  await expect.poll(() => status(page)).toContain('works again');
   await enterVr(page);
+  expect(await status(page)).not.toContain('works again');
   expect((await eyes(page, 'red')).right.count).toBeGreaterThan(100);
   expect(await log(page)).not.toContain('could not enter VR');
   expect(errors).toEqual([]);

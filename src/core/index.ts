@@ -24,7 +24,7 @@ import { clearSettings, loadSettings, saveSettings, type Settings } from './sett
 import { ShaderPatches } from './shader-patches';
 import { SolidPicture } from './solid-picture';
 import { threeRevision, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
-import { GRAPHICS_LOST, isOutOfMemory, OUT_OF_MEMORY } from './trouble';
+import { GRAPHICS_BACK, GRAPHICS_LOST, isOutOfMemory, OUT_OF_MEMORY } from './trouble';
 import { UiMirror } from './ui-mirror';
 import type { Ray } from './vr-screen';
 import { WaitingRoom } from './waiting-room';
@@ -214,7 +214,7 @@ export class Tab2VR {
     });
     renderer.domElement.addEventListener('webglcontextrestored', () => {
       this.log.info('WebGL context restored');
-      if (this.trouble === GRAPHICS_LOST) this.setTrouble(null);
+      if (this.trouble === GRAPHICS_LOST) this.setTrouble(GRAPHICS_BACK);
       v.warmedUp = null; // its shaders are gone
       this.win.setTimeout(() => void this.warmUp(v), WARM_AFTER);
     });
@@ -446,7 +446,7 @@ export class Tab2VR {
     let session: XRSession | null = null;
     let ended = false;
     this.exitReason = null;
-    if (this.trouble === OUT_OF_MEMORY) this.trouble = null; // the player tries again, perhaps with fewer programs open
+    if (this.trouble === OUT_OF_MEMORY || this.trouble === GRAPHICS_BACK) this.trouble = null; // the player tries again, perhaps with fewer programs open
     try {
       this.log.info('step 1/4: asking for a VR session');
       const request = this.win.navigator.xr.requestSession('immersive-vr', sessionOptions(!!v.gpu));
