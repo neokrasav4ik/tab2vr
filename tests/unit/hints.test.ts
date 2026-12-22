@@ -64,6 +64,13 @@ it('Bike NYC: names on the gamepad', () => {
   expect(['RT', 'LT', 'RB', 'LB', 'A', 'Start'].map((k) => bike.cap(k))).toEqual(['Right trigger', 'Left trigger', 'Right grip', 'Left grip', 'A', 'Press left stick']);
 });
 
+it('Pelagos: its hints name the buttons', () => {
+  const hints = of('pelagos');
+  expect(['WASD', 'WS', 'AD', 'Space', 'Shift', 'E', 'R', 'T', 'B', 'L', 'G', 'C', 'Z', 'Wheel', 'Esc', 'Click', 'Mouse', 'V', 'M'].map((k) => hints.cap(k))).toEqual([
+    'Left stick', 'Left stick', 'Left stick', 'B', 'Left grip', 'A', 'Left trigger', 'Hold left trigger', 'Right grip', 'X', 'Hold right trigger', 'Hold A', 'Hold right stick',
+    'Press right stick', 'Y', 'Right trigger', 'Right stick', 'Hold right grip', null]);
+});
+
 it('a bold W or 5 is not a key for certain', () => {
   expect(['E', 'Shift', 'WASD', 'W', '5'].map((k) => isLikelyKey(k, 'maybe'))).toEqual([true, true, true, false, false]);
 });
@@ -88,6 +95,9 @@ describe('makeRoom', () => {
     const line = [{ ...item(200, 20, 50), listed: true }, item(222, 10), { ...item(240, 20, 30), listed: true }, item(270, 90)];
     makeRoom(line, 1000);
     expect(line.map((i) => i.x)).toEqual([120, 192, 210, 270]);
+    const edge = [{ ...item(20, 20, 50), listed: true }, item(45, 90)];
+    makeRoom(edge, 1000);
+    expect(edge.map((i) => i.x), 'no room to the left').toEqual([0, 75]);
   });
   it('stays inside the page', () => {
     const line = [item(900, 20, 60), item(930, 60)];
@@ -178,4 +188,11 @@ it('a game with keys only, driven by the triggers: hints name them, also the rig
   expect(['W', 'S', 'Space', 'E', 'C', 'H', 'F', 'G', 'I', 'Esc', 'RMB'].map((k) => hints.cap(k)))
     .toEqual(['Right trigger', 'Left trigger', 'B', 'Right grip', 'Y', 'X', 'Left grip', 'Press right stick', 'Hold X', 'Press left stick', 'A']);
   expect(hints.stick(['A', 'D'])).toBe('Left stick');
+});
+
+it('a shooter in Russian: hints name the buttons of the controllers', () => {
+  const hints = of('hell-debug');
+  expect(['F', 'Shift', 'Space', 'P', 'LMB'].map((k) => hints.cap(k))).toEqual(['Left trigger', 'Left grip', 'A', 'Y', 'Right trigger']);
+  expect(hints.edits('F — добить клешнями')).toEqual([{ start: 0, end: 1, text: 'Left trigger' }]);
+  expect(hints.stick(['W', 'A', 'S', 'D'])).toBe('Left stick');
 });

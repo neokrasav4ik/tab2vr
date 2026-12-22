@@ -10,8 +10,9 @@ const enter = (page: Page) => page.getByRole('button', { name: 'Enter VR' });
 const canvas = (page: Page) => page.evaluate(() => { const c = document.querySelector('canvas')!; return [c.width, c.height]; });
 const ended = (page: Page) => page.evaluate(() => (window as unknown as Win).__ended);
 
-async function open(page: Page, query = ''): Promise<string[]> {
+async function open(page: Page, query = '', layers?: { method: boolean }): Promise<string[]> {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
+  if (layers) await page.addInitScript(withLayers, layers.method);
   await page.addInitScript(() => {
     const w = window as unknown as Win;
     w.__sessions = [];
@@ -82,9 +83,34 @@ test('starting VR can be cancelled, but not by a double click', async ({ page })
   expect(errors).toEqual([]);
 });
 
-for (const [name, late] of [['never', false], ['too late', true]] as const) {
-  test(`three.js gets its reference space ${name}: out of VR, and the next try works`, async ({ page }) => {
-    const errors = await open(page), size = await canvas(page);
+// An old three.js breaks off when a session ends that has not fully started.
+const oldError = (e: string) => /cancelAnimationFrame/.test(e);
+
+/** Chrome with the flag for WebXR and WebGPU: a session has `layers`, whether or not the page may draw to them. */
+function withLayers(method: boolean): void {
+  const state = XRRenderState.prototype, own = Object.getOwnPropertyDescriptor(state, 'layers')!;
+  Object.defineProperty(state, 'layers', { configurable: true, get(this: XRRenderState) { return own.get!.call(this) ?? []; } });
+  class Binding {}
+  if (method) Object.assign(Binding.prototype, { createProjectionLayer() { throw new Error('WebXR Layers are used'); } });
+  Object.assign(window, { XRWebGLBinding: Binding });
+}
+
+for (const three of ['three', 'three-r150']) for (const method of [true, false]) {
+  test(`${three}: into VR where a session has layers, ${method ? 'and they are hidden' : 'but there is no way to draw to them'}`, async ({ page }) => {
+    const errors = await open(page, 'three=' + three, { method }), size = await canvas(page);
+    await enterVr(page);
+    expect((await eyes(page, 'red')).right.count).toBeGreaterThan(100);
+    expect(await page.evaluate(() => window.__tab2vr.xrInfo!.layer)).toBe('XRWebGLLayer');
+    expect(await page.evaluate(() => [(window as unknown as Win).__sessions[0]!.renderState.layers?.length, 'createProjectionLayer' in XRWebGLBinding.prototype]), 'they are only hidden').toEqual([0, method]);
+    await page.getByRole('button', { name: 'Exit VR' }).click();
+    await worksAgain(page, size);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const three of ['three', 'three-r150']) for (const [name, late] of [['never', false], ['too late', true]] as const) {
+  test(`${three} gets its reference space ${name}: out of VR, and the next try works`, async ({ page }) => {
+    const errors = await open(page, 'three=' + three), size = await canvas(page);
     await page.evaluate((answer) => {
       window.__tab2vr.limits.connect = 400;
       const xr = navigator.xr!, original = xr.requestSession;
@@ -104,12 +130,12 @@ for (const [name, late] of [['never', false], ['too late', true]] as const) {
     expect(await ended(page), 'the session is closed').toBe(1);
     await page.evaluate(() => { window.__tab2vr.limits.connect = 15_000; });
     await worksAgain(page, size);
-    expect(errors).toEqual([]);
+    expect(errors.filter((e) => three === 'three' || !oldError(e))).toEqual([]);
   });
 }
 
-test('the headset ends the session while it starts', async ({ page }) => {
-  const errors = await open(page), size = await canvas(page);
+for (const three of ['three', 'three-r150']) test(`${three}: the headset ends the session while it starts`, async ({ page }) => {
+  const errors = await open(page, 'three=' + three), size = await canvas(page);
   await page.evaluate(() => {
     const xr = navigator.xr!, original = xr.requestSession;
     xr.requestSession = async (...args) => {
@@ -122,7 +148,7 @@ test('the headset ends the session while it starts', async ({ page }) => {
   await enter(page).click();
   await expect.poll(() => log(page)).toContain('could not enter VR');
   await worksAgain(page, size);
-  expect(errors).toEqual([]);
+  expect(errors.filter((e) => three === 'three' || !oldError(e))).toEqual([]);
 });
 
 test('leaving goes on when one step of it fails, and the log says who ended the session', async ({ page }) => {

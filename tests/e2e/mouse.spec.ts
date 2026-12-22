@@ -171,6 +171,37 @@ test('what the page holds is in a scene of its own, and a pause draws nothing: b
   expect(await page.evaluate(() => window.__tab2vr.stats.repeated), 'the pause is drawn, too').toBe(0);
 });
 
+test('what the page holds is carried along by a copy of the camera, which is the eye by then: it stays in the hand all the same', async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript(() => {
+    const find = Array.prototype.find;
+    Array.prototype.find = function (this: Array<{ id?: string }>, ...args: Parameters<typeof find>) {
+      if (!this.some((p) => p?.id === 'ridgeline-mtb')) return find.apply(this, args);
+      Array.prototype.find = find;
+      return { id: 'test', match: [], eyeFrames: true, eyeDelay: 0.01, handCamera: 'apart', drawsEvery: 3, pixelRatio: 1, mouse: { turn: 0.002 } };
+    } as typeof find;
+  });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?three=three&mode=shooter&hand=carried');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+  await point(page, 0);
+  await lock(page, true);
+  await page.waitForTimeout(500);
+  await page.evaluate(() => window.__tab2vr.change({ weaponParallax: 1 }));
+  await page.waitForTimeout(200);
+  const held = await eyes(page, 'magenta');
+  expect(held.left.count).toBeGreaterThan(20);
+  expect(held.left.x - held.right.x, 'it has depth').toBeGreaterThan(0.02);
+
+  await page.evaluate(() => window.__xrDevice.quaternion.set(0, Math.sin(0.15), 0, Math.cos(0.15)));
+  await page.waitForTimeout(300);
+  expect((await eyes(page, 'magenta')).left.x - held.left.x, 'it does not turn with the head').toBeGreaterThan(0.05);
+  await page.evaluate(() => window.__xrDevice.quaternion.set(0, 0, 0, 1));
+  await point(page, 0.4);
+  await expect.poll(async () => (await eyes(page, 'magenta')).left.x - held.left.x, 'it turns with the hand').toBeLessThan(-0.05);
+});
+
 test('third person: the stick turns the page\'s camera and the world with it, the head only looks, the crosshair comes with the aim', async ({ page }) => {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await page.addInitScript(() => {

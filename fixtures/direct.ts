@@ -4,6 +4,7 @@
 //   ?limit=20            the page skips frames to stay at this rate
 //   ?origin              the camera starts in the middle of the world, looking along an axis, and then goes to its place
 //   ?preview             a second canvas shows something small, too
+//   ?older               a spot in the sky that is blended with the picture of the last frame, as clouds are
 //   ?ui=menu | hud | form   HTML interface over the canvas
 import { mountPage, readPad } from './page';
 
@@ -68,7 +69,23 @@ struct Point { @builtin(position) at: vec4f, @location(0) color: vec4f }
   let near = dot(to, ray);
   if (near > 0 && length(to - ray * near) < 0.2) { return vec4f(0.8, 0, 0.8, 1); }
   return textureLoad(picture, vec2i(p.at.xy), 0);
-}` });
+}
+struct Older { right: vec4f, up: vec4f, ahead: vec4f }
+@group(0) @binding(3) var<uniform> older: Older;
+@group(0) @binding(4) var soft: sampler;
+// White where the page looks to (0.35, 0.25, -1), but it takes many frames that agree on where that is.
+@fragment fn sky(p: Point) -> @location(0) vec4f {
+  let far = camera.toWorld * vec4f(p.color.xy, 1, 1);
+  let ray = normalize(far.xyz / far.w - camera.eye.xyz);
+  let now = vec4f(select(0.0, 1.0, dot(ray, normalize(SPOT)) > 0.998));
+  let before = vec2f(dot(ray, older.right.xyz), dot(ray, older.up.xyz)) / max(dot(ray, older.ahead.xyz), 0.0001);
+  return mix(now, textureSampleLevel(picture, soft, before * vec2f(0.5, -0.5) + 0.5, 0), 0.9);
+}
+@group(0) @binding(5) var skies: texture_2d<f32>;
+@fragment fn paint(p: Point) -> @location(0) vec4f {
+  if (textureLoad(skies, vec2i(p.at.xy / 2), 0).r < 0.5) { discard; }
+  return vec4f(0, 1, 1, 1);
+}`.replace('SPOT', `vec3f(${world([0.35, 0.25, -1]).join()})`) });
 const boxes: Array<[V, number[]]> = [[[0, 1.6, 1.8], [0.75, 0, 0, 1]], [[0, 1.6, 4.5], [0.6, 0.6, 0, 1]], [[-1.5, 1.6, 0], [0, 0.75, 0, 1]]];
 const { UNIFORM, COPY_DST, STORAGE } = GPUBufferUsage;
 const boxBuffer = device.createBuffer({ size: boxes.length * 32, usage: STORAGE | COPY_DST });
@@ -89,6 +106,9 @@ const view = (p: GPURenderPipeline) => {
 };
 const player = view(draw), map = view(draw), lamp = view(shade);
 const mapColor = texture(128, 128, format), mapDepth = texture(128, 128, 'depth32float'), shadow = texture(512, 512, 'depth32float');
+const withSky = params.has('older'), sky = withSky ? pipeline('whole', 'sky', false) : null, paint = withSky ? pipeline('whole', 'paint', false) : null;
+const olderBuffer = device.createBuffer({ size: 48, usage: UNIFORM | COPY_DST }), soft = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+let skies: GPUTexture[] = [], rows = new Float32Array(12);
 let color: GPUTexture | null = null, depth: GPUTexture, last: GPUBindGroup;
 
 const state = mountPage(params);
@@ -112,6 +132,10 @@ function frame(time: number): void {
     color = texture(w, h, format); depth = texture(w, h, 'depth32float');
     last = device.createBindGroup({ layout: finish.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: player.buffer } }, { binding: 2, resource: color.createView() }] });
   }
+  if (withSky && (skies[0]?.width !== Math.ceil(w / 2) || skies[0].height !== Math.ceil(h / 2))) {
+    for (const t of skies) t.destroy();
+    skies = [0, 1].map(() => texture(Math.ceil(w / 2), Math.ceil(h / 2), format));
+  }
   const early = params.has('origin') && turns < 5;
   const eye: V = early ? [0, 0, 0] : params.has('still') ? [0, 1.6, 3] : [Math.sin(turns / 40) * 0.02, 1.6, 3];
   const key = [w, h, ...eye].join();
@@ -123,6 +147,19 @@ function frame(time: number): void {
   point(lamp, [-1.5, 6, 0.1], [-1.5, 0, 0], [0, 0, -1], perspective(60, 1, 0.1, 100));
 
   const encoder = device.createCommandEncoder({ label: 'frame' });
+  const cover = (p: GPURenderPipeline, target: GPUTextureView, loadOp: GPULoadOp, entries: GPUBindGroupEntry[]) => {
+    const pass = encoder.beginRenderPass({ colorAttachments: [{ view: target, loadOp, storeOp: 'store' }] });
+    pass.setPipeline(p);
+    pass.setBindGroup(0, device.createBindGroup({ layout: p.getBindGroupLayout(0), entries }));
+    pass.draw(3);
+    pass.end();
+  };
+  if (sky) {
+    device.queue.writeBuffer(olderBuffer, 0, rows);
+    const m = mul(perspective(70, w / h, 0.1, 100), lookAt(world(eye), world(early ? [0, 0, -1] : [0, 1.6, 0]), world([0, 1, 0]))).toFloat32Array();
+    rows = new Float32Array([0, 1, 3].flatMap((r) => [m[r]!, m[4 + r]!, m[8 + r]!, 0]));
+    cover(sky, skies[turns % 2]!.createView(), 'clear', [{ binding: 0, resource: { buffer: player.buffer } }, { binding: 2, resource: skies[1 - (turns % 2)]!.createView() }, { binding: 3, resource: { buffer: olderBuffer } }, { binding: 4, resource: soft }]);
+  }
   const scene = (p: GPURenderPipeline, group: GPUBindGroup, depthView: GPUTexture, target?: GPUTexture) => {
     const pass = encoder.beginRenderPass({
       colorAttachments: target ? [{ view: target.createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 0.2, g: 0.3, b: 0.4, a: 1 } }] : [],
@@ -136,6 +173,7 @@ function frame(time: number): void {
   scene(shade, lamp.group, shadow);
   scene(draw, map.group, mapDepth, mapColor);
   scene(draw, player.group, depth, color);
+  if (paint) cover(paint, color.createView(), 'load', [{ binding: 5, resource: skies[turns % 2]!.createView() }]);
   if (small) encoder.beginRenderPass({ colorAttachments: [{ view: small.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 1, g: 1, b: 1, a: 1 } }] }).end();
   const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' }] });
   pass.setPipeline(finish);
