@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Hints, isLikelyKey, makeRoom } from '../../src/core/hints';
 import { renameKeyCaps } from '../../src/core/key-caps';
 import { applyEdits, joinSticks, type TextItem } from '../../src/core/page-ui';
+import { matchesUrl } from '../../src/core/profile';
 import { profiles } from '../../profiles';
 
 const of = (id: string) => new Hints(profiles.find((p) => p.id === id));
@@ -134,4 +135,14 @@ describe('keys on a canvas', () => {
     cap(100, 20, 'E');
     expect(log.at(-1)).toBe('fillText E 103 14');
   });
+});
+
+it('a game with its own gamepad controls that names only keys: hints name the buttons, and nothing presses those keys a second time', () => {
+  const url = 'https://www.londonrush.online/?ref=photo';
+  const london = profiles.find((p) => p.match.some((m) => matchesUrl(m, url)))!, hints = new Hints(london);
+  expect(london.id).toBe('london-rush');
+  expect(['E', 'F', 'Enter', 'Esc', 'M', 'I'].map((k) => hints.cap(k))).toEqual(['A', 'Y', 'A', 'Press left stick', 'Hold left grip', 'Hold X']);
+  expect(says(hints, 'Teddy bear — press E / tap to start')).toBe('Teddy bear — press A / tap to start');
+  // The game presses these itself when it reads the gamepad; two keys let go at once would pause it.
+  for (const key of Object.keys(london.sameKeys!)) expect(Object.values(london.keys!)).not.toContain(key);
 });
