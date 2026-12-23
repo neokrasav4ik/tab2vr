@@ -52,7 +52,7 @@ export class FreshStart {
     this.listeners = new win.AbortController();
     this.watchCallbacks();
     this.watchThings();
-    win.document.addEventListener('DOMContentLoaded', () => { this.scripts = this.tags().map((s) => s.src); });
+    win.document.addEventListener('DOMContentLoaded', () => { this.scripts = this.tags().map((s) => s.src); }, { once: true });
     const { navigation } = win as unknown as { navigation?: EventTarget };
     navigation?.addEventListener('navigate', (event) => {
       const e = event as Navigate;

@@ -40,7 +40,7 @@ export class Panel {
 
   constructor(private readonly win: Window & typeof globalThis, private readonly app: Tab2VR) {
     const doc = win.document;
-    if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', () => this.mount());
+    if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', () => this.mount(), { once: true }); // some pages send it again by hand
     else this.mount();
     win.addEventListener('keydown', (e) => this.onKey(e), true);
   }

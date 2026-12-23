@@ -120,6 +120,14 @@ test('a panel with settings at the side is a menu, a volume slider in the HUD is
   expect(await errors(page)).toEqual([]);
 });
 
+test('a page that says twice that it is ready gets one panel', async ({ page }) => {
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', (e) => { if (e.isTrusted) setTimeout(() => document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true }))); }));
+  await open(page, '');
+  await expect(page.locator('tab2vr-panel')).toHaveCount(1);
+  await enterVrByKey(page);
+  expect(await errors(page)).toEqual([]);
+});
+
 test('a menu at the side is a menu, buttons of the HUD are not', async ({ page }) => {
   await page.addInitScript(() => {
     addEventListener('DOMContentLoaded', () => { document.body.insertAdjacentHTML('beforeend', `
