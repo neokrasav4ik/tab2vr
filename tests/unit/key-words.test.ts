@@ -115,6 +115,14 @@ describe('what the keys of a page do, in its own words', () => {
     w.read(root);
     expect(['Watch it', '111 ms early', '+1 clean', 'Fly'].map(says)).toEqual(['Watch it', undefined, undefined, 'Fly']);
   });
+  it('a score beside a key that only the scripts have named does not rename it for good', () => {
+    const w = new KeyWords();
+    w.readList([{ keys: 'R', does: 'Replay' }]);
+    w.read(dom('<p><b>R</b> 92 ms early</p><p><b>F</b> light</p><p><b>Q</b> reload</p><p><b>C</b> crouch</p>'));
+    expect(w.labelOf('KeyR')).toBe('Replay');
+    w.read(dom('<p><b>G</b> 2 grenades to throw</p>'));
+    expect(w.words.map((x) => x.code)).toContain('KeyG');
+  });
   it('buttons stay where they are, whatever a game shows about its keys while it is played', () => {
     const w = new KeyWords();
     w.readList(pairsIn('k=[[`Mouse`,`Look and steer`],[`[W]`,`Flap (hold)`],[`[S]`,`Brake`],[`[A] [D]`,`Bank hard`],[`[Shift] or right mouse`,`Focus`],[`[Space] or left click`,`Tap to dive. Hold, let go to strike`],[`[E]`,`Perch`],[`[Q]`,`Sense`],[`[F]`,`Call`],[`[K]`,`Skills`],[`[V]`,`Camera`],[`[R]`,`Replay`]]'));

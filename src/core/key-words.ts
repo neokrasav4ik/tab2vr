@@ -228,6 +228,7 @@ export class KeyWords {
   private add({ keys, does: all, held, unsure, pressed, told, many }: Pair, list: boolean): void {
     if (WHEN.test(all)) return;
     const does = many ? all : all.replace(ALSO_PAUSES, ''), said = actOf(does), act = said === 'none' && this.photos && PHOTO.test(does) ? 'other' : said;
+    if (act === 'other' && COUNTS.test(all)) return;
     if (pressed && act === 'none') return; // "Close  E" on a button: in play the key does something else
     const button = keys.find((k) => /^Button[02]$/.test(k)), key = keys.find((k) => !/^(?:Button|Mouse|Wheel|Escape)/.test(k));
     if (keys.length === 2 && button && key && !many && !pressed) this.either[button] ??= key;
