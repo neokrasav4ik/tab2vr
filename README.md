@@ -49,7 +49,7 @@ These sites have been tried with tab2vr and have their own settings built in.
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
-Other three.js sites that draw with WebGL may work too. Sites that draw with WebGPU are at an early stage: they need three.js r185 or newer, or no three.js at all, and [a browser flag](#sites-that-draw-with-webgpu).
+Other three.js sites that draw with WebGL may work too, also with the controllers: see [Games that are not on the list](#games-that-are-not-on-the-list). Sites that draw with WebGPU are at an early stage: they need three.js r185 or newer, or no three.js at all, and [a browser flag](#sites-that-draw-with-webgpu).
 
 ## Install
 
@@ -81,6 +81,28 @@ Other three.js sites that draw with WebGL may work too. Sites that draw with Web
 
 During play the controllers act as a standard gamepad. For some games that only know the keyboard, the controllers press keys instead: the sticks walk and turn, the buttons do what the game's keys do. In shooters that need a mouse, the right controller aims. Where a game's hints name a key, the screen in VR names the button of the controller: `A` instead of `E`, `Right trigger` instead of `LMB`. The page's menus appear on a screen in front of you: press things on it with a controller or with the mouse.
 Settings are remembered for each site. If the picture stutters, lower **Resolution** (then press **Restart VR**, if the panel asks for it) or make shadows cheaper. If the picture is dark and harsh compared with the page, try **Film colours**. In shooters where your right hand aims, **Steady aim** leaves out its trembling: more is calmer but slower. If the hands and the weapon look too large, make **Weapon size** smaller. If something goes wrong, press **Copy diagnostics** and attach the text to an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
+
+## Games that are not on the list
+
+tab2vr works out by itself how such a game is played: with a gamepad, or with keys and the mouse. If the game knows a gamepad, the controllers are one. If not, they press the game's keys:
+
+| Controller | On foot | In a car | In the air |
+|---|---|---|---|
+| Left stick | walk | steer | steer |
+| Right stick | turn | look around, if the game can | turn or roll |
+| Right trigger | shoot | gas | shoot |
+| Left trigger | aim | brake and reverse | faster |
+| Right grip | reload | handbrake or jump | second weapon |
+| Left grip | run | boost | slower |
+| A | use | use | next target |
+| B | crouch | next view | shield |
+| X | jump | horn; hold: back on the road | next view |
+| Y | pause | pause | pause |
+
+- In first-person games the right hand aims.
+- If the game says somewhere on its page what its keys do, the buttons follow that, and its hints in VR name the buttons of the controller. Then a button may do something else than in the table.
+- The first seconds of play tell tab2vr more: whether you walk, drive or fly. The controls may change once while it finds out.
+- With a gamepad, Y is always the pause, because some games start the race again with it. The game's own Y is the left grip together with Y.
 
 ## Sites that draw with WebGPU
 
