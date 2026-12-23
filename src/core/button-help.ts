@@ -35,6 +35,8 @@ export class ButtonHelp {
   private leaves = false;
   private fly: Press | null = null;
   private said: Said | null = null;
+  /** … and the words about the keys do not have it yet */
+  private newKeys = false;
   private asked = false;
   private cards: HandCards | null = null;
   private failed: Scene | null = null;
@@ -55,17 +57,17 @@ export class ButtonHelp {
   readScripts(): void {
     if (this.asked) return;
     this.asked = true;
-    try { readSources(this.on.win, (said) => { this.said = said; this.names.take(said.pad); this.stale = true; if (said.keys.length || Object.keys(said.pad).length) this.on.note(`controls: the scripts name ${said.keys.length} keys, ${Object.keys(said.pad).length} buttons of a gamepad`); }); } catch (e) { this.on.error('scripts of the page', e); }
+    try { readSources(this.on.win, (said) => { this.said = said; this.names.take(said.pad); this.stale = this.newKeys = true; if (said.keys.length || Object.keys(said.pad).length) this.on.note(`controls: the scripts name ${said.keys.length} keys, ${Object.keys(said.pad).length} buttons of a gamepad`); }); } catch (e) { this.on.error('scripts of the page', e); }
   }
 
   /** The words of the page have been read again: now the rest. True: there is something new about its keys. */
   read(body: Element): boolean {
     if (this.on.controls.channel === 'gamepad' && this.names.read(body, this.aloft.aloft || this.hangs)) { this.stale = true; this.on.note('controls: the page names the buttons of the gamepad'); }
-    const { said } = this;
-    if (!said?.keys.length) return false;
-    const { keys } = said;
-    said.keys = [];
-    return this.on.controls.words.readList(keys);
+    const { said } = this, { words } = this.on.controls;
+    if (!said || !this.newKeys) return false;
+    this.newKeys = false;
+    words.scripted = { ...(said.pause && { pause: said.pause }), ...(said.menu && { menu: true }) };
+    return [words.readList(said.keys), !!said.pause].some(Boolean);
   }
 
   /** The controls are others now, or their words. */

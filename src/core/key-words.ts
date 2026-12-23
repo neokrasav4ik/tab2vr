@@ -84,6 +84,7 @@ const BANKS = /^\W*bank(?:ing)?(?!\p{L})/iu;
 const DRIVES = /(?<!\p{L})(?:drive|driving|steer|accelerate|gas|рул\p{L}*)(?!\p{L})/iu;
 /** "Radio · pause": the game stands still meanwhile, but that is not what the key is for. */
 const ALSO_PAUSES = /(?<=\p{L})\s*[·•|]\s*(?:pauses?|пауза)\s*$/iu;
+const PAUSES = /pause|пауза/i, MENUS = /(?<!\p{L})(?:pause|menu|пауза|меню)(?!\p{L})/iu, LEAVES = /quit|exit|leave|main menu|title/i;
 const NEAR = 24; // letters: what stands further on belongs to something else
 
 export function actOf(text: string): Act {
@@ -116,8 +117,20 @@ export class KeyWords {
   way: Way | null = null;
   /** The keys for that are the arrows, and no letters are named for it. */
   arrows = false;
-  /** Escape is said to be the pause. */
+  /** Escape is said to be the pause, or a menu. */
   escapes = false;
+  /** … and only a menu. */
+  menus = false;
+  /** What the scripts of the page say of that, where no text does. */
+  scripted: { pause?: string; menu?: boolean } = {};
+  /** What a player gets who wants a pause; null: Escape, as everywhere. */
+  get pauseKey(): string | null { return this.escapes ? null : this.codeOf('pause') ?? this.scripted.pause ?? null; }
+  /** The other one of the two: a menu that Escape opens beside a key for the pause, or a pause beside that menu. */
+  get besidePause(): { code: string; menu: boolean } | null {
+    const pause = this.codeOf('pause') ?? this.scripted.pause;
+    if (!pause) return null;
+    return !this.pauseKey ? (this.menus ? { code: pause, menu: false } : null) : this.scripted.menu ? { code: 'Escape', menu: true } : null;
+  }
   /** Arrows that do something of their own beside the letters for moving: "↑ climb". */
   get spareArrows(): Word[] { return this.way && !this.arrows ? this.words.filter((w) => ARROW_KEYS.includes(w.code)) : []; }
   /** Some keys roll it to the side: [left, right]. */
@@ -190,7 +203,7 @@ export class KeyWords {
   private add({ keys, does: all, held, unsure, pressed, told, many }: Pair, list: boolean): void {
     const does = many ? all : all.replace(ALSO_PAUSES, ''), act = actOf(does);
     if (pressed && act === 'none') return; // "Close  E" on a button: in play the key does something else
-    if ((act === 'pause' || ALSO_PAUSES.test(all)) && keys.includes('Escape')) this.escapes = true;
+    if (keys.includes('Escape') && (act === 'pause' || (MENUS.test(all) && !LEAVES.test(all)))) { this.menus = !PAUSES.test(all) && (this.menus || !this.escapes); this.escapes = true; }
     const letters = keys.filter((k) => /^Key[WASDZ]$/.test(k)), arrows = keys.filter((k) => ARROW_KEYS.includes(k)), rolls = ['KeyQ', 'KeyE'].filter((k) => keys.includes(k));
     if (letters.length + arrows.length >= 2 && /^(?:move|gas|brake|roll|sprint|aim|other)$/.test(act)) {
       const way: Way = FLIES.test(does) || BANKS.test(does) ? 'fly' : DRIVES.test(does) ? 'drive' : 'walk';

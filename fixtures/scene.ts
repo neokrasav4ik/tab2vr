@@ -25,7 +25,7 @@
 //   ?trail=on                           composer: what has been seen fades out over the next frames
 //   ?drive=walk | steps | car | plane       game: W, A, S and D walk, drive a car, or steer what flies by itself
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
-//   ?ui=menu | hud | form | list | tools | canvas | eye-hud | picture               HTML interface over the canvas
+//   ?ui=menu | hud | form | list | tools | result | canvas | eye-hud | picture               HTML interface over the canvas
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { AfterimagePass } from 'three/examples/jsm/postprocessing/AfterimagePass.js';

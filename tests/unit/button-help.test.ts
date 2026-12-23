@@ -6,7 +6,7 @@ import type { Vec } from '../../src/core/flat-screen';
 import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
 import { KeyWords } from '../../src/core/key-words';
-import { flyKeyIn, hintsIn, padIn, pairsIn, readsIn } from '../../src/core/page-source';
+import { flyKeyIn, hintsIn, menuIn, padIn, pairsIn, pauseKeyIn, readsIn } from '../../src/core/page-source';
 
 const LIST = "x=[['Move','W A S D'],['Sprint','SHIFT'],['Aim / discharge','RMB / LMB'],['Evade','SPACE'],['Recharge','R'],['Interact','E'],['Pulse','Q'],['Seal suit','H'],['Headlamp','F'],['Locate target','TAB'],['Free look','ALT'],['Hide HUD','V'],['Pause','ESC / P']]";
 const PAD = 'a={gamepad:{Space:0,evade:1,reloadOrSwap:2,KeyV:3,KeyQ:4,KeyE:5,aim:6,fire:7,ShiftLeft:10,KeyC:11,KeyG:13}}';
@@ -160,5 +160,20 @@ describe('flight and names of the buttons', () => {
     expect(names('toggleAssists').startIsOther(w)).toBe(true);
     expect(names('togglePause').startIsOther(w)).toBe(false);
     expect(new PadNames().startIsOther(w)).toBe(false);
+  });
+  it('a pause that only the scripts name, and the menu beside it', () => {
+    const w = new KeyWords(), keys = "{KeyT: () => toStart(true), Escape: openMenu, KeyP: () => { G.pause = !G.pause; }, KeyH: () => hide()}";
+    expect([pauseKeyIn(keys), menuIn(keys), pauseKeyIn('{KeyR:reset,KeyM:()=>{mute()},KeyC:nextCamera}')]).toEqual(['KeyP', true, undefined]);
+    expect(pauseKeyIn('{KeyP:()=>{music.pause()}}'), 'the music').toBeUndefined();
+    expect(w.pauseKey).toBeNull();
+    w.scripted = { pause: 'KeyP', menu: true };
+    expect(w.pauseKey).toBe('KeyP');
+    expect(choicesOf(state({ words: w })).map((c) => [c.text, c.code])).toContainEqual(['Menu', 'Escape']);
+    const t = new KeyWords();
+    t.readList([{ keys: 'Space', does: 'Pause' }, { keys: 'Esc / C', does: 'Flight menu' }]);
+    expect([t.pauseKey, t.besidePause]).toEqual([null, { code: 'Space', menu: false }]);
+    const both = new KeyWords();
+    both.readList([{ keys: 'Esc / P', does: 'Pause' }]);
+    expect([both.pauseKey, both.besidePause]).toEqual([null, null]);
   });
 });

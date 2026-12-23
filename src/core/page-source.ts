@@ -11,6 +11,10 @@ export interface Said {
   flies?: boolean;
   /** the key for that */
   flyKey?: string;
+  /** the key for a pause */
+  pause?: string;
+  /** Escape opens a menu */
+  menu?: boolean;
 }
 
 const PIECE = 1 << 18, OVERLAP = 2000; // letters
@@ -25,6 +29,11 @@ const TABLE = /\{[^{}()]{30,700}\}/g;
 const TAKES_OFF = /(["'`])(?:Fly|Take ?off|Start flying)(?: in (?:the )?air| \/ [a-z ]{2,16})?\1/;
 const FLY_KEY = /\[\s*(["'`])([^"'`]{1,16})\1\s*,\s*(["'`])(?:Fly|Take ?off|Start flying)(?: in (?:the )?air)?\3\s*\]/;
 export const flyKeyIn = (text: string): string | undefined => { const k = FLY_KEY.exec(text)?.[2]; return k && onlyKeys(k) ? codesOf(k)[0] : undefined; };
+/** `KeyP: () => { G.pause = !G.pause; }` or `case "KeyP": togglePause()` */
+const PAUSES = /\b(KeyP)["'`]?\s*:\s*(?:(?:\(\w*\)|\w+)\s*=>\s*|function\s*\(\w*\)\s*)?\{?\s*(?!\w*(?:music|audio|sound|video|track|radio|song))(?:[\w$]+\.)*(?:toggle_?)?pause(?:d|Game)?(?:\(|\s*=|\s*[,;}])/i;
+export const pauseKeyIn = (text: string): string | undefined => PAUSES.exec(text)?.[1];
+const MENU = /\bEscape["'`]?\s*:\s*(?:\(\w*\)\s*=>\s*)?\{?\s*(?:[\w$]+\.)*(?:open|show|toggle)_?Menu\b/i;
+export const menuIn = (text: string): boolean => MENU.test(text);
 /** What the numbers in a table of settings are about, where they are no buttons. */
 const NO_BUTTON = /^(?:mode|device|index|id|stick|triggers?|dead ?zone|sensitivity|volume|version)$/;
 /** Short names that only make sense among the buttons of a gamepad. */
@@ -158,6 +167,8 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
     const piece = text.slice(at, at + PIECE + OVERLAP);
     if (!said.keys.length) said.keys = pairsIn(piece);
     said.flyKey ??= flyKeyIn(piece);
+    said.pause ??= pauseKeyIn(piece);
+    said.menu ||= menuIn(piece);
     said.flies ||= !!said.flyKey || TAKES_OFF.test(piece);
     if (lines.length < 400) for (const m of piece.matchAll(LINE)) lines.push(m[0]);
     if (!Object.keys(said.pad).length) said.pad = padIn(piece);
