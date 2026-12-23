@@ -243,7 +243,7 @@ export async function live(seconds = 20, options: { still?: boolean; dots?: Arra
   const device = (window as never as { __xrDevice: { quaternion: { set(...n: number[]): void }; position: { x: number; y: number; z: number; set(...n: number[]): void } } }).__xrDevice;
   const { renderer } = t.active, gl = renderer.getContext() as WebGL2RenderingContext, home = { x: device.position.x, y: device.position.y, z: device.position.z };
   const eyes = () => renderer.xr.getCamera().cameras as never as Eye[], pageWorld = () => t.eyeFrames?.pageWorld ?? t.active.camera.matrixWorld;
-  type Held = Layer & { dots: Array<{ mesh: Mesh; strand: Strand; placed: boolean; tried: number; bright: number }> };
+  type Held = Layer & { frame?: number; /** where the first eye stood when this was drawn */ first?: Matrix4; dots: Array<{ mesh: Mesh; strand: Strand; placed: boolean; tried: number; bright: number }> };
   const layers: Held[] = [], notes: LiveDepth['notes'] = [], start = performance.now(), now = () => (performance.now() - start) / 1000;
   const add = (scene: Scene, camera: PerspectiveCamera) => {
     const main = scene === t.active.selector.main;
@@ -255,6 +255,8 @@ export async function live(seconds = 20, options: { still?: boolean; dots?: Arra
       let mesh: Mesh;
       try { mesh = makeDot(scene); } catch { continue; }
       mesh.visible = false;
+      // In a car that moves, the page's camera may stand elsewhere at the end of the frame. The other eye is measured from where the first one was.
+      if (!main) mesh.onBeforeRender = (_r, _s, by) => { if (l.frame !== frames && (by as unknown) === camera) { l.frame = frames; l.first = by.matrixWorld.clone(); } };
       scene.add(mesh);
       l.dots.push({ mesh, placed: false, tried: 0, bright: 0, strand: { world: (scene.name || (main ? 'world' : 'world ' + (layers.length - 1))) + ' ' + scene.uuid.slice(0, 4), main, around, distance, yaw, pitch, looks: [], hidden: 0, single: 0 } });
     }
@@ -283,7 +285,7 @@ export async function live(seconds = 20, options: { still?: boolean; dots?: Arra
       d.placed = true;
     }
   };
-  const eyeIn = (l: Layer, i: number): Matrix4 => { const e = eyes()[i]!.matrixWorld.clone(); return l.main ? e : e.premultiply(pageWorld().clone().invert()).premultiply(l.camera.matrixWorld); };
+  const eyeIn = (l: Held, i: number): Matrix4 => { const e = eyes()[i]!.matrixWorld.clone(); return l.main ? e : e.premultiply(pageWorld().clone().invert()).premultiply(l.first ? l.first.clone().multiply(eyes()[0]!.matrixWorld.clone().invert().multiply(pageWorld())) : l.camera.matrixWorld); };
   /** Found far from its place: is it still there without the dot? Then it is a green thing of the page. */
   let doubt: { spots: Array<{ x: number; y: number }>; look: () => void; none: () => void } | null = null;
   const settle = () => {
@@ -377,13 +379,13 @@ export async function live(seconds = 20, options: { still?: boolean; dots?: Arra
 
 /** Is this one seen double, for longer than a blink? */
 export function wrong(s: Strand): string {
-  const bad = (l: Look) => Math.abs(l.up) > LIMIT.up || (s.main || s.around ? Math.abs(l.across) : l.across) > LIMIT.across;
+  const bad = (l: Look) => (Math.abs(l.up) > LIMIT.up || (s.main || s.around ? Math.abs(l.across) : l.across) > LIMIT.across);
   const found = s.looks.filter(bad), n = found.length, all = s.looks.length + s.single + s.hidden;
-  // A leaf or a snowflake over half of a dot moves its middle, by less than its size and now to this side, now to that. An eye that is late does it more often.
-  const one = (k: 'across' | 'up') => Math.abs(found.reduce((sum, l) => sum + Math.sign(l[k]), 0)) >= n * 0.8, half = found.every((l) => Math.hypot(l.across, l.up) < SIZE * DEG);
+  // A leaf, or a drop on the windscreen, over half of a dot moves its middle, by less than its size and now to this side, now to that. An eye that is late does it more often.
+  const one = (k: 'across' | 'up') => Math.abs(found.reduce((sum, l) => sum + Math.sign(l[k]), 0)) >= n * 0.8, half = found.every((l) => Math.hypot(l.across, l.up) < 2 * SIZE * DEG);
   // In the landscape one eye may have the dot behind a pillar, and what is found for it far away is something else.
   const other = s.main && found.every((l) => Math.hypot(l.across, l.up) > 8);
-  const often = other || half && !one('across') && !one('up') ? 0.15 : 0.05;
+  const often = other || half && (s.main || !one('across') && !one('up')) ? 0.15 : 0.05;
   // Nothing of its own world is ever before a dot. In the landscape a part of the car may be.
   if (s.around && s.looks.length >= 5 && s.single > 2 && s.single / all > 0.05) return `only one eye has it in ${Math.round((s.single / all) * 100)} % of the frames`;
   if (s.looks.length < 10 || n / s.looks.length < often || n < 3) return '';
