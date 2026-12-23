@@ -450,6 +450,9 @@ export class ControlChoice {
     return changed;
   }
 
+  /** A board, a car: by its own words it is steered, and nobody shoots. The mouse only looks around there. */
+  private get rides(): boolean { return this.words.way === 'drive' && !this.words.words.some((w) => /^(?:fire|aim|missile|reload|melee)$/.test(w.act)); }
+
   /** Some pages ask once, or only on some screen: that is not being played with one. */
   private countReads(reads: number): void {
     if (reads) this.reads++;
@@ -468,6 +471,7 @@ export class ControlChoice {
     const pad = this.readsPad && !this.padDeaf;
     // In the first person the hand has to aim, also on pages that could be played with a gamepad. From behind a hero a gamepad is better.
     if (pad && (this.person === 'third' || this.flies) && (f.locked || this.channel === 'mouse')) return set('gamepad', 'the page reads a gamepad and shows its hero');
+    if (pad && this.rides && (f.locked || this.channel === 'mouse')) return set('gamepad', 'the page reads a gamepad, and there is nothing to aim at');
     if (f.locked && (this.channel !== 'gamepad' || (this.person === 'first' && !this.flies))) return set('mouse', 'the page has caught the mouse');
     if (this.channel === 'mouse' || !this.counted || f.now - this.began! < LISTEN) return;
     if (f.wanted && !this.readsPad) return set('mouse', 'the page plays with the mouse');

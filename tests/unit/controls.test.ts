@@ -39,6 +39,13 @@ describe('what a page is played with', () => {
     run(200, { locked: false, menu: true });
     expect(c.channel).toBe('mouse');
   });
+  it('a board or a car that nobody shoots from keeps its gamepad when the mouse is caught, and its buttons', () => {
+    const board = game(), armed = game(), said = [{ keys: 'WASD', does: 'Steer' }, { keys: 'Space', does: 'Ollie' }, { keys: 'C', does: 'Recenter camera' }];
+    board.c.words.readList(said);
+    armed.c.words.readList([...said, { keys: 'F', does: 'Fire' }]);
+    for (const g of [board, armed]) { g.c.learn(); g.run(120, { padReads: 1 }); g.run(10, { locked: true }); }
+    expect([board.c.channel, board.c.keys, armed.c.channel]).toEqual(['gamepad', {}, 'mouse']);
+  });
   it('a gamepad that moves nothing gives way to the keys, one that has moved something stays', () => {
     const deaf = game(), fine = game();
     deaf.run(120, { padReads: 1 });

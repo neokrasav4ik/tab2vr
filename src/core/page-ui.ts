@@ -514,7 +514,7 @@ function sheetOf(win: Window & typeof globalThis, width: number, height: number)
 }
 
 /**
- * A menu that leaves the middle to the game: it is a sheet over all of it with a list of things to press, or it has a button that starts or goes on, among others. Or a panel at the side, for the
+ * A menu that leaves the middle to the game: it is a list of large things to press, or it has a button that starts or goes on, among others. Or a panel at the side, for the
  * player to see in the game what its settings change. A HUD has nothing to set but the volume, and nothing to close.
  */
 function hasPanel(win: Window & typeof globalThis, width: number, height: number): boolean {
@@ -532,12 +532,10 @@ function hasPanel(win: Window & typeof globalThis, width: number, height: number
     for (const b of texts) if (usable(b) && ++n > 2) return true;
   }
   if (texts.some((b) => AGAIN.test(b.textContent!) && usable(b) && isResult(win, b, width, height))) return true;
-  const sheet = sheetOf(win, width, height);
-  if (sheet) {
-    let n = 0, area = 0;
-    for (const b of texts) if (sheet.contains(b) && usable(b)) { const r = b.getBoundingClientRect(); n++; area += r.width * r.height; }
-    if (n > 2 && area > width * height * ROWS) return true;
-  }
+  const sheet = sheetOf(win, width, height), list = texts.filter(usable).map((b) => ({ b, r: b.getBoundingClientRect() }));
+  const large = (some: typeof list) => some.length > 2 && some.reduce((n, { r }) => n + r.width * r.height, 0) > width * height * ROWS;
+  // Without a sheet the mouse still reaches the game between them: only what stands one below the other is a list then, and not what a finger plays with.
+  if ((sheet && large(list.filter(({ b }) => sheet.contains(b)))) || list.some(({ r: { left } }) => large(list.filter(({ r }) => Math.abs(r.left - left) < 4)))) return true;
   let settings = 0;
   for (const el of doc.querySelectorAll(SETTING)) if (usable(el) && ++settings > 2) return true;
   if (!settings) return false;

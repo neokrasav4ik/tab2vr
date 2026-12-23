@@ -148,6 +148,8 @@ describe('flight and names of the buttons', () => {
   it('what a page does with the buttons where it reads them, if it names nothing', () => {
     const samir = "for (const p of navigator.getGamepads?.() || []) if (p?.connected) { k.up = Math.max(k.up, p.buttons[7]?.value || 0); k.down = Math.max(k.down, p.buttons[6]?.value || 0); if (p.buttons[0]?.pressed) k.hand = 1; if (G.mode !== 'menu') { if (press(p, 3)) recover(); if (press(p, 2)) cycleCam(); if (press(p, 1)) shut(); if (press(p, 5) && !c.auto) c.shift(1); if (press(p, 4) && !c.auto) c.shift(-1); }";
     expect(readsIn(samir)).toEqual({ 0: { name: 'handbrake' }, 2: { name: 'cycle camera' }, 3: { name: 'recover' }, 4: { name: 'gear down' }, 5: { name: 'gear up' }, 6: { name: 'brake' }, 7: { name: 'gas' } });
+    const shuto = "const pad=navigator.getGamepads?.()[0];const b=i=>pad?.buttons[i]?.value||0;if(pad){for(const [i,name] of [[0,'hand'],[1,'reset'],[2,'cam'],[3,'race'],[9,'pause'],[12,'up'],[13,'down']]){const hit=b(i)>.5;if(hit)action(name)}}controls.gas=Math.max(+held('KeyW','ArrowUp'),b(7));controls.brake=Math.max(+held('KeyS','ArrowDown'),b(6));controls.handbrake=Math.max(+keys.has('Space'),b(0));";
+    expect(readsIn(shuto)).toEqual({ 0: { name: 'handbrake' }, 1: { name: 'reset' }, 2: { name: 'camera' }, 3: { name: 'race' }, 6: { name: 'brake' }, 7: { name: 'gas' }, 9: { name: 'pause' } });
     expect(readsIn('navigator.getGamepads();a=b(1);c=d(2);if(e(3))f();g=h(4)')).toEqual({});
   });
   it('Start is for something else, and the pause is on the keyboard: it is not pressed for a pause', () => {
