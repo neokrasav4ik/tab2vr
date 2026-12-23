@@ -1,5 +1,6 @@
 // How long the graphics card works on a frame of a WebGPU page: the time between two passes without any work, one before the frame and one after it.
 // three.js asks for a device that can tell the time whenever the card has a clock. Without one there is just no number.
+const EVERY = 8, OFTEN = 3; // frames: a sample now and then is enough
 
 export class GpuClock {
   private readonly times: GPUQuerySet | null = null;
@@ -18,9 +19,9 @@ export class GpuClock {
     this.read = device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   }
 
-  /** `every`: how many frames there are from one sample to the next. */
-  begin(menu: boolean, every = 8): void {
-    if (!this.times || this.state !== 'idle' || ++this.frame % every) return;
+  /** `eager`: somebody is waiting for the number. */
+  begin(menu: boolean, eager = false): void {
+    if (!this.times || this.state !== 'idle' || ++this.frame % (eager ? OFTEN : EVERY)) return;
     this.menu = menu;
     this.state = 'on';
     this.device.queue.submit([this.look(0).finish()]);

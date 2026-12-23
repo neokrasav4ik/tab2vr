@@ -70,7 +70,6 @@ import { asGpu, deviceDescription, gpuDescription, GpuDevices, gpuProblem, hasGp
 
 // By now the page and the browser are known to be fine: whatever is missing is on the headset's side.
 const QUICK = 9; // measured frames
-const LONG = 40; // ms between two frames
 const NO_SESSION = 'the headset did not let the page in: check that it is on and connected to the PC, wait a few seconds and press Enter VR again. If it keeps failing, restart the browser and the headset\'s link';
 const STUCK = 'The headset does not let go of the page: press Exit VR again, or reload the page';
 const CONTROLS_KEY = 'tab2vr.controls';
@@ -763,8 +762,6 @@ export class Tab2VR {
     this.log.info('step 3/4: connected, ' + (v.gpu ? 'WebGPU ' : '') + layer + ' ' + width + 'x' + height);
   }
 
-  /** when the last frame began */
-  private began = 0;
   /** in a row that the graphics card was quick enough for */
   private quick = 0;
   /** Once there is some time to spare, textures get clear at a slant as well. */
@@ -1374,12 +1371,10 @@ export class Tab2VR {
       if (typeof time === 'number') v.pageLoop?.(time, undefined as unknown as XRFrame);
       return;
     }
-    const now = () => this.win.performance.now(), began = now(), long = began - this.began > LONG;
-    this.began = began;
-    this.frameStats.begin(began);
+    const now = () => this.win.performance.now();
+    this.frameStats.begin(now());
     this.frameStats.menu = this.ui.state === 'menu';
-    // At five frames a second it would take seconds until enough samples tell that the picture is far too large.
-    this.timer?.begin(this.frameStats.menu, long ? 1 : this.detail?.eager && this.settings.autoSharp ? 3 : 8);
+    this.timer?.begin(this.frameStats.menu, !!this.detail?.eager && this.settings.autoSharp);
     if (this.frameStats.frames === 1) {
       this.log.info('step 4/4: first headset frame');
       const old = v.gpu ? 0 : takeGlError(v.renderer.getContext());
