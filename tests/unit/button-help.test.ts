@@ -53,6 +53,11 @@ describe('flight and names of the buttons', () => {
     expect(keys['left-trigger']).toBe('Button2');
     expect(rowsOf(s).find((r) => r.part === 'trigger' && r.hand === 'left')?.text).toBe('Grab');
   });
+  it('of two names for one key the plainer one', () => {
+    const text = ["Left click   Dragon kick", "Left click   Strike", "Right click   Grab", "E   Throw", "X   Uppercut", "Shift   Sprint"].join("     ·     ");
+    expect(hintsIn(`x("${text.slice(0, 60)}")`, true)).toEqual([]);
+    expect(hintsIn('a("Left click   Dragon kick     ·     Right click   Grab");b("Left click   Strike     ·     E   Throw");c("X   Uppercut     ·     Shift   Sprint")', true)[0]).toEqual({ keys: 'Left click', does: 'Strike' });
+  });
   it('every key of the page is on a button or on the ring', () => {
     const w = words(), keys = layoutOf('mouse', { words: w }), s = state({ words: w, keys });
     const there = [...Object.values(keys), ...choicesOf(s).map((c) => c.code)];

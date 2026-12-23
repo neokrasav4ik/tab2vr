@@ -76,7 +76,7 @@ export class ButtonHelp {
 
   private get state(): State {
     const { controls } = this.on;
-    return { channel: controls.channel, keys: controls.keys, words: controls.words, pad: this.names, aims: this.aims, looks: this.looks, aloft: this.aloft.aloft, drives: controls.wheel || controls.words.way === 'drive', flies: controls.flies, leaves: this.leaves, fly: this.fly };
+    return { channel: controls.channel, keys: controls.keys, words: controls.words, pad: this.names, aims: this.aims, looks: this.looks, aloft: this.aloft.aloft, drives: controls.wheel || controls.words.way === 'drive', flies: controls.flies, leaves: this.leaves, fly: this.air.known ?? null };
   }
 
   /** Once per headset frame, before the page reads its controls. */
