@@ -5,6 +5,9 @@
 //                                               layers: the world in two parts, by layers;
 //                                               shooter: game, looks around with the mouse only, holds a magenta box, draws every 3rd frame when it has no mouse;
 //                                               game: composer, moves by the time of the frame, follows the window's size, HTML mark on the red box)
+//                                               cockpit: the view from a car: the world, and the car around the driver in a scene of its own with a second camera
+//                                               near its zero point; a lamp's view of a heavier world goes into a larger buffer; it follows the window only after a while)
+//   ?bend=<n>                          cockpit: bends its finished picture like a lens
 //   ?finish=canvas                     any: three.js draws a dark picture to a canvas that nobody sees, and the page makes it bright on another one
 //   ?matrices=own                     shooter: composes the cameras' matrices itself, places the held box's camera from its own numbers,
 //                                               and takes a frame without any time for a whole step
@@ -230,7 +233,62 @@ const engine = container && (() => {
   };
 })();
 
+// Two worlds put together by the page's own shader.
+const cabin = mode === 'cockpit' ? (() => {
+  const inner = new THREE.Scene(), driver = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.05, 12);
+  driver.position.set(-0.3, 1.1, 0.2); // in the car
+  const part = (color: number, w: number, h: number, d: number, x: number, y: number, z: number) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color }));
+    m.position.set(x, y, z);
+    inner.add(m);
+  };
+  part(0x302018, 2, 0.1, 0.4, 0, 0.55, -0.5);
+  part(0x302018, 0.05, 0.6, 3, -1, 0.4, 0.5);
+  part(0x302018, 0.05, 0.6, 3, 1, 0.4, 0.5);
+  const crowd = new THREE.Scene(), beam = new THREE.PerspectiveCamera(55, 2, 0.1, 40), pale = new THREE.MeshBasicMaterial();
+  for (let i = 0; i < 40; i++) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.3, 32, 24), pale);
+    m.position.set((i % 8) - 4, Math.floor(i / 8) - 2, -8);
+    crowd.add(m);
+  }
+  const target = (w: number, h: number) => new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType });
+  const outside = target(innerWidth, innerHeight), inside = target(innerWidth, innerHeight), light = target(2560, 1280);
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    uniforms: { far: { value: outside.texture }, near: { value: inside.texture }, bend: { value: Number(params.get('bend') ?? 0) } }, depthTest: false,
+    vertexShader: 'varying vec2 st; void main() { st = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `uniform sampler2D far, near; uniform float bend; varying vec2 st;
+      void main() {
+        vec2 p = st - 0.5;
+        p = 0.5 + p * (1.0 - bend + bend * 4.0 * dot(p, p));
+        vec4 c = texture2D(near, p);
+        gl_FragColor = vec4(mix(texture2D(far, p).rgb, c.rgb, c.a), 1.0);
+      }`,
+  }));
+  quad.frustumCulled = false;
+  scene.background = new THREE.Color(0x203050);
+  let waits = 0;
+  addEventListener('resize', () => { clearTimeout(waits); waits = window.setTimeout(() => {
+    renderer.setSize(innerWidth, innerHeight);
+    for (const t of [outside, inside]) t.setSize(innerWidth, innerHeight);
+    for (const c of [camera, driver]) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }
+  }, 100); });
+  return {
+    outside,
+    render() {
+      renderer.setClearColor(0, 0);
+      for (const [to, world, by] of [[light, crowd, beam], [outside, scene, camera], [inside, inner, driver]] as const) {
+        renderer.setRenderTarget(to);
+        renderer.clear();
+        renderer.render(world, by);
+      }
+      renderer.setRenderTarget(null);
+      renderer.render(quad, hudCamera);
+    },
+  };
+})() : null;
+
 const state = mountPage(params);
+if (cabin) Object.assign(state, { cabin });
 
 // What a game does with its camera and its window.
 const game = { last: 0, steps: 0, sizes: [] as string[], mark: document.createElement('div') };
@@ -344,7 +402,8 @@ function frame(time = 0): void {
     camera.quaternion.set(0, 0, 0, 1);
   }
   spinner.rotation.y += 0.02;
-  if (engine) engine.render();
+  if (cabin) cabin.render();
+  else if (engine) engine.render();
   else if (composer) {
     composer.renderToScreen = !state.astray;
     composer.render();

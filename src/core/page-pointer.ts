@@ -124,6 +124,15 @@ export class PagePointer {
     this.fire(slider, 'change');
   }
 
+  /** Is there more of it that way? */
+  scrolls(el: Element, dy: number): boolean {
+    for (let e: Element | null = el; e; e = parentOf(e)) {
+      const more = dy < 0 ? e.scrollTop > 0 : e.scrollTop + e.clientHeight < e.scrollHeight - 1;
+      if (more && /auto|scroll/.test(this.win.getComputedStyle(e).overflowY)) return true;
+    }
+    return false;
+  }
+
   scroll(el: Element, x: number, y: number, dy: number): void {
     if (!el.dispatchEvent(new this.win.WheelEvent('wheel', { ...this.init(x, y, 0), deltaY: dy }))) return;
     for (let e: Element | null = el; e; e = parentOf(e)) {

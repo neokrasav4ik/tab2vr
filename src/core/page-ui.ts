@@ -470,6 +470,36 @@ function clipOf(el: Element, r: Rect, clips: Clips): Rect | undefined {
 
 const POINTS = [[0.5, 0.5], [0.3, 0.3], [0.5, 0.3], [0.7, 0.3], [0.3, 0.5], [0.7, 0.5], [0.3, 0.7], [0.5, 0.7], [0.7, 0.7]] as const;
 
+const SETTING = 'input[type="range"],input[type="checkbox"],input[type="radio"],select';
+const BACK = /^\s*(?:[×✕✖⨯]|(?:close|back|done|return|cancel|apply|save|ok|назад|закрыть|готово|отмена|сохранить|вернуться|zurück|schließen|fertig|retour|fermer|volver|cerrar|listo)(?![\p{L}]))/iu;
+
+const GO = /^\s*(?:start|play|resume|continue|new game|begin|enter|deploy|старт|начать|играть|продолжить|новая игра|в игру|spielen|starten|weiter|fortsetzen|jouer|commencer|continuer|reprendre|jugar|empezar|comenzar|continuar|iniciar|jogar)(?![\p{L}])/iu;
+const WORD = /\p{L}{2}/u;
+
+/**
+ * A menu that leaves the middle to the game: it has a button that starts or goes on, among others. Or a panel at the side, for the
+ * player to see in the game what its settings change. A HUD has nothing to set but the volume, and nothing to close.
+ */
+function hasPanel(win: Window & typeof globalThis, width: number, height: number): boolean {
+  const { document: doc } = win;
+  if (doc.pointerLockElement) return false; // the mouse turns the view
+  const usable = (el: Element): boolean => {
+    const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    if (r.width < 4 || r.height < 4 || x < 0 || y < 0 || x > width || y > height || el.matches(':disabled')) return false;
+    const top = doc.elementsFromPoint(x, y).find((e) => e.localName !== PANEL_TAG);
+    return !!top && (el.contains(top) || (el as HTMLInputElement).labels?.[0]?.contains(top) === true) && el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  };
+  const buttons = [...doc.querySelectorAll('button,a[href],[role="button"]')], texts = buttons.filter((b) => WORD.test(b.textContent ?? ''));
+  if (texts.some((b) => GO.test(b.textContent!) && usable(b))) {
+    let n = 0;
+    for (const b of texts) if (usable(b) && ++n > 2) return true;
+  }
+  let settings = 0;
+  for (const el of doc.querySelectorAll(SETTING)) if (usable(el) && ++settings > 2) return true;
+  if (!settings) return false;
+  return buttons.some((b) => (BACK.test(b.textContent ?? '') || BACK.test(b.getAttribute('aria-label') ?? '')) && usable(b));
+}
+
 /**
  * Pages without a profile: is this a menu? A menu lies between the player and the game: over the middle of the window there is something
  * to see or to press. A HUD stays at the edges, or lets the mouse through. Undefined: the page has no picture there.
@@ -494,6 +524,7 @@ export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean |
   });
   const n = covered.filter(Boolean).length;
   if (covered[0] || n >= 4) return true;
+  if (hasPanel(win, width, height)) return true;
   if (!games) return undefined;
   return l.items.filter((i) => !i.own && middle(i)).length > 5; // it lets the mouse through, but nobody could play behind it
 }

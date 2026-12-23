@@ -33,6 +33,8 @@ interface Call {
   layers: number;
   /** The page has put this camera where its first one is. */
   follows: boolean;
+  /** One of the worlds that the picture is made of, with a camera of its own. */
+  side: boolean;
   uniforms: Kept[];
   /** The world from a camera that is not the player's: a reflection, a map, a screen on a wall. */
   apart: boolean;
@@ -129,6 +131,9 @@ export class LastPicture {
   }
 
   get ready(): boolean { return this.calls.length > 0; }
+  /** One of the page's own buffers for its picture. */
+  someTarget(): WebGLRenderTarget | null { return this.calls.find((c) => c.args && c.target && !(c.target as { isWebGLCubeRenderTarget?: boolean }).isWebGLCubeRenderTarget)?.target ?? null; }
+  get isPlaying(): boolean { return this.playing; }
 
   /** The page's frame starts. `now`: ms; `always`: its picture will be needed for the other eye in any case. */
   begin(now: number, always = false): void {
@@ -142,7 +147,7 @@ export class LastPicture {
   missed(now: number): void { this.until = now + LASTING; }
 
   /** The page draws something, on its own and not from inside of another draw. `follows`: with a camera that stands where its first one does. */
-  note(args: RenderArgs, follows: boolean): void { if (!this.playing) this.noted?.push(this.call(args, [], follows)); }
+  note(args: RenderArgs, follows: boolean, side = false): void { if (!this.playing) this.noted?.push(this.call(args, [], follows, side)); }
 
   /** The page's frame is over. `drawn`: with a picture. */
   end(drawn: boolean): void {
@@ -167,6 +172,29 @@ export class LastPicture {
         this.set(c);
         const draw = () => { if (c.args) this.draw(c, c.args); else r.clear(...c.clear); };
         if (c.follows) stand(c.args![1] as PerspectiveCamera, draw); else draw();
+      }
+    } finally {
+      this.playing = false;
+      this.set(now);
+    }
+  }
+
+  /**
+   * The page's steps once more, but instead of its world they get what `paint` puts into the page's buffers: shows what the steps do with a place
+   * in the picture. Whatever has been drawn into those buffers is drawn anew in the page's next frame.
+   */
+  through(paint: (world: boolean) => void): void {
+    const now = this.call(null, [], false), painted = new Set<unknown>();
+    this.playing = true;
+    try {
+      const done = lasting(this.calls);
+      for (const c of this.calls) {
+        if (done.has(c)) continue;
+        this.set(c);
+        const camera = c.args?.[1] as PerspectiveCamera | undefined, world = camera === this.camera;
+        if (!c.args) this.renderer.clear(...c.clear);
+        else if (!camera!.isPerspectiveCamera) this.draw(c, c.args);
+        else if (c.target && (world || !painted.has(c.target))) { painted.add(c.target); paint(world); }
       }
     } finally {
       this.playing = false;
@@ -206,7 +234,7 @@ export class LastPicture {
     }
   }
 
-  private call(args: RenderArgs | null, clear: Call['clear'], follows: boolean): Call {
+  private call(args: RenderArgs | null, clear: Call['clear'], follows: boolean, side = false): Call {
     const r = this.renderer, target = r.getRenderTarget() as WebGLRenderTarget | null, own = r as unknown as Record<string, unknown>;
     if (target && !this.known.has(target)) { // the page has thrown this picture away, with all that was made for it
       this.known.add(target);
@@ -217,7 +245,7 @@ export class LastPicture {
     const color: Color = { r: 0, g: 0, b: 0, alpha: r.getClearAlpha() };
     r.getClearColor({ copy: ({ r, g, b }: Color) => Object.assign(color, { r, g, b }) } as never);
     return {
-      apart: !!camera?.isPerspectiveCamera && !follows && camera !== this.camera && !!scene?.isScene,
+      side, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
       args, clear, follows, target, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
       state: some(own, STATE),
       scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,

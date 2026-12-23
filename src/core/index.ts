@@ -2,7 +2,9 @@ import { CameraCopies } from './camera-copies';
 import { installCapture } from './capture';
 import { FrameStats, gpuName, hints, takeGlError } from './diag';
 import { AIM_AT, cutsAway, EyeFrames, standsWith } from './eye-frames';
+import { LensCheck } from './lens-check';
 import { drawAim } from './marks';
+import { ViewChain } from './view-chain';
 import { EyeNumbers } from './eye-numbers';
 import { EyePipeline } from './eye-pipeline';
 import { FirstPose } from './first-pose';
@@ -87,11 +89,15 @@ interface View {
   camera: PerspectiveCamera | null;
   /** canvas width outside VR (three.js resizes the canvas during a session) */
   canvasWidth: number;
+  /** … and its width to its height */
+  shape: number;
   warmedUp: Scene | null;
   /** the page draws the main scene into a buffer of its own, not straight to the screen */
   buffered: boolean;
   /** … or draws it from inside of a full-screen draw */
   inside: boolean;
+  /** which scenes the player's picture is made of; WebGL without a profile only */
+  chain: ViewChain | null;
   /** what the page makes of its picture on another canvas; WebGL only */
   finish: PageFinish | null;
   /** the shaders of that scene are ready, or can't be */
@@ -144,6 +150,7 @@ export class Tab2VR {
   private controls: ControlChoice | null = null;
   private readonly pauseKey = new PauseKey();
   private wordsAt = -Infinity;
+  private wasMenu = false;
   private film: Film | null = null;
   private filmFailed = false;
   /** the page's own final shader, if the profile names its exposure */
@@ -301,7 +308,7 @@ export class Tab2VR {
     const v: View = {
       renderer, gpu, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), camera: null,
-      canvasWidth: renderer.domElement.width, warmedUp: null, buffered: false, inside: false, finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
+      canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, chain: gpu || this.own ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
     this.log.info('renderer #' + ++this.found + ' found (' + how + '), ' + (gpu ? 'WebGPU, ' : '') + 'three r' + threeRevision(this.win));
@@ -378,7 +385,7 @@ export class Tab2VR {
     const r = v.renderer;
     const target = r.getRenderTarget() as WebGLRenderTarget | null;
     const inVr = this.active === v;
-    if (!inVr) v.canvasWidth = r.domElement.width;
+    if (!inVr) { v.canvasWidth = r.domElement.width; v.shape = r.domElement.width / r.domElement.height; }
     this.watchDevice(v);
 
     const info = {
@@ -392,7 +399,9 @@ export class Tab2VR {
     // The world once more in a single material: normals or depth for the page's own shaders (ambient occlusion), not a picture for the player.
     const helper = !!scene?.overrideMaterial && !info.toScreen && v.plain.has(scene);
     if (info.isScene && !scene.overrideMaterial) v.plain.add(scene);
-    const candidate = info.isScene && info.isPerspective && !info.nested && info.viewSized && !held && !cutsAway(camera);
+    const { world } = v.chain ?? {};
+    // Where the page's picture comes from is known: a light's view of the world, however large, is not it.
+    const candidate = info.isScene && info.isPerspective && !info.nested && !cutsAway(camera) && (world ? world.scene === scene && world.camera === camera : info.viewSized && !held);
     const width = target && target !== this.xrTarget ? target.width : v.canvasWidth;
     const name = this.profile?.exposureUniform;
     if (name && !this.pageQuad && !info.isPerspective) {
@@ -404,6 +413,7 @@ export class Tab2VR {
       const before = r.info.autoReset && !v.gpu ? 0 : // WebGPURenderer resets the counters once a frame
         r.info.render.triangles;
       v.render.apply(r, args);
+      if (v.depth === 1) v.chain?.note(scene, camera, target, r.info.render.triangles - before, this.win.performance.now(), [r.domElement.width / r.domElement.height, this.win.innerWidth / this.win.innerHeight]);
       if (candidate && this.noteCandidate(v, scene, camera, width, r.info.render.triangles - before)) { v.buffered = target !== null; v.inside = v.depth > 1; }
       if (target === null && v.depth === 1 && !this.own) v.finish?.drew();
       return;
@@ -420,7 +430,13 @@ export class Tab2VR {
     }
     if (this.eyeFrames?.target) {
       if (!this.own && info.toScreen && this.eyeFrames.drawn && !info.isPerspective && !coversPicture(scene, camera)) { this.stats.aux++; return; }
-      if (v.depth === 1) this.eyeFrames.last?.note(args, info.isPerspective && ((standsWith(camera, this.eyeFrames.camera) && !cutsAway(camera)) || this.eyeFrames.holds(camera)));
+      if (v.depth === 1) {
+        const side = info.isPerspective && this.eyeFrames.isSide(camera);
+        this.eyeFrames.last?.note(args, info.isPerspective && !side && ((standsWith(camera, this.eyeFrames.camera) && !cutsAway(camera)) || this.eyeFrames.holds(camera)), side);
+        if (v.chain && !this.eyeFrames.last?.isPlaying) {
+          v.chain.note(scene, camera, info.toScreen ? null : target, 0, this.win.performance.now(), [...this.eyeFrames.shapes, v.shape]);
+        }
+      }
       const apart = this.profile?.handCamera === 'apart' && (candidate || held) && scene !== v.selector.main;
       this.drawEyeFrame(v, args, target, info.isMainScene, apart);
       return;
@@ -469,8 +485,8 @@ export class Tab2VR {
     this.maps?.touched(target);
     const draw = () => {
       const run = () => { v.render.apply(r, args); };
-      if (this.profile?.handCamera && !main) eyeFrames!.asEye(args[1] as PerspectiveCamera, run, apart); else run();
-    }, drawn = () => { if (v.depth === 1) eyeFrames!.withNumbers(v.selector.main, draw); else draw(); };
+      if (this.profile?.handCamera && !main) eyeFrames!.asEye(args[1] as PerspectiveCamera, run, apart, this.own ? null : args[0] as Scene); else run();
+    }, drawn = () => { if (v.depth === 1) eyeFrames!.withNumbers(v.selector.main, draw, args[1] as PerspectiveCamera); else draw(); };
     this.stats[main ? 'main' : toScreen ? 'post' : 'aux']++;
     eyeFrames!.numbers?.leave(args[1] as PerspectiveCamera);
     eyeFrames!.draws(args[1] as PerspectiveCamera);
@@ -764,6 +780,9 @@ export class Tab2VR {
     if (!this.own) {
       const numbers = this.eyeFrames.numbers = new EyeNumbers(v.camera!, true);
       this.eyeFrames.last.live = (value) => numbers.liveOf(value);
+      this.eyeFrames.puts = true;
+      this.eyeFrames.bend = new LensCheck(v.renderer, (k) => this.log.note(k ? `picture: the page bends it like a lens, x${k.toFixed(3)}: both eyes get even lenses` : 'picture: the page does not bend it any more'));
+      if (v.chain) this.eyeFrames.setSides(v.chain.seen, v.chain.world);
     }
     this.maps = new WorldMaps(v.renderer);
   }
@@ -776,7 +795,12 @@ export class Tab2VR {
       if (!next.profile) return;
       this.auto = next;
       this.log.info(`picture: ${next.mode}, ${next.why}`);
-    } else if (!this.eyeFrames || this.eyeFrames.camera === v.camera) return;
+    } else if (!this.eyeFrames) return;
+    else if (this.eyeFrames.camera === v.camera) {
+      if (v.chain) this.eyeFrames.setSides(v.chain.seen, v.chain.world);
+      if (this.wasMenu !== this.ui.menu) { this.wasMenu = this.ui.menu; this.eyeFrames.bend?.again(); }
+      return;
+    }
     this.useEyeFrames(v, this.auto.profile!);
   }
 
