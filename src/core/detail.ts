@@ -23,6 +23,7 @@ const LEAP = 1.35; // the same on a card that has just sped up for more: few lar
 const EAGER = 6; // samples, as long as nothing has been too much yet: the player has just come in, and looks at a picture that is not sharp
 const SOON = 300; // frames after a change
 const LATE_FRAME = 1.4; // times a frame
+const MORE = 1.05, AS_MUCH = 1.15; // ms against a frame, and against before: see `inTime`
 const MEMORY = 0.03; // of a frame in the share of late ones: that is about the last half second
 const CALM_SHARE = 0.02, LATE_SHARE = 0.12, BAD_SHARE = 0.3;
 const SPEEDS_UP = 0.93; // ms for a pixel, against before: the card has raised its clock
@@ -70,6 +71,12 @@ export class Detail {
   private dared = false;
   /** This card raises its clock when it gets more to do. */
   private speedsUp = false;
+  /**
+   * The ms of the card say that it takes longer than a frame, and yet frames were in time at this size: the browser's own work and that of the frame
+   * before are in them too. When frames come late later on and the card takes no longer than then, it is the script that is late, and a smaller picture
+   * would only be a worse one.
+   */
+  private inTime: { size: number; ms: number } | null = null;
   /** A large step has been too much. */
   private careful = false;
 
@@ -139,6 +146,7 @@ export class Detail {
     const { rise } = this, room = period / ms, rate = ms / size ** 2, awake = now >= this.restUntil;
     if (this.late > LATE_SHARE) return room * LATE < 1 && this.fall(now, Math.max(rise?.size ?? 0, size * Math.sqrt(AIM * room)), ms);
     if (!this.calm) return false;
+    if (ms > period * MORE && size >= (this.inTime?.size ?? 0) * SHARP) this.inTime = { size: Math.max(size, this.inTime?.size ?? 0), ms: Math.max(ms, this.inTime?.ms ?? 0) };
     if (rise) { // it went well
       this.rise = null;
       if (rise.smooth === this.smooth) this.speedsUp = rate < rise.rate * SPEEDS_UP;
@@ -163,6 +171,10 @@ export class Detail {
   private fall(now: number, next: number, ms: number): boolean {
     const { rise } = this, size = this.now;
     this.rise = null;
+    if (ms && this.inTime && ms <= this.inTime.ms * AS_MUCH) {
+      next = Math.max(next, this.inTime.size);
+      if (next > size * (1 - STEP)) return false;
+    }
     if (this.smooth && (!rise || !rise.smooth)) { this.wait(now, true); return this.edges(false, ms); }
     next = Math.max(Math.min(LEAST, this.own), next);
     if (this.fixed || next > size * (1 - STEP)) return false;

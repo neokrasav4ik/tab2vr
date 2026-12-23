@@ -46,6 +46,26 @@ describe('sharpness', () => {
     expect(new Set(sizes.slice(1000)).size, 'one try to do better').toBeLessThanOrEqual(2);
   });
 
+  /** The card says `ms(size, i)`; the script makes every third frame late from the 1000th on. */
+  const lateScript = (ms: (size: number, i: number) => number) => {
+    const d = new Detail(() => {}), sizes: number[] = [];
+    for (let i = 0, t = 0; i < 4000; i++) {
+      const s = d.told.scale;
+      if (i % 8 === 0) d.card(ms(s, i));
+      t += PERIOD * (i > 1000 && i % 3 === 0 ? 2 : 1);
+      d.frame(s, 1, PERIOD, t);
+      sizes.push(s);
+    }
+    return sizes;
+  };
+  it('keeps its size when the script is late and the card takes no longer than when frames were in time', () => {
+    expect(Math.min(...lateScript((s, i) => 13 + 4 * s * s + (i > 1000 ? 1 : 0)))).toBe(1);
+  });
+  it('gets smaller when frames are late and the card takes longer than when they were in time', () => {
+    expect(lateScript((s, i) => (i > 1000 ? 30 : 17) * s * s).at(-1)).toBeLessThan(0.8);
+    expect(lateScript((s, i) => (i > 1000 ? 13.5 : 12.5) * s * s).at(-1), 'a card at its limit').toBeLessThan(1);
+  });
+
   it('is not fooled by a strong card that slows its clock down while it has little to do', () => {
     const { last, late } = play(limited, 4, 4000, () => 1, true);
     expect(last).toBeGreaterThan(0.95);
