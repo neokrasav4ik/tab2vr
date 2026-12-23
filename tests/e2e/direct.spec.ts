@@ -31,6 +31,8 @@ for (const query of ['', 'zup', 'still', 'origin', 'limit=5']) {
     expect(flat.left.count + flat.right.count, 'the page before VR').toBeGreaterThan(100);
     await enterVr(page);
     await page.waitForTimeout(500);
+    const missed = (r: Report) => r.frames.count - r.passes['main']! - r.passes['repeated']!, atFirst = missed(await report(page));
+    expect(atFirst, 'nothing to show only until the page draws for the first time').toBeLessThanOrEqual(query === 'limit=5' ? 40 : 2);
     await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
 
     const red = await eyes(page, 'red'), ball = await eyes(page, 'magenta');
@@ -48,7 +50,7 @@ for (const query of ['', 'zup', 'still', 'origin', 'limit=5']) {
     const r = await report(page);
     expect(r).toMatchObject({ api: 'WebGPU', webGpuSession: true });
     expect(r.gpu).toContain('WebGPU');
-    expect(r.passes['main']! + r.passes['repeated']!, 'both eyes in every frame of the headset').toBeGreaterThanOrEqual(r.frames.count - 2);
+    expect(missed(r), 'both eyes in every frame of the headset from then on').toBe(atFirst);
     if (query === 'limit=5') expect(r.passes['repeated'], 'what the page skips is shown again for the new pose').toBeGreaterThan(5);
     else expect(r.passes['repeated']).toBeLessThanOrEqual(1);
     expect(r.log.filter((l) => /error/i.test(l))).toEqual([]);
