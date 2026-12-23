@@ -10,6 +10,7 @@ interface Drawn extends Partial<Seen> { reads: readonly Texture[] | null; at: nu
 
 const FRESH = 400; // ms: drawn longer ago, it is no part of the picture any more
 const EVERY = 15; // draws to the screen between two looks
+const SURE = 4; // looks
 const FEW = 4; // meshes: a step of a picture is one, rarely two or three
 const LIGHT = 0.1; // of the heaviest one: a sky reaches far, but there is little in it
 const LONGEST = 24;
@@ -47,6 +48,8 @@ export class ViewChain {
   private readonly drawn = new WeakMap<object, Map<object, Drawn>>();
   private readonly screen = new Map<object, Drawn>();
   private draws = 0;
+  /** How many times another world has looked more like it. */
+  private other = 0;
 
   isPart(scene: object, camera: object): boolean { return this.seen.some((s) => s.scene === scene && s.camera === camera); }
 
@@ -79,6 +82,8 @@ export class ViewChain {
     if (visited.size < 2) { this.seen = []; this.world = null; return; } // nothing goes through a buffer
     const all = [...found.values()], fits = all.filter((s) => aspects.some((a) => near(s.camera.aspect, a)));
     this.seen = fits.length ? fits : all; // steps may read the map of a lamp as well, for its rays in the mist
-    this.world = worldOf(this.seen);
+    const world = worldOf(this.seen), stays = this.world && this.seen.find((s) => s.scene === this.world!.scene && s.camera === this.world!.camera);
+    this.other = stays && world!.scene !== stays.scene ? this.other + 1 : 0;
+    this.world = stays && this.other < SURE ? stays : world;
   }
 }

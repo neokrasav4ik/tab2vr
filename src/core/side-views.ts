@@ -125,6 +125,7 @@ export class SideView {
     const { camera: c } = this;
     if (!c.matrixWorld.equals(this.given)) put(this.page, c.matrixWorld);
     if (c.matrixWorldAutoUpdate !== false && !c.parent && c.matrixAutoUpdate) this.page.compose(c.position, c.quaternion, c.scale);
+    put(this.given, c.matrixWorld); // a camera that is a copy of another one has got what the eye sees with it
   }
 
   /** `now`: ms. A cockpit may come later than its camera. */
@@ -133,6 +134,9 @@ export class SideView {
     this.checked = now;
     this.around = surrounds(this.scene, this.camera, this.page, meter);
   }
+
+  /** The page has both in one place: they show the same world. */
+  standsWith(o: SideView): boolean { return this.page.elements.every((n, i) => Math.abs(n - o.page.elements[i]!) < 1e-3); }
 
   dispose(): void { this.rest(); this.undo(); }
 

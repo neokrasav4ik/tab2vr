@@ -448,6 +448,9 @@ export class EyeFrames {
     if (this.numbers) this.numbers.sides = this.sides.map((s) => s.camera);
   }
 
+  /** The shapes that a camera of the page may have now: of an eye's picture, and of its lens. */
+  get shapes(): number[] { return [this.width / this.height, ...(this.eye ? [lensOf(this.eye.projectionMatrix, 1).aspect] : [])]; }
+
   isSide(camera: PerspectiveCamera): boolean { return this.sides.some((s) => s.camera === camera); }
 
   /** Where the eye stands around another camera of the page, if the page has put that one where `v.page` is. */
@@ -464,6 +467,7 @@ export class EyeFrames {
     if (!this.applied) return draw();
     if (this.drawing) v.settle();
     v.look(this.win.performance.now(), this.rig.meter);
+    v.around ||= this.sides.some((o) => o.around && o.standsWith(v)); // a part of the same cockpit, like the hood of the car
     const own = c.projectionMatrix.clone();
     // What is drawn before the world and has little in it is a sky: no head gets any nearer to it.
     v.quiet(() => this.from(c, this.besideEye(v, before && v.light), () => {

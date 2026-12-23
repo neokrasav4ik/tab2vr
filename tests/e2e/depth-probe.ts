@@ -20,6 +20,13 @@ const baseOf = (o: object, depth: number): new () => never => {
   return chain[chain.length - depth]!.constructor as new () => never;
 };
 
+/** The class that all vertex data has in common: newer versions of three.js have another one under it. */
+const attributeOf = (o: object): (new (a: Float32Array, n: number) => never) | null => {
+  let found: object | null = null;
+  for (let p = Object.getPrototypeOf(o) as object | null; p; p = Object.getPrototypeOf(p) as object | null) if (Object.hasOwn(p, 'setUsage')) found = p;
+  return found && (found.constructor as new (a: Float32Array, n: number) => never);
+};
+
 function makeDot(scene: Scene): Mesh & { paint(green: boolean): void } {
   let like: Mesh | null = null;
   scene.traverse((o) => { const m = o as Mesh; if (!like && m.isMesh && m.geometry?.attributes['position'] && !Array.isArray(m.material)) like = m; });
@@ -30,8 +37,8 @@ function makeDot(scene: Scene): Mesh & { paint(green: boolean): void } {
   const at = (i: number, j: number) => { const a = (i / n) * 2 * Math.PI, b = (j / m2) * Math.PI; corners.push(Math.sin(b) * Math.cos(a), Math.cos(b), Math.sin(b) * Math.sin(a)); };
   for (let i = 0; i < n; i++) for (let j = 0; j < m2; j++) for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]] as const) at(i + a, j + b);
   const own = g.attributes['position'] as unknown as { isInterleavedBufferAttribute?: boolean };
-  let Attribute = own.isInterleavedBufferAttribute ? null : (baseOf(own, 1) as unknown as new (a: Float32Array, n: number) => never);
-  if (!Attribute) scene.traverse((o) => { for (const x of Object.values((o as Mesh).geometry?.attributes ?? {})) if (!Attribute && !(x as typeof own).isInterleavedBufferAttribute) Attribute = baseOf(x, 1) as never; });
+  let Attribute = own.isInterleavedBufferAttribute ? null : attributeOf(own);
+  if (!Attribute) scene.traverse((o) => { for (const x of Object.values((o as Mesh).geometry?.attributes ?? {})) if (!Attribute && !(x as typeof own).isInterleavedBufferAttribute) Attribute = attributeOf(x); });
   geometry.setAttribute('position', new Attribute!(new Float32Array(corners), 3));
   const color = { value: [0, 1, 0] };
   Object.assign(material, {
@@ -98,7 +105,7 @@ export async function measure(options: { distances?: number[]; places?: Array<[n
   let depth = 0;
   renderer.render = function (this: WebGLRenderer, scene: Object3D, camera: PerspectiveCamera) {
     const target = renderer.getRenderTarget() as WebGLRenderTarget | null, e = camera?.projectionMatrix?.elements;
-    if (!depth && (scene as Scene)?.isScene && camera?.isPerspectiveCamera && !(scene as Scene).overrideMaterial && (!target || (target.width >= width * 0.4 && !(target as { isWebGLCubeRenderTarget?: boolean }).isWebGLCubeRenderTarget)) && Math.abs(e![2]!) < 1e-5 && Math.abs(e![6]!) < 1e-5 && !layers.some((l) => l.scene === scene)) layers.push({ scene: scene as Scene, camera, main: false });
+    if (!depth && (scene as Scene)?.isScene && camera?.isPerspectiveCamera && !(scene as Scene).overrideMaterial && (!target || (target.width >= width * 0.3 && !(target as { isWebGLCubeRenderTarget?: boolean }).isWebGLCubeRenderTarget)) && Math.abs(e![2]!) < 1e-5 && Math.abs(e![6]!) < 1e-5 && !layers.some((l) => l.scene === scene)) layers.push({ scene: scene as Scene, camera, main: false });
     depth++;
     try { return render.apply(this, [scene, camera] as never); } finally { depth--; }
   } as WebGLRenderer['render'];
@@ -107,6 +114,9 @@ export async function measure(options: { distances?: number[]; places?: Array<[n
 
   const [a, b] = eyes().map((e) => e.matrixWorld.elements), apart = Math.hypot(a![12]! - b![12]!, a![13]! - b![13]!, a![14]! - b![14]!) / t.rig.meter;
   const worlds: World[] = [];
+  let broken = '';
+  const { render: draws } = renderer, hadOwn = Object.hasOwn(renderer, 'render');
+  renderer.render = function (this: WebGLRenderer, ...a) { try { return draws.apply(this, a); } catch (e) { broken ||= String(e); throw e; } };
   for (const l of layers) {
     const dot = makeDot(l.scene), dots: Dot[] = [];
     let unseen = 0;
@@ -123,7 +133,7 @@ export async function measure(options: { distances?: number[]; places?: Array<[n
           dot.matrixWorldNeedsUpdate = true;
         };
         const looks: Array<{ pictures: Uint8Array[]; seen: Array<{ x: number; y: number; z: number }> }> = [];
-        for (const green of [true, false]) {
+        for (const green of [true, false, true]) { // twice: what moves in the game is not the dot
           dot.paint(green);
           place();
           for (let k = 0; k < 2; k++) await atEnd(place); // pages that draw their last picture again
@@ -131,7 +141,7 @@ export async function measure(options: { distances?: number[]; places?: Array<[n
         }
         const found = [0, 1].map((i) => {
           const { viewport: v, projectionMatrix: { elements: p } } = eyes()[i]!;
-          const c = find(looks[0]!.pictures[i]!, looks[1]!.pictures[i]!, v.z, v.w, (SIZE * p[5]! * v.w) / 2);
+          const c = find(looks[0]!.pictures[i]!, looks[1]!.pictures[i]!, looks[2]!.pictures[i]!, v.z, v.w, (SIZE * p[5]! * v.w) / 2);
           if (!c) return null;
           const s = looks[0]!.seen[i]!;
           return { x: Math.atan((c.x * 2 - 1 + p[8]!) / p[0]!) * DEG, y: Math.atan((c.y * 2 - 1 + p[9]!) / p[5]!) * DEG, wx: Math.atan2(s.x, -s.z) * DEG, wy: Math.atan2(s.y, -s.z) * DEG };
@@ -147,19 +157,22 @@ export async function measure(options: { distances?: number[]; places?: Array<[n
       dot.geometry.dispose();
       (dot.material as { dispose(): void }).dispose();
     }
-    const around = !l.main && isAround(l.scene, l.camera), most = (k: 'across' | 'up' | 'off') => Math.max(0, ...dots.map((d) => Math.abs(d[k])));
+    const around = !l.main && isAround(l.scene, l.camera), most = (k: 'across' | 'up' | 'off') => dots.map((d) => Math.abs(d[k])).sort((a, b) => b - a)[Math.floor(dots.length / 6)] ?? 0; // drops on a window may shift one or two
     // What the player holds is shown less deep on purpose: it may be flatter than real, but never apart.
     const flatter = !l.main && !around && dots.every((d) => d.across < LIMIT.across && (d.depth === null || d.depth > -0.05));
     const why = !dots.length ? 'not seen' : most('up') > LIMIT.up ? 'one eye higher' : most('across') > LIMIT.across && !flatter ? 'seen double' : l.main || around ? (most('off') > LIMIT.off ? 'not in its place' : '') : '';
     worlds.push({ name: l.scene.name || (l.main ? 'world' : 'world ' + worlds.length), main: l.main, around, dots, unseen, ok: !why || (why === 'not seen' && !l.main), why });
   }
+  if (hadOwn) renderer.render = draws; else delete (renderer as Partial<WebGLRenderer>).render;
+  if (broken) throw new Error('the probe itself breaks this page: ' + broken);
   const eyesOk = Math.abs(apart - device.ipd) < 0.001;
   return { ok: eyesOk && worlds.every((w) => w.ok), eyes: { apart, expected: device.ipd }, worlds };
 }
 
-/** The middle of what is green in `a` and purple in `b`: 0..1 of the picture, from its lower left corner. */
-function find(a: Uint8Array, b: Uint8Array, w: number, h: number, radius: number): { x: number; y: number } | null {
-  const at = (i: number) => a[i + 1]! - b[i + 1]! + (b[i]! - a[i]! + b[i + 2]! - a[i + 2]!) / 2;
+/** The middle of what is green in `a` and `again` and purple in `b`: 0..1 of the picture, from its lower left corner. */
+function find(a: Uint8Array, b: Uint8Array, again: Uint8Array, w: number, h: number, radius: number): { x: number; y: number } | null {
+  const by1 = (p: Uint8Array, i: number) => p[i + 1]! - b[i + 1]! + (b[i]! - p[i]! + b[i + 2]! - p[i + 2]!) / 2;
+  const at = (i: number) => Math.min(by1(a, i), by1(again, i));
   const step = Math.max(1, Math.floor(radius / 2));
   let best = 0, bx = 0, by = 0;
   for (let y = step; y < h - step; y += step) for (let x = step; x < w - step; x += step) {
@@ -179,7 +192,13 @@ function find(a: Uint8Array, b: Uint8Array, w: number, h: number, radius: number
     bx = sx / sum; by = sy / sum;
   }
   if (bx < radius || by < radius || bx > w - radius || by > h - radius) return null; // cut by the edge
-  return { x: bx / w, y: by / h };
+  // Something of the page covers a part of it: then its middle is not where it is.
+  let strong = 0, most = 0;
+  const r = Math.ceil(radius * 1.3), each = (f: (v: number) => void) => { for (let y = Math.max(0, Math.round(by) - r); y < Math.min(h, by + r); y++) for (let x = Math.max(0, Math.round(bx) - r); x < Math.min(w, bx + r); x++) f(at((y * w + x) * 4)); };
+  each((v) => { most = Math.max(most, v); });
+  each((v) => { if (v > most * 0.4) strong++; });
+  const whole = Math.PI * radius ** 2;
+  return strong < whole * 0.8 || strong > whole * 2 ? null : { x: bx / w, y: by / h };
 }
 
 Object.assign(window, { __depth: measure });

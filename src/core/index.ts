@@ -428,8 +428,7 @@ export class Tab2VR {
         const side = info.isPerspective && this.eyeFrames.isSide(camera);
         this.eyeFrames.last?.note(args, info.isPerspective && !side && ((standsWith(camera, this.eyeFrames.camera) && !cutsAway(camera)) || this.eyeFrames.holds(camera)), side);
         if (v.chain && !this.eyeFrames.last?.isPlaying) {
-          const { width: w, height: h } = this.eyeFrames;
-          v.chain.note(scene, camera, info.toScreen ? null : target, 0, this.win.performance.now(), [w / h, v.shape]);
+          v.chain.note(scene, camera, info.toScreen ? null : target, 0, this.win.performance.now(), [...this.eyeFrames.shapes, v.shape]);
         }
       }
       const apart = this.profile?.handCamera === 'apart' && (candidate || held) && scene !== v.selector.main;
