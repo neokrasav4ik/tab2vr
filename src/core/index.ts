@@ -10,6 +10,7 @@ import { EyePipeline } from './eye-pipeline';
 import { FirstPose } from './first-pose';
 import { FreshStart } from './fresh-start';
 import { FrameSteps } from './frame-steps';
+import { GameFrame } from './game-frame';
 import { Film, findUniform, needsFilm, type PageQuad } from './film';
 import { GpuTimer } from './gpu-timer';
 import { GpuPage, type GpuPageInVr } from './gpu-page';
@@ -207,6 +208,8 @@ export class Tab2VR {
   trouble: string | null = null;
   /** why the session is ending, if it is us who end it */
   private exitReason: string | null = null;
+  /** the game may be in a frame of this page, and this page in a frame of another */
+  readonly framed: GameFrame;
   private restarting = false;
   private recenterPending = false;
   /** until the headset has told for sure where the head is */
@@ -261,6 +264,7 @@ export class Tab2VR {
     if (this.profile?.picturesNear) keepPicturesNear(win, this.profile.picturesNear);
     if (GpuPage.supported(win)) this.direct = new GpuPage(win, this.log, this.profile?.gpuCamera, this.profile?.eyeHistory);
     installCapture({ win, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how), onScene: (scene) => { if (!this.own) hookMath(scene); } });
+    this.framed = new GameFrame(win, () => this.views.length > 0 || !!this.direct?.drawing);
     this.panel = new Panel(win, this);
     this.ui = new UiMirror(win, this.log, this.settings, this.panel, () => this.pointer.adjusting, this.profile ?? undefined);
     if (!this.own) {
@@ -1470,7 +1474,7 @@ export class Tab2VR {
     return {
       version: this.version, url: origin + pathname, browser: this.win.navigator.userAgent,
       three: threeRevision(this.win), api: this.usesWebGpu ? 'WebGPU' : 'WebGL', xrGpuBinding: hasGpuBinding(this.win),
-      webGpuSession: !!this.session?.enabledFeatures?.includes('webgpu'), gpu, renderers: this.views.length, direct: this.isDirect ? direct!.found : null, sceneFound: this.ready, inVr: this.presenting,
+      webGpuSession: !!this.session?.enabledFeatures?.includes('webgpu'), gpu, renderers: this.views.length, direct: this.isDirect ? direct!.found : null, sceneFound: this.ready, inVr: this.presenting, frame: this.framed.report,
       profile: this.own?.id ?? null, picture: this.auto && { mode: this.auto.mode, why: this.auto.why }, controls: this.controls && { channel: this.controls.channel, person: this.controls.person, arrows: this.controls.arrows, flies: this.controls.flies, words: String(this.controls.words), keys: this.controls.keys, wheel: this.controls.wheel, turn: +this.controls.turn.toFixed(5), why: this.controls.why }, settings: this.settings, xr: this.xrInfo,
       eyeDistanceMm: this.eyeDistance && +this.eyeDistance.toFixed(1), lensMask: this.lensMask.report,
       frames: { count: f.frames, intervalMs: +f.interval.toFixed(2), jsMs: +f.js.toFixed(2), headsetHz: hz, ...f.summary(hz) },

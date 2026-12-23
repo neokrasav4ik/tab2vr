@@ -23,7 +23,7 @@ test('extension: runs only on sites that are turned on', async ({ baseURL }, inf
     await popup.goto(`chrome-extension://${new URL(worker.url()).host}/popup.html`);
     await expect(popup.getByRole('button')).toBeVisible();
     const setSite = (enabled: boolean) => popup.evaluate(
-      ([pattern, on]) => chrome.runtime.sendMessage({ type: 'set-site', pattern, enabled: on }),
+      ([pattern, on]) => chrome.runtime.sendMessage({ type: 'set-site', patterns: [pattern], enabled: on }),
       [new URL(baseURL!).origin + '/*', enabled] as const,
     );
     expect(await setSite(true)).toEqual({ ok: true });

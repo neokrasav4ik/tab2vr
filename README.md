@@ -50,7 +50,7 @@ Click a line to open it: first the list, then a genre.
 <summary><b>Shooters and fights (4)</b></summary>
 
 - [Dead Headway](https://dead-headway.vercel.app/): first-person shooter in a flooded subway station at night: restore the power, take the recorder off the train and get out alive. Your right hand aims, your head looks around freely. Right trigger: shoot, left trigger: aim down the sights, right grip: reload, B: other gun, left stick: walk (forward is where the gun points), left grip: run, right stick: turn, up to jump, down to crouch, A: use, X: flashlight, press the left stick: grenade, Y: pause. A small white cross shows where the shot goes. Scopes don't magnify in VR<br><br><a href="https://dead-headway.vercel.app/"><img src="pictures/dead-headway.jpg" width="600" alt="Dead Headway"></a>
-- [HELL DEBUG](https://html-classic.itch.zone/html/21740611/index.html): a voxel shooter in the spirit of DOOM: a small crab with a shotgun clears a server hell of bugs, four areas and a boss. In Russian. Open it by this link, not on [its itch.io page](https://srtnk.itch.io/hell-debug): there tab2vr does not reach the game. Your right hand aims, your head looks around freely. Right trigger: shoot, left trigger or right grip: claw, also finishes off weak enemies, left stick: walk, right stick: turn, A: jump, left grip: dash, B: next weapon, Y: pause<br><br><a href="https://html-classic.itch.zone/html/21740611/index.html"><img src="pictures/hell-debug.jpg" width="600" alt="HELL DEBUG"></a>
+- [HELL DEBUG](https://html-classic.itch.zone/html/21740611/index.html): a voxel shooter in the spirit of DOOM: a small crab with a shotgun clears a server hell of bugs, four areas and a boss. In Russian. It also works on [its itch.io page](https://srtnk.itch.io/hell-debug): press **Run game** there first, then see [Games inside a frame](#games-inside-a-frame). Your right hand aims, your head looks around freely. Right trigger: shoot, left trigger or right grip: claw, also finishes off weak enemies, left stick: walk, right stick: turn, A: jump, left grip: dash, B: next weapon, Y: pause<br><br><a href="https://html-classic.itch.zone/html/21740611/index.html"><img src="pictures/hell-debug.jpg" width="600" alt="HELL DEBUG"></a>
 - [Hollow Wake](https://hollow-wake.tokengremlin.chatgpt.site/) \*: fight your way through a dark spaceship in heavy armour, seen from behind. Choose **NEW GAME**<br><br><a href="https://hollow-wake.tokengremlin.chatgpt.site/"><img src="pictures/hollow-wake.jpg" width="600" alt="Hollow Wake"></a>
 - [RUPTURE](https://rupture.al3d.chatgpt.site/) \*: fist fights and guns against waves of enemies in a dark yard<br><br><a href="https://rupture.al3d.chatgpt.site/"><img src="pictures/rupture.jpg" width="600" alt="RUPTURE"></a>
 
@@ -131,7 +131,7 @@ Many other three.js games work too, also with the controllers: see [Games that a
 
 1. Connect the headset to the PC (Virtual Desktop, Link, SteamVR).
 2. Open a site, click the tab2vr icon and press **VR on this site**. The page reloads.
-3. Start the game and press **Enter VR** at the top of the page.
+3. Start the game and press **Enter VR** at the top of the page. If the game is in a frame of the page, see [Games inside a frame](#games-inside-a-frame).
 
 | Action | Keyboard | Controllers |
 |---|---|---|
@@ -175,6 +175,18 @@ tab2vr works out by itself how such a game is played: with a gamepad, or with ke
 - The first seconds of play tell tab2vr more: whether you walk, drive or fly. The controls may change once while it finds out.
 - With a gamepad, Y is the pause, because some games start the race again with it. If the game knows no pause button on a gamepad, Y presses its pause key. A few games use that gamepad button for something else, then Y does that. The game's own Y is the left grip together with Y.
 - Maps, speedometers and ammo counters that a game draws on a canvas of its own are on the screen in VR too, larger if they are small. If a gauge is missing, please open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
+
+## Games inside a frame
+
+Some sites, such as itch.io and Claude artifacts, show the game in a frame that comes from another address. The browser gives tab2vr access to each address separately, so it asks once more:
+
+1. Open the page and start the game there (on itch.io: **Run game**).
+2. Click the tab2vr icon. Below **VR on this site** there is a second button for the frame: **VR on this site and in the frame**, or **VR in the frame** if the site is on already. Press it and allow the access. The page reloads.
+3. Start the game again. The panel with **Enter VR** is now at the top of the frame, not of the page.
+
+If the page does not allow VR in its frame, the second button is **Open the frame in its own tab**. Not every game works in a tab of its own.
+
+The second button also appears when the large frame is something else, such as a video. If the game is not in a frame, just press **VR on this site**.
 
 ## Sites that draw with WebGPU
 
