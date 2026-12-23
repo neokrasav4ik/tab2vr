@@ -48,7 +48,7 @@ export class ButtonHelp {
     try { readSources(this.on.win, (said) => { this.said = said; this.names.take(said.pad); this.stale = true; if (said.keys.length || Object.keys(said.pad).length) this.on.note(`controls: the scripts name ${said.keys.length} keys, ${Object.keys(said.pad).length} buttons of a gamepad`); }); } catch (e) { this.on.error('scripts of the page', e); }
   }
 
-  /** The words of the page are being read again. True: there is something new about its keys. */
+  /** The words of the page have been read again: now the rest. True: there is something new about its keys. */
   read(body: Element): boolean {
     if (this.on.controls.channel === 'gamepad' && this.names.read(body)) { this.stale = true; this.on.note('controls: the page names the buttons of the gamepad'); }
     const { said } = this;

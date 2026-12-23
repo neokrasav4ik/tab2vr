@@ -27,8 +27,8 @@ function named(act: Act | undefined, label: string | undefined): [icon: string, 
 const PLACES: Array<[RegExp, Hand | null, Part]> = [[/^a\b/, 'right', 'lower'], [/^b\b/, 'right', 'upper'], [/^x\b/, 'left', 'lower'], [/^y\b/, 'left', 'upper'], [/-trigger/, null, 'trigger'], [/-grip/, null, 'grip'], [/-stick/, null, 'stick']];
 const ARROW: Record<string, string> = { up: '↑', down: '↓', left: '←', right: '→' };
 
-/** Keys that a page without words for them most likely takes so. */
-const USUAL: Record<string, Act> = { Button0: 'fire', Button2: 'aim', Space: 'jump', ShiftLeft: 'sprint', KeyR: 'reload', KeyE: 'use', KeyC: 'crouch', Wheel: 'swap' };
+/** Keys that a page without words for them most likely takes so. One that lists its keys would have named these. */
+const USUAL: Record<string, Act> = { Space: 'jump', ShiftLeft: 'sprint', KeyR: 'reload', KeyE: 'use', KeyC: 'crouch', Wheel: 'swap' };
 
 export interface State {
   channel: Channel | null;
@@ -63,8 +63,9 @@ export function rowsOf(s: State): Row[] {
     const at = PLACES.find(([r]) => r.test(control))!, hand = at[1] ?? (control.startsWith('left') ? 'left' : 'right');
     const way = /-stick-(up|down|left|right)$/.exec(control)?.[1];
     if (way && hand === 'left') continue;
-    const code = codes.split(/[ +]/)[0]!, act = words.actOf(code) ?? USUAL[code], drives = code === 'Button0' && /Key|Arrow/.test(codes);
-    const [icon, text] = drives ? NAMES.gas! : code === 'Pause' || /^y/.test(control) ? NAMES.pause! : control === 'left-trigger' && code === 'KeyS' ? NAMES.brake! : named(act, words.labelOf(code));
+    const code = codes.split(/[ +]/)[0]!, act = words.actOf(code) ?? (words.words.length < 4 ? USUAL[code] : undefined), drives = code === 'Button0' && /Key|Arrow/.test(codes);
+    const shot = drives ? null : code === 'Button0' && !act ? NAMES.fire! : code === 'Button2' && !act ? NAMES.aim! : null;
+    const [icon, text] = shot ?? (drives ? NAMES.gas! : code === 'Pause' || /^y/.test(control) ? NAMES.pause! : control === 'left-trigger' && code === 'KeyS' ? NAMES.brake! : named(act, words.labelOf(code)));
     if (text) rows.push({ hand, part: at[2], how: way ? ARROW[way]! : /press/.test(control) ? 'press' : control.endsWith('-hold') ? 'hold' : '', icon, text });
   }
   return rows;

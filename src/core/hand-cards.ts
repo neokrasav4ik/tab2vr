@@ -38,7 +38,7 @@ export function drawCard(c: HTMLCanvasElement, hand: Hand, rows: readonly Row[],
     if (letters[part]) { g.fillStyle = '#132033'; g.font = `700 22px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(letters[part], X(x), y + 1); }
   }
   // what they do
-  const step = Math.min(50, (H - 30) / Math.max(1, list.length)), top = (H - step * list.length) / 2 + step / 2, size = Math.min(30, step * 0.64);
+  const step = Math.min(58, (H - 30) / Math.max(1, list.length)), top = (H - step * list.length) / 2 + step / 2, size = Math.min(37, step * 0.64);
   list.forEach((r, i) => {
     const y = top + i * step, [px, py] = AT[r.part], lit = fresh && r.now;
     g.strokeStyle = lit ? '#ffd45e' : 'rgba(170,195,225,0.75)'; g.lineWidth = lit ? 4 : 2;

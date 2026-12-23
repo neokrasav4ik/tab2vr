@@ -34,6 +34,15 @@ describe('flight and names of the buttons', () => {
     expect(padIn(PAD)).toMatchObject({ 0: { code: 'Space' }, 2: { name: 'reload or swap' }, 10: { code: 'ShiftLeft' }, 13: { code: 'KeyG' } });
     expect(padIn('{aaa:0,bbb:1,ccc:2,ddd:3,eee:4,fff:5,ggg:6}')).toEqual({});
   });
+  it('a list with the keys first, for a bird', () => {
+    const w = new KeyWords();
+    w.readList(pairsIn('k=[[`Mouse`,`Look and steer`],[`[W]`,`Flap (hold)`],[`[S]`,`Brake`],[`[A] [D]`,`Bank hard`],[`[Shift] or right mouse`,`Focus`],[`[Space] or left click`,`Tap to dive. Hold, let go to strike`],[`[E]`,`Perch`],[`[Q]`,`Sense`],[`[F]`,`Call`],[`[K]`,`Skills`],[`[V]`,`Camera`],[`[R]`,`Replay`]]'));
+    expect([w.way, w.roll]).toEqual(['fly', null]);
+    const keys = layoutOf('keys', { flies: true, words: w }), s = state({ channel: 'keys', words: w, keys, flies: true });
+    const there = [...Object.values(keys), ...choicesOf(s).map((c) => c.code)];
+    for (const code of ['Space', 'KeyE', 'KeyQ', 'KeyF', 'KeyK', 'KeyV', 'ShiftLeft']) expect(there).toContain(code);
+    expect(keys['right-trigger']).toBe('Space');
+  });
   it('every key of the page is on a button or on the ring', () => {
     const w = words(), keys = layoutOf('mouse', { words: w }), s = state({ words: w, keys });
     const there = [...Object.values(keys), ...choicesOf(s).map((c) => c.code)];

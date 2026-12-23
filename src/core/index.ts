@@ -555,6 +555,7 @@ export class Tab2VR {
     if (prev !== scene) {
       v.foundAt = v.drawnAt;
       this.log.info(prev ? 'main scene switched' : 'main scene found');
+      if (!prev) this.win.setTimeout(() => this.help?.readScripts(), 1500); // the page is busy starting
       if (this.active === v) { v.graphics.apply(scene, this.settings); this.patchShaders(scene); }
       this.win.setTimeout(() => void this.warmUp(v), WARM_AFTER);
     }
@@ -787,7 +788,7 @@ export class Tab2VR {
   private readWords(): void {
     const { controls } = this, { body } = this.win.document;
     if (!controls || !body) return;
-    try { if ([this.help!.read(body), controls.words.read(body)].some(Boolean)) { controls.learn(); this.log.note('controls: keys of the page: ' + controls.words); } } catch (e) { this.log.error('keys of the page', e); }
+    try { if ([controls.words.read(body), this.help!.read(body)].some(Boolean)) { controls.learn(); this.log.note('controls: keys of the page: ' + controls.words); } } catch (e) { this.log.error('keys of the page', e); }
   }
 
   private get savedControls(): { rolls?: boolean } { return readJson(safeLocalStorage(), CONTROLS_KEY) ?? {}; }

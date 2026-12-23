@@ -78,6 +78,8 @@ const ACTS: Array<[Act, RegExp]> = ([
   ['move', 'move(?:ment)?|walk|drive|steer(?:ing)?|fly|flight|pitch|yaw|turn|climb|dive|strafe|glide|ход\\p{L}*|движ\\p{L}*|рул\\p{L}*|пол[её]т|лет\\p{L}*'],
 ] as Array<[Act, string]>).map(([act, words]) => [act, new RegExp(`(?<![\\p{L}])(?:${words})(?![\\p{L}])`, 'iu')]);
 const FLIES = /(?<!\p{L})(?:fly|flying|flight|pitch|yaw|roll|nose|(?:steer|turn|bank|control) (?:the |your )?(?:glider|plane|jet|ship|aircraft|spaceship)|пол[её]т|лет\p{L}*)(?!\p{L})/iu;
+/** A bird or a glider leans into its turns: it does not roll over. */
+const BANKS = /^\W*bank(?:ing)?(?!\p{L})/iu;
 const DRIVES = /(?<!\p{L})(?:drive|driving|steer|accelerate|gas|рул\p{L}*)(?!\p{L})/iu;
 const NEAR = 24; // letters: what stands further on belongs to something else
 
@@ -86,6 +88,9 @@ export function actOf(text: string): Act {
   for (const [a, words] of ACTS) { const i = text.search(words); if (i >= 0 && i < at) { at = i; act = a; } }
   return act;
 }
+
+/** Nothing but names of keys: "[Shift] or right mouse". */
+export function onlyKeys(text: string): boolean { return KEYS_ONLY.test(text) && !OTHER_KEYS.test(text); }
 
 export function codesOf(text: string): string[] {
   return (text.match(EACH) ?? []).flatMap((k) => {
@@ -116,12 +121,16 @@ export class KeyWords {
   roll: [string, string] | null = null;
 
   /** What the page calls it, for the player to read: "Seal suit". */
+  /** Only the scripts have said so far what these do. */
+  private readonly unseen = new Set<string>();
   private readonly labels = new Map<string, string>();
   labelOf(code: string): string | undefined { return this.labels.get(code); }
   /** The same from a list that the page keeps in its scripts. What it shows itself counts for more. */
   readList(list: ReadonlyArray<{ keys: string; does: string }>): boolean {
     const before = JSON.stringify(this);
-    for (const { keys, does } of list) if (KEYS_ONLY.test(keys) && !OTHER_KEYS.test(keys)) this.add({ keys: codesOf(keys), does }, true);
+    const shown = new Set(this.words.map((w) => w.code));
+    for (const { keys, does } of list) if (onlyKeys(keys)) this.add({ keys: codesOf(keys).filter((k) => !shown.has(k)), does }, true);
+    for (const w of this.words) if (!shown.has(w.code)) this.unseen.add(w.code);
     return JSON.stringify(this) !== before;
   }
 
@@ -150,10 +159,10 @@ export class KeyWords {
     if (act === 'pause' && keys.includes('Escape')) this.escapes = true;
     const letters = keys.filter((k) => /^Key[WASDZ]$/.test(k)), arrows = keys.filter((k) => ARROW_KEYS.includes(k)), rolls = ['KeyQ', 'KeyE'].filter((k) => keys.includes(k));
     if (letters.length + arrows.length >= 2 && /^(?:move|gas|brake|roll|sprint|aim|other)$/.test(act)) {
-      const way: Way = FLIES.test(does) ? 'fly' : DRIVES.test(does) ? 'drive' : 'walk';
+      const way: Way = FLIES.test(does) || BANKS.test(does) ? 'fly' : DRIVES.test(does) ? 'drive' : 'walk';
       if (act !== 'other' && (!this.way || way === 'fly')) this.way = way;
       if (act !== 'other') this.arrows = arrows.length > 0 && !letters.length;
-      if (act === 'roll' && way === 'fly' && letters.length === 2 && !rolls.length) this.roll = ['KeyA', 'KeyD'];
+      if (act === 'roll' && way === 'fly' && !BANKS.test(does) && letters.length === 2 && !rolls.length) this.roll = ['KeyA', 'KeyD'];
       if (way === 'fly' && rolls.length === 2) this.roll = ['KeyQ', 'KeyE'];
       return;
     }
@@ -167,6 +176,7 @@ export class KeyWords {
     for (const code of keys) {
       if (code === 'Mouse' || code === 'Escape' || /^Key[WASD]$/.test(code) || (what === 'other' && /^Button|^Wheel/.test(code))) continue;
       const old = this.words.find((w) => w.code === code);
+      if (old && !pressed && this.unseen.delete(code)) { old.act = what; this.labels.delete(code); }
       if (!pressed && (!old || (old.act === 'other' && what !== 'other') || !this.labels.has(code))) this.labels.set(code, labelFrom(does));
       if (!old) this.words.push({ code, act: what, ...(held && { held }), ...(unsure && { unsure }), ...(told && { told }) });
       else {
