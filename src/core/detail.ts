@@ -81,7 +81,7 @@ export class Detail {
     const before = this.now;
     this.now = size;
     if (!this.own) { this.own = this.want = size; return false; }
-    if (!this.fixed && this.want && Math.abs(size / this.want - 1) > STEP) return this.correct(before);
+    if (!this.fixed && this.want && Math.abs(size / this.want - 1) > STEP) return this.correct(before, now);
     this.tries = 0;
     const last = this.samples.slice(SKIP).sort((a, b) => a - b), ms = last[Math.floor(last.length * 0.8)];
     if (last.length < SAMPLES || !ms || !period) return false;
@@ -90,8 +90,7 @@ export class Detail {
     if (room * LATE < 1) {
       const next = Math.max(Math.min(LEAST, this.own), size * Math.sqrt(AIM * room));
       if (!this.smooth && (this.fixed || next > size * (1 - STEP))) return false;
-      this.rest = this.rest ? this.rest * 2 : REST;
-      this.restUntil = now + this.rest;
+      this.wait(now);
       if (this.smooth) return this.edges(false, ms);
       this.top = next;
       return this.go(next, ms);
@@ -101,6 +100,12 @@ export class Detail {
     if (this.fixed) return false;
     const next = Math.min(this.top, size * Math.sqrt(AIM * room));
     return next > size * (1 + STEP) && this.go(next, ms);
+  }
+
+  /** No larger picture for a while, longer each time. */
+  private wait(now: number): void {
+    this.rest = this.rest ? this.rest * 2 : REST;
+    this.restUntil = now + this.rest;
   }
 
   /** No news for the page: its buffer changes behind its back. */
@@ -113,7 +118,7 @@ export class Detail {
 
   private go(next: number, ms: number): boolean {
     this.note(`sharpness: ${percent(this.now)} → ${percent(next)} of the eye, the graphics card needs ${ms.toFixed(1)} ms`);
-    const free = next > this.own, scale = (this.told.scale * next) / this.now;
+    const scale = (this.told.scale * next) / this.now, free = this.told.free || next > this.own || scale > 1; // it may have come down with its own limits meanwhile
     // Without its limits a page may draw as large as it is told: the first time that must not be too much.
     this.told = { scale: free && !this.told.free ? Math.min(scale, next) : scale, free };
     this.want = next;
@@ -122,7 +127,7 @@ export class Detail {
   }
 
   /** The page has made something else of it: a part of what it was told, or what it always makes. */
-  private correct(before: number): boolean {
+  private correct(before: number, time: number): boolean {
     const { now, want, told } = this;
     if (++this.tries > TRIES || Math.abs(now / before - 1) < 0.01) {
       if (Math.abs(now / this.own - 1) < 0.01) {
@@ -133,6 +138,7 @@ export class Detail {
       }
       this.want = now; // the best it can do
       this.top = Math.min(this.top, now);
+      this.wait(time); // asking again at once would only cost another hitch
       this.tries = 0;
       return false;
     }

@@ -51,6 +51,17 @@ describe('sharpness', () => {
     expect(play(usual, (i) => (i % 2000 < 600 ? 14 : 4), 72 * 600).changes).toBeLessThan(20);
   });
 
+  it('goes past the limits of a page that has made its picture smaller by itself in the middle of the game', () => {
+    let calls = 0; // level 1 for about ten seconds, then level 0: a share of the window, and at most so many pixels
+    const { last } = play((k, free) => { const low = calls++ > 700, most = Math.sqrt((low ? 0.62e6 : 0.8e6) / (2688 * 2880)); return (free ? k : Math.min(most, k)) * (low ? 0.55 : 0.75); }, 5);
+    expect(last).toBeGreaterThan(1);
+  });
+
+  it('does not ask again and again for what a page does not do', () => {
+    let calls = 0;
+    expect(play(() => (calls++ < 700 ? 0.24 : 0.16), 5, 4000).changes).toBeLessThan(10);
+  });
+
   it('lets a page alone that always draws the same size', () => {
     const { d, changes, last } = play(() => 0.31, 2);
     expect(d.fixed).toBe(true);
