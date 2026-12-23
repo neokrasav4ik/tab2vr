@@ -780,7 +780,9 @@ export class Tab2VR {
     if (this.controls) this.eyeFrames.poses = this.controls.channel === 'mouse' ? 'none' : 'matrices';
     if (!this.own) {
       const numbers = this.eyeFrames.numbers = new EyeNumbers(v.camera!, true);
-      this.eyeFrames.last.live = (value) => numbers.liveOf(value);
+      const { eyeFrames } = this;
+      eyeFrames.last!.live = (value) => numbers.liveOf(value);
+      eyeFrames.last!.middle = () => eyeFrames.middle;
       this.eyeFrames.puts = true;
       this.eyeFrames.bend = new LensCheck(v.renderer, (k) => this.log.note(k ? `picture: the page bends it like a lens, x${k.toFixed(3)}: both eyes get even lenses` : 'picture: the page does not bend it any more'));
       if (v.chain) this.eyeFrames.setSides(v.chain.seen, v.chain.world);

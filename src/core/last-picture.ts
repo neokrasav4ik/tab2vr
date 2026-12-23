@@ -36,6 +36,8 @@ interface Call {
   /** One of the worlds that the picture is made of, with a camera of its own. */
   side: boolean;
   uniforms: Kept[];
+  /** By how much of a pixel the page has moved its picture, another way in each frame: it finds smooth edges like that. In numbers of its projection. */
+  shift: readonly [number, number] | null;
   /** The world from a camera that is not the player's: a reflection, a map, a screen on a wall. */
   apart: boolean;
 }
@@ -74,6 +76,22 @@ function setAir({ fog, color: [r, g, b], ...rest }: Air): void {
 function picturesOf(m: Material): Uniform[] {
   const own = m as unknown as Record<string, unknown>;
   return Object.keys(own).filter((k) => (own[k] as Texture | null)?.isTexture).map((k) => ({ get value() { return own[k]; }, set value(v) { own[k] = v; } }));
+}
+
+const PART = 0.03; // more is not a part of a pixel, but another lens
+function shiftFrom(middle: readonly [number, number] | null, { projectionMatrix: { elements: e } }: PerspectiveCamera): readonly [number, number] | null {
+  if (!middle) return null;
+  const x = e[8]! - middle[0], y = e[9]! - middle[1], most = Math.max(Math.abs(x), Math.abs(y));
+  return most > 1e-6 && most < PART ? [x, y] : null;
+}
+
+/** Until the returned function is called. */
+function shifted({ projectionMatrix: p, projectionMatrixInverse: inverse }: PerspectiveCamera, [x, y]: readonly [number, number]): () => void {
+  const own = [p.clone(), inverse.clone()] as const;
+  p.elements[8]! += x;
+  p.elements[9]! += y;
+  inverse.copy(p).invert();
+  return () => { p.copy(own[0]); inverse.copy(own[1]); };
 }
 
 /** One texture, or several that are drawn at once: older versions of three.js have a list there. */
@@ -134,6 +152,8 @@ export class LastPicture {
   private eye = 0;
   /** What a value would be for each eye, if it can be told how the page has made it. */
   live: ((value: unknown) => ((eye: number) => Matrix4 | Vector3) | null) | null = null;
+  /** The middle of the lens that the page's camera has got for this eye. */
+  middle: (() => readonly [number, number] | null) | null = null;
   /** Noting takes time in every frame, and most pages never skip one: until when it is worth it. Null: before the first frame. */
   private until: number | null = null;
   private readonly known = new WeakSet<object>();
@@ -263,7 +283,7 @@ export class LastPicture {
     this.noted = null;
   }
 
-  private draw({ scene, air, worn, layers, uniforms, hidden }: Call, args: RenderArgs): void {
+  private draw({ scene, air, worn, layers, uniforms, hidden, shift }: Call, args: RenderArgs): void {
     const [object, camera] = args as [Object3D, PerspectiveCamera], own = camera.layers.mask, changed = worn.filter(([m, material]) => m.material !== material).map(([m, material]) => ({ m, material, now: m.material }));
     const was = scene && some(object, WORLD), before = airOf(air?.fog);
     const seen = hidden && hiddenIn(object).filter((o) => !hidden.includes(o)), hide = hidden?.filter((o) => o.visible);
@@ -275,10 +295,11 @@ export class LastPicture {
     for (const k of asks) still[k] = false;
     for (const { m, material } of changed) m.material = material;
     camera.layers.mask = layers;
-    const values = uniforms.map(({ uniform }) => uniform.value);
+    const values = uniforms.map(({ uniform }) => uniform.value), unshift = shift && shifted(camera, shift);
     for (const { uniform, value, live } of uniforms) uniform.value = live ? live(this.camera, this.eye) : this.asSeen(value);
     try { this.renderer.render(...args); } finally {
       uniforms.forEach(({ uniform }, i) => { uniform.value = values[i]; });
+      unshift?.();
       for (const o of seen ?? []) o.visible = false;
       for (const o of hide ?? []) o.visible = true;
       camera.layers.mask = own;
@@ -302,6 +323,7 @@ export class LastPicture {
     r.getClearColor({ copy: ({ r, g, b }: Color) => Object.assign(color, { r, g, b }) } as never);
     return {
       side, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
+      shift: camera === this.camera && this.middle ? shiftFrom(this.middle(), camera!) : null,
       args, clear, follows, target, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
       state: some(own, STATE),
       scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,

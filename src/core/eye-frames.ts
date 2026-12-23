@@ -439,6 +439,9 @@ export class EyeFrames {
     return !!this.eye && this.applied && !cutsAway(camera) && (standsWith(camera, this.camera) || standsWith(camera, this.camera, this.pageWorld));
   }
 
+  /** Where the middle of this eye's lens is. */
+  get middle(): readonly [number, number] | null { const e = this.eye?.projectionMatrix.elements; return e && this.applied ? [e[8]!, e[9]!] : null; }
+
   /** The other worlds that the page's picture is made of. */
   setSides(seen: readonly Seen[], world: Seen | null): void {
     const wanted = seen.filter((s) => s.camera !== this.camera && s.scene !== world?.scene);

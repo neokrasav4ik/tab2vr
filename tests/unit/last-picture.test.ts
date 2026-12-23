@@ -246,3 +246,23 @@ describe('a page that smooths its picture with the one of the frame before', () 
     expect([...memories((last as unknown as { calls: never[] }).calls, (v) => (v === t.texture ? t : undefined))]).toEqual([t]);
   });
 });
+
+describe('a page that draws every frame a part of a pixel off, for smooth edges', () => {
+  /** Where the middle of the lens is while the world is drawn for the second eye, whose own is at 0.3. */
+  function middleOf(moved: number): number {
+    let seen = NaN;
+    const { last } = noting(() => { seen = camera.projectionMatrix.elements[8]!; }), { camera } = last as unknown as { camera: PerspectiveCamera }, e = camera.projectionMatrix.elements;
+    last.middle = () => [-0.3, 0];
+    e[8] = -0.3 + moved;
+    last.begin(0, true);
+    last.note([new Scene(), camera] as never, true);
+    last.end(true);
+    e[8] = 0.3;
+    last.play((_, draw) => draw(), 1, true);
+    expect(e[8], 'the lens is as it was').toBe(0.3);
+    return seen;
+  }
+  it('the second eye is drawn as far off as the first one', () => { expect(middleOf(0.0004)).toBeCloseTo(0.3004, 6); });
+  it('another lens is no part of a pixel', () => { expect(middleOf(0.2)).toBe(0.3); });
+  it('nothing is moved for a page that does not', () => { expect(middleOf(0)).toBe(0.3); });
+});
