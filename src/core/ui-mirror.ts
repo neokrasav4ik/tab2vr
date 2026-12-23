@@ -304,7 +304,7 @@ export class UiMirror {
       content.pictures = yield* this.inMenu(content.pictures, layout, content.items.some((i) => !i.own) ? BEHIND_MS : 0);
     } else this.behind = null;
     if (this.game && !settingsOpen && settings.hud) {
-      const { drawings, pictures } = yield* this.drawings.reading(world);
+      const { drawings, pictures } = yield* this.drawings.reading(world, layout.panels);
       if (drawings.length) content.drawings = drawings;
       if (pictures.length) content.pictures = [...(content.pictures ?? []), ...pictures];
       if (content.state === 'empty' && (drawings.length || pictures.length)) Object.assign(content, { state: 'hud', boxes: layout.boxes.filter((b) => !b.own) });

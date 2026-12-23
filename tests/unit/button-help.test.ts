@@ -203,6 +203,13 @@ describe('flight and names of the buttons', () => {
     expect(readsIn(shuto)).toEqual({ 0: { name: 'handbrake' }, 1: { name: 'reset' }, 2: { name: 'camera' }, 3: { name: 'race' }, 6: { name: 'brake' }, 7: { name: 'gas' }, 9: { name: 'pause' } });
     expect(readsIn('navigator.getGamepads();a=b(1);c=d(2);if(e(3))f();g=h(4)')).toEqual({});
   });
+  it('buttons that a page calls by their letters', () => {
+    const page = `i.drift=a.has('Space')||this.touchDrift||!!n?.a,i.boost=a.has('ShiftLeft')||!!n?.x,i.fire=this.fire||a.has('KeyJ')||!!n?.rt,i.special=a.has('KeyF')||!!n?.lb,this.lookBack=a.has('KeyC')||!!n?.b,
+      (this.missileEdge||n?.rb&&!this.padPrev[5])&&(i.missile=!0),(this.switchEdge||n?.y&&!this.padPrev[3])&&(i.switchTarget=!0),n?.start&&!this.padPrev[9]&&(this.pausePressed=!0)}
+      readPad(){let e=navigator.getGamepads();return{lx:n,ly:r,buttons:o,any:o.some(Boolean),a:o[0],b:o[1],x:o[2],y:o[3],lb:o[4],rb:o[5],lt:o[6],rt:o[7],start:o[9],up:o[12],down:o[13]}}`;
+    expect(readsIn(page)).toEqual({ 0: { name: 'drift' }, 1: { name: 'look back' }, 2: { name: 'boost' }, 3: { name: 'switch target' }, 4: { name: 'special' }, 5: { name: 'missile' }, 7: { name: 'fire' }, 9: { name: 'pause' } });
+    expect(readsIn("navigator.getGamepads();v={a:o[0],b:o[1],c:o[2],d:o[3],e:o[4],f:o[5]};p.left=v.a;p.top=v.b")).toEqual({});
+  });
   it('a table where every action may have several buttons', () => {
     const riff = 'navigator.getGamepads();S4={back:[13,17],left:[14,18],right:[15,19]},A4={gas:[0],fire:[2],mine:[1],boost:[3],brake:[7],cam:[6],pause:[9],...S4}';
     expect(padIn(riff)).toEqual({ 0: { name: 'gas' }, 1: { name: 'mine' }, 2: { name: 'fire' }, 3: { name: 'boost' }, 6: { name: 'camera' }, 7: { name: 'brake' }, 9: { name: 'pause' } });

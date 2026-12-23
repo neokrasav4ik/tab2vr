@@ -179,6 +179,30 @@ function numbered(text: string): string {
   return text;
 }
 
+/** `{a: o[0], b: o[1], rt: o[7]}`, and elsewhere `fire = keys.has('KeyJ') || !!pad?.rt`: the page calls the buttons by their letters. */
+function lettersIn(text: string): Said['pad'] {
+  const pad: Said['pad'] = {};
+  const list = /[{,]\s*["']?a["']?\s*:\s*([\w$.]+)\[0\](?:\.pressed)?\s*,\s*["']?b["']?\s*:\s*\1\[1\][^{}]{0,400}/.exec(text)?.[0];
+  if (!list) return pad;
+  const of = new Map([...list.matchAll(/["']?(\w{1,12})["']?\s*:\s*[\w$.]+\[(\d{1,2})\]/g)].map((m) => [m[1]!, Number(m[2])]));
+  if (of.size < 6) return pad;
+  const letters = [...of.keys()].join('|'), found: Array<[string, string, string, number]> = []; // the pad, its letter, what it does, where
+  for (const { 1: name, 2: from, 3: letter, index } of text.matchAll(new RegExp(`\\.(\\w{2,24})\\s*=(?![=>])[^,;={}]{0,200}?(?<![\\w$.])([\\w$]+)\\??\\.(${letters})\\s*(?=[,;}\\n])`, 'g'))) found.push([from!, letter!, name!, index]);
+  for (const { 1: from, 2: letter, 3: name, index } of text.matchAll(new RegExp(`(?<![\\w$.])([\\w$]+)\\??\\.(${letters})(?:\\s*&&\\s*![\\w$.?]+(?:\\[\\d+\\])?)?\\)*\\s*&&\\s*\\(?[\\w$.]+\\.(\\w{2,24})\\s*=(?!=)`, 'g'))) found.push([from!, letter!, name!, index]);
+  // x and a may be a corner or a colour elsewhere: rt, lb and start are not.
+  const near = (from: string, at: number) => found.some((f) => f[0] === from && f[1].length > 1 && Math.abs(f[3] - at) < 1500);
+  const times = new Map<string, Set<string>>();
+  for (const [from, letter, , at] of found) if (near(from, at)) times.set(from, (times.get(from) ?? new Set()).add(letter));
+  const [best, seen] = [...times].sort((a, b) => b[1].size - a[1].size)[0] ?? [];
+  if (!seen || seen.size < 4) return pad;
+  for (const [from, letter, name, at] of found) {
+    const button = of.get(letter)!;
+    if (from === best && button < 16 && near(from, at)) pad[button] ??= { name: spoken(name).replace(/ (?:pressed|down|edge|held)$/, '') };
+  }
+  const sure = Object.values(pad).filter((p) => !/^(?:other|none|move)$/.test(actOf(p.name!)));
+  return sure.length >= 3 ? pad : {};
+}
+
 /** `if (press(3)) recover(); gas = b(7)`: what a page that names nothing does with the buttons, right where it reads them. */
 export function readsIn(source: string): Said['pad'] {
   if (!source.includes('getGamepads')) return {};
@@ -199,7 +223,7 @@ export function readsIn(source: string): Said['pad'] {
     // Names that nobody can read are left out: of short ones there are too many.
     if (sure.length >= 4) return Object.fromEntries(sure.concat(all.filter((p) => !sure.includes(p) && (listed.has(p[0]) || p[1].name!.includes(' ')))));
   }
-  return {};
+  return lettersIn(text);
 }
 
 /** Calls `done` once, some time later. */
