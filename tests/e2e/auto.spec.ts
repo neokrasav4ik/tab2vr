@@ -85,7 +85,8 @@ test('a ring that the page draws with SVG and a bar that is only a colour are on
   // Somebody shouts across the window, in two lines: that is still no menu.
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="shout" style="position:fixed;left:340px;top:200px;width:600px;font-size:90px;pointer-events:none">Do not tell me how I have to drive</div>'));
   await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { items: Array<{ text: string }> } } }).ui.last.items.some((i) => i.text === 'drive'))).toBe(true);
-  expect(await page.evaluate(() => window.__tab2vr.report())).toMatchObject({ menuScreen: { state: 'hud' } });
+  // For a moment after the click on Enter VR the mouse is in use, and then the page counts as a menu, whatever is on it.
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as unknown as { menuScreen: { state: string } }).menuScreen.state), 'no menu').toBe('hud');
   await page.evaluate(() => { document.querySelector<SVGElement>('.gauge')!.style.display = 'none'; });
   await expect.poll(async () => (await content()).drawings, 'gone with the page').toBeUndefined();
   expect(errors).toEqual([]);
