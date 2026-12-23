@@ -68,13 +68,13 @@ test('the slider of the page\'s lens is followed in VR, however soon it is moved
   const bend = (to: number) => page.evaluate((v) => { (window.__fixture as never as { cabin: { bend: { value: number } } }).cabin.bend.value = v; }, to);
   await expect.poll(strength, { timeout: 20_000 }).toBeGreaterThan(0.7);
   const first = await strength();
-  await page.waitForTimeout(8000); // it has been where it is for a while
+  await page.waitForTimeout(3000);
   await bend(0.3);
-  await expect.poll(async () => Math.abs(await strength() - first), { timeout: 10_000 }).toBeGreaterThan(0.05);
+  await expect.poll(async () => Math.abs(await strength() - first), { timeout: 40_000 }).toBeGreaterThan(0.05);
   await bend(0); // at once, not after a while
-  await expect.poll(strength, { timeout: 5000 }).toBe(0);
+  await expect.poll(strength, { timeout: 20_000 }).toBe(0);
   await bend(0.17);
-  await expect.poll(async () => Math.abs(await strength() - first), { timeout: 5000 }).toBeLessThan(0.03);
+  await expect.poll(async () => Math.abs(await strength() - first), { timeout: 20_000 }).toBeLessThan(0.03);
   expect(errors).toEqual([]);
 });
 

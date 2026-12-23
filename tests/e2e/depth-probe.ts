@@ -319,7 +319,10 @@ export async function live(seconds = 20, options: { still?: boolean; dots?: Arra
     });
     const [L, R] = spots, r2 = (n: number) => Math.round(n * 100) / 100;
     if (L === undefined || R === undefined) return; // out of the view
-    if (!L || !R) { if (L || R) d.strand.single++; else d.strand.hidden++; return; }
+    // One of the eyes is always about right. What is far from its place in both is something of the page that looks like the dot, in its menu for one.
+    const near = (at: { x: number; y: number } | null) => !!at && Math.hypot(at.x, at.y) < 8;
+    if (!near(L) && !near(R)) { d.strand.hidden++; return; }
+    if (!L || !R) { d.strand.single++; return; }
     const seen = { t: r2(now()), frame: frames, across: r2(L.x - R.x), up: r2(L.y - R.y), off: r2(Math.hypot(L.x + R.x, L.y + R.y) / 2) };
     if (far) doubt = { spots: pixels, look: () => { d.strand.looks.push(seen); }, none: () => { d.strand.hidden++; } }; else d.strand.looks.push(seen);
   };
