@@ -2,7 +2,7 @@ import { Detail, FREE } from './detail';
 import { texturesOf } from './slanted';
 import { CameraCopies } from './camera-copies';
 import { installCapture } from './capture';
-import { FrameStats, gpuName, hints, takeGlError } from './diag';
+import { cardName, FrameStats, gpuName, hints, takeGlError } from './diag';
 import { AIM_AT, cutsAway, EyeFrames, standsWith } from './eye-frames';
 import { LensCheck } from './lens-check';
 import { drawAim } from './marks';
@@ -256,7 +256,7 @@ export class Tab2VR {
     this.own = findProfile(profiles, win.location.href);
     this.settings = loadSettings(this.firstSettings);
     this.log.info('tab2vr ' + version + ', profile: ' + (this.own?.id ?? 'auto') + ', page state: ' + win.document.readyState);
-    if (this.profile?.pageSettings) applyPageSettings(win.localStorage, this.profile.pageSettings, this.log);
+    if (this.profile?.pageSettings) applyPageSettings(win.localStorage, this.profile.pageSettings, this.log, cardName);
     this.frames = new FrameQueue(win, (e) => { const again = this.keepsSize && !!this.eyeFrames?.failed(); if (!again) this.log.error('page frame error', e); return again || this.sizeFailed(); });
     if (this.profile?.startsAgain) new FreshStart(win, this.profile.startsAgain, this.log, () => this.presenting, () => this.discardViews());
     this.gamepad = new VirtualGamepad(win, () => this.session, this.profile?.buttons);
