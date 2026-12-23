@@ -67,15 +67,20 @@ export function buildGamepad(hands: Pads, map: ButtonMap, timestamp: number, gat
   } as unknown as Gamepad;
 }
 
+const HITCH = 100; // ms
 /** Fires once when a button has been held for `ms`. A short press still goes to the page. */
 export class HoldButton {
-  private since: number | null = null;
+  private held: number | null = null;
+  private last = 0;
   private fired = false;
-  constructor(private readonly hand: Hand, private readonly index: number, private readonly ms: number, private readonly action: () => void) {}
+  constructor(private readonly hand: Hand, private readonly index: number, private readonly ms: number, private readonly action: () => void, /** the press is for something else */ private readonly not?: () => boolean) {}
   poll(hands: Pads, now: number): void {
-    if (!hands[this.hand]?.buttons[this.index]?.pressed) { this.since = null; this.fired = false; return; }
-    this.since ??= now;
-    if (!this.fired && now - this.since >= this.ms) { this.fired = true; this.action(); }
+    if (!hands[this.hand]?.buttons[this.index]?.pressed) { this.held = null; this.fired = false; return; }
+    if (this.not?.()) this.fired = true;
+    // A hitch of the page is no time that the player has held it: a short press must not become a long one.
+    this.held = this.held === null ? 0 : this.held + Math.min(HITCH, now - this.last);
+    this.last = now;
+    if (!this.fired && this.held >= this.ms) { this.fired = true; this.action(); }
   }
 }
 
@@ -83,8 +88,18 @@ export class VirtualGamepad {
   readonly gate = new InputGate();
   /** The page is played with something else: it must not see two at once. */
   silent = false;
+  private given = false;
+  /** Buttons that the player has chosen from the ring. */
+  readonly chosen = new Set<number>();
+  /** The right stick is pressed for the page only once it is let go: held down, it is ours. */
+  private pressedAt: number | null = null;
+  private pressUntil = -Infinity;
+  /** The hand aims with the mouse, and the right stick turns the player: the page must not turn with it, too. */
+  aimed = false;
   /** Nothing that may start the game again goes with a single button. */
   careful = false;
+  /** The right stick takes a hero up or down who only goes where he looks: ahead, 0..1, unless the left stick says otherwise. */
+  ahead = 0;
   /** Y was pressed for a pause. */
   onPause: (() => void) | null = null;
   readonly start = new StartWatch();
@@ -104,7 +119,9 @@ export class VirtualGamepad {
       if (!this.session()) return native();
       this.reads++;
       if (this.pause) this.pause.seen++;
-      if (this.silent) return [null, null, null, null];
+      // Many pages stop the game when a gamepad they have seen is gone: it stays, and nothing on it is pressed.
+      if (this.silent) return this.given ? [this.rest(), null, null, null] : [null, null, null, null];
+      this.given = true;
       const pad = this.read(), { axes } = pad;
       if (this.careful) (pad as { buttons: readonly GamepadButton[] }).buttons = this.start.noting(pad.buttons);
       Object.defineProperty(pad, 'axes', { enumerable: true, get: () => { this.sticks = true; return axes; } });
@@ -116,8 +133,14 @@ export class VirtualGamepad {
   /** Whether it has looked at the sticks since the last time. */
   takeSticks(): boolean { const used = this.sticks; this.sticks = false; return used; }
   /** Once per headset frame, after the pointer has taken what is meant for the screen in VR. */
-  poll({ left }: Pads, now: number): void {
+  poll({ left, right }: Pads, now: number): void {
     if (!this.careful) return;
+    const press = !!right?.buttons[3]?.pressed && !this.gate.hides('right', 3);
+    if (press) this.pressedAt ??= now;
+    else {
+      if (this.pressedAt !== null && !this.gate.hides('right', 3) && now - this.pressedAt < Y.tap) this.pressUntil = now + Y.least;
+      this.pressedAt = null;
+    }
     const on = !!left?.buttons[Y.button]?.pressed, hidden = this.gate.hides('left', Y.button);
     if (on && this.yUp) this.ySince = hidden || left!.buttons[Y.grip]?.pressed ? null : now;
     else if (on && hidden) this.ySince = null;
@@ -131,12 +154,18 @@ export class VirtualGamepad {
   }
   read(): Gamepad {
     const hands = readHands(this.session()?.inputSources), pad = buildGamepad(hands, this.map, this.win.performance.now(), this.gate);
+    if (this.aimed) (pad.axes as number[]).fill(0, 2);
     if (!this.careful) return pad;
+    if (this.ahead && Math.hypot(pad.axes[0]!, pad.axes[1]!) < 0.3) (pad.axes as number[])[1] = -this.ahead;
     const set = (i: number, on: boolean) => { (pad.buttons as GamepadButton[])[i] = { pressed: on, touched: on, value: +on }; };
     set(3, pad.buttons[3]!.pressed && !!hands.left?.buttons[Y.grip]?.pressed && this.ySince === null);
     set(9, !!this.pause);
+    set(11, this.win.performance.now() < this.pressUntil);
+    for (const b of this.chosen) set(b, true);
     return pad;
   }
+  /** Nothing is pressed on it. */
+  private rest(): Gamepad { return buildGamepad({}, this.map, this.win.performance.now()); }
   /** Many games start polling only after this event. */
   announce(connected: boolean): void {
     const e = new Event(connected ? 'gamepadconnected' : 'gamepaddisconnected');

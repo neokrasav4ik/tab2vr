@@ -6,7 +6,7 @@ const ahead = (yaw: number): Vec => [-Math.sin(yaw), 0, -Math.cos(yaw)];
 function game(saved = {}) {
   const c = new ControlChoice(saved);
   let now = 0;
-  const f: InputFacts = { now, locked: false, wanted: false, padReads: 0, padSticks: false, menu: false, pos: [0, 1.6, 0], dir: ahead(0), yaw: 0, walks: false, forward: false, side: 0, drives: false, ahead: 0, roll: 0 };
+  const f: InputFacts = { now, locked: false, wanted: false, cares: false, padReads: 0, padSticks: false, menu: false, pos: [0, 1.6, 0], dir: ahead(0), yaw: 0, walks: false, forward: false, side: 0, drives: false, fires: false, ahead: 0, roll: 0 };
   const run = (frames: number, more: Partial<InputFacts> = {}, each?: (i: number) => Partial<InputFacts>) => {
     Object.assign(f, more);
     for (let i = 0; i < frames; i++) c.poll(Object.assign(f, { now: (now += 1000 / 72) }, each?.(i)));
@@ -95,10 +95,12 @@ describe('the person', () => {
     const yaw = i * 0.02, d = ahead(yaw);
     return { yaw, dir: d, pos: [-d[0] * radius, 1.6, -d[2] * radius] };
   };
-  it('a camera that goes around the hero: the stick turns it', () => {
+  it('a camera that goes around the hero: the hand aims, and the stick turns the body evenly', () => {
     const { c, run } = game();
     run(120, { locked: true }, turning(5));
-    expect(c.mouse?.look).toBeGreaterThan(0);
+    expect(c.person).toBe('third');
+    expect(c.mouse?.look).toBeUndefined();
+    expect(c.mouse?.glide).toBeGreaterThan(0);
   });
   it('from behind a hero a gamepad that the page reads is better than the mouse', () => {
     const { c, run } = game();
@@ -109,10 +111,30 @@ describe('the person', () => {
     run(60, { locked: false, menu: true, padReads: 0 });
     expect(c.channel).toBe('gamepad');
   });
+  it('a page behind its hero that would catch the mouse gets a click with a shot, and then the hand aims', () => {
+    const { c, run } = game();
+    run(120, { padReads: 1, cares: true });
+    expect([c.channel, c.keys['right-trigger'], c.mouse]).toEqual(['gamepad', 'Button0', undefined]);
+    run(120, { padReads: 1, cares: true, locked: true }, turning(5));
+    expect(c.keys['right-trigger']).toBeUndefined();
+    expect(c.mouse?.glide).toBeGreaterThan(0);
+  });
   it('one that turns where it stands, also when it was taken for the other before', () => {
     const { c, run } = game({ person: 'third' });
     run(120, { locked: true }, turning(0.1));
     expect(c.person).toBe('first');
+  });
+  it('a scene with a camera of its own in the middle of a fight changes nothing', () => {
+    const { c, run } = game();
+    run(120, { locked: true }, turning(0.1));
+    run(300, { locked: true }, turning(5));
+    expect(c.person).toBe('first');
+  });
+  it('a page that has changed it for good is followed, once the mouse has turned it for long enough', () => {
+    const { c, run } = game();
+    run(120, { locked: true }, turning(0.1));
+    run(900, { locked: true }, (i) => { c.sent(-0.02 / c.turn); return turning(5)(i); });
+    expect(c.person).toBe('third');
   });
   it('walking says nothing about it', () => {
     const { c, run } = game();

@@ -1,0 +1,159 @@
+// What a page's own scripts say about its controls, where no text on the page does yet: the list for its help screen, and which button of a
+// gamepad does what. Only read, in small pieces between other work; nothing of it is run or kept.
+import { actOf, codesOf, onlyKeys } from './key-words';
+
+export interface Said {
+  /** keys as the page writes them → what they do */
+  keys: Array<{ keys: string; does: string }>;
+  /** button of a standard gamepad → the key that does the same, or what the page calls it */
+  pad: Record<number, { code?: string; name?: string }>;
+  /** a hero on foot can take off */
+  flies?: boolean;
+  /** the key for that */
+  flyKey?: string;
+}
+
+const PIECE = 1 << 18, OVERLAP = 2000; // letters
+const LARGEST = 24e6, MOST = 24;
+const CODE = /^(?:Key[A-Z]|Digit\d|Arrow(?:Up|Down|Left|Right)|Space|Tab|Enter|Escape|(?:Shift|Control)(?:Left|Right))$/;
+/** ['Seal suit','H'] or ['[H]','Seal suit'] */
+const PAIR = /\[\s*(["'`])([^"'`<>{}\\\n]{1,48})\1\s*,\s*(["'`])([^"'`<>{}\\\n]{1,48})\3\s*\]/g;
+/** {Space:0,evade:1} or {0:'Space',1:'evade'} */
+const TABLE = /\{[^{}()]{30,700}\}/g;
+
+/** What the page writes beside a key, and not in a story. */
+const TAKES_OFF = /(["'`])(?:Fly|Take ?off|Start flying)(?: in (?:the )?air| \/ [a-z ]{2,16})?\1/;
+const FLY_KEY = /\[\s*(["'`])([^"'`]{1,16})\1\s*,\s*(["'`])(?:Fly|Take ?off|Start flying)(?: in (?:the )?air)?\3\s*\]/;
+export const flyKeyIn = (text: string): string | undefined => { const k = FLY_KEY.exec(text)?.[2]; return k && onlyKeys(k) ? codesOf(k)[0] : undefined; };
+/** What the numbers in a table of settings are about, where they are no buttons. */
+const NO_BUTTON = /^(?:mode|device|index|id|stick|triggers?|dead ?zone|sensitivity|volume|version)$/;
+/** Short names that only make sense among the buttons of a gamepad. */
+const SHORT: Record<string, string> = { hand: 'handbrake', ebrake: 'handbrake', wipe: 'wipers', cam: 'camera' };
+
+const spoken = (name: string) => name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase();
+
+export function pairsIn(text: string): Said['keys'] {
+  const out: Array<{ keys: string; does: string; at: number }> = [];
+  for (const m of text.matchAll(PAIR)) {
+    const [a, b] = [m[2]!, m[4]!], last = onlyKeys(b);
+    if (last !== onlyKeys(a) && (last ? a : b).length > 1) out.push(last ? { does: a, keys: b, at: m.index } : { does: b, keys: a, at: m.index });
+  }
+  // A list of controls has several of them close together, and some that anyone would know.
+  const near = out.filter((p) => out.filter((q) => Math.abs(q.at - p.at) < 900).length >= 5);
+  // Moves made of the same few keys over and over are no such list.
+  if (new Set(near.map((p) => p.keys)).size < near.length * 0.8) return [];
+  return near.filter((p) => !/^(?:other|none)$/.test(actOf(p.does))).length >= 3 ? near.map(({ keys, does }) => ({ keys, does })) : [];
+}
+
+/** 'E   Throw     ·     X   Uppercut': hints that a page writes on a canvas. */
+const LINE = /(["'`])([^"'`\\\n<>{};=]{1,50} {2,}[^"'`\\\n<>{};=]{2,90})\1(?:\s*:\s*(["'`])([^"'`\\\n<>{};=]{3,140})\3)?/g;
+/** `translated`: the page speaks the language that its own words are translated into. */
+export function hintsIn(text: string, translated: boolean): Said['keys'] {
+  const out = new Map<string, Map<string, { keys: string; does: string; sure: boolean; times: number }>>();
+  for (const m of text.matchAll(LINE)) for (const part of (translated && m[4] ? m[4] : m[2]!).split(/\s+[·|/]\s+/)) {
+    const [, keys, does] = /^\s*(.{1,16}?) {2,}(\p{L}.{1,40}?)\s*$/u.exec(part) ?? [];
+    if (!keys || !does || / {2}/.test(does) || !onlyKeys(keys)) continue;
+    const id = keys.toLowerCase(), all = out.get(id) ?? new Map(), it = all.get(does.toLowerCase()) ?? { keys, does, sure: !/^(?:other|none)$/.test(actOf(does)), times: 0 };
+    it.times++;
+    out.set(id, all.set(does.toLowerCase(), it));
+  }
+  // One key may do several things, each at its time: what it does the most, and of two the plainer one: "Strike", not "Dragon kick".
+  const plain = (b: { does: string }) => b.does.split(' ').length;
+  const best = [...out.values()].map((all) => [...all.values()].reduce((x, y) => (y.times > x.times || (y.times === x.times && (y.sure !== x.sure ? y.sure : plain(y) < plain(x))) ? y : x)));
+  return best.length >= 5 && best.filter((b) => b.sure).length >= 3 ? best.map(({ keys, does }) => ({ keys, does })) : [];
+}
+
+export function padIn(text: string): Said['pad'] {
+  for (const [table] of text.matchAll(TABLE)) {
+    const pad: Said['pad'] = {};
+    let known = 0, all = 0, twice = false;
+    for (const m of table.matchAll(/(?:^\{|,)\s*(?:(["']?)([A-Za-z_]\w{1,24})\1\s*:\s*(\d{1,2})|(\d{1,2})\s*:\s*(["'])([A-Za-z_]\w{1,24})\5)\s*(?=[,}])/g)) {
+      const name = (m[2] ?? m[6])!, button = Number(m[3] ?? m[4]);
+      all++;
+      if (button > 17 || pad[button]) { twice = true; break; }
+      const code = CODE.test(name);
+      if (code || !/^(?:other|none|move)$/.test(actOf(spoken(name)))) known++;
+      pad[button] = code ? { code: name } : { name: spoken(name) };
+    }
+    if (!twice && all >= 6 && known >= 4) return pad;
+  }
+  return settingsIn(text);
+}
+
+/** {mode:'auto',stick:9,hand:5,wipe:1,pause:9,restart:3}: the buttons that a player may choose, among other settings. The pause is where every gamepad has it. */
+function settingsIn(text: string): Said['pad'] {
+  for (const [table] of text.matchAll(/\{[^{}()]{30,400}\}/g)) {
+    if (!/[{,]\s*(?:pause|menu|start)\s*:\s*9\s*[,}]/.test(table)) continue;
+    const pad: Said['pad'] = {};
+    let twice = false;
+    for (const [, name, n] of table.matchAll(/[{,]\s*["']?([A-Za-z_]\w{1,24})["']?\s*:\s*(\d+)\s*(?=[,}])/g)) {
+      const said = spoken(name!), button = Number(n);
+      if (NO_BUTTON.test(said)) continue;
+      if (button > 17 || pad[button]) { twice = true; break; }
+      pad[button] = { name: SHORT[said] ?? said };
+    }
+    const all = Object.values(pad);
+    if (!twice && all.length >= 3 && all.filter((p) => !/^(?:other|none|move)$/.test(actOf(p.name!))).length >= 3) return pad;
+  }
+  return {};
+}
+
+const CALLS = /(?:\b\w{1,12}\(\s*(?:\w+\s*,\s*)?|buttons\[)(\d{1,2})[)\]](?:\??\.(?:pressed|value))?[^;{}\d]{0,24}?\)\s*(?:\w+\.)*([A-Za-z]\w{2,24})\s*(?:\(\s*(-?1)?\s*\)|=(?!=))/g;
+const GIVES = /(?:^|[;,{(\s.])([A-Za-z]\w{1,24})\s*=\s*(?:[\w.]+\()?[^;{}=]{0,24}?(?:\b\w{1,8}\(|buttons\[)(\d{1,2})[)\]]/g;
+/** `if (press(3)) recover(); gas = b(7)`: what a page that names nothing does with the buttons, right where it reads them. */
+export function readsIn(text: string): Said['pad'] {
+  for (let at = text.indexOf('getGamepads'); at >= 0; at = text.indexOf('getGamepads', at + 1500)) {
+    const near = text.slice(at, at + 1500), pad: Said['pad'] = {};
+    const put = (button: number, name: string, way?: string) => {
+      const said = /shift|gear/i.test(name) && way ? (way === '1' ? 'gear up' : 'gear down') : spoken(name).split(' ').map((w) => SHORT[w] ?? w).join(' ');
+      if (button < 16 && !pad[button]) pad[button] = { name: { up: 'gas', down: 'brake' }[said] && button > 5 && button < 8 ? (said === 'up' ? 'gas' : 'brake') : said };
+    };
+    for (const [, button, name, way] of near.matchAll(CALLS)) put(Number(button), name!, way);
+    for (const [, name, button] of near.matchAll(GIVES)) put(Number(button), name!);
+    const all = Object.entries(pad), sure = all.filter(([, p]) => !/^(?:other|none|move)$/.test(actOf(p.name!)));
+    // Names that nobody can read are left out: of short ones there are too many.
+    if (sure.length >= 4) return Object.fromEntries(sure.concat(all.filter((p) => !sure.includes(p) && p[1].name!.includes(' '))));
+  }
+  return {};
+}
+
+/** Calls `done` once, some time later. */
+export function readSources(win: Window & typeof globalThis, done: (said: Said) => void): void {
+  const { document: doc, location } = win, said: Said = { keys: [], pad: {} };
+  const waits: Array<string | URL> = [];
+  for (const s of [...doc.scripts].slice(0, MOST)) {
+    if (/json|importmap|shader/i.test(s.type)) continue;
+    if (!s.src) { waits.push(s.textContent ?? ''); continue; }
+    const url = new URL(s.src, location.href);
+    if (url.origin === location.origin) waits.push(url);
+  }
+  // What the scripts of the page have brought in themselves.
+  const known = new Set(waits.map(String));
+  for (const { name } of win.performance.getEntriesByType('resource')) {
+    if (known.has(name) || !name.startsWith(location.origin + '/') || !/\.m?js(?:$|\?)/.test(name) || known.size > MOST) continue;
+    known.add(name);
+    waits.push(new URL(name));
+  }
+  let reads: Said['pad'] = {};
+  const lines: string[] = [], translated = /^en/i.test(doc.documentElement.lang);
+  const read = (text: string, at: number) => {
+    if (at >= text.length || text.length > LARGEST) return void next();
+    const piece = text.slice(at, at + PIECE + OVERLAP);
+    if (!said.keys.length) said.keys = pairsIn(piece);
+    said.flyKey ??= flyKeyIn(piece);
+    said.flies ||= !!said.flyKey || TAKES_OFF.test(piece);
+    if (lines.length < 400) for (const m of piece.matchAll(LINE)) lines.push(m[0]);
+    if (!Object.keys(said.pad).length) said.pad = padIn(piece);
+    if (!Object.keys(reads).length) reads = readsIn(piece);
+    win.setTimeout(() => read(text, at + PIECE), 15);
+  };
+  const next = async (): Promise<void> => {
+    const from = waits.shift();
+    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!Object.keys(said.pad).length) said.pad = reads; return done(said); }
+    if (typeof from === 'string') return read(from, 0);
+    let text = '';
+    try { const r = await win.fetch(from, { cache: 'force-cache' }); if (r.ok) text = await r.text(); } catch { /* the page forbids it */ }
+    read(text, 0);
+  };
+  void next();
+}

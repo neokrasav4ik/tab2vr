@@ -18,7 +18,10 @@ import { GpuScreen } from './gpu-screen';
 import { Graphics } from './graphics';
 import { HeadCamera } from './head-camera';
 import { CAREFUL_NAMES, HoldButton, readHands, VirtualGamepad, type Hand } from './input';
+import { ButtonHelp } from './button-help';
 import { ControlChoice, type Vec } from './controls';
+import { AimDepth } from './aim-depth';
+import { Orbit } from './orbit';
 import { isWheel, KeySender } from './keys';
 import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
 import { LateReads } from './late-reads';
@@ -151,6 +154,8 @@ export class Tab2VR {
   private stickLook: StickLook | null = null;
   /** pages without a profile: what plays them */
   private controls: ControlChoice | null = null;
+  private help: ButtonHelp | null = null;
+  private rays: Partial<Record<Hand, Ray>> = {};
   private readonly pauseKey = new PauseKey();
   private wordsAt = -Infinity;
   private wasMenu = false;
@@ -164,6 +169,9 @@ export class Tab2VR {
   private ui: UiMirror;
   private pointer: LaserPointer;
   private aimRay: Ray | null = null;
+  /** pages without a profile: what their camera goes round, and how far away is what it aims at */
+  private readonly orbit = new Orbit();
+  private aimDepth: AimDepth | null = null;
   private readonly aimTrace = new AimTrace();
   private readonly probe = new Probe();
   /** Pages without a profile whose world we draw ourselves: our crosshair is over it, where the page aims. */
@@ -241,6 +249,7 @@ export class Tab2VR {
     if (!this.own) {
       this.controls = new ControlChoice(readJson(safeLocalStorage(), CONTROLS_KEY) ?? {});
       this.gamepad.careful = true;
+      this.help = new ButtonHelp({ win, controls: this.controls, gamepad: this.gamepad, keys: this.keys, note: (t) => this.log.note(t), error: (w, e) => this.log.error(w, e) });
       this.gamepad.onPause = () => {
         if (this.controls?.channel === 'gamepad' && this.pauseKey.ask(win.performance.now(), this.gamepad.start.settle(), this.shown)) this.pressPause();
       };
@@ -257,7 +266,7 @@ export class Tab2VR {
     this.holds = [
       new HoldButton('left', 3, 800, () => this.recenter()),
       new HoldButton('left', 5, 1500, () => this.exit()),
-      new HoldButton('right', 3, 800, () => this.panel.toggleSettings()),
+      new HoldButton('right', 3, 800, () => this.panel.toggleSettings(), () => !!this.help?.ring.open),
     ];
     this.devices = new GpuDevices(win, this.log);
     if (this.profile?.scripts) patchPageScripts(win, this.profile.scripts, this.log);
@@ -496,12 +505,18 @@ export class Tab2VR {
       if (this.profile?.handCamera && !main) eyeFrames!.asEye(args[1] as PerspectiveCamera, run, apart, this.own ? null : args[0] as Scene); else run();
     }, drawn = () => { if (v.depth === 1) eyeFrames!.withNumbers(v.selector.main, draw, args[1] as PerspectiveCamera); else draw(); };
     this.stats[main ? 'main' : toScreen ? 'post' : 'aux']++;
+    const fire = main && this.aimDepth && v.depth === 1 ? () => eyeFrames!.fire : null;
     eyeFrames!.numbers?.leave(args[1] as PerspectiveCamera);
     eyeFrames!.draws(args[1] as PerspectiveCamera);
     if (this.profile?.mirrors && !main) eyeFrames!.mirror(args[1] as PerspectiveCamera);
     if (this.patches && !(args[1] as PerspectiveCamera).isPerspectiveCamera) this.patches.apply(args[0] as Scene); // the page's full-screen shaders
     if (toScreen) { r.setRenderTarget(eyeFrames!.target); this.mainDrawn = eyeFrames!.drawn = true; }
-    try { if (main) v.graphics.draw(this.frameStats.frames, this.settings, drawn); else drawn(); } finally { if (toScreen) r.setRenderTarget(target); }
+    const world = () => { v.graphics.draw(this.frameStats.frames, this.settings, drawn); }, line = fire?.(), into = r.getRenderTarget() as WebGLRenderTarget | null;
+    try {
+      if (main && line && into) this.aimDepth!.watch(into, args[1] as PerspectiveCamera, line.from, line.dir, this.orbit.radius ? this.orbit.radius + 0.5 : 0.7, world);
+      else if (main) world();
+      else drawn();
+    } finally { if (toScreen) r.setRenderTarget(target); }
   }
 
   /** The world from above, or from the sun. */
@@ -547,6 +562,7 @@ export class Tab2VR {
     if (prev !== scene) {
       v.foundAt = v.drawnAt;
       this.log.info(prev ? 'main scene switched' : 'main scene found');
+      if (!prev) this.win.setTimeout(() => this.help?.readScripts(), 1500); // the page is busy starting
       if (this.active === v) { v.graphics.apply(scene, this.settings); this.patchShaders(scene); }
       this.win.setTimeout(() => void this.warmUp(v), WARM_AFTER);
     }
@@ -660,6 +676,10 @@ export class Tab2VR {
       this.log.info(`picture: ${this.auto.mode}, ${this.auto.why}`);
     }
     this.rig = new Rig(v.camera!, this.profile?.followPitch);
+    this.orbit.forget();
+    if (this.controls) this.rig.stand = (pos, look) => {
+      if (this.mouseAim) pos.set(...this.orbit.place([pos.x, pos.y, pos.z], anglesOf(look), this.rig!.heading!, this.mouseAim.level ?? 0, !!this.controls?.stands, this.win.performance.now()));
+    };
     const stats = this.frameStats = new FrameStats();
     if (!v.gpu) this.timer = new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, (ms, menu) => stats.card(ms, menu));
     this.idleFrames = 0;
@@ -680,6 +700,8 @@ export class Tab2VR {
     if (this.profile?.headCamera || this.frameSteps) this.followHead(v, v.camera!);
     if (this.profile?.eyeFrames && !v.gpu) this.useEyeFrames(v, this.profile);
     this.controls?.begin();
+    this.help?.readScripts();
+    this.help?.begin();
     this.useMouse();
     const view = this.headCamera?.viewProjection ?? (this.eyeFrames ? v.camera!.matrixWorldInverse : undefined);
     if (this.profile?.shaders && view && !v.gpu) this.patches = new ShaderPatches(this.profile.shaders, view, v.camera!.projectionMatrix);
@@ -711,7 +733,7 @@ export class Tab2VR {
       for (let i = 0; i < n; i++) lock.move(x / n, y / n);
     };
     if (mouse.look) this.stickLook = new StickLook(mouse, move);
-    else if (!this.directVr) this.mouseAim = new MouseAim(mouse, move);
+    else if (!this.directVr) (this.mouseAim = new MouseAim(mouse, move)).onAbout = () => this.orbit.snap();
   }
 
   /** Pages without a profile: what they have shown so far may ask for other controls. */
@@ -721,16 +743,20 @@ export class Tab2VR {
     const at = this.win.performance.now();
     if (at - this.wordsAt > WORDS_MS) { this.wordsAt = at; this.win.setTimeout(() => this.readWords()); } // between two frames
     if (this.pauseKey.poll(at, this.shown)) this.pressPause();
+    this.help?.poll(pads, { pos: place.pos, pitch: anglesOfRay(place.dir).pitch }, this.playing, !!this.mouseAim && !!lock.element, !!this.stickLook, at);
     const { channel, person, flies, rolls } = controls, looks = !!controls.mouse, stick = pads.left, free = !gate.all && !gate.hides('left', 'stick');
     const [x, y] = free ? [stick?.axes[2] ?? 0, stick?.axes[3] ?? 0] : [0, 0];
     const changed = controls.poll({
-      now: this.win.performance.now(), locked: !!lock.element, wanted: lock.wanted, padReads: this.gamepad.takeReads(), padSticks: this.gamepad.takeSticks(), menu: this.ui.menu && !lock.element,
+      now: this.win.performance.now(), locked: !!lock.element, wanted: lock.wanted, cares: lock.cares, padReads: this.gamepad.takeReads(), padSticks: this.gamepad.takeSticks(), menu: this.ui.menu && !lock.element,
       ...place, yaw: anglesOfRay(place.dir).yaw, walks: Math.hypot(x, y) > 0.3, forward: y < -0.6, side: x, ahead: -y,
+      fires: !gate.all && !gate.hides('right', 0) && !!pads.right?.buttons[0]?.pressed,
       drives: !gate.all && [pads.left, pads.right].some((p) => p?.buttons[0]?.pressed),
     });
-    if (this.mouseAim || this.stickLook) Object.assign((this.mouseAim ?? this.stickLook)!.options, { turn: controls.turn });
+    if (this.mouseAim || this.stickLook) Object.assign((this.mouseAim ?? this.stickLook)!.options, { turn: controls.turn, keepsBack: !!(controls.keys['right-stick-up'] || controls.keys['right-stick-down']) });
     if (!changed) return;
+    this.help?.changed();
     this.gamepad.silent = controls.channel === 'mouse' || controls.channel === 'keys';
+    this.gamepad.aimed = controls.channel === 'gamepad' && !!controls.mouse;
     this.keys.use(controls.keys);
     if (controls.wheel && this.keys.smooth === 'none') this.log.note('controls: the left stick is a wheel');
     this.keys.smooth = controls.smooth;
@@ -747,6 +773,8 @@ export class Tab2VR {
     this.log.note(`controls: ${controls.channel}${controls.channel === 'mouse' ? ', ' + controls.person + ' person' : ''}, ${controls.why}`);
   }
 
+  /** The game is on, no menu and nothing of ours is in front of it. */
+  private get playing(): boolean { return !!this.controls?.channel && !this.gamepad.gate.all && (!!this.lock?.element || !this.ui.menu); }
   private get shown(): Shown { return { menu: this.ui.menu, texts: this.ui.texts }; }
 
   /** The page is played with a gamepad, but its pause is on the keyboard. */
@@ -767,7 +795,7 @@ export class Tab2VR {
   private readWords(): void {
     const { controls } = this, { body } = this.win.document;
     if (!controls || !body) return;
-    try { if (controls.words.read(body)) { controls.learn(); this.log.note('controls: keys of the page: ' + controls.words); } } catch (e) { this.log.error('keys of the page', e); }
+    try { if ([controls.words.read(body), this.help!.read(body)].some(Boolean)) { controls.learn(); this.log.note('controls: keys of the page: ' + controls.words); } } catch (e) { this.log.error('keys of the page', e); }
   }
 
   private get savedControls(): { rolls?: boolean } { return readJson(safeLocalStorage(), CONTROLS_KEY) ?? {}; }
@@ -787,6 +815,8 @@ export class Tab2VR {
     if (!this.own && this.finish) this.eyeFrames.finish = new FinishPass(v.renderer, this.finish);
     if (this.controls) this.eyeFrames.poses = this.controls.channel === 'mouse' ? 'none' : 'matrices';
     if (!this.own) {
+      this.aimDepth?.dispose();
+      this.aimDepth = new AimDepth(v.renderer);
       const numbers = this.eyeFrames.numbers = new EyeNumbers(v.camera!, true);
       this.eyeFrames.last.live = (value) => numbers.liveOf(value);
       this.eyeFrames.puts = true;
@@ -1052,6 +1082,7 @@ export class Tab2VR {
       if (ray) rays[s.handedness as Hand] = ray;
     }
     this.aimRay = rays.right ?? null;
+    this.rays = rays;
     this.laser = this.pointer.poll(this.laserMode(), this.ui.visible, rays, pads, this.win.performance.now());
   }
 
@@ -1080,16 +1111,22 @@ export class Tab2VR {
     }
     const { sight } = this.mouse ?? {};
     const sighting = playing && !!sight && this.keys.holds(sight);
+    this.orbit.off = !!this.controls?.knowsPerson && this.controls.person === 'first';
+    if (!this.own) this.orbit.takeAim(sighting, this.win.performance.now());
+    this.aimDepth?.read(this.win.performance.now());
     const view = this.own ? anglesOf(v.camera.quaternion) : anglesOfRay(placeOf(v.camera).dir);
     const probe = this.controls && playing ? this.probe.poll(this.controls.knowsPerson, aim.level ?? view.pitch, this.win.performance.now()) : null;
     aim.poll(
-      view, probe ?? (ray && free ? { yaw: ray.yaw - rig.centerYaw, pitch: ray.pitch } : null), stick, playing,
+      view, probe ?? (ray && free ? { yaw: ray.yaw - rig.centerYaw, pitch: this.help?.pitch(ray.pitch, stick, this.win.performance.now()) ?? ray.pitch } : null), this.help?.takesStick ? { x: stick.x, y: 0 } : stick, playing,
       this.win.performance.now(), this.settings.steadyAim, sighting,
+      this.own || probe ? undefined : (to, heading, level) => this.orbit.through(to, heading, level, this.aimDepth?.calm ?? AIM_AT),
     );
+    if (rig.heading === null && aim.heading !== null) this.orbit.forget();
     rig.heading = aim.heading;
     this.aims = !this.own && playing;
     if (!this.eyeFrames) return;
     this.eyeFrames.aiming = playing ? 'page' : null;
+    this.eyeFrames.aimAt = this.aimDepth?.distance ?? AIM_AT;
     this.eyeFrames.sighting = sighting;
   }
 
@@ -1155,6 +1192,7 @@ export class Tab2VR {
     this.attempt('head camera', () => headCamera?.dispose());
     this.attempt('maps', () => maps?.dispose());
     this.attempt('eye frames', () => eyeFrames?.dispose());
+    this.attempt('aim', () => { this.aimDepth?.dispose(); this.aimDepth = null; });
     this.attempt('shaders', () => patches?.restore());
     this.attempt('glass', () => glass?.restore());
     this.attempt('late reads', () => reads?.dispose());
@@ -1165,6 +1203,7 @@ export class Tab2VR {
     this.attempt('camera copies', () => copies?.dispose());
     this.attempt('layers', () => this.parts.reset());
     this.attempt('menu screen', () => this.ui.stop());
+    this.attempt('buttons', () => this.help?.end());
     this.attempt('graphics', () => v.graphics.restore());
     this.attempt('xr', () => { v.renderer.xr.enabled = false; });
     this.attempt('xr loop', () => restoreXrLoop?.());
@@ -1181,6 +1220,7 @@ export class Tab2VR {
     this.attempt('keys', () => this.keys.release());
     this.attempt('mouse', () => this.lock?.stop());
     this.attempt('menu screen', () => this.ui.stop());
+    this.attempt('buttons', () => this.help?.end());
     this.attempt('page', () => vr.leave());
     this.attempt('page frames', () => this.frames.release());
   }
@@ -1458,6 +1498,7 @@ export class Tab2VR {
         owner: r, from: main, make: () => new VrScreen(win.document, r, main, target),
         draw: (screen, cursor) => { screen.draw(v.render, rig, cursor, laser); },
       });
+      this.help?.draw(r, main, target, v.render, rig, this.playing, this.rays, win.performance.now());
     } finally {
       v.depth--;
       r.setRenderTarget(prev);
@@ -1477,7 +1518,7 @@ export class Tab2VR {
       version: this.version, url: origin + pathname, browser: this.win.navigator.userAgent,
       three: threeRevision(this.win), api: this.usesWebGpu ? 'WebGPU' : 'WebGL', xrGpuBinding: hasGpuBinding(this.win),
       webGpuSession: !!this.session?.enabledFeatures?.includes('webgpu'), gpu, renderers: this.views.length, direct: this.isDirect ? direct!.found : null, sceneFound: this.ready, inVr: this.presenting, frame: this.framed.report,
-      profile: this.own?.id ?? null, picture: this.auto && { mode: this.auto.mode, why: this.auto.why }, controls: this.controls && { channel: this.controls.channel, person: this.controls.person, arrows: this.controls.arrows, flies: this.controls.flies, words: String(this.controls.words), keys: this.controls.keys, wheel: this.controls.wheel, turn: +this.controls.turn.toFixed(5), why: this.controls.why }, settings: this.settings, xr: this.xrInfo,
+      profile: this.own?.id ?? null, picture: this.auto && { mode: this.auto.mode, why: this.auto.why }, buttons: this.help?.report, controls: this.controls && { channel: this.controls.channel, person: this.controls.person, arrows: this.controls.arrows, flies: this.controls.flies, words: String(this.controls.words), keys: this.controls.keys, wheel: this.controls.wheel, turn: +this.controls.turn.toFixed(5), why: this.controls.why }, settings: this.settings, xr: this.xrInfo,
       eyeDistanceMm: this.eyeDistance && +this.eyeDistance.toFixed(1), lensMask: this.lensMask.report,
       frames: { count: f.frames, intervalMs: +f.interval.toFixed(2), jsMs: +f.js.toFixed(2), headsetHz: hz, ...f.summary(hz) },
       menuScreen: { state: this.ui.state, texts: this.ui.texts, updateMs: +this.ui.cost.toFixed(1) },

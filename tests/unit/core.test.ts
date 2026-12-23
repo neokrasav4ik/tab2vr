@@ -70,11 +70,19 @@ describe('input', () => {
   it('HoldButton fires once per long press', () => {
     const act = vi.fn();
     const h = new HoldButton('left', 3, 800, act);
-    h.poll({ left: pad([3]) }, 0); h.poll({ left: pad([]) }, 500); h.poll({ left: pad([3]) }, 600);
+    const hold = (on: boolean, from: number, to: number) => { for (let t = from; t < to; t += 14) h.poll({ left: pad(on ? [3] : []) }, t); };
+    hold(true, 0, 500); hold(false, 500, 600); hold(true, 600, 1380);
     expect(act).not.toHaveBeenCalled();
-    h.poll({ left: pad([3]) }, 1500); h.poll({ left: pad([3]) }, 3000);
-    expect(act).toHaveBeenCalledOnce();
+    hold(true, 1380, 3000);
+    expect(act).toHaveBeenCalledTimes(1);
   });
+  it('a short press while the page hangs is no long one', () => {
+    const act = vi.fn(), h = new HoldButton('right', 3, 800, act);
+    for (const t of [0, 14, 1500, 1514]) h.poll({ right: pad([3]) }, t);
+    h.poll({ right: pad([]) }, 1528);
+    expect(act).not.toHaveBeenCalled();
+  });
+
 });
 
 describe('profiles and settings', () => {

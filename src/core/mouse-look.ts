@@ -13,6 +13,10 @@ export interface MouseLook {
    * The player looks around freely, and shots go where the head looks: the page's camera is the eye by the time it shoots.
    */
   look?: number;
+  /** The hand aims, and the stick turns the body evenly, this many radians a second at most: around a hero steps would only confuse. */
+  glide?: number;
+  /** Pulled back, the turning stick does something else for the page: no turning about. */
+  keepsBack?: boolean;
   /** With `look`: the stick steers what flies. Up is up, as fast as to the sides. */
   flies?: boolean;
   /**
@@ -37,6 +41,8 @@ const SETTLE = 3; // frames for the page to place its camera after it has taken 
 const JUMP = 0.1; // radians: the page has put the player somewhere else
 const DRIFT = 0.03;
 const PRESS = 0.6, RELEASE = 0.3;
+const HOLD = 380, REPEAT = 200; // ms: held, the stick goes on turning, step by step
+const BEHIND = 0.85; // pulled all the way back: about face
 const MAX_PITCH = 1.4;
 
 export interface Angles { yaw: number; pitch: number }
@@ -119,14 +125,18 @@ export class MouseAim {
   private time = 0;
   private rest = { x: 0, y: 0 };
   private armed = false;
+  private again = 0;
+  /** The body has just turned about. */
+  onAbout: (() => void) | null = null;
 
   constructor(readonly options: MouseLook, private readonly move: (x: number, y: number) => void) {}
 
   /**
    * Once per headset frame, before the page's. `view`: the page's camera; `ray`: the controller, relative to the body;
-   * `stick`: the turning stick; `locked`: the page has the mouse; `now`: ms; `steady`: see `SteadyHand`; `sight`: the player takes aim.
+   * `stick`: the turning stick; `locked`: the page has the mouse; `now`: ms; `steady`: see `SteadyHand`; `sight`: the player takes aim;
+   * `bend`: where the page's camera has to look for the player to see its middle where the hand points.
    */
-  poll(view: Angles, ray: Angles | null, stick: { x: number; y: number }, locked: boolean, now: number, steady = 1, sight = false): void {
+  poll(view: Angles, ray: Angles | null, stick: { x: number; y: number }, locked: boolean, now: number, steady = 1, sight = false, bend: (to: Angles, heading: number, level: number) => Angles = (to) => to): void {
     const dt = (now - this.time) / 1000;
     this.time = now;
     if (!locked) {
@@ -139,10 +149,10 @@ export class MouseAim {
     if (this.heading === null || (this.frames === SETTLE + 1 && Math.abs(wrap(view.yaw - this.last)) > JUMP)) this.heading = view.yaw;
     this.level ??= view.pitch;
     this.last = view.yaw;
-    this.turn(stick);
+    this.turn(stick, now, Math.min(LONGEST, dt));
     if (!ray) return this.letGo();
     const held = this.steady.poll(ray, dt, steady, sight); // the hand only: a turn of the body is sharp
-    const to = { yaw: this.heading + held.yaw, pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, held.pitch)) };
+    const to = bend({ yaw: this.heading + held.yaw, pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, held.pitch)) }, this.heading, this.level);
     const from = this.hand ?? to;
     this.hand = to;
     const k = sight ? SIGHT_CORRECT : CORRECT;
@@ -154,9 +164,17 @@ export class MouseAim {
     this.steady.reset();
   }
 
-  private turn({ x, y }: { x: number; y: number }): void {
-    if (Math.abs(x) < RELEASE) this.armed = true;
-    if (!this.armed || Math.abs(x) < PRESS || Math.abs(x) < Math.abs(y)) return;
+  private turn({ x, y }: { x: number; y: number }, now: number, dt: number): void {
+    const { glide } = this.options, side = Math.abs(x) >= Math.abs(y);
+    if (Math.hypot(x, y) < RELEASE) { this.armed = true; this.again = 0; }
+    if (this.armed && !this.options.keepsBack && y > BEHIND && Math.abs(x) < RELEASE) {
+      this.armed = false;
+      this.heading = wrap(this.heading! + Math.PI);
+      return this.onAbout?.();
+    }
+    if (glide) { if (side) this.heading = wrap(this.heading! - curve(x) * glide * dt); return; }
+    if (Math.abs(x) < PRESS || !side || !(this.armed || (this.again && now >= this.again))) return;
+    this.again = now + (this.armed ? HOLD : REPEAT);
     this.armed = false;
     this.heading = wrap(this.heading! - (Math.sign(x) * (this.options.step ?? STEP) * Math.PI) / 180);
   }
@@ -222,12 +240,20 @@ export class PointerLock {
   /** The page has asked for it at some time, also before the session. */
   wanted = false;
 
+  /** The page listens to whether it has it: it will take it at a click. */
+  cares = false;
+
   /** `pointer`: the page is told about its moves as a browser does it, with events of the pointer, too. */
   constructor(private readonly win: Window & typeof globalThis, private readonly pointer = false) {
     const { document: doc, Element, Document } = win;
     const getter = Object.getOwnPropertyDescriptor(Document.prototype, 'pointerLockElement')?.get;
     this.native = () => (getter?.call(doc) as Element | null | undefined) ?? null;
     const self = this;
+    const listen = doc.addEventListener;
+    doc.addEventListener = function (this: Document, type: string, ...rest: [never, never]) {
+      if (type === 'pointerlockchange') self.cares = true;
+      return listen.call(this, type, ...rest);
+    } as typeof listen;
     const request = Element.prototype.requestPointerLock, exit = doc.exitPointerLock;
     Element.prototype.requestPointerLock = function (this: Element, ...args: []) {
       self.wanted = true;
