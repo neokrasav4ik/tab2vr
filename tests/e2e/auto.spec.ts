@@ -381,3 +381,21 @@ for (const mode of ['composer', 'hdr', 'raf']) test(`${mode}: a profile about th
   }
   expect(errors).toEqual([]);
 });
+
+test('a profile about the controls: a camera that follows a step at a time gets where the page wants it, and both eyes are there', async ({ page }) => {
+  const errors = await open(page, 'mode=composer&matrices=chase');
+  await page.evaluate(() => { const t = window.__tab2vr as unknown as { profile: unknown; controls: unknown }; t.controls = null; t.profile = { id: 'test', match: [], autoPicture: true, keys: { a: 'Space' } }; });
+  await enterVr(page);
+  await page.waitForTimeout(400);
+  await stereo(page);
+  const before = await eyes(page, 'red');
+  await page.evaluate(() => { (window.__fixture as unknown as { goal: { x: number } }).goal.x = 0.6; });
+  const at = () => page.evaluate(() => (window.__tab2vr as unknown as { active: { camera: { position: { x: number } } } }).active.camera.position.x);
+  await expect.poll(at, { message: 'the camera of the page', timeout: 15_000 }).toBeGreaterThan(0.55);
+  await page.waitForTimeout(400);
+  const after = await eyes(page, 'red'), apart = (e: typeof before) => e.left.x - e.right.x;
+  expect(after.left.x, 'the first eye went along').toBeLessThan(before.left.x - 0.02);
+  expect(after.right.x, 'the second one too').toBeLessThan(before.right.x - 0.02);
+  expect(Math.abs(apart(after) - apart(before)), 'as far from each other as before').toBeLessThan(0.04);
+  expect(errors).toEqual([]);
+});

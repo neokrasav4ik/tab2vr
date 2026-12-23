@@ -457,6 +457,8 @@ addEventListener('resize', () => { redraws = 4; });
 
 const rest = Number(params.get('every') ?? 0), copy = params.get('copy');
 let drawnAt = -Infinity;
+const goal = new THREE.Vector3(0, 1.6, 3);
+Object.assign(state, { goal });
 const frustum = params.get('cull') === 'own' ? new THREE.Frustum() : null, inView = new THREE.Matrix4();
 if (frustum) scene.add(new THREE.DirectionalLight(0xffffff, 0.1));
 function frame(time = 0): void {
@@ -481,6 +483,10 @@ function frame(time = 0): void {
     camera.updateMatrixWorld();
     camera.position.set(params.get('matrices') === 'walk' ? (foot = -foot) : 0, 1.6, 3);
     camera.quaternion.set(0, 0, 0, 1);
+  }
+  if (params.get('matrices') === 'chase') { // it asks where the camera is (what stands in its way), and then moves it a part of the way
+    camera.updateMatrixWorld();
+    camera.position.lerp(goal, 0.04);
   }
   if (frustum) {
     camera.rotation.x = 1.5;
