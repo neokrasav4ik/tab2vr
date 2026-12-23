@@ -31,8 +31,11 @@ const FLYING: Slot[] = [
 ];
 /** What a page names besides goes here, one after another: first where nothing is, then to a longer press of a button that is only tapped. */
 const SPARE: Control[] = ['a', 'b', 'x', 'right-grip', 'left-grip'];
+const SECOND: Control[] = ['right-grip', 'left-stick-press', 'a', 'b', 'x'];
 const TAPPED = /^(?:use|reload|camera|light|map|items|target|missile|swap|heal|horn|car|gear|throw|other)$/;
-const SECOND: Array<[Control, Control]> = [['a', 'a-hold'], ['b', 'b-hold'], ['x', 'x-hold'], ['right-grip', 'right-grip-hold']];
+/** Usual, but not everywhere: they give way if a page that says a lot about its keys does not name them. */
+const SOFT = /^(?:use|crouch|horn)$/;
+const SAYS_A_LOT = 4;
 
 export interface Style {
   /** the page shows a menu, and the trigger is a click there, also beside the buttons */
@@ -66,20 +69,21 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   if (slots === ANY) { map[TRIGGER] = 'Button0+KeyW'; map['left-trigger'] = 'KeyS'; }
   const more = (words?.words ?? []).filter((w) => !taken.has(w.code) && !/^(?:none|pause|again)$/.test(w.act) && !/^(?:Button|Wheel)/.test(w.code) && !(w.act !== 'other' && [...acts.values()].includes(w.act)));
   more.sort((a, b) => +(a.act === 'other') - +(b.act === 'other'));
+  const lot = (words?.words.filter((w) => !/^(?:other|none)$/.test(w.act)).length ?? 0) >= SAYS_A_LOT;
+  const timed = (c: Control, kind: 'tap' | 'hold') => `${c}-${kind}` as Control;
+  const tapped = (c: Control) => TAPPED.test(acts.get(c)!) && !words?.words.some((w) => w.code === map[c] && w.held);
   for (const { code, act } of more) {
-    const careful = act === 'respawn';
-    const free = !careful && SPARE.find((c) => !map[c] && !map[(c + '-tap') as Control]);
+    // What puts the player somewhere else is not on a single press.
+    const free = act !== 'respawn' && SPARE.find((c) => (!map[c] && !map[timed(c, 'tap')]) || (lot && SOFT.test(acts.get(c) ?? '') && !words!.actOf(map[c]!)));
     if (free) { put(free, code, act); continue; }
-    const second = SECOND.find(([c, hold]) => !map[hold] && (!map[c] || TAPPED.test(acts.get(c)!)));
-    if (second) {
-      const [c, hold] = second, first = map[c];
-      if (first) { delete map[c]; map[(c + '-tap') as Control] = first; }
-      put(hold, code, act);
-    } else if (!map['left-stick-press-tap']) put('left-stick-press-tap', code, act);
+    const second = SECOND.find((c) => (c === 'left-stick-press' ? !map[timed(c, 'tap')] && act !== 'respawn' : !map[timed(c, 'hold')] && (!map[c] || tapped(c))));
+    if (second === 'left-stick-press') put(timed(second, 'tap'), code, act); // held, it is ours
+    else if (second) put(timed(second, 'hold'), code, act);
   }
   // Two uses of one button: the short one must not come with the long one.
-  for (const [c, hold] of SECOND) if (map[c] && map[hold]) { map[(c + '-tap') as Control] = map[c]!; delete map[c]; }
-  map['y-tap'] = 'Pause';
+  for (const c of SECOND) if (map[c] && map[timed(c, 'hold')]) { map[timed(c, 'tap')] = map[c]!; delete map[c]; }
+  const pause = words?.codeOf('pause');
+  map['y-tap'] = pause && !mouse && !words!.escapes ? pause : 'Pause';
   if (menu) map[TRIGGER] = 'Button0';
   return arrows ? Object.fromEntries(Object.entries(map).map(([c, codes]) => [c, codes.replace(/Key[WASD]/, (k) => ARROWS[k]!)])) : map;
 }
@@ -137,16 +141,25 @@ export class DeafWatch {
   private from: Vec | null = null;
   private ms = 0;
   private heard = false;
+  private last: Vec | null = null;
+  /** all of the camera's way, there and back */
+  private way = 0;
+  private uses = 0;
   constructor(private readonly patience: number) {}
-  /** True once, when that has gone on for too long. */
-  poll(asks: boolean, pos: Vec, dt: number): boolean {
-    if (!asks || this.heard) { this.from = null; return false; } // the time of several tries adds up
+  /** True once, when that has gone on for too long. `used`: the page has taken in what the player asks for. */
+  poll(asks: boolean, pos: Vec, dt: number, used = false): boolean {
+    if (!asks || this.heard) { this.from = this.last = null; return false; } // the time of several tries adds up
     this.from ??= pos;
     if (distance(pos, this.from) > 0.3) this.heard = true;
+    this.way += distance(pos, this.last ?? pos);
+    this.last = pos;
+    if (used) this.uses++;
     this.ms += dt;
     if (this.heard || this.ms < this.patience) return false;
-    this.ms = 0;
-    this.from = null;
+    // Some pages move the world round a camera that stays: it only shakes in its cockpit.
+    if (this.uses >= 12 && this.way > 0.05) { this.heard = true; return false; }
+    this.ms = this.way = this.uses = 0;
+    this.from = this.last = null;
     return true;
   }
 }
@@ -224,6 +237,8 @@ export interface InputFacts {
   wanted: boolean;
   /** how often the page has read the gamepad since the last time */
   padReads: number;
+  /** it has looked at the sticks as well */
+  padSticks: boolean;
   menu: boolean;
   /** the page's own camera */
   pos: Vec;
@@ -291,20 +306,19 @@ export class ControlChoice {
     if (this.channel !== 'mouse') return undefined;
     // A ship that followed the hand would fly out of the player's sight. The stick turns it, unless that has to roll it.
     if (this.flies) return this.words.roll && this.keysFly ? undefined : { turn: this.turn, look: LOOK, flies: true };
-    return this.person === 'third' ? { turn: this.turn, look: LOOK, sight: 'Button2' } : { turn: this.turn };
+    return this.person === 'third' ? { turn: this.turn, look: LOOK, sight: this.keys['left-trigger'] ?? 'Button2' } : { turn: this.turn };
   }
   /** The left stick turns wheels. */
   get wheel(): boolean { return !this.flies && this.wheels.wheel && (this.channel === 'keys' || (this.channel === 'mouse' && this.person === 'third')); }
   /** Which ways of the left stick may be pressed for a part of the time: half of its way is half of a turn. */
   get smooth(): Smooth { return this.flies && this.keysFly ? 'both' : this.wheel ? 'sides' : 'none'; }
-  get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, words: this.flies ? this.words : undefined }); }
+  get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, words: this.words }); }
 
   /** The page's words have changed. */
   learn(): void {
-    if (this.words.way !== 'fly') return;
-    const { arrows } = this.words;
-    this.arrows = arrows;
-    this.keysFly = true;
+    const { way, arrows } = this.words;
+    if (way) this.arrows = arrows;
+    if (way === 'fly') this.keysFly = true;
     this.news = true;
   }
   private news = false;
@@ -358,7 +372,7 @@ export class ControlChoice {
 
   private chooseChannel(f: InputFacts, dt: number): void {
     const set = (channel: Channel, why: string) => { if (this.channel !== channel) { this.channel = channel; this.why = why; } };
-    if (this.channel === 'gamepad' && this.noPad.poll(!f.menu && (f.walks || f.drives), f.pos, dt)) {
+    if (this.channel === 'gamepad' && this.noPad.poll(!f.menu && (f.walks || f.drives), f.pos, dt, f.padSticks)) {
       this.padDeaf = true;
       return set(f.locked ? 'mouse' : 'keys', 'the page reads a gamepad, but nothing moves');
     }

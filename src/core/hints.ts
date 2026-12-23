@@ -45,7 +45,10 @@ export class Hints {
     // A key may have several controls: the plainest one is named.
     const rank = (c: string) => (c.endsWith('-hold') ? 2 : c.endsWith('-tap') ? 1 : 0);
     const map = Object.entries(page.keys ?? {}).sort(([a], [b]) => rank(a) - rank(b)) as Array<[Control, string]>;
-    for (const [control, codes] of map) for (const code of codes.split(' ')) if (!this.controls.has(code)) this.controls.set(code, control);
+    for (const [control, codes] of map) for (const code of codes.split(/[ +]/)) {
+      const name = code === 'Pause' ? 'Escape' : code.replace('Button', 'Mouse');
+      if (!this.controls.has(name)) this.controls.set(name, control);
+    }
     for (const [key, same] of Object.entries(page.sameKeys ?? {})) {
       const control = this.controls.get(same);
       if (control && !this.controls.has(key)) this.controls.set(key, control);

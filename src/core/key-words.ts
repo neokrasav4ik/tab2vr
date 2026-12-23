@@ -8,7 +8,7 @@ export type Act =
   | 'pause' | 'again' | 'other' | 'none';
 /** How a page is moved about in: with the keys that its own words name for that. */
 export type Way = 'walk' | 'drive' | 'fly';
-export interface Word { code: string; act: Act }
+export interface Word { code: string; act: Act; /** the page wants it held down for a while */ held?: boolean }
 
 const NAMES: Record<string, string> = {
   space: 'Space', spacebar: 'Space', 'space bar': 'Space', пробел: 'Space', shift: 'ShiftLeft', 'left shift': 'ShiftLeft', 'l shift': 'ShiftLeft', ctrl: 'ControlLeft', control: 'ControlLeft', 'left ctrl': 'ControlLeft',
@@ -30,6 +30,8 @@ const [KEYS_FIRST, KEYS_LAST, KEYS_ONLY, KEYS_TOLD] = [
   `^(.+?)\\s*(?:[—–:=-]+|\\bwith\\b)\\s*(${KEYS})\\W*$`, `^\\W*(${KEYS})\\W*$`,
   `\\b(?:[Pp]ress|[Hh]old|[Tt]ap|[Hh]it|PRESS|HOLD|[Нн]ажми(?:те)?)\\s+(?:the\\s+)?(${KEYS})(?:\\s+key)?\\s+(?:to|for|чтобы)\\s+(.+)$`,
 ].map((s) => new RegExp(flags(s), 'u')) as [RegExp, RegExp, RegExp, RegExp];
+const EACH_ONE = new RegExp(flags(ONE), 'u');
+const HELD = /(?:hold|удерж\p{L}*)(?: down)?(?: the)?\s*$/iu;
 const EACH = new RegExp(flags(ONE), 'gu');
 
 /** The first of these words in what a key is said to do. The order decides only between those that begin at the same place. */
@@ -89,7 +91,7 @@ export function codesOf(text: string): string[] {
 
 /** A piece of the page: a key, a text, or the end of what belongs together. */
 type Piece = { keys: string[] } | { text: string } | null;
-interface Pair { keys: string[]; does: string; /** on a button of a menu, where the mouse does the same */ pressed?: boolean }
+interface Pair { keys: string[]; does: string; /** on a button of a menu, where the mouse does the same */ pressed?: boolean; held?: boolean }
 
 export class KeyWords {
   /** Each key once, in the order in which the page names them. */
@@ -97,6 +99,8 @@ export class KeyWords {
   way: Way | null = null;
   /** The keys for that are the arrows, and no letters are named for it. */
   arrows = false;
+  /** Escape is said to be the pause. */
+  escapes = false;
   /** Some keys roll it to the side: [left, right]. */
   roll: [string, string] | null = null;
 
@@ -115,8 +119,9 @@ export class KeyWords {
     return JSON.stringify(this) !== before;
   }
 
-  private add({ keys, does }: Pair, list: boolean): void {
+  private add({ keys, does, held }: Pair, list: boolean): void {
     const act = actOf(does);
+    if (act === 'pause' && keys.includes('Escape')) this.escapes = true;
     const letters = keys.filter((k) => /^Key[WASDZ]$/.test(k)), arrows = keys.filter((k) => ARROW_KEYS.includes(k)), rolls = ['KeyQ', 'KeyE'].filter((k) => keys.includes(k));
     if (letters.length + arrows.length >= 2 && /^(?:move|gas|brake|roll|sprint|aim|other)$/.test(act)) {
       const way: Way = FLIES.test(does) ? 'fly' : DRIVES.test(does) ? 'drive' : 'walk';
@@ -132,8 +137,11 @@ export class KeyWords {
     for (const code of keys) {
       if (code === 'Mouse' || code === 'Escape' || /^Arrow|^Key[WASD]$/.test(code) || (what === 'other' && /^Button|^Wheel/.test(code))) continue;
       const old = this.words.find((w) => w.code === code);
-      if (!old) this.words.push({ code, act: what });
-      else if (old.act === 'other') old.act = what;
+      if (!old) this.words.push({ code, act: what, ...(held && { held }) });
+      else {
+        if (held) old.held = true;
+        if (old.act === 'other') old.act = what;
+      }
       if (what !== 'other' || !old) break; // "Q or right click": one of them will do
     }
   }
@@ -179,7 +187,7 @@ export class KeyWords {
       const bare = !told && /^[A-Z] [^—–:=-]/.test(part) && !/^[A-Z] (?:to|for) /.test(part);
       if (bare && parts.length < 3) continue;
       if (!told && actOf(pair.does) === 'other' && parts.length < 3) continue;
-      out.push({ ...pair, pressed });
+      out.push({ ...pair, pressed, held: HELD.test(part.slice(0, part.search(EACH_ONE))) });
       found++;
     }
     return found ? [null] : [{ text }];
@@ -208,7 +216,8 @@ function pairUp(run: Piece[]): Pair[] | null {
     else row.push(p);
   }
   if (!row.some((p) => 'keys' in p) || !row.some((p) => 'text' in p)) return null;
-  const beside = (way: 1 | -1) => row.flatMap((p, i) => { const other = row[i + way]; return 'keys' in p && other && 'text' in other ? [{ keys: p.keys, does: other.text }] : []; });
+  const beside = (way: 1 | -1) => row.flatMap((p, i) => { const other = row[i + way]; const said = row[i - 1];
+    return 'keys' in p && other && 'text' in other ? [{ keys: p.keys, does: other.text, held: !!said && 'text' in said && HELD.test(said.text) }] : []; });
   const score = (pairs: Pair[]) => pairs.filter((p) => actOf(p.does) !== 'other').length;
   const [after, before] = [beside(1), beside(-1)];
   return score(before) > score(after) || !after.length ? before : after;
