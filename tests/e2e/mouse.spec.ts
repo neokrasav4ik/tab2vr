@@ -179,6 +179,8 @@ test('what the page holds is in a scene of its own, and a pause draws nothing: b
   await page.waitForTimeout(500);
   for (const e of Object.values(await eyes(page, 'red'))) expect(e.count).toBeGreaterThan(100);
   expect(await page.evaluate(() => window.__tab2vr.stats.repeated), 'the pause is drawn, too').toBe(0);
+  const { z } = await page.evaluate(() => (window.__fixture as unknown as { camera: { position: { z: number } } }).camera.position);
+  expect(z, 'with the head turned, the camera stays where the page has left it').toBeCloseTo(3, 5);
 });
 
 test('what the page holds is carried along by a copy of the camera, which is the eye by then: it stays in the hand all the same', async ({ page }) => {
@@ -229,7 +231,6 @@ test('third person: the stick turns the page\'s camera and the world with it, th
   await page.goto('/?three=three&mode=shooter');
   await expect.poll(() => frames(page)).toBeGreaterThan(5);
   await enterVr(page);
-  const stick = (x: number, y: number) => page.evaluate(([a, b]) => window.__xrDevice.controllers.right!.updateAxes('thumbstick', a!, b!), [x, y]);
   const aiming = () => page.evaluate(() => (window.__tab2vr as unknown as { eyeFrames: { aiming: string | null } }).eyeFrames.aiming);
 
   await point(page, 0.4);
@@ -237,9 +238,13 @@ test('third person: the stick turns the page\'s camera and the world with it, th
   expect((await look(page)).yaw, 'the hand turns nothing').toBe(0);
   const before = await eyes(page, 'red');
 
-  await stick(-1, 0);
-  await expect.poll(async () => (await look(page)).yaw).toBeGreaterThan(0.15);
-  await stick(0, 0);
+  // Let go in the frame that gets there: asked from outside, a fast machine turns on until what was straight ahead is out of view.
+  await page.evaluate(() => new Promise<void>((done) => {
+    const stick = window.__xrDevice.controllers.right!, { look } = window.__fixture as unknown as Shooter;
+    stick.updateAxes('thumbstick', -1, 0);
+    const wait = () => { if (look.yaw > 0.15) { stick.updateAxes('thumbstick', 0, 0); done(); } else setTimeout(wait); };
+    wait();
+  }));
   await page.waitForTimeout(200);
   const { yaw } = await look(page);
   const turned = await eyes(page, 'red');
