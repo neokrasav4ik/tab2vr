@@ -492,3 +492,21 @@ test('a menu that covers the HUD: only it is shown, with its pictures, and a dou
   await expect.poll(() => events(page)).toEqual(['click img', 'click img', 'click img', 'double']);
   expect(await errors(page)).toEqual([]);
 });
+
+test('a map that the page draws over its game: the laser presses on it, and Y closes it', async ({ page }) => {
+  await open(page, 'mode=game&ui=map');
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as unknown as { controls: { channel: string } }).controls.channel)).toBe('gamepad');
+  await page.waitForTimeout(3500); // the mouse has just been used
+  expect(await mode(page)).toBe('off');
+  await page.evaluate(() => { document.getElementById('map')!.hidden = false; });
+  await expect.poll(() => mode(page)).toBe('menu');
+  await aim(page, 555, 320);
+  await pull(page);
+  expect(await events(page)).toContain('map 11 6');
+  await button(page, 'y-button', 1, 'left');
+  await page.waitForTimeout(100);
+  await button(page, 'y-button', 0, 'left');
+  await expect.poll(() => page.evaluate(() => document.getElementById('map')!.hidden)).toBe(true);
+  await expect.poll(() => mode(page)).toBe('off');
+  expect(await errors(page)).toEqual([]);
+});
