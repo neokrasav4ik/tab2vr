@@ -1,6 +1,7 @@
 // The page's hints name keys of the keyboard ("E", "[LMB]", "Shift to sprint"). In VR they name what the player holds.
 // Only our copy of the page is changed, never the page itself.
 import { DEFAULT_BUTTONS } from './input';
+import { UNIT } from './key-words';
 import type { Control } from './keys';
 import type { Profile } from './profile';
 
@@ -169,7 +170,7 @@ const capital = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 export function keyCapOf(el: Element): 'yes' | 'maybe' | 'no' {
   if (el.closest('button,a,[role="button"]')) return 'no'; // the ray presses these
   if (el.localName === 'kbd' || /(?:^|[-_\s])(?:key|kbd|keycap)(?:$|[-_\s])/i.test(el.getAttribute('class') ?? '')) return 'yes';
-  return /^(?:b|strong|dt)$/.test(el.localName) && /^\s*[a-z]/i.test(textAfter(el)) ? 'maybe' : 'no';
+  return /^(?:b|strong|dt)$/.test(el.localName) && /^\s*[a-z]/i.test(textAfter(el)) && !UNIT.test(textAfter(el)) ? 'maybe' : 'no';
 }
 
 function textAfter(el: Element): string { return el.nextSibling?.textContent ?? ''; }

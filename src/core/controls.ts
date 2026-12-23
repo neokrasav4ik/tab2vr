@@ -83,6 +83,7 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   }
   for (const [control, wanted, code] of slots) {
     if (map[control] || !code || taken.has(code) || (code === 'Button2' && !clicks)) continue;
+    if (code === 'KeyE' && slots === ANY && words?.car && !words.actOf(code)) continue; // nobody gets out here: it would do what no player expects
     const said = words?.actOf(code);
     if (!said || said === 'other' || wanted.includes(said)) put(control, code === 'Button0' && !clicks ? 'Space' : code, wanted[0]!);
   }

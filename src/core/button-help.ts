@@ -66,8 +66,8 @@ export class ButtonHelp {
     const { said } = this, { words } = this.on.controls;
     if (!said || !this.newKeys) return false;
     this.newKeys = false;
-    words.scripted = { ...(said.pause && { pause: said.pause }), ...(said.menu && { menu: true }) };
-    return [words.readList(said.keys), !!said.pause].some(Boolean);
+    words.scripted = { ...(said.pause && { pause: said.pause }), ...(said.menu && { menu: true }), ...(said.uses && { uses: said.uses }) };
+    return [words.readList(said.keys), !!said.pause, !!said.uses].some(Boolean);
   }
 
   /** The controls are others now, or their words. */

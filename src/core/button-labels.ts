@@ -30,6 +30,12 @@ const ARROW: Record<string, string> = { up: '↑', down: '↓', left: '←', rig
 
 /** Keys that a page without words for them most likely takes so. One that lists its keys would have named these. */
 const USUAL: Record<string, Act> = { Space: 'jump', ShiftLeft: 'sprint', KeyR: 'reload', KeyE: 'use', KeyC: 'crouch', Wheel: 'swap' };
+/** … and in a car. */
+const IN_CAR: Record<string, Act> = { KeyC: 'camera', KeyR: 'respawn' };
+function usualOf(words: KeyWords, code: string): Act | undefined {
+  if (words.car) return words.scripted.uses?.includes(code) ? IN_CAR[code] : undefined;
+  return words.words.length < 4 ? USUAL[code] : undefined;
+}
 
 /** The name of a key, and whether that is only so for now. */
 function nameOf(words: KeyWords, code: string, act: Act | undefined, label = words.labelOf(code)): { icon: string; text: string; now?: boolean } {
@@ -77,7 +83,7 @@ export function rowsOf(s: State): Row[] {
     const at = PLACES.find(([r]) => r.test(control))!, hand = at[1] ?? (control.startsWith('left') ? 'left' : 'right');
     const way = /-stick-(up|down|left|right)$/.exec(control)?.[1];
     if (way && hand === 'left') continue;
-    const code = codes.split(/[ +]/)[0]!, act = words.actOf(code) ?? (words.words.length < 4 ? USUAL[code] : undefined), drives = code === 'Button0' && /Key|Arrow/.test(codes);
+    const code = codes.split(/[ +]/)[0]!, act = words.actOf(code) ?? usualOf(words, code), drives = code === 'Button0' && /Key|Arrow/.test(codes);
     const label = words.labelOf(code), shot = drives || label ? null : code === 'Button0' && !act ? NAMES.fire! : code === 'Button2' && !act ? NAMES.aim! : null;
     if (s.aloft && s.fly === code && !words.now.has(code)) { rows.push({ hand, part: at[2], how: /press/.test(control) ? 'press' : control.endsWith('-hold') ? 'hold' : '', ...inAir }); continue; }
     const usual = shot ?? (drives ? NAMES.gas! : code === 'Pause' || /^y/.test(control) ? NAMES.pause! : control === 'left-trigger' && code === 'KeyS' ? NAMES.brake! : null), { icon, text, now } = usual ? { icon: usual[0], text: usual[1], now: undefined } : nameOf(words, code, act);

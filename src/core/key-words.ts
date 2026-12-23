@@ -85,6 +85,8 @@ const DRIVES = /(?<!\p{L})(?:drive|driving|steer|accelerate|gas|рул\p{L}*)(?!
 /** "Radio · pause": the game stands still meanwhile, but that is not what the key is for. */
 const ALSO_PAUSES = /(?<=\p{L})\s*[·•|]\s*(?:pauses?|пауза)\s*$/iu;
 const PAUSES = /pause|пауза/i, MENUS = /(?<!\p{L})(?:pause|menu|пауза|меню)(?!\p{L})/iu, LEAVES = /quit|exit|leave|main menu|title/i;
+/** "N KM/H" beside a speed: the gear, not a key. */
+export const UNIT = /^\W*(?:km\/?h|kph|kmph|mph|m\/s|kts?|knots|rpm|fps|hp|км\/ч|об\/мин)(?!\p{L})\W*$/iu;
 const NEAR = 24; // letters: what stands further on belongs to something else
 
 export function actOf(text: string): Act {
@@ -122,7 +124,9 @@ export class KeyWords {
   /** … and only a menu. */
   menus = false;
   /** What the scripts of the page say of that, where no text does. */
-  scripted: { pause?: string; menu?: boolean } = {};
+  scripted: { pause?: string; menu?: boolean; uses?: readonly string[] } = {};
+  /** A car whose page says what its keys do, and not only how to steer. */
+  get car(): boolean { return this.way === 'drive' && this.words.filter((w) => /^(?:handbrake|boost|gear|horn|respawn|camera|car|gas|brake)$/.test(w.act)).length > 1; }
   /** What a player gets who wants a pause; null: Escape, as everywhere. */
   get pauseKey(): string | null { return this.escapes ? null : this.codeOf('pause') ?? this.scripted.pause ?? null; }
   /** The other one of the two: a menu that Escape opens beside a key for the pause, or a pause beside that menu. */
@@ -276,6 +280,7 @@ export class KeyWords {
     const only = KEYS_ONLY.exec(text);
     if (only) return [{ keys: codesOf(only[1]!), ...(/^\W*hold\s/i.test(text) && { held: true }) }];
     if (OTHER_KEYS.test(text)) return [{ keys: [] }];
+    if (UNIT.test(text)) return [null];
     if (!/[\p{L}]/u.test(text)) return /^[/+,&-]$/.test(text) ? [] : [null]; // a number: a compass, a score
     const parts = text.split(/\s*[·•|;]\s*|[.]\s+|\s{2,}/u).flatMap(byCommas);
     let found = 0;

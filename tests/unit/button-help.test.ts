@@ -145,6 +145,16 @@ describe('flight and names of the buttons', () => {
     expect(choicesOf(s).map((c) => c.text)).toEqual(['Record run']);
     expect(choicesOf({ ...s, pad: new PadNames() }).map((c) => c.text)).toEqual(expect.arrayContaining(['Wipers', 'Record run', 'D-pad up']));
   });
+  it('a car on the keys: a key that the page is silent about is left alone, and the usual ones are named only if its scripts use them', () => {
+    const w = new KeyWords();
+    w.readList([{ keys: 'WASD', does: 'Drive' }, { keys: 'SPACE', does: 'Drift' }, { keys: 'SHIFT', does: 'Boost' }]);
+    expect(w.car).toBe(true);
+    w.scripted = { uses: ['KeyC'] };
+    const keys = layoutOf('keys', { words: w }), rows = rowsOf(state({ channel: 'keys', aims: false, drives: true, words: w, keys })).map((r) => `${r.hand} ${r.part} ${r.text}`);
+    expect(Object.values(keys)).not.toContain('KeyE');
+    expect(rows).toEqual(expect.arrayContaining(['right trigger Gas', 'left trigger Brake', 'left grip Boost', 'right grip Drift', 'right upper View']));
+    expect(rows.filter((r) => /Reset|Crouch|Use/.test(r))).toEqual([]);
+  });
   it('what a page does with the buttons where it reads them, if it names nothing', () => {
     const samir = "for (const p of navigator.getGamepads?.() || []) if (p?.connected) { k.up = Math.max(k.up, p.buttons[7]?.value || 0); k.down = Math.max(k.down, p.buttons[6]?.value || 0); if (p.buttons[0]?.pressed) k.hand = 1; if (G.mode !== 'menu') { if (press(p, 3)) recover(); if (press(p, 2)) cycleCam(); if (press(p, 1)) shut(); if (press(p, 5) && !c.auto) c.shift(1); if (press(p, 4) && !c.auto) c.shift(-1); }";
     expect(readsIn(samir)).toEqual({ 0: { name: 'handbrake' }, 2: { name: 'cycle camera' }, 3: { name: 'recover' }, 4: { name: 'gear down' }, 5: { name: 'gear up' }, 6: { name: 'brake' }, 7: { name: 'gas' } });

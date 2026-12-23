@@ -15,6 +15,8 @@ export interface Said {
   pause?: string;
   /** Escape opens a menu */
   menu?: boolean;
+  /** which of the keys that mean the same in every car are used at all */
+  uses?: string[];
 }
 
 const PIECE = 1 << 18, OVERLAP = 2000; // letters
@@ -33,6 +35,7 @@ export const flyKeyIn = (text: string): string | undefined => { const k = FLY_KE
 const PAUSES = /\b(KeyP)["'`]?\s*:\s*(?:(?:\(\w*\)|\w+)\s*=>\s*|function\s*\(\w*\)\s*)?\{?\s*(?!\w*(?:music|audio|sound|video|track|radio|song))(?:[\w$]+\.)*(?:toggle_?)?pause(?:d|Game)?(?:\(|\s*=|\s*[,;}])/i;
 export const pauseKeyIn = (text: string): string | undefined => PAUSES.exec(text)?.[1];
 const MENU = /\bEscape["'`]?\s*:\s*(?:\(\w*\)\s*=>\s*)?\{?\s*(?:[\w$]+\.)*(?:open|show|toggle)_?Menu\b/i;
+const IN_CARS = /["'`](Key[CR])["'`]/g;
 export const menuIn = (text: string): boolean => MENU.test(text);
 /** What the numbers in a table of settings are about, where they are no buttons. */
 const NO_BUTTON = /^(?:mode|device|index|id|stick|triggers?|dead ?zone|sensitivity|volume|version)$/;
@@ -173,6 +176,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
     said.flyKey ??= flyKeyIn(piece);
     said.pause ??= pauseKeyIn(piece);
     said.menu ||= menuIn(piece);
+    for (const [, code] of piece.matchAll(IN_CARS)) if (!said.uses?.includes(code!)) (said.uses ??= []).push(code!);
     said.flies ||= !!said.flyKey || TAKES_OFF.test(piece);
     if (lines.length < 400) for (const m of piece.matchAll(LINE)) lines.push(m[0]);
     if (!Object.keys(said.pad).length) said.pad = padIn(piece);
