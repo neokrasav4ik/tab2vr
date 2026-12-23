@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { enlarge, hangs, Letters, onSheet, overlap, piecesOf, place, sumOf } from '../../src/core/hud-pieces';
+import { bands, enlarge, hangs, Letters, onSheet, overlap, piecesOf, place, sumOf } from '../../src/core/hud-pieces';
 import { halves } from '../../src/core/small-copy';
 import { sameness } from '../../src/core/ui-mirror';
 
@@ -90,4 +90,14 @@ it('a changed pixel is a changed picture, but not one next to it', () => {
   expect(sumOf(pixels, 10, part)).toBe(was);
   pixels[33] = 5;
   expect(sumOf(pixels, 10, part)).not.toBe(was);
+});
+
+it('a large picture is looked at in steps, and its number is the same', () => {
+  const width = 2048, part = { x: 3, y: 1, w: 2000, h: 1100 }, pixels = Uint32Array.from({ length: width * 1152 }, (_, i) => i * 31);
+  const steps = bands(part);
+  expect(steps.length).toBeGreaterThan(4);
+  expect(steps.reduce((n, b) => n + b.h, 0)).toBe(part.h);
+  let sum: number | undefined;
+  for (const { y, h } of steps) sum = sumOf(pixels, width, { ...part, y: part.y + y, h }, sum);
+  expect(sum).toBe(sumOf(pixels, width, part));
 });

@@ -7,6 +7,7 @@ const SIDE = 384; // pixels
 const EVERY = 3; // frames
 const FAR = 250, LIMIT = 150; // scene units
 const QUICK = 0.05, SLOW = 0.5; // seconds
+const COMPLETION = 0x91b1; // of KHR_parallel_shader_compile
 const SHADER = `#version 300 es
 precision highp float; precision highp sampler2D;
 uniform sampler2D depth; uniform mat4 P; uniform vec3 o, d; uniform vec4 view; uniform vec4 part; uniform vec2 corner, reach; uniform float flipped;
@@ -65,7 +66,20 @@ export class AimDepth {
   private raw: number | null = null;
   private failed = false;
 
-  constructor(private readonly renderer: WebGLRenderer) { this.gl = renderer.getContext() as WebGL2RenderingContext; }
+  private readonly program: WebGLProgram | null = null;
+  private made = false;
+
+  constructor(private readonly renderer: WebGLRenderer) {
+    this.gl = renderer.getContext() as WebGL2RenderingContext;
+    // Long before it is needed: the driver takes its time for a shader, and whoever asks for it at once stands still for so long.
+    try { this.program = this.compile(); } catch { this.failed = true; }
+  }
+
+  /** Has the driver made the shader? */
+  private get ready(): boolean {
+    const { gl } = this;
+    return this.made ||= !gl.getExtension('KHR_parallel_shader_compile') || !!gl.getProgramParameter(this.program!, COMPLETION);
+  }
 
   /** Once per frame: what the card has found out meanwhile. */
   read(now: number): void {
@@ -93,7 +107,7 @@ export class AimDepth {
    */
   watch(target: WebGLRenderTarget, camera: PerspectiveCamera, origin: V3, dir: V3, from: number, draw: () => void): void {
     const { gl, renderer: r } = this;
-    if (this.failed || this.waits || ++this.frame % EVERY || r.capabilities.logarithmicDepthBuffer) return draw();
+    if (this.failed || this.waits || ++this.frame % EVERY || r.capabilities.logarithmicDepthBuffer || !this.ready) return draw();
     this.copied = null;
     // Smoothed pictures are merged at the end, and their depth is thrown away then: that is the last moment to look at it.
     const own = Object.getOwnPropertyDescriptor(gl, 'invalidateFramebuffer'), native = gl.invalidateFramebuffer;
@@ -230,7 +244,7 @@ export class AimDepth {
     };
   }
 
-  private make(): Kit {
+  private compile(): WebGLProgram {
     const { gl } = this, program = gl.createProgram()!;
     for (const [kind, text] of [[gl.VERTEX_SHADER, '#version 300 es\nvoid main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }'], [gl.FRAGMENT_SHADER, SHADER]] as const) {
       const s = gl.createShader(kind)!;
@@ -240,6 +254,11 @@ export class AimDepth {
       gl.deleteShader(s);
     }
     gl.linkProgram(program);
+    return program;
+  }
+
+  private make(): Kit {
+    const { gl } = this, program = this.program!;
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error('aim depth: ' + gl.getProgramInfoLog(program));
     const color = gl.createTexture()!, out = gl.createFramebuffer()!, pack = gl.createBuffer()!, vao = gl.createVertexArray()!;
     gl.activeTexture(gl.TEXTURE0);
@@ -260,7 +279,8 @@ export class AimDepth {
     this.copies.clear();
     if (this.waits) gl.deleteSync(this.waits.sync);
     this.waits = null;
-    if (kit) { gl.deleteProgram(kit.program); gl.deleteFramebuffer(kit.out); gl.deleteTexture(kit.color); gl.deleteBuffer(kit.pack); gl.deleteVertexArray(kit.vao); }
+    gl.deleteProgram(this.program);
+    if (kit) { gl.deleteFramebuffer(kit.out); gl.deleteTexture(kit.color); gl.deleteBuffer(kit.pack); gl.deleteVertexArray(kit.vao); }
     this.kit = null;
     this.failed = true;
   }

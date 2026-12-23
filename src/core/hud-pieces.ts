@@ -15,6 +15,7 @@ const WORTH = 1.1; // times: less is no difference
 const STEPS = 12;
 const MANY = 24; // pieces: it is something else than a HUD, or all of it is full
 const ON_CARD = { w: 512, h: 256 }; // pixels: browsers keep smaller canvases off the graphics card, and to draw on them they would wait for it
+const AT_A_TIME = 1 << 18; // pixels: a menu has two million, and all of them at once take a fifth of a frame
 const SMALLER_AFTER = 600, LARGER_AFTER = 3000, LETTERS_FOR = 5000; // ms
 
 interface Size { w: number; h: number }
@@ -147,11 +148,16 @@ export function onSheet(sizes: readonly Size[]): { at: Array<{ x: number; y: num
   return { at, sheet: { w, h: Math.max(1, y + row) } };
 }
 
-/** One number for all the pixels of a part. */
-export function sumOf(pixels: Uint32Array, width: number, r: Rect): number {
-  let sum = 7;
+/** One number for all the pixels of a part. `sum`: of the rows above, when it is done in steps. */
+export function sumOf(pixels: Uint32Array, width: number, r: Rect, sum = 7): number {
   for (let y = r.y; y < r.y + r.h; y++) for (let i = y * width + r.x, end = i + r.w; i < end; i++) sum = Math.imul(sum ^ pixels[i]!, 16777619);
   return sum;
+}
+
+/** Its rows in parts that don't hold up the page. */
+export function bands({ w, h }: Size): Array<{ y: number; h: number }> {
+  const rows = Math.max(1, Math.floor(AT_A_TIME / w));
+  return Array.from({ length: Math.ceil(h / rows) }, (_, i) => ({ y: i * rows, h: Math.min(rows, h - i * rows) }));
 }
 
 interface Known { w: number; h: number; k: number; other: number; since: number }
@@ -194,12 +200,15 @@ export class HudPieces {
       parts.forEach(({ canvas, from: f }, i) => there.drawImage(canvas, f.x, f.y, f.w, f.h, at[i]!.x, at[i]!.y, boxes[i]!.w, boxes[i]!.h));
       const read = yield* this.reader.part(there.canvas, sheet.w, sheet.h);
       if (!read) { this.sheets = null; return null; }
-      here.putImageData(new ImageData(read, sheet.w, sheet.h), 0, 0);
-      const pixels = new Uint32Array(read.buffer);
-      return { canvas: here.canvas, pieces: boxes.map((b, i) => {
+      const image = new ImageData(read, sheet.w, sheet.h), pixels = new Uint32Array(read.buffer), pieces: Array<Placed & { version: number }> = [];
+      for (const { y, h } of bands(sheet)) { here.putImageData(image, 0, 0, 0, y, sheet.w, h); yield true; }
+      for (const [i, b] of boxes.entries()) {
         const from = { ...at[i]!, w: b.w, h: b.h };
-        return { from, to: { x: b.x / dense, y: b.y / dense, w: b.w / dense, h: b.h / dense }, version: sumOf(pixels, sheet.w, from) };
-      }) };
+        let version: number | undefined;
+        for (const { y, h } of bands(from)) { version = sumOf(pixels, sheet.w, { ...from, y: from.y + y, h }, version); if (y + h < from.h) yield true; }
+        pieces.push({ from, to: { x: b.x / dense, y: b.y / dense, w: b.w / dense, h: b.h / dense }, version: version! });
+      }
+      return { canvas: here.canvas, pieces };
     } catch { this.sheets = null; return null; }
   }
 

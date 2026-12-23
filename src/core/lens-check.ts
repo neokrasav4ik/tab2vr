@@ -46,6 +46,18 @@ export function strengthOf(lit: ArrayLike<number>, dark: ArrayLike<number>, side
   return Math.max(Math.abs(near - 1) / 3, Math.abs(far - 1), Math.abs(near - far) / 2) > BENT ? 1 / (near - ((far - near) * NEAR ** 2) / (FAR ** 2 - NEAR ** 2)) : 0;
 }
 
+/**
+ * three.js makes other shaders for the screen of the headset than for a buffer. The page's last step has those for the screen already, and
+ * a check that is drawn with others would have to wait for the driver to make them: up to a sixth of a second in the middle of a menu.
+ */
+export function asScreen(to: WebGLRenderTarget, screen: WebGLRenderTarget): void {
+  (to as { isXRRenderTarget?: boolean }).isXRRenderTarget = (screen as { isXRRenderTarget?: boolean }).isXRRenderTarget === true;
+  for (const key of ['colorSpace', 'encoding'] as const) { // the second one before r152
+    const from = screen.texture as unknown as Record<string, unknown>;
+    if (key in from) (to.texture as unknown as Record<string, unknown>)[key] = from[key];
+  }
+}
+
 export class LensCheck {
   /** 0: the page leaves its picture as it is. */
   strength = 0;
@@ -110,7 +122,7 @@ export class LensCheck {
     // WebGLRenderTarget → (RenderTarget →) EventDispatcher: made like one of the page's own
     const target = like.clone() as WebGLRenderTarget & { textures?: unknown[] };
     Object.assign(target, { samples: 0, depthTexture: null, depthBuffer: false, stencilBuffer: false });
-    Object.assign(target.texture, { type: UnsignedByteType, format: RGBAFormat, internalFormat: null, colorSpace: '', generateMipmaps: false, minFilter: 1006, magFilter: 1006 });
+    Object.assign(target.texture, { type: UnsignedByteType, format: RGBAFormat, internalFormat: 'RGBA8', colorSpace: '', generateMipmaps: false, minFilter: 1006, magFilter: 1006 });
     target.setSize(SIDE, SIDE);
     target.viewport.set(0, 0, SIDE, SIDE);
     target.scissor.set(0, 0, SIDE, SIDE);
