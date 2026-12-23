@@ -1,22 +1,28 @@
 // Pages that draw their HUD on a canvas draw a key as a small box with its name inside, often letter by letter.
 // While in VR the name of the controller's button goes there instead.
 import { isLikelyKey, type Hints } from './hints';
+import { applyEdits } from './page-ui';
 
 type Ctx = CanvasRenderingContext2D;
-interface Box { l: number; t: number; r: number; b: number; /** a plain rectangle, no rounded corners */ sharp?: boolean }
+interface Box { l: number; t: number; r: number; b: number; /** a plain rectangle, no rounded corners */ sharp?: boolean; /** a circle */ round?: boolean }
 interface Letter { fill: boolean; text: string; x: number; y: number; style: Partial<Ctx> }
 /** What stands in the way of a wider box moves to the right, as far as the row goes. */
 interface Shift extends Box { by: number }
 
 const STYLE = ['font', 'fillStyle', 'strokeStyle', 'lineWidth', 'globalAlpha', 'shadowColor', 'shadowBlur', 'shadowOffsetX', 'shadowOffsetY', 'textAlign', 'textBaseline'] as const;
-const METHODS = ['beginPath', 'moveTo', 'lineTo', 'arcTo', 'roundRect', 'fillText', 'strokeText', 'clearRect', 'fillRect', 'strokeRect'] as const;
+const METHODS = ['beginPath', 'moveTo', 'lineTo', 'arcTo', 'arc', 'roundRect', 'fillText', 'strokeText', 'measureText', 'clearRect', 'fillRect', 'strokeRect'] as const;
 const GAP = /(\s{3,})/;
+/** "Shift   Sprint     ·     C   Slow time" */
+const BETWEEN = /(\s{2,}[·•|/]\s{2,})/;
+const LINES = 200; // of text, kept with the names in them
 
 /** Returns what undoes it. */
-export function renameKeyCaps(canvas: HTMLCanvasElement, hints: Pick<Hints, 'cap'>, later: (f: () => void) => void = queueMicrotask): () => void {
+export function renameKeyCaps(canvas: HTMLCanvasElement, hintsNow: () => Pick<Hints, 'cap' | 'edits'>, later: (f: () => void) => void = queueMicrotask): () => void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return () => {};
   const page = Object.fromEntries(METHODS.map((m) => [m, ctx[m]])) as unknown as Pick<Ctx, (typeof METHODS)[number]>;
+  let hints = hintsNow();
+  const lines = new Map<string, string>();
   let path: Box | null = null; // the rounded corners of the current path, or the last plain box
   let letters: Letter[] = [];
   let shifts: Shift[] = [];
@@ -52,16 +58,53 @@ export function renameKeyCaps(canvas: HTMLCanvasElement, hints: Pick<Hints, 'cap
     const near = (i: Box) => i.t < mid && i.b > mid;
     return ![...now, ...before].some((i) => near(i) && i.r > box.l - by && i.l < box.l - 1);
   };
+  const named = (key: string, does: string): string | null => {
+    const name = hints.cap(key);
+    return name && (does === does.toUpperCase() ? name.toUpperCase() : name);
+  };
   /** "TAB   MAP     SHIFT   RUN": keys and what they do, in columns. */
+  const columns = (s: string): string | null => {
+    const parts = s.trim().split(GAP);
+    if (parts.length < 7 || parts.length % 4 !== 3) return null;
+    const names = parts.map((p, i) => (i % 2 ? null : hints.cap(p))); // at the odd places: the gaps
+    if (names.some((n, i) => n && i % 4 === 2) || names.filter(Boolean).length < 2) return null;
+    return parts.map((p, i) => (names[i] && named(p, parts[i + 2]!)) ?? p).join('');
+  };
+  /** One key with what it does, or a sentence. */
+  const piece = (s: string, i: number, all: string[]): string => {
+    if (i % 2) return s; // what stands between them
+    const [, before, key, gap, does] = /^(\s*)(\S.*?)(\s{3,})(\S.*)$/.exec(s) ?? [];
+    if (does !== undefined) return /\p{L}{3}/u.test(does) && !GAP.test(does) && isLikelyKey(key!, 'yes') ? before! + (named(key!, does) ?? key) + gap + does : s;
+    const next = all[i + 2];
+    if (next && s.trim().length > 1) { const name = named(s, s); if (name) return s.replace(s.trim(), () => name); } // "LEFT CLICK    ·    Break free"
+    return applyEdits(s, hints.edits(s));
+  };
   const listed = (s: string): string => {
-    if (!s.includes('   ')) return s;
-    const parts = s.trim().split(GAP), names = parts.map((p, i) => (i % 2 ? null : hints.cap(p))); // at the odd places: the gaps
-    if (parts.length < 7 || parts.length % 4 !== 3 || names.some((n, i) => n && i % 4 === 2)) return s;
-    return names.filter(Boolean).length < 2 ? s : parts.map((p, i) => names[i]?.toUpperCase() ?? p).join('');
+    if (typeof s !== 'string' || s.length < 5 || !/\p{L}/u.test(s)) return s;
+    const latest = hintsNow();
+    if (latest !== hints || lines.size > LINES) { hints = latest; lines.clear(); }
+    let line = lines.get(s);
+    if (line === undefined) lines.set(s, line = columns(s) ?? s.split(BETWEEN).map(piece).join(''));
+    return line;
   };
   const isCap = (x: number, y: number): boolean => {
     const size = sizeNow(), p = path;
-    return !!p && x >= p.l && x <= p.r && y >= p.t && y <= p.b && p.b - p.t < size * 3;
+    return !!p && !p.round && x >= p.l && x <= p.r && y >= p.t && y <= p.b && p.b - p.t < size * 3;
+  };
+
+  /** A key in a circle: the name has to fit in there, a word to a line. */
+  const inCircle = (s: string, x: number, y: number): boolean => {
+    const p = path, size = sizeNow(), r = p ? (p.r - p.l) / 2 : 0;
+    if (!p?.round || r > size * 2 || Math.hypot(x - (p.l + r), y - (p.t + r)) > r * 0.5 || ctx.textAlign !== 'center' || !isLikelyKey(s, 'maybe')) return false;
+    const name = hintsNow().cap(s)?.toUpperCase();
+    if (!name) return false;
+    const words = name.split(' '), widest = Math.max(...words.map((w) => page.measureText.call(ctx, w).width));
+    const by = Math.min(1, (r * 1.75) / widest, (r * 1.6) / (words.length * size));
+    ctx.save();
+    ctx.font = ctx.font.replace(/([\d.]+)px/, (_, px: string) => +(+px * by).toFixed(2) + 'px');
+    words.forEach((w, i) => page.fillText.call(ctx, w, moved(x, y), y + (i - (words.length - 1) / 2) * size * by));
+    ctx.restore();
+    return true;
   };
 
   const flush = () => {
@@ -79,7 +122,7 @@ export function renameKeyCaps(canvas: HTMLCanvasElement, hints: Pick<Hints, 'cap
     }
     const text = label.toUpperCase();
     Object.assign(ctx, last.style, { textAlign: 'center' });
-    const h = box.b - box.t, w = box.r - box.l, wide = Math.max(w, ctx.measureText(text).width + h * 0.6), by = wide - w;
+    const h = box.b - box.t, w = box.r - box.l, wide = Math.max(w, page.measureText.call(ctx, text).width + h * 0.6), by = wide - w;
     const left = by > 0 && !!box.sharp && growsLeft(box, by) ? by : 0;
     if (by > 0) {
       // Drawn anew, as wide as the name needs.
@@ -99,6 +142,7 @@ export function renameKeyCaps(canvas: HTMLCanvasElement, hints: Pick<Hints, 'cap
   };
 
   const text = (fill: boolean) => function (this: Ctx, s: string, x: number, y: number, max?: number) {
+    if (fill && inCircle(s, x, y)) return;
     if (path?.sharp) { // its name comes in one piece, and nothing else is held back: many things stand in plain boxes
       const box = path;
       if (fill && isCap(x, y) && isLikelyKey(s, 'maybe') && hints.cap(s)) {
@@ -127,6 +171,13 @@ export function renameKeyCaps(canvas: HTMLCanvasElement, hints: Pick<Hints, 'cap
       add(x1, y1); add(x2, y2);
       page.arcTo.call(ctx, moved(x1, y1), y1, moved(x2, y2), y2, r);
     },
+    arc(x: number, y: number, r: number, from: number, to: number, back?: boolean) {
+      if (!path) path = { l: x - r, t: y - r, r: x + r, b: y + r, round: true };
+      else if (path.round) path.r = Infinity; // several make another shape
+      page.arc.call(ctx, moved(x, y), y, r, from, to, back);
+    },
+    /** As wide as what will stand there: the page draws a plate behind it. */
+    measureText(s: string) { return page.measureText.call(ctx, listed(s)); },
     roundRect(x: number, y: number, w: number, h: number, r?: number) {
       add(x, y); add(x + w, y + h);
       page.roundRect.call(ctx, moved(x, y), y, w, h, r);

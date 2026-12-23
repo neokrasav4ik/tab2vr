@@ -116,11 +116,11 @@ describe('keys on a canvas', () => {
       measureText(s: string) { return { width: s.length * 6 }; }
     }
     const c = Context.prototype as unknown as Record<string, unknown>;
-    for (const m of ['fillText', 'strokeText', 'clearRect', 'roundRect', 'arcTo', 'fillRect', 'strokeRect']) c[m] = note(m);
+    for (const m of ['fillText', 'strokeText', 'clearRect', 'roundRect', 'arcTo', 'arc', 'fillRect', 'strokeRect']) c[m] = note(m);
     for (const m of ['beginPath', 'moveTo', 'lineTo', 'fill', 'stroke', 'save', 'restore']) c[m] = () => {};
     const ctx = new Context() as unknown as CanvasRenderingContext2D;
     const pending: Array<() => void> = [];
-    const undo = renameKeyCaps({ width: 1000, getContext: () => ctx } as unknown as HTMLCanvasElement, of('red-sands'), (f) => pending.push(f));
+    const red = of('red-sands'), undo = renameKeyCaps({ width: 1000, getContext: () => ctx } as unknown as HTMLCanvasElement, () => red, (f) => pending.push(f));
     const cap = (x: number, w: number, name: string, y = 0) => {
       ctx.beginPath(); ctx.arcTo(x + w, y, x + w, y + 20, 2); ctx.arcTo(x, y + 20, x, y, 2);
       [...name].forEach((s, i) => ctx.fillText(s, x + 3 + i * 6, y + 14));
@@ -195,8 +195,23 @@ describe('keys on a canvas', () => {
       ctx.fillText('WASD   MOVE      E   USE      Z   NOTHING', 10, 10);
       ctx.fillText('E   USE', 10, 40);
       ctx.fillText('SCORE   12      BEST   40', 10, 70);
-      expect(texts()).toEqual(['fillText LEFT STICK   MOVE      A   USE      Z   NOTHING 10 10', 'fillText E   USE 10 40', 'fillText SCORE   12      BEST   40 10 70']);
+      expect(texts()).toEqual(['fillText LEFT STICK   MOVE      A   USE      Z   NOTHING 10 10', 'fillText A   USE 10 40', 'fillText SCORE   12      BEST   40 10 70']);
     });
+  });
+  it('a line of keys with what they do, and a sentence about them', () => {
+    const { ctx, log } = setup(), said = (s: string) => { ctx.fillText(s, 0, 0); return log.at(-1)!.slice(9, -4); };
+    expect(['R   Sprint     ·     E   Slow time', 'Disarmed    ·    E   Draw staff', 'LEFT CLICK    ·    Break free', 'E   THROW', 'Group rush    ·    E to dodge'].map(said))
+      .toEqual(['Right grip   Sprint     ·     A   Slow time', 'Disarmed    ·    A   Draw staff', 'RIGHT TRIGGER    ·    Break free', 'A   THROW', 'Group rush    ·    A to dodge']);
+    expect(['N   NE   E', 'E   40', '3 KOs   /   SCORE', 'WAVE 2   ·   3 IN COMBAT', 'E'].map(said)).toEqual(['N   NE   E', 'E   40', '3 KOs   /   SCORE', 'WAVE 2   ·   3 IN COMBAT', 'E']);
+    expect(ctx.measureText('R   Sprint').width, 'the plate behind it is as wide as the names').toBe(6 * 'Right grip   Sprint'.length);
+  });
+  it('a key in a circle: the name fits in there; a gauge and a grade stay', () => {
+    const { ctx, log } = setup(), ring = (name: string, r = 14) => { log.length = 0; ctx.beginPath(); ctx.arc(100, 100, r, 0, 6); ctx.fillText(name, 100, 100); return log.filter((l) => /^fillText/.test(l)); };
+    ctx.textAlign = 'center';
+    expect(ring('R')).toEqual(['fillText RIGHT 100 96', 'fillText GRIP 100 104']);
+    expect(ring('R', 60)).toEqual(['fillText R 100 100']);
+    expect(ring('2.3')).toEqual(['fillText 2.3 100 100']);
+    expect(ring('A')).toEqual(['fillText A 100 100']);
   });
   it('other boxes keep their text, and all of it can be undone', () => {
     const { log, ctx, cap, pending, undo } = setup();
