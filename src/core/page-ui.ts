@@ -101,6 +101,13 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     return p;
   };
 
+  // What a filled panel hides from the eyes is not on the screen either. The page may let the mouse through it, so that it cannot be asked what is on top.
+  const from = new Map<TextItem | Box, Element>(), panels: Array<{ el: Element; box: Box }> = [];
+  const isUnder = (it: TextItem | Box): boolean => {
+    const el = from.get(it), x = it.x + it.w / 2, y = it.y + it.h / 2;
+    return !!el && panels.some(({ el: p, box: b }) => b !== it && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h && !p.contains(el) && !el.contains(p) && isAbove(win, p, el));
+  };
+
   const addText = (r: DOMRect, text: string, cs: CSSStyleDeclaration, opacity: number, own: boolean, zoom: number) => {
     // Gradient text is transparent text over a background: show it white.
     const fill = cs.getPropertyValue('-webkit-text-fill-color') || cs.color;
@@ -131,6 +138,11 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   };
 
   const readText = (node: Text, own: boolean) => {
+    const start = out.items.length;
+    readWords(node, own);
+    if (!own && node.parentElement) for (const item of out.items.slice(start)) from.set(item, node.parentElement);
+  };
+  const readWords = (node: Text, own: boolean) => {
     const raw = node.data;
     const el = node.parentElement ?? ((node.getRootNode() as ShadowRoot).host as Element | undefined);
     if (!raw.trim() || !el) return;
@@ -188,6 +200,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     if (r - l < 1 || d - t < 1) return;
     const seen = (c: string) => (opacity < 0.95 ? withAlpha(c, Math.round(opacity * 10) / 10) : c);
     out.boxes.push({ x: Math.round(l), y: Math.round(t), w: Math.max(1, Math.round(r - l)), h: Math.max(1, Math.round(d - t)), kind: 'plate', own: false, round: roundOf(cs, el, b), ...(color && { color: seen(color) }), ...(edge && { edge: seen(edge) }) });
+    if (color && opacity >= 0.95 && alphaOf(color) >= 0.85 && (r - l) * (d - t) > width * height * PANEL) panels.push({ el, box: out.boxes.at(-1)! });
   };
 
   const readElement = (el: Element, own: boolean) => {
@@ -243,7 +256,9 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       yield;
       if (n.nodeType === 3) { readText(n as Text, own); continue; }
       const el = n as Element;
+      const texts = out.items.length, boxes = out.boxes.length;
       readElement(el, own);
+      if (coloured && !own) for (const it of [...out.items.slice(texts), ...out.boxes.slice(boxes)]) from.set(it, el);
       if (el.shadowRoot) yield* walk(el.shadowRoot, own || el.localName === PANEL_TAG);
     }
   }
@@ -255,6 +270,11 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   const covers = modal || !cover ? [] : [...doc.querySelectorAll(cover)].filter((el) => el.checkVisibility());
   yield;
   for (const el of covers.length ? [...covers, ...doc.getElementsByTagName(PANEL_TAG)] : [modal ?? doc.body]) yield* walk(el, false);
+  if (panels.length) {
+    yield;
+    out.items = out.items.filter((i) => !isUnder(i));
+    out.boxes = out.boxes.filter((b) => !isUnder(b));
+  }
   if (hints) out.items = joinSticks(out.items, hints);
   makeRoom(out.items, width);
   for (const { items, wrapped } of paragraphs.values()) if (wrapped) backTogether(items.filter((i) => out.items.includes(i)), out.boxes);
@@ -306,6 +326,27 @@ export function alphaOf(color: string): number {
   if (color === 'transparent') return 0;
   const m = /^rgba\(.*,\s*([\d.]+)\)$/.exec(color) ?? /\/\s*([\d.]+)\)$/.exec(color);
   return m ? +m[1]! : 1;
+}
+
+const PANEL = 0.04; // of the window: a smaller one is a bar or a button
+
+/** Is `a` painted over `b`? Neither holds the other. */
+export function isAbove(win: Window, a: Element, b: Element): boolean {
+  let top: Element | null = a;
+  while (top && !top.contains(b)) top = top.parentElement;
+  // Where it stands among all that is in the ancestor of both: the outermost element with a level of its own counts.
+  const level = (el: Element): number => {
+    let z = -0.5; // in the flow: under everything that has a place of its own
+    for (let e: Element | null = el; e && e !== top; e = e.parentElement) {
+      const cs = win.getComputedStyle(e), placed = cs.position !== 'static', parent = e.parentElement && win.getComputedStyle(e.parentElement).display;
+      if (cs.zIndex !== 'auto' && (placed || /flex|grid/.test(parent ?? ''))) z = +cs.zIndex;
+      else if (cs.opacity !== '1' || cs.transform !== 'none' || cs.filter !== 'none' || cs.isolation === 'isolate' || cs.position === 'fixed') z = 0;
+      else if (placed && z === -0.5) z = 0;
+    }
+    return z;
+  };
+  const [la, lb] = [level(a), level(b)];
+  return la !== lb ? la > lb : !!(b.compareDocumentPosition(a) & 4); // DOCUMENT_POSITION_FOLLOWING
 }
 
 /** The colour of what is behind the contents of an element. */
