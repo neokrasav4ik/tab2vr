@@ -94,6 +94,14 @@ describe('the right controller as the cursor', () => {
     expect(Math.abs(run(600, 0, -0.7).x)).toBeLessThan(0.05);
     expect(run(600, 0, -0.5).y, 'up is up').toBeLessThan(-0.4);
   });
+  it('a hand that points at the menu until the game has begun, and is lowered then, flies straight on from there', () => {
+    const { run } = held(0.004);
+    run(1000, 0.1, 0);
+    run(900, 0, -0.3);
+    expect(Math.hypot(run(300, 0, -0.3).x, run(300, 0, -0.3).y)).toBeLessThan(0.12);
+    run(3000, 0, -0.3);
+    expect(run(1500, 0, -0.55).y, 'later that is the way down').toBeGreaterThan(0.5);
+  });
   it('trembling and sinking slowly it still flies straight on', () => {
     const { run, most } = held(0.006);
     run(1000, 0, -0.6);

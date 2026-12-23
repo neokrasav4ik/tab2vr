@@ -16,6 +16,7 @@ const SPRUNG = 120; // ms
 const WHOLE = { yaw: 0.49, pitch: 0.38 }; // radians from the middle to the edge of the window: as far as a wrist goes with ease
 const SETTLED = 0.2; // radians a second: the hand has come to rest
 const REST = 450, PATIENCE = 2500; // ms: for how long; and by then it need not
+const LOWERED = 0.15, EARLY = 4000; // radians, ms: a hand that has pointed at the menu until now is lowered, and rests there
 const NEAR = 0.1; // radians: flying straight on. A hand that sinks slowly takes the middle along
 const SINKS = 4000; // ms
 const LEANS = 0.02; // radians
@@ -31,10 +32,11 @@ export class CursorHand {
   private last: Angles | null = null;
   private began: number | null = null;
   private quiet = 0;
+  private lowered = false;
   private time = 0;
   private readonly steady = new SteadyHand();
 
-  begin(): void { this.middle = this.last = this.began = null; this.steady.reset(); }
+  begin(): void { this.middle = this.last = this.began = null; this.quiet = 0; this.lowered = false; this.steady.reset(); }
 
   poll(ray: Angles | null, amount: number, now: number): Point {
     const dt = now - this.time;
@@ -43,12 +45,13 @@ export class CursorHand {
     const at = this.steady.poll(ray, dt / 1000, amount), { last } = this;
     this.last = at;
     this.began ??= now;
+    const speed = last && dt > 0 ? Math.hypot(wrap(at.yaw - last.yaw), at.pitch - last.pitch) / (dt / 1000) : Infinity;
+    this.quiet = speed < SETTLED ? this.quiet + dt : 0;
     if (!this.middle) {
-      const speed = last && dt > 0 ? Math.hypot(wrap(at.yaw - last.yaw), at.pitch - last.pitch) / (dt / 1000) : Infinity;
-      this.quiet = speed < SETTLED ? this.quiet + dt : 0;
       if (this.quiet < REST && now - this.began < PATIENCE) return { x: 0, y: 0 };
       this.middle = at;
     }
+    else if (!this.lowered && now - this.began < EARLY && this.quiet >= REST && at.pitch < this.middle.pitch - LOWERED) { this.middle = at; this.lowered = true; }
     const yaw = wrap(at.yaw - this.middle.yaw), pitch = at.pitch - this.middle.pitch;
     if (Math.hypot(yaw, pitch) < NEAR) { const k = Math.min(1, dt / SINKS); this.middle = { yaw: wrap(this.middle.yaw + yaw * k), pitch: this.middle.pitch + pitch * k }; }
     const cut = (v: number) => Math.max(-1, Math.min(1, v));
