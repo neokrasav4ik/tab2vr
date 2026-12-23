@@ -29,6 +29,8 @@ interface Color { r: number; g: number; b: number }
 interface Reading { node: ValueNode; /** the page's object with that value */ held: unknown; value: unknown; made: Made | null }
 interface Step {
   draw(): void;
+  /** the same in every frame of the page */
+  by: object | null;
   object: Object3D | null;
   camera: PerspectiveCamera | null;
   state: State;
@@ -145,6 +147,7 @@ export class FrameSteps {
     this.fit(target);
     this.numbers.watch(this.saw);
     this.begun = this.drew = this.saw = false;
+    this.memory.frame();
     const last = this.steps;
     this.steps = [];
     this.running = true;
@@ -193,8 +196,9 @@ export class FrameSteps {
     const [object] = args, { renderer: r } = this;
     const target = r.getRenderTarget() as WebGLRenderTarget | null;
     if (toScreen) this.finish(object);
+    const state = this.stateNow(object, target);
     const step: Step = {
-      draw: () => { this.render.apply(r, args); }, object, camera: camera.isPerspectiveCamera ? camera : null, state: this.stateNow(object, target), readings: [],
+      draw: () => { this.render.apply(r, args); }, by: state.quad?.material ?? object, object, camera: camera.isPerspectiveCamera ? camera : null, state, readings: [],
       writes: toScreen ? [] : texturesOf(target), toScreen,
     };
     this.live(step);
@@ -223,6 +227,7 @@ export class FrameSteps {
       if (this.dark) { this.eyes = this.place(); this.eyes.forEach((_, i) => this.toScreen(i, clear)); return true; }
     }
     this.begun = false;
+    this.memory.again();
     if (this.saw) this.numbers.again();
     this.begin();
     this.saw = this.steps.some((s) => s.camera);
@@ -317,7 +322,7 @@ export class FrameSteps {
       if (step.readings && this.noting.draws > FEW_DRAWS) step.readings = null;
       this.noting = outer;
     }
-    for (const t of step.writes) this.memory.writes(t);
+    this.memory.wrote(step.writes, step.by);
     this.steps.push(step);
   }
 
@@ -335,7 +340,7 @@ export class FrameSteps {
       for (const step of this.steps) {
         if (i && step.writes.length && step.writes.every(isSummary)) continue;
         this.redraw(i, step);
-        for (const t of step.writes) this.memory.writes(t);
+        this.memory.wrote(step.writes, step.by);
       }
     } finally {
       this.setState(now);
@@ -443,12 +448,12 @@ export class FrameSteps {
     };
     const mine = [backend.draw, backend.compute] as const;
     r.compute = function (this: Computes, ...args: unknown[]) {
-      return !over && self.running && self.saw && !self.noting ? self.computes(() => original.apply(r, args)) : original.apply(this, args);
+      return !over && self.running && self.saw && !self.noting ? self.computes(() => original.apply(r, args), args[0] as object) : original.apply(this, args);
     };
     r.clear = function (this: Computes, ...args: unknown[]) {
       const target = self.renderer.getRenderTarget() as WebGLRenderTarget | null;
       if (over || !self.running || !self.saw || self.noting || !target) return clear.apply(this, args);
-      self.live({ draw: () => { clear.apply(r, args); }, object: null, camera: null, state: self.stateNow(null, target), readings: [], writes: texturesOf(target), toScreen: false });
+      self.live({ draw: () => { clear.apply(r, args); }, by: null, object: null, camera: null, state: self.stateNow(null, target), readings: [], writes: texturesOf(target), toScreen: false });
     };
     this.restore.push(() => {
       over = true; // the page may have put a function of its own over ours meanwhile
@@ -459,9 +464,9 @@ export class FrameSteps {
   }
 
   /** Work on the picture (glow) is a step like the others; a simulation is only done once. */
-  private computes(run: () => unknown): unknown {
+  private computes(run: () => unknown, by: object): unknown {
     let result: unknown;
-    const step: Step = { draw: () => { result = run(); }, object: null, camera: null, state: this.stateNow(null, this.renderer.getRenderTarget() as WebGLRenderTarget | null), readings: [], writes: [], toScreen: false };
+    const step: Step = { draw: () => { result = run(); }, by, object: null, camera: null, state: this.stateNow(null, this.renderer.getRenderTarget() as WebGLRenderTarget | null), readings: [], writes: [], toScreen: false };
     this.live(step);
     if (!step.readings?.some(({ value }) => isTexture(value) && this.memory.draws(value))) this.steps.pop();
     return result;
