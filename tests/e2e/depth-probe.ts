@@ -387,7 +387,7 @@ export function wrong(s: Strand): string {
   const other = s.main && found.every((l) => Math.hypot(l.across, l.up) > 8);
   const often = other || half && (s.main || !one('across') && !one('up')) ? 0.15 : 0.05;
   // Nothing of its own world is ever before a dot. In the landscape a part of the car may be.
-  if (s.around && s.looks.length >= 5 && s.single > 2 && s.single / all > 0.05) return `only one eye has it in ${Math.round((s.single / all) * 100)} % of the frames`;
+  if (s.around && s.looks.length + s.single >= 5 && s.single > 2 && s.single / all > 0.05) return `only one eye has it in ${Math.round((s.single / all) * 100)} % of the frames`;
   if (s.looks.length < 10 || n / s.looks.length < often || n < 3) return '';
   const most = (k: 'across' | 'up') => Math.max(...s.looks.map((l) => Math.abs(l[k])));
   return `double in ${Math.round((n / s.looks.length) * 100)} % of the frames, up to ${most('across')} across, ${most('up')} in height`;
