@@ -458,3 +458,13 @@ test('a profile about the controls: a camera that follows a step at a time gets 
   expect(Math.abs(apart(after) - apart(before)), 'as far from each other as before').toBeLessThan(0.04);
   expect(errors).toEqual([]);
 });
+
+test('many numbers on a HUD are no menu, also when the mouse goes through the picture', async ({ page }) => {
+  await open(page, 'mode=composer');
+  await page.evaluate(() => {
+    document.querySelector('canvas')!.style.pointerEvents = 'none';
+    for (let i = 0; i < 14; i++) document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;top:12px;left:${20 + i * 85}px;color:#fff;pointer-events:none">${i} KM</div>`);
+  });
+  await enterVr(page);
+  await expect.poll(() => page.evaluate(() => { const { state, texts } = (window.__tab2vr.report() as unknown as { menuScreen: { state: string; texts: number } }).menuScreen; return state + (texts > 10); }), { timeout: 10_000 }).toBe('hudtrue');
+});

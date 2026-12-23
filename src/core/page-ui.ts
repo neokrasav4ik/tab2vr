@@ -698,7 +698,8 @@ export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean |
   const n = covered.filter(Boolean).length;
   if (covered[0] || n >= 4) return true;
   if (hasPanel(win, width, height)) return true;
-  if (!games) return undefined;
+  // The mouse may go through the game's picture too: then it is not among what lies under a point.
+  if (!games && ![...win.document.querySelectorAll('canvas')].some((c) => c.clientWidth > width * 0.5 && c.clientHeight > height * 0.5 && c.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return undefined;
   // It lets the mouse through, but nobody could play behind it. A text of several lines comes in words: one shout across the window is no menu.
   return l.items.reduce((n, i) => n + (i.own || !middle(i) ? 0 : i.backed ? 0.25 : 1), 0) > 5;
 }
