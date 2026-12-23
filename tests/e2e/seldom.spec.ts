@@ -42,6 +42,25 @@ for (const three of ['three', 'three-r150']) for (const mode of ['composer', 'hd
   });
 }
 
+for (const three of ['three', 'three-r150']) test(`${three}: a page that draws seldom and copies the depth of its world past three.js: each eye has its own`, async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (/GL_INVALID|WebGL: /.test(m.text())) errors.push(m.text()); });
+  await page.goto(`/?three=${three}&mode=composer&depth=kept&every=250`);
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyeFrames: true, eyeDelay: 0.01, pixelRatio: 1 }; });
+  await expect.poll(() => frames(page)).toBeGreaterThan(3);
+  expect((await eyes(page, 'cyan')).left.count, 'on the monitor').toBe(0);
+  await enterVr(page);
+  await page.waitForTimeout(900);
+  const red = await eyes(page, 'red'), wrong = await eyes(page, 'cyan');
+  expect(Math.min(red.left.count, red.right.count), 'no eye is black').toBeGreaterThan(100);
+  expect(red.left.x - red.right.x, 'stereo').toBeGreaterThan(0.01);
+  expect([wrong.left.count, wrong.right.count]).toEqual([0, 0]);
+  expect(errors).toEqual([]);
+});
+
 test('a page that writes the matrices of its camera itself: the head turns the view', async ({ page }) => {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });

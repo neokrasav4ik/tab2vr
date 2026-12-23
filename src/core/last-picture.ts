@@ -15,10 +15,13 @@ interface Kept { uniform: Uniform; value: unknown; live: ((camera: PerspectiveCa
 /** The numbers of a fog: pages also keep one and give it other numbers. */
 interface Air { fog: Fog; color: [number, number, number]; near?: number; far?: number; density?: number }
 type Fog = { color: { r: number; g: number; b: number } } & Pick<Air, 'near' | 'far' | 'density'>;
+interface Blit { from: WebGLFramebuffer; args: Parameters<WebGL2RenderingContext['blitFramebuffer']> }
 interface Call {
   args: RenderArgs | null;
   /** of `renderer.clear`, when it is that */
   clear: Parameters<WebGLRenderer['clear']>;
+  /** Between two buffers, past three.js: many pages keep the depth of their world like that. */
+  blit: Blit | null;
   state: Record<string, unknown>;
   target: WebGLRenderTarget | null;
   face: number;
@@ -174,7 +177,9 @@ export class LastPicture {
       clear.apply(this, args);
     };
     renderer.clear = mine;
+    const unblit = this.watchBlits(drawing);
     this.restore = () => {
+      unblit();
       if (renderer.clear !== mine) return;
       if (own) Object.defineProperty(renderer, 'clear', own); else delete (renderer as Partial<WebGLRenderer>).clear;
     };
@@ -225,13 +230,57 @@ export class LastPicture {
       for (const c of this.calls) {
         if (done.has(c)) continue;
         this.set(c);
-        const draw = () => { if (c.args) this.draw(c, c.args); else r.clear(...c.clear); };
+        const draw = () => this.redo(c);
         if (c.follows) stand(c.args![1] as PerspectiveCamera, draw); else draw();
       }
     } finally {
       this.playing = this.apart = false;
       this.set(now);
     }
+  }
+
+  private redo(c: Call): void {
+    if (c.args) this.draw(c, c.args);
+    else if (c.blit) this.blit(c.blit);
+    else this.renderer.clear(...c.clear);
+  }
+
+  /** Copies into the buffer that the page has just turned to. Those of three.js's own are part of its draws, and ours go elsewhere. */
+  private watchBlits(drawing: () => boolean): () => void {
+    const { renderer } = this, gl = renderer.getContext?.() as WebGL2RenderingContext | undefined, blit = gl?.blitFramebuffer;
+    if (!gl || !blit) return () => {};
+    const own = Object.getOwnPropertyDescriptor(gl, 'blitFramebuffer'), self = this;
+    const mine: typeof blit = function (this: WebGL2RenderingContext, ...args) {
+      if (self.noted && !self.playing && !drawing()) {
+        const target = renderer.getRenderTarget() as WebGLRenderTarget | null, to = target && self.bufferOf(target);
+        const from = to && gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) === to ? gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null : null;
+        if (from) self.noted.push({ ...self.call(null, [], false), blit: { from, args } });
+      }
+      blit.apply(this, args);
+    };
+    gl.blitFramebuffer = mine;
+    return () => {
+      if (gl.blitFramebuffer !== mine) return;
+      if (own) Object.defineProperty(gl, 'blitFramebuffer', own); else delete (gl as Partial<WebGL2RenderingContext>).blitFramebuffer;
+    };
+  }
+
+  /** Into the buffer that has been set. */
+  private blit({ from, args }: Blit): void {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext, to = this.bufferOf(this.renderer.getRenderTarget() as WebGLRenderTarget);
+    if (!to) return;
+    const twin = this.apart ? [...this.twins].find(([target, t]) => t?.drawn && this.bufferOf(target) === from)?.[1]?.twin : undefined;
+    const read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null, draw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, (twin && this.bufferOf(twin)) ?? from);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to);
+    gl.blitFramebuffer(...args);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read); // three.js remembers what it has bound
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw);
+  }
+
+  private bufferOf(target: WebGLRenderTarget): WebGLFramebuffer | null {
+    const { properties } = this.renderer as unknown as { properties?: { get(o: object): { __webglFramebuffer?: WebGLFramebuffer } } };
+    return properties?.get(target).__webglFramebuffer ?? null;
   }
 
   /** The second eye's own buffer instead of one that keeps a picture for the next frame. */
@@ -268,7 +317,7 @@ export class LastPicture {
         if (done.has(c)) continue;
         this.set(c);
         const camera = c.args?.[1] as PerspectiveCamera | undefined, world = camera === this.camera;
-        if (!c.args) this.renderer.clear(...c.clear);
+        if (!c.args) this.redo(c);
         else if (!camera!.isPerspectiveCamera) this.draw(c, c.args);
         else if (c.target && (world || !painted.has(c.target))) { painted.add(c.target); paint(world); }
       }
@@ -326,7 +375,7 @@ export class LastPicture {
     return {
       side, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
       shift: camera === this.camera && this.middle ? shiftFrom(this.middle(), camera!) : null,
-      args, clear, follows, target, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
+      args, clear, blit: null, follows, target, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
       state: some(own, STATE),
       scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,
       hidden: often ? hiddenIn(scene) : null, worn: object && (often || !camera!.isPerspectiveCamera) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,

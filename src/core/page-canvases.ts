@@ -1,5 +1,6 @@
 // Pages without a profile: many draw their HUD (map, speed, ammunition) on a 2D canvas of their own. The headset shows only the picture of
 // three.js, so these go to the screen in VR together with the texts. Which ones is seen from what is on them.
+import { shownOf } from './page-ui';
 import type { CanvasReader } from './small-copy';
 
 /** 2D canvases that the page has asked for since it began. To ask a canvas itself would give it a context that the page may not want. */
@@ -9,6 +10,7 @@ export function noteCanvas(canvas: HTMLCanvasElement, type: string, context: unk
 const W = 160, H = 90; // pixels to look at
 const AGAIN = 3000; // ms until one that had nothing to show is looked at again
 const SMALL = 24; // px
+const FAINT = 0.1; // film grain and the like: in VR it would only veil the menu
 
 export type Look = 'hud' | 'empty' | 'picture';
 
@@ -30,7 +32,7 @@ export class PageCanvases {
     for (const c of win.document.querySelectorAll('canvas')) {
       if (!flat.has(c) || skip(c) || !c.width || !c.height || !c.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
       const { width, height } = c.getBoundingClientRect();
-      if (width < SMALL || height < SMALL) continue;
+      if (width < SMALL || height < SMALL || shownOf(c) < FAINT) continue;
       const known = this.seen.get(c), now = win.performance.now();
       if (known && now < known.until) { if (known.look === 'hud') out.push(c); continue; }
       yield;

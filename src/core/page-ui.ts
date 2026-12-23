@@ -337,7 +337,7 @@ function isDark(color: string): boolean {
 export type ScreenState = 'menu' | 'hud' | 'empty';
 /** `clip`: the part of it that shows, when it doesn't fit its scrolling container. `src`: of an image, which looks the same until that changes.
  * `hole`: a square in the middle of a canvas that is left out, a fraction of its height. */
-export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number; /** parts of the page where it is not shown */ without?: Rect[]; /** the part of the image that shows, its own pixels */ from?: Rect; /** its corners, px */ round?: number; /** a canvas that has been looked at: another number, another picture */ version?: number; /** a colour over it */ shade?: string; /** a background: under everything else */ behind?: boolean; /** the only colour of an icon */ ink?: string; /** the page's colour behind it */ back?: string }
+export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number; /** parts of the page where it is not shown */ without?: Rect[]; /** the part of the image that shows, its own pixels */ from?: Rect; /** its corners, px */ round?: number; /** a canvas that has been looked at: another number, another picture */ version?: number; /** a colour over it */ shade?: string; /** a background: under everything else */ behind?: boolean; /** the only colour of an icon */ ink?: string; /** the page's colour behind it */ back?: string; /** how much of it the page lets show, if not all */ opacity?: number }
 export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[]; pictures?: Picture[]; drawings?: Drawing[] }
 
 const VIEW_PAD = 12;
@@ -412,10 +412,18 @@ function pictureOf(el: HTMLElement, doc: Document, clips: Clips, hole?: number, 
   const canvas = el as HTMLCanvasElement;
   if (!canvas.width || !canvas.height) return [];
   const own = fills(box, doc) ? unstretched(box, canvas) : null;
-  const picture: Picture = { canvas, ...placeOf(own ?? box), ...rounded(el, box) };
+  const picture: Picture = { canvas, ...placeOf(own ?? box), ...rounded(el, box) }, opacity = shownOf(el);
+  if (opacity < 1) picture.opacity = opacity;
   if (hole) picture.hole = hole;
   // Half of an eye may be half a pixel short of the canvas: what the page never wipes there would show as a line along the edge.
   return clipped(el, picture, clips, own ? { x: picture.x + 1, y: picture.y + 1, w: picture.w - 2, h: picture.h - 2 } : undefined);
+}
+
+/** How much of an element shows through what it is in: 0 to 1. */
+export function shownOf(el: Element): number {
+  let all = 1;
+  for (let e: Element | null = el; e; e = e.parentElement) all *= +el.ownerDocument.defaultView!.getComputedStyle(e).opacity;
+  return Math.round(all * 20) / 20; // one that fades is not drawn anew for every little step
 }
 
 const placeOf = (r: { left: number; top: number; width: number; height: number }): Rect => ({ x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) });
@@ -631,6 +639,7 @@ export function drawPageUi(
   const paint = (pictures: Picture[] = []) => {
     for (const p of pictures) {
       ctx.save();
+      if (p.opacity !== undefined) ctx.globalAlpha = p.opacity;
       if (p.round) { shape(p.x * s, p.y * s, p.w * s, p.h * s, p.round * s); ctx.clip(); }
       if (p.clip) { ctx.beginPath(); ctx.rect(p.clip.x * s, p.clip.y * s, p.clip.w * s, p.clip.h * s); ctx.clip(); }
       const a = p.h * (p.hole ?? 0);
