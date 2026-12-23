@@ -85,6 +85,24 @@ it('lensFor: a camera that shows a part of the picture shows the same part of th
   for (const i of [0, 5, 8, 9]) expect(wide.elements[i]).toBeCloseTo(eye.elements[i]!);
 });
 
+it('lensFor: a small part away from the middle is cut out of the lens that the page has found', () => {
+  const page = new PerspectiveCamera(60, 1, 0.1, 10).projectionMatrix, eye = page.clone();
+  eye.elements[0] = 0.9; eye.elements[5] = 0.8; eye.elements[8] = -0.24; eye.elements[9] = -0.19;
+  // A wiper of a car that gets a picture of its own.
+  const crop = new Matrix4().set(4, 0, 0, 1.6, 0, 2, 0, -0.4, 0, 0, 1, 0, 0, 0, 0, 1), right = crop.clone().multiply(eye);
+  for (const found of [eye, page]) {
+    const out = lensFor(new Matrix4(), crop.clone().multiply(found), [page, eye, page], eye, found);
+    for (const i of [0, 5, 8, 9]) expect(out.elements[i]).toBeCloseTo(right.elements[i]!);
+  }
+  // Another angle of view: looking straight ahead, with a shake that smooths the edges, or with the middle that the eye has.
+  const near = new PerspectiveCamera(30, 1, 0.1, 10).projectionMatrix, shaken = near.clone(), kept = near.clone();
+  shaken.elements[8] = 0.002; kept.elements[8] = -0.24; kept.elements[9] = -0.19;
+  for (const own of [near, shaken, kept]) {
+    const wide = lensFor(new Matrix4(), own, [page, eye, page], eye, eye);
+    for (const i of [0, 5, 8, 9]) expect(wide.elements[i]).toBeCloseTo(eye.elements[i]!);
+  }
+});
+
 it('surrounds: a cockpit is around the player, a weapon is not', () => {
   const box = (w: number, h: number, d: number, x: number, y: number, z: number) => { const m = new Mesh(new BoxGeometry(w, h, d), new MeshBasicMaterial()); m.position.set(x, y, z); m.updateMatrixWorld(); return m; };
   const camera = new PerspectiveCamera(), place = new Matrix4().makeTranslation(-0.3, 1.1, 0.2);

@@ -8,16 +8,23 @@ interface Axis { scale: number; middle: number }
 const AXES = [[0, 8], [5, 9]] as const;
 const axes = (p: { elements: ArrayLike<number> }): Axis[] => AXES.map(([s, m]) => ({ scale: p.elements[s]!, middle: p.elements[m]! }));
 const same = (a: number, b: number): boolean => Math.abs(a - b) < 1e-4;
+const ASIDE = 0.03; // of half a picture: less is not a part of it, but a shake that smooths the edges
+
+/** A lens with another angle of view looks straight ahead, or keeps the middle that it had. */
+const cutFrom = (own: readonly Axis[], base: readonly Axis[]): boolean =>
+  own.every((a, i) => a.scale > base[i]!.scale) && own.some((a, i) => Math.abs(a.middle) > ASIDE && Math.abs(a.middle - base[i]!.middle) > ASIDE);
 
 /**
  * The page has drawn with the lens `own`, and its first camera with `page`: the lens for this eye. A camera that shows a part of the
  * first one's picture shows the same part of the eye's; one with another angle of view sees as wide as the eye does. The depth stays.
+ * `base`: what the page has found in this camera, and may have cut a small part out of, away from the middle.
  */
-export function lensFor(out: Matrix4, own: Matrix4, pages: readonly Matrix4[], eye: Matrix4): Matrix4 {
+export function lensFor(out: Matrix4, own: Matrix4, pages: readonly Matrix4[], eye: Matrix4, base: Matrix4 | null = null): Matrix4 {
   const a = axes(own), e = axes(eye);
-  let part = a.map(() => ({ scale: 1, shift: 0 }));
+  const within = (page: Matrix4) => axes(page).map((p, i) => { const scale = a[i]!.scale / p.scale; return { scale, shift: scale * p.middle - a[i]!.middle }; });
+  let part = base && cutFrom(a, axes(base)) ? within(base) : a.map(() => ({ scale: 1, shift: 0 }));
   for (const page of pages) {
-    const parts = axes(page).map((p, i) => { const scale = a[i]!.scale / p.scale; return { scale, shift: scale * p.middle - a[i]!.middle }; });
+    const parts = within(page);
     // Along one side of the picture at least it is the whole of it.
     if (!parts.some((p) => same(p.scale, 1) && same(p.shift, 0))) continue;
     part = parts;
@@ -89,6 +96,9 @@ export class SideView {
     };
     this.undo = () => { for (const [k, d] of own) if (d) Object.defineProperty(camera, k, d); else delete (camera as Partial<PerspectiveCamera>)[k]; };
   }
+
+  /** The lens that the page finds in this camera now. */
+  get found(): Matrix4 { return this.seeing ? this.glass : this.lens; }
 
   /** Until `rest`, the page finds in this camera what the eye sees. */
   see(eye: NonNullable<SideView['seeing']>): void {
