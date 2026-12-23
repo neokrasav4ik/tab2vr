@@ -99,15 +99,28 @@ if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
     composer.addPass(pass);
   }
   if (params.get('blur') === 'on') {
-    // How far a point two steps ahead has moved in the picture since the last frame: noted in each draw, as the shader gets it.
-    const past = new THREE.Matrix4(), now = new THREE.Matrix4(), moved = { value: new THREE.Matrix4() }, held = { value: past };
+    // Like motion blur: its shader gets a matrix from the picture of this frame to the one before. What that would have to be for the
+    // eye that is drawn is known at each draw, so it is noted how far a near point ends up from its right place.
+    const past = new THREE.Matrix4(), now = new THREE.Matrix4(), moved = { value: new THREE.Matrix4() };
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-      uniforms: { map: { value: null }, moved, held }, depthTest: false,
+      uniforms: { map: { value: null }, moved }, depthTest: false,
       vertexShader: 'varying vec2 st; void main() { st = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: 'uniform sampler2D map; varying vec2 st; void main() { gl_FragColor = texture2D(map, st); }',
     }));
+    const views: THREE.Matrix4[] = [], smears: Array<{ off: number; moved: number }> = [];
+    Object.assign(window, { __smears: smears });
     quad.frustumCulled = false;
-    quad.onBeforeRender = () => { (state as unknown as { moves: number[][] }).moves = [...((state as unknown as { moves?: number[][] }).moves ?? []), new THREE.Vector3(0, 0, 0.9).applyMatrix4(moved.value).toArray()].slice(-2); };
+    quad.onBeforeRender = () => {
+      const view = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), before = views.at(-2); // the same eye, a frame ago
+      const near = new THREE.Vector3(0.3, 0.2, 0.2), is = near.clone().applyMatrix4(moved.value);
+      if (before) {
+        const right = near.clone().applyMatrix4(view.clone().invert()).applyMatrix4(before);
+        smears.push({ off: Math.hypot(is.x - right.x, is.y - right.y), moved: Math.hypot(right.x - near.x, right.y - near.y) });
+      }
+      views.push(view);
+      views.splice(0, views.length - 2);
+      smears.splice(0, smears.length - 200);
+    };
     const pass = new Pass(), flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     pass.render = (r, write, read) => {
       now.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);

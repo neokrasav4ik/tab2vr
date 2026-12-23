@@ -142,10 +142,10 @@ test('a HUD with small letters, made for the shape of an eye, is shown larger an
   await enterVr(page);
   await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as { menuScreen: { state: string } }).menuScreen.state), { timeout: 10_000 }).toBe('hud');
   const shown = () => page.evaluate(() => {
-    const { pictures = [] } = (window.__tab2vr as unknown as { ui: { last: { pictures?: Array<{ x: number; y: number; w: number; h: number; from?: { w: number } }> } } }).ui.last;
-    return pictures.map(({ x, y, w, h, from }) => ({ x, bottom: y + h, times: from ? w / from.w : 0 }));
+    const { pictures = [] } = (window.__tab2vr as unknown as { ui: { last: { pictures?: Array<{ x: number; y: number; w: number; h: number }> } } }).ui.last;
+    return pictures.map(({ x, y, w, h }) => ({ x, bottom: y + h, w }));
   });
-  await expect.poll(async () => (await shown())[0]?.times ?? 0).toBeGreaterThan(1.5);
+  await expect.poll(async () => (await shown())[0]?.w ?? 0, 'the page has made it about 75 wide').toBeGreaterThan(110);
   const [hud, ...rest] = await shown();
   expect(rest).toEqual([]);
   expect(hud!.x).toBeLessThan(60);
@@ -162,24 +162,21 @@ test('the picture behind a menu is behind it in VR too', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('a page that smears its picture by its own movement: while the head turns, both eyes get the same', async ({ page }) => {
+test('a page that smears its picture by its own movement: while the head turns, each eye is compared with its own last picture', async ({ page }) => {
   await open(page, 'mode=composer&blur=on');
   await enterVr(page);
   await page.waitForTimeout(400);
-  const most = await page.evaluate(async () => {
-    const state = window.__fixture as unknown as { moves: number[][] };
-    let apart = 0, moved = 0;
+  const smears = await page.evaluate(async () => {
+    const { __smears: smears } = window as unknown as { __smears: Array<{ off: number; moved: number }> };
     for (let i = 0; i < 40; i++) {
-      window.__xrDevice.quaternion.set(0, Math.sin(i * 0.01), 0, Math.cos(i * 0.01));
+      window.__xrDevice.quaternion.set(0, Math.sin(i * 0.02), 0, Math.cos(i * 0.02));
       const { frames } = window.__tab2vr.frameStats;
       while (window.__tab2vr.frameStats.frames < frames + 1) await new Promise((r) => setTimeout(r, 2));
-      const [a, b] = state.moves;
-      if (i < 5) continue;
-      apart = Math.max(apart, Math.abs(a![0]! - b![0]!));
-      moved = Math.max(moved, Math.abs(a![0]!));
+      if (i === 5) smears.length = 0;
     }
-    return { apart, moved };
+    return smears;
   });
-  expect(most.moved, 'the head turns').toBeGreaterThan(0.01);
-  expect(most.apart).toBeLessThan(0.004);
+  expect(smears.length).toBeGreaterThan(40);
+  expect(Math.max(...smears.map((s) => s.moved)), 'the head turns').toBeGreaterThan(0.02);
+  expect(Math.max(...smears.map((s) => s.off))).toBeLessThan(0.001);
 });

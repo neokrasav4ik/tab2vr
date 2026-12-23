@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { enlarge, hangs, Letters, overlap, piecesOf, place } from '../../src/core/hud-pieces';
+import { enlarge, hangs, Letters, onSheet, overlap, piecesOf, place } from '../../src/core/hud-pieces';
 import { sameness } from '../../src/core/ui-mirror';
 
 const eye = { w: 2150, h: 2304 }, page = { w: 1280, h: 720 }, now = 720 / 2304;
@@ -68,4 +68,12 @@ it('a picture that leads back to itself, as React makes them, can be compared', 
   const at = (x: number) => sameness({ pictures: [{ canvas, x, src: 'a.png' }] });
   expect(at(1)).toBe(at(1));
   expect(at(1)).not.toBe(at(2));
+});
+
+it('pieces on one sheet do not touch each other, and it is not much larger than they are', () => {
+  const sizes = [{ w: 300, h: 40 }, { w: 250, h: 220 }, { w: 220, h: 255 }, { w: 700, h: 48 }], { at, sheet } = onSheet(sizes);
+  const placed = sizes.map((s, i) => ({ ...s, ...at[i]! }));
+  placed.forEach((a, i) => placed.forEach((b, k) => { if (k > i) expect(overlap(a, b)).toBe(false); }));
+  for (const p of placed) { expect(p.x + p.w).toBeLessThanOrEqual(sheet.w); expect(p.y + p.h).toBeLessThanOrEqual(sheet.h); }
+  expect(sheet.w * sheet.h).toBeLessThan(700 * 400);
 });

@@ -294,11 +294,12 @@ export class UiMirror {
 
   /** A HUD over the whole window: what hangs at its edges, large enough to read. */
   private inPieces(p: Picture, canvas: HTMLCanvasElement, { width: w, height: h }: Layout, others: readonly Rect[]): Picture[] {
-    const found = this.pieces.of(canvas, p, { w, h }, others);
-    if (!found) return [p];
-    const k = p.w / canvas.width, back = p.back ? { back: p.back } : {};
-    const large = found.pieces.map(({ from, to }): Picture => ({ canvas, ...to, from, ...back }));
-    return found.rest ? [{ ...p, without: found.pieces.map(({ from: f }) => ({ x: p.x + f.x * k, y: p.y + f.y * k, w: f.w * k, h: f.h * k })) }, ...large] : large;
+    const found = this.pieces.of(canvas, p, { w, h }, others), pieces = found?.pieces ?? [], stays = !found || found.rest;
+    const all = { from: { x: 0, y: 0, w: canvas.width, h: canvas.height }, to: { x: p.x, y: p.y, w: p.w, h: p.h } };
+    const sheet = this.pieces.sheet(canvas, stays ? [...pieces, all] : pieces, HUD_PIXELS / w), last = stays ? sheet.pieces.pop()! : null;
+    const k = p.w / canvas.width, back = p.back ? { back: p.back } : {}, without = pieces.map(({ from: f }) => ({ x: p.x + f.x * k, y: p.y + f.y * k, w: f.w * k, h: f.h * k }));
+    const large = sheet.pieces.map(({ from, to }): Picture => ({ canvas: sheet.canvas, ...to, from, ...back }));
+    return last ? [{ ...p, canvas: sheet.canvas, ...last.to, from: last.from, without }, ...large] : large;
   }
 
   /** Our own settings are always shown, or there would be no way to turn the screen back on from VR. */

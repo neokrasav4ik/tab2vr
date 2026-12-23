@@ -137,7 +137,7 @@ it('a number of a shader is lent for one draw', () => {
 
 it('a page that is run once for both eyes, with the camera at the first one: a step drawn again gets the last frame of the second', () => {
   const camera = new PerspectiveCamera(60, 1, 0.1, 100), numbers = new EyeNumbers(camera, true);
-  const now = new Matrix4(), was = new Matrix4(), back = new Matrix4(), at = new Vector3(), other = new Matrix4(), inverse = new Matrix4();
+  const now = new Matrix4(), was = new Matrix4(), back = new Matrix4(), at = new Vector3(), other = new Matrix4();
   for (const x of [0, 0.1, 0.2]) {
     const left = view(x - 0.03);
     camera.matrixWorld.copy(left.world);
@@ -146,7 +146,7 @@ it('a page that is run once for both eyes, with the camera at the first one: a s
     numbers.watch(true);
     was.copy(now);
     now.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    back.multiplyMatrices(was, inverse.copy(now).invert());
+    back.multiplyMatrices(was, now.clone().invert());
     at.setFromMatrixPosition(camera.matrixWorld);
     numbers.pause();
     look(numbers, 0, left);

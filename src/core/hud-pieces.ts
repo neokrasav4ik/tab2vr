@@ -2,6 +2,7 @@
 // In VR the page lays it out for the shape of an eye, thousands of pixels high, and on our screen its letters would be too small to
 // read. So what is on it is found, and each piece is shown larger, at the same edge or corner of the screen.
 import type { Rect } from './page-ui';
+import { SmallCopy } from './small-copy';
 
 const GRID = 96; // cells in a row, and as many rows: where there is something
 const GAP = 3; // cells: what is closer than this belongs together
@@ -129,15 +130,31 @@ export class Letters {
   }
 }
 
+/** Where pictures of these sizes go on one sheet, in rows, the tall ones first. */
+export function onSheet(sizes: readonly Size[]): { at: Array<{ x: number; y: number }>; sheet: Size } {
+  const wide = Math.max(1, ...sizes.map((s) => s.w), Math.sqrt(sizes.reduce((sum, s) => sum + s.w * s.h, 0))), at: Array<{ x: number; y: number }> = [];
+  let x = 0, y = 0, row = 0, w = 1;
+  for (const i of sizes.map((_, k) => k).sort((a, b) => sizes[b]!.h - sizes[a]!.h)) {
+    const s = sizes[i]!;
+    if (x && x + s.w > wide) { x = 0; y += row; row = 0; }
+    at[i] = { x, y };
+    x += s.w;
+    row = Math.max(row, s.h);
+    w = Math.max(w, x);
+  }
+  return { at, sheet: { w, h: Math.max(1, y + row) } };
+}
+
 interface Known { w: number; h: number; k: number; other: number; since: number }
 
 /** The pieces of the page's canvases, as they are shown. */
 export class HudPieces {
   private readonly known = new WeakMap<HTMLCanvasElement, Known>();
   private letters = new Map<HTMLCanvasElement, Letters>();
-  private pixels: CanvasRenderingContext2D | null = null;
+  private readonly copy: SmallCopy;
+  private readonly sheets = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
 
-  constructor(private readonly win: Window & typeof globalThis) {}
+  constructor(private readonly win: Window & typeof globalThis) { this.copy = new SmallCopy(win.document, GRID, GRID); }
 
   /** Call before anything else changes how the page draws on it. */
   watch(canvas: HTMLCanvasElement): void { if (!this.letters.has(canvas)) this.letters.set(canvas, new Letters(canvas, () => this.win.performance.now())); }
@@ -151,6 +168,26 @@ export class HudPieces {
     const k = this.steady(canvas, whole, enlarge(pieces, whole, page, now, this.letters.get(canvas)?.smallest ?? 0, [...middle, ...others]));
     if (k === 1) return null;
     return { pieces: pieces.map((from) => ({ from, to: place(from, whole, page, now * k) })), rest: middle.length > 0 };
+  }
+
+  /**
+   * The pieces as they are now, each as large as it is shown, on a sheet of our own; `from` is where. Our screen is drawn without the
+   * graphics card, and would have to bring all of the page's canvas over for that. `dense`: pixels of our screen for each px of the page.
+   */
+  sheet(canvas: HTMLCanvasElement, pieces: readonly Placed[], dense: number): { canvas: HTMLCanvasElement; pieces: Placed[] } {
+    let ctx = this.sheets.get(canvas);
+    if (!ctx) this.sheets.set(canvas, (ctx = this.win.document.createElement('canvas').getContext('2d')!));
+    const boxes = pieces.map(({ to }) => { const x = Math.round(to.x * dense), y = Math.round(to.y * dense); return { x, y, w: Math.max(1, Math.round((to.x + to.w) * dense) - x), h: Math.max(1, Math.round((to.y + to.h) * dense) - y) }; });
+    const { at, sheet } = onSheet(boxes), own = ctx.canvas;
+    // Only ever larger: a new size is a new canvas for the browser.
+    if (own.width < sheet.w || own.height < sheet.h) { own.width = Math.max(own.width, sheet.w); own.height = Math.max(own.height, sheet.h); } else ctx.clearRect(0, 0, own.width, own.height);
+    ctx.imageSmoothingQuality = 'high';
+    const out = pieces.map(({ from: f }, i): Placed => {
+      const b = boxes[i]!, { x, y } = at[i]!;
+      ctx!.drawImage(canvas, f.x, f.y, f.w, f.h, x, y, b.w, b.h);
+      return { from: { x, y, w: b.w, h: b.h }, to: { x: b.x / dense, y: b.y / dense, w: b.w / dense, h: b.h / dense } };
+    });
+    return { canvas: own, pieces: out };
   }
 
   release(): void {
@@ -169,18 +206,8 @@ export class HudPieces {
   }
 
   private read(canvas: HTMLCanvasElement): Rect[] | null {
-    if (!this.pixels) {
-      const own = this.win.document.createElement('canvas');
-      own.width = own.height = GRID;
-      this.pixels = own.getContext('2d', { willReadFrequently: true })!;
-      this.pixels.imageSmoothingQuality = 'medium'; // thin lines and letters are lost otherwise
-    }
-    let data: Uint8ClampedArray;
-    try {
-      this.pixels.clearRect(0, 0, GRID, GRID);
-      this.pixels.drawImage(canvas, 0, 0, GRID, GRID);
-      ({ data } = this.pixels.getImageData(0, 0, GRID, GRID));
-    } catch { this.pixels = null; return null; }
+    const data = this.copy.read(canvas);
+    if (!data) return null;
     const filled = new Uint8Array(GRID * GRID);
     for (let i = 0; i < filled.length; i++) filled[i] = +(data[i * 4 + 3]! > 20);
     const [kx, ky] = [canvas.width / GRID, canvas.height / GRID];

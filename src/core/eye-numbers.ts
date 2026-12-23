@@ -76,12 +76,17 @@ export class EyeNumbers {
   constructor(private readonly camera: PerspectiveCamera, private readonly eyesOwn = false) {
     const self = this;
     const matrix = Object.getPrototypeOf(camera.matrixWorld) as Matrix4, vector = Object.getPrototypeOf(camera.position) as Vector3;
-    const { copy, multiplyMatrices, invert } = matrix, { setFromMatrixPosition } = vector;
+    const { clone, copy, multiplyMatrices, invert } = matrix, { setFromMatrixPosition } = vector;
     matrix.copy = function (this: Matrix4, m) {
       const recipe = self.watching ? self.recipeOf(m) : null;
       copy.call(this, m);
       self.note(this, recipe);
       return this;
+    };
+    matrix.clone = function (this: Matrix4) {
+      const recipe = self.watching ? self.recipeOf(this) : null, m = clone.call(this) as typeof this;
+      self.note(m, recipe);
+      return m;
     };
     matrix.multiplyMatrices = function (this: Matrix4, a, b) {
       const x = self.watching ? self.recipeOf(a) : null, y = x && self.recipeOf(b);
@@ -100,7 +105,7 @@ export class EyeNumbers {
       if (self.watching) self.note(this, self.recipeOf(m), true);
       return this;
     };
-    this.restore.push(() => { Object.assign(matrix, { copy, multiplyMatrices, invert }); vector.setFromMatrixPosition = setFromMatrixPosition; });
+    this.restore.push(() => { Object.assign(matrix, { clone, copy, multiplyMatrices, invert }); vector.setFromMatrixPosition = setFromMatrixPosition; });
     if (eyesOwn) return;
     // A page may read from its projection how far its lens looks aside. That is hardly ever anything, but for an eye it is a lot.
     // Two numbers don't tell where they come from, so these are marked.
