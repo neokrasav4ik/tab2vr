@@ -717,8 +717,8 @@ export class Tab2VR {
     const { mouseAim: aim } = this;
     this.useMouse();
     // It was taken for the first person at first: the hand has turned the page's view, and nothing would bring it up again.
-    if (aim && this.stickLook && aim.heading !== null && lock.element) this.stickLook.back(anglesOfRay(place.dir), { yaw: aim.heading, pitch: aim.level ?? 0 });
-    if (this.rig) this.rig.heading = null;
+    if (aim && this.stickLook && aim.heading !== null && lock.element) this.stickLook.back({ yaw: aim.heading, pitch: aim.level ?? 0 }, at);
+    if (this.rig && !this.stickLook?.goesBack) this.rig.heading = null;
     if (this.eyeFrames) { this.eyeFrames.aiming = null; this.eyeFrames.poses = controls.channel === 'mouse' ? 'none' : 'matrices'; }
     this.log.note(`controls: ${controls.channel}${controls.channel === 'mouse' ? ', ' + controls.person + ' person' : ''}, ${controls.why}`);
   }
@@ -1037,7 +1037,8 @@ export class Tab2VR {
     const free = playing && !this.gamepad.gate.all; // the settings are open: the hand is busy with them
     const stick = this.lookStick(pad);
     if (!aim) {
-      stickLook!.poll(stick, this.win.performance.now());
+      stickLook!.poll(stick, this.win.performance.now(), stickLook!.goesBack ? anglesOfRay(placeOf(v.camera).dir) : undefined);
+      if (!this.own && !stickLook!.goesBack) rig.heading = null;
       const { sight, aims } = this.mouse ?? {};
       this.aims = !!aims && playing;
       if (this.eyeFrames) this.eyeFrames.aiming = aims && playing ? 'page' : playing && sight && this.keys.holds(sight) ? 'head' : null;

@@ -217,7 +217,8 @@ describe('Probe', () => {
     expect(p.poll(false, 0, 1510), 'once').toBeNull();
     const slow = new Probe();
     slow.poll(false, 0, 0);
-    expect(slow.poll(false, 0, 1000)).toBeNull();
+    expect(slow.poll(false, 0, 1000)).not.toBeNull();
+    expect(slow.poll(false, 0, 1700)).toBeNull();
   });
 });
 
@@ -237,11 +238,21 @@ describe('StickLook', () => {
     expect(at(true)).toBeLessThan(-10); // the mouse goes up
     expect(at(false)).toBeGreaterThan(10);
   });
-  it('gives back a view that a hand has turned', () => {
-    let way = [0, 0];
-    new StickLook({ turn: 0.002, look: 2, aims: true }, (x, y) => { way = [x, y]; }).back({ yaw: 0.2, pitch: -0.8 }, { yaw: 0, pitch: -0.1 });
-    expect(way[0]).toBeCloseTo(100);
-    expect(way[1]).toBeCloseTo(-350);
+  it('gives back a view that a hand has turned, also to a page whose camera follows late, and lets the stick take over', () => {
+    for (const lag of [1, 0.15]) {
+      const mouse = { yaw: 0.2, pitch: -0.8 }, view = { ...mouse };
+      const look = new StickLook({ turn: 0.002, look: 2, aims: true }, (x, y) => { mouse.yaw -= x * 0.002; mouse.pitch -= y * 0.002; });
+      look.back({ yaw: 0, pitch: -0.1 }, 0);
+      for (let t = 0; look.goesBack; t += 14) {
+        look.poll({ x: 0, y: 0 }, t, { ...view });
+        view.yaw += (mouse.yaw - view.yaw) * lag; view.pitch += (mouse.pitch - view.pitch) * lag;
+      }
+      expect(Math.abs(view.yaw), `lag ${lag}`).toBeLessThan(0.02);
+      expect(Math.abs(view.pitch + 0.1), `lag ${lag}`).toBeLessThan(0.02);
+      look.back({ yaw: 1, pitch: 0 }, 5000);
+      look.poll({ x: 1, y: 0 }, 5014, view);
+      expect(look.goesBack).toBe(false);
+    }
   });
   it('rests in the middle, is slow near it, and rises slower than it turns', () => {
     expect(push({ x: 0.1, y: -0.1 }, 90)).toEqual({ x: 0, y: 0 });
