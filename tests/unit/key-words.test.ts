@@ -28,8 +28,8 @@ describe('what the keys of a page do, in its own words', () => {
   });
   it('a photo that the game waits for is a part of it, wherever else the page names it', () => {
     const line = '<p>WASD drive | SPACE boost | SHIFT drift | F probe | C photo | V cam</p>';
-    expect(list(line)).toMatchObject({ C: 'none', F: 'other' });
-    expect(list('<div>C: Photo READY</div>' + line)).toMatchObject({ C: 'other', F: 'other' });
+    expect(list(line)).toMatchObject({ C: 'none', V: 'camera' });
+    expect(list('<div>C: Photo READY</div>' + line)).toMatchObject({ C: 'other', V: 'camera' });
     expect(list(line + '<div>C: Photo (12s)</div>')).toMatchObject({ C: 'other' });
   });
   it('"hold" beside a key says how to press it, not what it does', () => {

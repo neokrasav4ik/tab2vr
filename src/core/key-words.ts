@@ -63,7 +63,7 @@ const ACTS: Array<[Act, RegExp]> = ([
   ['items', 'inventory|backpack|bag|craft|build|инвентарь'],
   ['horn', 'horn|honk|гудок'],
   ['car', '(?:enter|exit|get in|leave)(?:[ /]+(?:or |and )?(?:enter|exit|out|leave))?(?: of)?(?: the| a)? ?(?:car|vehicle)|car|vehicle'],
-  ['camera', 'cameras?|(?:change |next |switch )?view|cockpit|камера|вид'],
+  ['camera', 'cameras?|cam|(?:change |next |switch )?view|cockpit|камера|вид'],
   ['pause', 'pause|menu|пауза|меню'],
   ['up', '(?:fly |go |move |thrust )?(?:ascend|upwards?)|(?:fly|go|move|thrust|altitude) up|rise|gain altitude|вверх|подн\\p{L}*'],
   ['down', '(?:fly |go |move |thrust )?(?:descend|downwards?)|(?:fly|go|move|thrust|altitude) down|lose altitude|вниз|опус\\p{L}*'],
