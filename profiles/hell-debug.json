@@ -20,5 +20,7 @@
     { "later": true, "find": "gl_PointSize=aS>0.?clamp(aS*uH/max(-p.z,.1),1.2,uH*.075):0.;", "replace": "float ea=pageProjection[1][1]/pageProjection[0][0],eH=uH*pageProjection[1][1]*(ea<1.?.5195/ea:1.1504/max(ea,1.45));gl_PointSize=aS>0.?clamp(aS*eH/max(-p.z,.1),1.2,eH*.075):0.;" }
   ],
   "menus": ".panel",
+  "bars": "#bar .m, #boss div, #bar .ds span",
+  "plates": "#bar .wp > i",
   "pictures": "#face"
 }
