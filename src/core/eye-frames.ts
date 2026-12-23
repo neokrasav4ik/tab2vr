@@ -169,6 +169,17 @@ export function withWindow(win: Window, width: number, height: number, ratio: nu
   try { run(); } finally { for (const [k, d] of own) if (d) Object.defineProperty(win, k, d); }
 }
 
+/** A lens that sees what each of these sees. Pages leave out what is not in view, and that picture is drawn for the other eye too. */
+export function aroundBoth(lenses: readonly Matrix4[]): Matrix4 {
+  const all = lenses[0]!.clone(), e = all.elements;
+  for (const [size, middle] of [[0, 8], [5, 9]] as const) {
+    const from = Math.min(...lenses.map(({ elements: l }) => (l[middle]! - 1) / l[size]!)), to = Math.max(...lenses.map(({ elements: l }) => (l[middle]! + 1) / l[size]!));
+    e[size] = 2 / (to - from);
+    e[middle] = (to + from) / (to - from);
+  }
+  return all;
+}
+
 /** A lens that looks as far to every side, `k` times as strong, and where its picture is for the eye's part of it to be where it was. */
 export function roundEye(eye: EyeCamera, k: number): EyeCamera {
   const { x, y, z, w } = eye.viewport!, e = eye.projectionMatrix.elements, [mx, my] = [e[8]!, e[9]!];
@@ -229,6 +240,8 @@ export class EyeFrames {
   private readonly at: Matrix4;
   /** The lens of the first eye: the page has calculated with it. */
   private firstLens: Matrix4 | null = null;
+  /** What both eyes see together, if the page is asked only once for the two of them. */
+  private wideLens: Matrix4 | null = null;
   /** What the page has put off when it was told its new size: it looks at its window only then. */
   private later: Array<() => void> = [];
   /** which eye is drawn, and whether the world was drawn for the first one */
@@ -342,6 +355,7 @@ export class EyeFrames {
     this.width = eyes[0]!.viewport!.z;
     this.height = eyes[0]!.viewport!.w;
     this.firstLens = eyes[0]!.projectionMatrix;
+    this.wideLens = this.once || this.last?.ready ? aroundBoth(eyes.map((e) => e.projectionMatrix)) : null;
     this.world = [0, 0];
     this.edges.turn(!!this.detail?.smooth);
     this.target = target;
@@ -744,7 +758,7 @@ export class EyeFrames {
 
   private setProjection(margin = 1): void {
     const { camera: c } = this;
-    c.projectionMatrix.copy(this.eye!.projectionMatrix);
+    c.projectionMatrix.copy((margin > 1 && this.wideLens) || this.eye!.projectionMatrix);
     withDepthRange(c.projectionMatrix, c.near, c.far);
     const e = c.projectionMatrix.elements;
     for (const i of [0, 5, 8, 9]) e[i]! /= margin;
