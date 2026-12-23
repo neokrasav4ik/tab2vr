@@ -34,6 +34,7 @@ import { guessMenu } from './page-ui';
 import { stayAwake } from './stay-awake';
 import { anglesOf, anglesOfRay, MouseAim, PointerLock, Probe, StickLook, type MouseLook } from './mouse-look';
 import { AimTrace } from './aim-trace';
+import { LensMask } from './lens-mask';
 import { Panel } from './panel';
 import { CameraSelector, classifyPass, isViewSized, SceneSelector, type PassKind } from './passes';
 import { AutoWatch, choosePicture, type Choice } from './auto-mode';
@@ -214,6 +215,7 @@ export class Tab2VR {
   private xrTarget: WebGLRenderTarget | null = null;
   /** Distance between the eyes as the headset reports it, mm. */
   eyeDistance: number | null = null;
+  private readonly lensMask: LensMask;
   private inXrFrame = false;
   private mainDrawn = false;
   private idleFrames = 0;
@@ -222,6 +224,7 @@ export class Tab2VR {
   constructor(private readonly win: Win, profiles: readonly Profile[], readonly version: string) {
     this.log = new Log('tab2vr.log');
     capturePageErrors(win, this.log);
+    this.lensMask = new LensMask(win);
     this.own = findProfile(profiles, win.location.href);
     this.settings = loadSettings(this.firstSettings);
     this.log.info('tab2vr ' + version + ', profile: ' + (this.own?.id ?? 'auto') + ', page state: ' + win.document.readyState);
@@ -612,7 +615,7 @@ export class Tab2VR {
     if (this.trouble === OUT_OF_MEMORY || this.trouble === GRAPHICS_BACK) this.trouble = null; // the player tries again, perhaps with fewer programs open
     try {
       this.log.info('step 1/4: asking for a VR session');
-      const request = this.win.navigator.xr.requestSession('immersive-vr', sessionOptions(!v || !!v.gpu));
+      const request = this.win.navigator.xr.requestSession('immersive-vr', sessionOptions(!v || !!v.gpu)).then((s) => { this.lensMask.listen(s); return s; });
       session = await entry.wait(request, limits.session, `no answer in ${limits.session / 1000} s`, (late) => {
         this.log.info('the headset has answered too late: closing that session');
         late.end().catch(() => {});
@@ -1372,6 +1375,7 @@ export class Tab2VR {
   }
 
   private noteEyes(views: readonly XRView[] = []): void {
+    this.lensMask.look(views);
     const [a, b] = views.map((e) => e.transform.position);
     if (a && b) this.eyeDistance = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) * 1000;
   }
@@ -1468,7 +1472,7 @@ export class Tab2VR {
       three: threeRevision(this.win), api: this.usesWebGpu ? 'WebGPU' : 'WebGL', xrGpuBinding: hasGpuBinding(this.win),
       webGpuSession: !!this.session?.enabledFeatures?.includes('webgpu'), gpu, renderers: this.views.length, direct: this.isDirect ? direct!.found : null, sceneFound: this.ready, inVr: this.presenting,
       profile: this.own?.id ?? null, picture: this.auto && { mode: this.auto.mode, why: this.auto.why }, controls: this.controls && { channel: this.controls.channel, person: this.controls.person, arrows: this.controls.arrows, flies: this.controls.flies, words: String(this.controls.words), keys: this.controls.keys, wheel: this.controls.wheel, turn: +this.controls.turn.toFixed(5), why: this.controls.why }, settings: this.settings, xr: this.xrInfo,
-      eyeDistanceMm: this.eyeDistance && +this.eyeDistance.toFixed(1),
+      eyeDistanceMm: this.eyeDistance && +this.eyeDistance.toFixed(1), lensMask: this.lensMask.report,
       frames: { count: f.frames, intervalMs: +f.interval.toFixed(2), jsMs: +f.js.toFixed(2), headsetHz: hz, ...f.summary(hz) },
       menuScreen: { state: this.ui.state, texts: this.ui.texts, updateMs: +this.ui.cost.toFixed(1) },
       controllers: [...(this.session?.inputSources ?? [])].map((s) => s.handedness + ' ' + (s.profiles[0] ?? '?')),
