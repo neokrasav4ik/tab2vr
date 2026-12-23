@@ -50,11 +50,10 @@ test('what looks like a menu in the middle of the game does not keep the picture
   const menu = () => page.evaluate(() => (window.__tab2vr as unknown as { frameStats: { menu: boolean } }).frameStats.menu);
   await expect.poll(menu).toBe(false);
   await page.evaluate(() => {
-    const d = document.createElement('div');
-    d.setAttribute('role', 'dialog');
+    const d = document.createElement('dialog');
     d.textContent = 'Buy a lamp?';
-    d.style.cssText = 'position:fixed;left:30%;top:30%;width:40%;height:40%;z-index:9;background:#222;color:#fff';
     document.body.append(d);
+    d.show();
   });
   await expect.poll(menu).toBe(true);
   await card(page, 2);
