@@ -107,7 +107,7 @@ export function mountPage(params: URLSearchParams): PageState {
     ctx.fillRect(500, 300, 150, 40);
     c.addEventListener('pointerdown', (e) => { state.events.push(`map ${Math.round(e.clientX / 50)} ${Math.round(e.clientY / 50)}`); });
     addEventListener('keydown', (e) => { if (e.code === 'Escape') c.hidden = true; });
-    document.body.append(Object.assign(document.createElement('style'), { textContent: '#map[hidden]{display:none}' }), c);
+    document.body.append(Object.assign(document.createElement('style'), { textContent: '#map[hidden]{' + (params.has('faded') ? 'display:block;opacity:0;pointer-events:none}' : 'display:none}') }), c);
   }
   if (params.get('ui') === 'result') {
     // The run is over: a panel in the corner. The buttons at the bottom have been there all the time.

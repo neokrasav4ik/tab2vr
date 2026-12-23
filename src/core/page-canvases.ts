@@ -58,7 +58,7 @@ export class PageCanvases {
     if (!top) return null;
     if (top !== known || game(top)) {
       this.bare = true;
-      for (const c of doc.querySelectorAll('canvas')) if (c.checkVisibility()) this.beside.add(c);
+      for (const c of doc.querySelectorAll('canvas')) if (c.checkVisibility({ visibilityProperty: true, opacityProperty: true })) this.beside.add(c);
       return null;
     }
     const { width, height } = top.getBoundingClientRect();

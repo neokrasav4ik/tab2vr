@@ -493,7 +493,7 @@ test('a menu that covers the HUD: only it is shown, with its pictures, and a dou
   expect(await errors(page)).toEqual([]);
 });
 
-for (const elsewhere of [false, true]) test(`a map that the page draws over its game${elsewhere ? ', whose picture is on another canvas' : ''}: the laser presses on it, and Y closes it`, async ({ page }) => {
+for (const elsewhere of [false, true]) for (const closed of ['', '&faded']) test(`a map that the page draws over its game${elsewhere ? ', whose picture is on another canvas' : ''}${closed && ', transparent until then'}: the laser presses on it, and Y closes it`, async ({ page }) => {
   if (elsewhere) await page.addInitScript(() => {
     new MutationObserver((_, o) => {
       const game = document.querySelector<HTMLElement>('canvas[data-engine]');
@@ -506,7 +506,7 @@ for (const elsewhere of [false, true]) test(`a map that the page draws over its 
       game.style.display = 'none';
     }).observe(document, { childList: true, subtree: true });
   });
-  await open(page, 'mode=game&ui=map');
+  await open(page, 'mode=game&ui=map' + closed);
   await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as unknown as { controls: { channel: string } }).controls.channel)).toBe('gamepad');
   await page.waitForTimeout(3500); // the mouse has just been used
   expect(await mode(page)).toBe('off');

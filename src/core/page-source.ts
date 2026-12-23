@@ -71,11 +71,11 @@ const inPairs = (text: string): string[] => {
 export function hintsIn(text: string, translated: boolean): Said['keys'] {
   const out = new Map<string, Map<string, { keys: string; does: string; sure: boolean; times: number }>>();
   const found = [...text.matchAll(LINE)], other = new Map(translated ? found.flatMap((m) => (m[4] ? [[m[2]!, m[4]] as const] : [])) : []);
-  for (const [, , line] of found) for (const part of (other.get(line!) ?? line!).split(/\s+[·|/]\s+/).flatMap(inPairs)) {
+  for (const [, , line] of found) for (const [part, whole] of (other.get(line!) ?? line!).split(/\s+[·|/]\s+/).flatMap(inPairs).map((p, _, all) => [p, all.join('·')] as const)) {
     const [, keys, does] = /^\s*(.{1,16}?) {2,}(\p{L}.{1,40}?)\s*$/u.exec(part) ?? [];
     if (!keys || !does || / {2}/.test(does) || !onlyKeys(keys)) continue;
     const id = keys.toLowerCase(), all = out.get(id) ?? new Map(), it = all.get(does.toLowerCase()) ?? { keys, does, sure: !/^(?:other|none)$/.test(actOf(does)), times: 0 };
-    it.times++;
+    if (!/(?:^|·)\s*Esc(?:ape)? {2,}Menu\b/i.test(whole)) it.times++; // a look around before the game: there a key may do something else
     out.set(id, all.set(does.toLowerCase(), it));
   }
   // One key may do several things, each at its time: what it does the most, and of two the plainer one: "Strike", not "Dragon kick".
