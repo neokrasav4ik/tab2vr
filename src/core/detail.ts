@@ -175,8 +175,9 @@ export class Detail {
       next = Math.max(next, this.inTime.size);
       if (next > size * (1 - STEP)) return false;
     }
-    if (this.smooth && (!rise || !rise.smooth)) { this.wait(now, true); return this.edges(false, ms); }
     next = Math.max(Math.min(LEAST, this.own), next);
+    // Smooth edges are worth more than pixels: they only go if they have just been tried and are too much, or if the picture can't get any smaller.
+    if (this.smooth && (rise ? !rise.smooth : this.fixed || next > size * (1 - STEP))) { this.wait(now, true); return this.edges(false, ms); }
     if (this.fixed || next > size * (1 - STEP)) return false;
     if (rise?.leap) { this.careful = true; return this.go(next, ms); } // a smaller step may do
     this.wait(now, !rise);

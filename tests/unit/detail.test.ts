@@ -261,5 +261,25 @@ describe('smooth edges', () => {
   it('are tried once although the ms promise nothing: a card that idles along can do more than it seems', () => { expect(run(9, 1.3).d.smooth).toBe(true); });
   it('are tried only once on a card that has nothing to spare', () => { const { d, changes } = run(12, 1.3, 72 * 200); expect(d.smooth).toBe(false); expect(changes).toBe(2); });
   it('go again first if they cost too much, and do not come back at once', () => { const { d, changes, size } = run(6, 2.5, 72 * 25); expect(d.smooth).toBe(false); expect(changes).toBe(2); expect(size).toBeGreaterThanOrEqual(1); });
+  /** A heavy place from the 3000th frame to the 6000th: everything takes the card `more` times as long there. */
+  const heavy = (more: number) => {
+    const d = Object.assign(new Detail(() => {}), { canSmooth: true }), seen: { size: number; smooth: boolean }[] = [];
+    for (let i = 0, t = 0; i < 9000; i++) {
+      const size = d.told.scale, ms = 3 * size * size * (d.smooth ? 1.3 : 1) * (i > 3000 && i < 6000 ? more : 1);
+      if (i % (d.eager ? 3 : 8) === 0) d.card(ms);
+      t += PERIOD * Math.max(1, Math.ceil(ms / PERIOD));
+      d.frame(size, 1, PERIOD, t);
+      seen.push({ size, smooth: d.smooth });
+    }
+    return seen;
+  };
+  it('stay in a heavy place, where the picture gets smaller instead', () => {
+    const seen = heavy(4);
+    expect(seen[2900]).toMatchObject({ smooth: true });
+    expect(seen.slice(2900).every((s) => s.smooth)).toBe(true);
+    expect(seen[5900]!.size).toBeLessThan(seen[2900]!.size * 0.9);
+    expect(seen.at(-1)!.size).toBeGreaterThan(1);
+  });
+  it('go where even the smallest picture is too much', () => { expect(heavy(20)[5900]).toMatchObject({ smooth: false }); });
   it('come to a page that always draws the same size', () => { expect(run(3, 1.3, 4000, true).d).toMatchObject({ smooth: true, fixed: true }); });
 });
