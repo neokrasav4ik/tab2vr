@@ -67,16 +67,20 @@ export function buildGamepad(hands: Pads, map: ButtonMap, timestamp: number, gat
   } as unknown as Gamepad;
 }
 
+const HITCH = 100; // ms
 /** Fires once when a button has been held for `ms`. A short press still goes to the page. */
 export class HoldButton {
-  private since: number | null = null;
+  private held: number | null = null;
+  private last = 0;
   private fired = false;
   constructor(private readonly hand: Hand, private readonly index: number, private readonly ms: number, private readonly action: () => void, /** the press is for something else */ private readonly not?: () => boolean) {}
   poll(hands: Pads, now: number): void {
-    if (!hands[this.hand]?.buttons[this.index]?.pressed) { this.since = null; this.fired = false; return; }
+    if (!hands[this.hand]?.buttons[this.index]?.pressed) { this.held = null; this.fired = false; return; }
     if (this.not?.()) this.fired = true;
-    this.since ??= now;
-    if (!this.fired && now - this.since >= this.ms) { this.fired = true; this.action(); }
+    // A hitch of the page is no time that the player has held it: a short press must not become a long one.
+    this.held = this.held === null ? 0 : this.held + Math.min(HITCH, now - this.last);
+    this.last = now;
+    if (!this.fired && this.held >= this.ms) { this.fired = true; this.action(); }
   }
 }
 
