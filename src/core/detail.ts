@@ -15,7 +15,8 @@ const SMOOTH = 1.4; // times the work, at most, with several samples on every ed
 const SHARP = 0.95; // from here on edges are what is missing most
 const TRIES = 3;
 const OTHER = 0.04;
-const CALM = 90; // frames of the right shape
+const CALM = 1500; // ms of the right shape
+const AGAIN = 10_000; // ms until the next try with a page that insists
 
 export interface Told { /** times the size of the eye */ scale: number; /** the page's own limits don't count */ free: boolean }
 
@@ -36,6 +37,10 @@ export class Detail {
   private since = 0;
   private tries = 0;
   private odd = 0;
+  private oddAt = 0;
+  /** The shape was right when last seen, or at least once. */
+  private right = false;
+  private known = false;
   private top = FULL;
   private rest = 0;
   private restUntil = -Infinity;
@@ -59,15 +64,20 @@ export class Detail {
   frame(size: number, shape: number, period: number, now: number): boolean {
     if (!size) return false;
     if (!this.frames++) this.since = now;
-    if (this.frames < LOOK || now - this.since < WAIT) return false;
-    // Pages that find themselves too slow, or quick again, change their size on their own, and take it from the real window.
-    if (Math.abs(shape - 1) > OTHER) {
-      if (this.odd >= TRIES) return false;
+    // Pages that find themselves too slow, or quick again, change their size on their own, and take it from the real window. That is seen at
+    // once, and must not last. Those that do it again and again within moments are asked less often.
+    const other = Math.abs(shape - 1) > OTHER;
+    if (!(other && this.right) && (this.frames < LOOK || now - this.since < WAIT)) return false;
+    if (other) {
+      if (this.odd >= TRIES && (!this.known || now - this.oddAt < AGAIN)) return false;
       this.odd++;
+      this.oddAt = now;
+      this.right = false;
       this.begin();
       return true;
     }
-    if (this.frames > CALM) this.odd = 0;
+    this.right = this.known = true;
+    if (now - this.oddAt > CALM) this.odd = 0;
     const before = this.now;
     this.now = size;
     if (!this.own) { this.own = this.want = size; return false; }

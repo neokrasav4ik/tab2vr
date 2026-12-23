@@ -62,6 +62,21 @@ describe('sharpness', () => {
 
 describe('a page that takes the size of the window by itself', () => {
   it('is told again', () => { expect(play(usual, 6, 400, (i) => (i === 100 ? 2 : 1)).changes).toBeGreaterThanOrEqual(1); });
+  it('at once, and later again if it insists', () => {
+    const d = new Detail(() => {}), run = (from: number, to: number, slips: number[]) => {
+      let shape = 1, wrong = 0;
+      for (let i = from; i < to; i++) {
+        if (slips.includes(i)) shape = 2;
+        if (shape !== 1) wrong++;
+        if (d.frame(1, shape, PERIOD, i * PERIOD)) shape = 1;
+      }
+      return wrong;
+    };
+    expect(run(0, 1000, [200, 600, 900]), 'one frame each').toBe(3);
+    const wrong = run(1000, 4000, [1200, 1260, 1320, 1380]);
+    expect(wrong, 'the fourth within moments has to wait').toBeGreaterThan(300);
+    expect(wrong, 'but not for ever').toBeLessThan(900);
+  });
   it('but not for ever', () => { expect(play(usual, 6, 4000, () => 2).changes).toBe(3); });
 });
 
