@@ -18,7 +18,7 @@ import { Graphics } from './graphics';
 import { HeadCamera } from './head-camera';
 import { CAREFUL_NAMES, HoldButton, readHands, VirtualGamepad, type Hand } from './input';
 import { ControlChoice, type Vec } from './controls';
-import { CursorSender, type Area } from './cursor-stick';
+import { CursorHand, CursorSender, type Area } from './cursor-stick';
 import { isWheel, KeySender } from './keys';
 import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
 import { LateReads } from './late-reads';
@@ -150,8 +150,9 @@ export class Tab2VR {
   private stickLook: StickLook | null = null;
   /** pages without a profile: what plays them */
   private controls: ControlChoice | null = null;
-  /** … and the right stick as the cursor, for those that go where it is */
+  /** … and the right controller as the cursor, for those that go where it is */
   private cursor: CursorSender | null = null;
+  private readonly cursorHand = new CursorHand();
   private cursorArea: { area: Area; until: number } | null = null;
   private readonly pauseKey = new PauseKey();
   private wordsAt = -Infinity;
@@ -733,7 +734,7 @@ export class Tab2VR {
     if (controls.wheel && this.keys.smooth === 'none') this.log.note('controls: the left stick is a wheel');
     this.keys.smooth = controls.smooth;
     this.ui.hole = controls.channel === 'mouse' ? AIM_HOLE : 0;
-    this.ui.setControls({ keys: controls.keys, mouse: controls.mouse ?? (controls.cursor.steers ? { turn: controls.turn, look: 1 } : undefined), ...(controls.channel === 'gamepad' && { padNames: CAREFUL_NAMES }) });
+    this.ui.setControls({ keys: controls.keys, mouse: controls.mouse ?? (controls.cursor.steers ? { turn: controls.turn } : undefined), ...(controls.channel === 'gamepad' && { padNames: CAREFUL_NAMES }) });
     if (controls.rolls && !rolls) this.goAlong();
     if (channel === controls.channel && person === controls.person && flies === controls.flies && looks === !!controls.mouse) return;
     const { mouseAim: aim } = this;
@@ -745,23 +746,24 @@ export class Tab2VR {
     this.log.note(`controls: ${controls.channel}${controls.channel === 'mouse' ? ', ' + controls.person + ' person' : ''}, ${controls.why}`);
   }
 
-  /** Pages that go where the cursor is: the right stick moves it, while the game has the controllers. */
+  /** Pages that go where the cursor is: the right controller moves it, and the right stick adds to that, while the game has the controllers. */
   private pollCursor(v: View, dir: Vec, pads: ReturnType<typeof readHands>): void {
     const { controls, cursor: sender, gamepad: { gate } } = this, pad = pads.right;
     if (!controls || !sender) return;
     if (!controls.hasCursor || gate.all) return this.leaveCursor();
     const now = this.win.performance.now(), { cursor } = controls, known = cursor.steers;
     if (!this.cursorArea || now > this.cursorArea.until) this.cursorArea = { area: this.areaOf(v), until: now + 1000 };
-    const free = !gate.hides('right', 'stick') && !pad?.buttons[3]?.pressed, left = pads.left?.axes;
+    const free = !controls.stickTaken && !gate.hides('right', 'stick') && !pad?.buttons[3]?.pressed, left = pads.left?.axes;
+    const ray = cursor.deaf || cursor.leans ? null : this.aimRay, hand = this.cursorHand.poll(ray && anglesOfRay(ray.dir), this.settings.steadyAim, now);
     const at = cursor.poll(
-      free ? { x: pad?.axes[2] ?? 0, y: pad?.axes[3] ?? 0 } : { x: 0, y: 0 }, this.cursorArea.area, anglesOfRay(dir),
+      { x: Math.max(-1, Math.min(1, hand.x + (free ? pad?.axes[2] ?? 0 : 0))), y: Math.max(-1, Math.min(1, hand.y + (free ? pad?.axes[3] ?? 0 : 0))) }, this.cursorArea.area, anglesOfRay(dir),
       Math.hypot(left?.[2] ?? 0, left?.[3] ?? 0) < 0.3, now,
     );
     if (at) sender.move(at, +this.keys.holds('Button0') + 2 * +this.keys.holds('Button2'), now, cursor.asks ? () => cursor.read() : null);
-    if (cursor.steers && !known) this.log.note('controls: the page goes where the cursor is: the right stick moves it');
+    if (cursor.steers && !known) this.log.note('controls: the page goes where the cursor is: the right controller moves it');
   }
 
-  private leaveCursor(): void { if (this.cursorArea) { this.cursorArea = null; this.controls?.cursor.begin(); } }
+  private leaveCursor(): void { if (this.cursorArea) { this.cursorArea = null; this.controls?.cursor.begin(); this.cursorHand.begin(); } }
 
   /** What of the window the game is drawn on. */
   private areaOf(v: View): Area {
@@ -1142,6 +1144,7 @@ export class Tab2VR {
 
   recenter(): void {
     this.recenterPending = true;
+    this.cursorHand.begin();
     this.log.info('recenter');
     this.ui.say('Recentered');
   }

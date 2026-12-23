@@ -210,25 +210,33 @@ test('the window is not in front any more: the game goes on in VR, and hears of 
   expect(await lost()).toBe(2);
 });
 
-test('a bird that flies to the cursor: the right stick is the cursor, let go it is in the middle, and the trigger clicks there', async ({ page }) => {
+for (const by of ['hand', 'stick'] as const) test(`a bird that flies to the cursor, by the ${by}: it leads both ways, back in the middle it flies straight on, and the trigger clicks there`, async ({ page }) => {
   await open(page, 'mode=game&pad=off&drive=bird');
   const cursor = () => page.evaluate(() => ({ ...(window.__fixture as unknown as { cursor: { x: number; y: number; dives: number } }).cursor }));
-  const right = (x: number, y: number) => page.evaluate(([a, b]) => window.__xrDevice.controllers.right!.updateAxes('thumbstick', a!, b!), [x, y]);
+  // The hand is held low, as people do. x, y: -1..1, down is 1.
+  const lead = (x: number, y: number) => page.evaluate(([x, y, hand]) => {
+    const c = window.__xrDevice.controllers.right!;
+    if (!hand) return c.updateAxes('thumbstick', x as number, y as number);
+    const [a, b] = [(-(x as number) * 0.49) / 2, (-0.6 - (y as number) * 0.38) / 2];
+    c.quaternion.set(Math.cos(a) * Math.sin(b), Math.sin(a) * Math.cos(b), -Math.sin(a) * Math.sin(b), Math.cos(a) * Math.cos(b));
+  }, [x, y, by === 'hand'] as const);
+  await lead(0, 0);
   await page.mouse.move(900, 500); // where the menu was pressed last
   await expect.poll(() => channel(page)).toBe('keys');
   await expect.poll(async () => { const { x, y } = await cursor(); return Math.hypot(x, y); }, 'straight on').toBeLessThan(0.01);
+  await page.waitForTimeout(1500); // the hand comes to rest
   const steers = () => page.evaluate(() => (window.__tab2vr as unknown as { controls: { cursor: { steers: boolean } } }).controls.cursor.steers);
   for (const way of [1, -1]) {
     const from = (await look(page)).yaw;
-    await right(way, 0);
-    await page.waitForTimeout(1200);
+    await lead(way, 0);
+    await page.waitForTimeout(1500);
     expect(Math.sign((await look(page)).yaw - from)).toBe(-way);
-    await right(0, 0);
-    await expect.poll(async () => Math.abs((await cursor()).x)).toBeLessThan(0.01);
+    await lead(0, 0);
+    await expect.poll(async () => Math.abs((await cursor()).x)).toBeLessThan(0.02);
   }
   await expect.poll(steers).toBe(true);
-  for (const y of [-0.5, -1, -0.5, 0.3, 0.7, 1]) { await right(0.5, y); await page.waitForTimeout(700); } // slowly: a leap is no flight
-  await right(0, 0);
+  for (const y of [-0.5, -1, -0.5, 0.3, 0.7, 1]) { await lead(0.5, y); await page.waitForTimeout(700); } // slowly: a leap is no flight
+  await lead(0, 0);
   await expect.poll(async () => (await report(page)).controls.flies).toBe(true);
   const { dives } = await cursor();
   await button(page, 'trigger', 1);

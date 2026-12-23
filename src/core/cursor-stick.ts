@@ -1,6 +1,6 @@
 // Pages that go where the cursor is in their window and never catch the mouse: a bird flies towards it, a ship follows it. The right
-// stick is that cursor: its middle is the middle of the window. Whether the page cares at all is learnt while the player tries it.
-import { wrap, type Angles } from './mouse-look';
+// controller is that cursor, as a hand on a mouse, and the right stick adds to it. Whether the page cares at all is learnt while the player tries it.
+import { SteadyHand, wrap, type Angles } from './mouse-look';
 
 const DEADZONE = 0.12;
 const CURVE = 1.5; // fine near the middle: some pages have their full turn long before the edge of the window
@@ -13,24 +13,68 @@ const TURNS = 0.04, RESTS = 0.01; // radians between the two
 const SPRING = 0.004; // of the stick's way in a ms: it has been let go, and is not moved by the thumb
 const SPRUNG = 120; // ms
 
+const WHOLE = { yaw: 0.49, pitch: 0.38 }; // radians from the middle to the edge of the window: as far as a wrist goes with ease
+const SETTLED = 0.2; // radians a second: the hand has come to rest
+const REST = 450, PATIENCE = 2500; // ms: for how long; and by then it need not
+const NEAR = 0.1; // radians: flying straight on. A hand that sinks slowly takes the middle along
+const SINKS = 4000; // ms
+const LEANS = 0.02; // radians
 export interface Point { x: number; y: number }
 export interface Area { x: number; y: number; w: number; h: number }
 
-/** Decides where the cursor is, from the stick and from what the page does with it. */
+/**
+ * How far the hand has turned from where it rests, -1..1 each way. Where that is differs from player to player, and in the menu it has just pointed
+ * at some button: so the middle is where it comes to rest once the game goes on.
+ */
+export class CursorHand {
+  private middle: Angles | null = null;
+  private last: Angles | null = null;
+  private began: number | null = null;
+  private quiet = 0;
+  private time = 0;
+  private readonly steady = new SteadyHand();
+
+  begin(): void { this.middle = this.last = this.began = null; this.steady.reset(); }
+
+  poll(ray: Angles | null, amount: number, now: number): Point {
+    const dt = now - this.time;
+    this.time = now;
+    if (!ray) { this.last = null; this.steady.reset(); return { x: 0, y: 0 }; }
+    const at = this.steady.poll(ray, dt / 1000, amount), { last } = this;
+    this.last = at;
+    this.began ??= now;
+    if (!this.middle) {
+      const speed = last && dt > 0 ? Math.hypot(wrap(at.yaw - last.yaw), at.pitch - last.pitch) / (dt / 1000) : Infinity;
+      this.quiet = speed < SETTLED ? this.quiet + dt : 0;
+      if (this.quiet < REST && now - this.began < PATIENCE) return { x: 0, y: 0 };
+      this.middle = at;
+    }
+    const yaw = wrap(at.yaw - this.middle.yaw), pitch = at.pitch - this.middle.pitch;
+    if (Math.hypot(yaw, pitch) < NEAR) { const k = Math.min(1, dt / SINKS); this.middle = { yaw: wrap(this.middle.yaw + yaw * k), pitch: this.middle.pitch + pitch * k }; }
+    const cut = (v: number) => Math.max(-1, Math.min(1, v));
+    return { x: cut(-yaw / WHOLE.yaw), y: cut(-pitch / WHOLE.pitch) };
+  }
+}
+
+/** Decides where the cursor is, from the hand, the stick and from what the page does with it. */
 export class CursorStick {
   /** The page's view goes on turning while the cursor is away from the middle: that is a rudder, and a click belongs to it. */
   steers = false;
   /** The cursor is a place, where something stands or looks: it stays when the stick is let go. */
   private stays = false;
+  /** The view only leans after the cursor: a hand that is never still would rock the player. */
+  leans = false;
   private votes = 0;
   private rests = 0;
+  /** how it looked with the cursor in the middle */
+  private ahead: Angles | null = null;
   private at: Point | null = null;
   private stick: Point = { x: 0, y: 0 };
   private time = 0;
   private sprung = -Infinity;
   private sent = 0;
   private reads = 0;
-  private hold: { way: Point; since: number; view: Angles | null } | null = null;
+  private hold: { way: Point; since: number; from: Angles; view: Angles | null } | null = null;
 
   /** The page reads where the cursor is. */
   get heard(): boolean { return this.reads > 0; }
@@ -61,21 +105,23 @@ export class CursorStick {
   }
 
   private watch(stick: Point, long: number, view: Angles, alone: boolean, now: number): void {
+    if (long < DEADZONE) this.ahead = view;
     const { hold } = this;
     const same = !!hold && long > HELD && (stick.x * hold.way.x + stick.y * hold.way.y) / long > 0.9;
-    if (!alone || !same) { this.hold = alone && long > HELD ? { way: { x: stick.x / long, y: stick.y / long }, since: now, view: null } : null; return; }
+    if (!alone || !same) { this.hold = alone && long > HELD ? { way: { x: stick.x / long, y: stick.y / long }, since: now, from: this.ahead ?? view, view: null } : null; return; }
     const held = now - hold.since;
     if (!hold.view) { if (held >= BEGUN) hold.view = view; return; }
     if (held < LONG || !this.heard) return;
     this.hold = null;
+    const leant = Math.hypot(wrap(hold.view.yaw - hold.from.yaw), hold.view.pitch - hold.from.pitch) > LEANS;
     const yaw = -wrap(view.yaw - hold.view.yaw), pitch = -(view.pitch - hold.view.pitch);
     const sideways = Math.abs(hold.way.x) > Math.abs(hold.way.y), turned = sideways ? yaw : pitch, way = Math.sign(sideways ? hold.way.x : hold.way.y);
     if (Math.abs(turned) > TURNS) {
       // Up may be down, as in a plane, but to the right is to the right.
       if (sideways) this.votes = Math.max(-2, Math.min(3, this.votes + Math.sign(turned) * way)); else if (this.votes) this.votes = Math.min(3, this.votes + 1);
       this.rests = 0;
-      if (this.votes >= 2) { this.steers = true; this.stays = false; }
-    } else if (Math.abs(yaw) < RESTS && Math.abs(pitch) < RESTS && ++this.rests >= 2 && !this.steers) this.stays = true;
+      if (this.votes >= 2) { this.steers = true; this.stays = this.leans = false; }
+    } else if (Math.abs(yaw) < RESTS && Math.abs(pitch) < RESTS && ++this.rests >= 2 && !this.steers) { this.stays = true; this.leans ||= leant; }
   }
 }
 

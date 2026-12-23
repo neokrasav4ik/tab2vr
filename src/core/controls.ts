@@ -46,7 +46,7 @@ export interface Style {
   /** the left stick turns wheels */
   wheel?: boolean;
   flies?: boolean;
-  /** the right stick is the cursor, and the page goes where that is: its buttons are pressed there */
+  /** the page goes where the cursor is: the buttons of the mouse are pressed there */
   cursor?: boolean;
   words?: KeyWords;
 }
@@ -62,12 +62,12 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   const mouse = channel === 'mouse', clicks = mouse || !!cursor, map: KeyMap = { ...WALK }, taken = new Set<string>(), acts = new Map<Control, Act>();
   const slots = flies ? FLYING : mouse && !wheel ? ON_FOOT : ANY;
   const put = (control: Control, code: string, act: Act) => { map[control] = code; acts.set(control, act); taken.add(code); };
-  const rolls = flies && !cursor && words?.roll;
+  const rolls = flies && words?.roll;
   if (rolls) { map['right-stick-left'] = rolls[0]; map['right-stick-right'] = rolls[1]; for (const r of rolls) taken.add(r); }
   // An arrow that is no way to move about stays an arrow: on the other stick, where that does nothing else.
   for (const { code, act } of words?.spareArrows ?? []) {
     const control = `right-stick-${code.slice(5).toLowerCase()}` as Control;
-    if (act !== 'none' && act !== 'again' && !clicks && !map[control]) { map[control] = code; taken.add(code); }
+    if (act !== 'none' && act !== 'again' && !mouse && !map[control]) { map[control] = code; taken.add(code); }
   }
   // First what the page names, then what is usual, as far as the page has nothing else on that key.
   for (const [control, wanted] of slots) {
@@ -329,9 +329,10 @@ export class ControlChoice {
     if (this.flies) return this.words.roll && this.keysFly ? undefined : { turn: this.turn, look: LOOK, flies: true };
     return this.person === 'third' ? { turn: this.turn, look: LOOK, aims: true, sight: this.keys['left-trigger'] ?? 'Button2' } : { turn: this.turn };
   }
-  /** The right stick may be the cursor: the page is played with keys, and none of them is on that stick. */
-  get hasCursor(): boolean { return this.channel === 'keys' && !this.menu && !this.stickTaken; }
-  private stickTaken = false;
+  /** The page is played with keys: it may look at the cursor as well. */
+  get hasCursor(): boolean { return this.channel === 'keys' && !this.menu; }
+  /** The right stick presses keys: then it does not move the cursor. */
+  stickTaken = false;
   /** The left stick turns wheels. */
   get wheel(): boolean { return !this.flies && this.wheels.wheel && (this.channel === 'keys' || (this.channel === 'mouse' && this.person === 'third')); }
   /** Which ways of the left stick may be pressed for a part of the time: half of its way is half of a turn. */

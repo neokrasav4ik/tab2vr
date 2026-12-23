@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CursorStick, type Point } from '../../src/core/cursor-stick';
+import { CursorHand, CursorStick, type Point } from '../../src/core/cursor-stick';
 import { ControlChoice, layoutOf } from '../../src/core/controls';
 
 const AREA = { x: 0, y: 0, w: 1280, h: 720 }, MIDDLE = { x: 640, y: 360 };
@@ -69,6 +69,45 @@ describe('the right stick as the cursor', () => {
     p.c.begin();
     p.run(100, 1);
     expect(p.c.deaf).toBe(false);
+  });
+});
+
+describe('the right controller as the cursor', () => {
+  /** `shake`: radians, as a hand held out in the air. */
+  const held = (shake = 0) => {
+    const h = new CursorHand();
+    let now = 0, out: Point = { x: 0, y: 0 }, most = 0;
+    const run = (ms: number, yaw: number, pitch: number) => {
+      most = 0;
+      for (const end = now + ms; now < end;) { now += 1000 / 72; out = h.poll({ yaw: yaw + shake * Math.sin(now / 17), pitch: pitch + shake * Math.cos(now / 23) }, 1, now); most = Math.max(most, Math.hypot(out.x, out.y)); }
+      return out;
+    };
+    return { h, run, most: () => most };
+  };
+  it('a hand that is lowered after the menu has its middle there, and turns from there', () => {
+    const { run } = held();
+    run(100, 0.3, 0.1);
+    for (let i = 0; i < 20; i++) expect(run(20, 0.3 - i * 0.015, 0.1 - i * 0.04)).toEqual({ x: 0, y: 0 });
+    run(800, 0, -0.7);
+    expect(Math.hypot(run(14, 0, -0.7).x, run(14, 0, -0.7).y)).toBeLessThan(0.01);
+    expect(run(600, -0.6, -0.7).x).toBeCloseTo(1, 1);
+    expect(Math.abs(run(600, 0, -0.7).x)).toBeLessThan(0.05);
+    expect(run(600, 0, -0.5).y, 'up is up').toBeLessThan(-0.4);
+  });
+  it('trembling and sinking slowly it still flies straight on', () => {
+    const { run, most } = held(0.006);
+    run(1000, 0, -0.6);
+    let far = 0;
+    for (let i = 0; i < 100; i++) { run(200, 0, -0.6 - i * 0.002); far = Math.max(far, most()); }
+    expect(far).toBeLessThan(0.12);
+  });
+  it('a view that only leans after the cursor is not rocked by the hand', () => {
+    const p = page(() => 0, (at) => -(at.x - 640) / 6400);
+    for (let i = 0; i < 3; i++) { p.run(1000, 1); p.run(200, 0); }
+    expect(p.c.leans).toBe(true);
+    const still = page(() => 0);
+    for (let i = 0; i < 3; i++) { still.run(1000, 1); still.run(200, 0); }
+    expect(still.c.leans).toBe(false);
   });
 });
 
