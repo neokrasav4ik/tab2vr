@@ -219,3 +219,20 @@ it("what the page makes of its other cameras follows those, also when nothing bu
   back();
   n.dispose();
 });
+
+it('new matrices in every frame are the eye\'s, and the scene is not walked through for them every time', () => {
+  const camera = new PerspectiveCamera(60, 1, 0.1, 100), n = new EyeNumbers(camera), scene = new Scene(), walk = vi.spyOn(scene, 'traverse');
+  for (let k = 0; k < 40; k++) {
+    n.watch(true);
+    camera.updateMatrixWorld();
+    const made = camera.matrixWorld.clone().invert();
+    n.pause();
+    const eye = view(k / 100);
+    look(n, 0, eye);
+    const back = n.toEye(0, scene);
+    near(made, eye.world.clone().invert());
+    back();
+  }
+  expect(walk.mock.calls.length).toBeLessThan(12);
+  n.dispose();
+});

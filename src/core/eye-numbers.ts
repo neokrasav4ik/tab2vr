@@ -20,9 +20,11 @@ export interface EyeView { world: Matrix4; projection: Matrix4; sides?: readonly
 export type Target = Matrix4 | Vector3 | Vector2;
 /** How the page made a matrix. `place`: only where that matrix puts things. */
 export interface Made { recipe: Recipe | Middle; place: boolean }
-interface Note extends Made { recipe: Recipe; value: number[]; seen: number; lasting: boolean; /** what it is for each eye, and which `sight` that is about */ eyes: Array<{ sight: number; value: readonly number[] }> }
+interface Note extends Made { recipe: Recipe; value: number[]; seen: number; lasting: boolean; /** made anew in this very frame, in several steps */ passing: boolean; /** what it is for each eye, and which `sight` that is about */ eyes: Array<{ sight: number; value: readonly number[] }> }
 
 const KEEP = 2; // frames that the page has not calculated it again: it was a passing calculation
+const TRUST = 8; // walks through the scene that found nothing of an object among what the page makes anew every frame
+const WALK = 60; // frames: so often it is looked for all the same
 const LONGEST = 12; // steps of a recipe: a page that adds to the same matrix for ever is doing something else
 const MARK = [1.0372941e-10, -1.0619473e-10] as const; // too little to move anything, but no other number of the page is the same
 const SMALL = 0.03; // more than this is not a part of a pixel, but how the page's lens is
@@ -74,6 +76,9 @@ export class EyeNumbers {
   /** the camera's own matrices, in the order of SOURCES */
   private own: readonly unknown[];
   private searched = false;
+  /** Walks in a row that found nothing of an object among what is made anew, and the frame of the last one. */
+  private vain = 0;
+  private walked = 0;
   /** The count has moved on with this frame. */
   private counted = false;
   private readonly restore: Array<() => void> = [];
@@ -303,7 +308,8 @@ export class EyeNumbers {
   private note(target: Target, recipe: Recipe | null, place = false): void {
     if (!this.watching) return;
     if (!recipe || sizeOf(recipe) > LONGEST || this.owns(target)) return;
-    this.notes.set(target, { recipe, place, value: read(target), seen: this.frame, lasting: this.notes.has(target), eyes: [] });
+    const known = this.notes.get(target);
+    this.notes.set(target, { recipe, place, value: read(target), seen: this.frame, lasting: !!known, passing: known ? known.passing && known.seen === this.frame : true, eyes: [] });
   }
 
   private sources(): readonly unknown[] { return [this.camera, ...this.sides].flatMap((c) => SOURCES.map((k) => c[k])); }
@@ -312,12 +318,17 @@ export class EyeNumbers {
     if (this.searched) return; // a walk through a large scene takes a while, and there are many draws in a frame
     // Something new every frame is a passing calculation, not worth a walk through the scene.
     const unknown = new Set<unknown>();
-    for (const [t, n] of this.notes) if (n.lasting && !this.ofObjects.has(t)) unknown.add(t);
+    let passing = true;
+    for (const [t, n] of this.notes) if (n.lasting && !this.ofObjects.has(t)) { unknown.add(t); passing &&= n.passing; }
     if (!unknown.size) return;
     this.searched = true;
+    // A page that makes new matrices in every frame would have its whole scene walked through for them in every frame.
+    if (passing && this.vain >= TRUST && this.frame - this.walked < WALK) { for (const t of unknown) this.ofObjects.set(t as Target, false); return; }
+    this.walked = this.frame;
     const found = new Set<unknown>();
     const look = (t: unknown): void => { if (unknown.has(t)) found.add(t); }; // to collect all that a large scene has takes many times as long
     scene.traverse((o) => { look(o.matrix); look(o.matrixWorld); look(o.modelViewMatrix); look(o.position); });
     for (const t of unknown) this.ofObjects.set(t as Target, found.has(t));
+    if (passing) this.vain = found.size ? 0 : this.vain + 1;
   }
 }
