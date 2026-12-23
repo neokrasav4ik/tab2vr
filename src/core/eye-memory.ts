@@ -18,6 +18,12 @@ export class EyeMemory {
   private readonly written = new Set<PageTexture>();
   private readonly given = new Set<PageTexture>();
   private eye = 0;
+  /** which step drew it last: many pages smooth with two textures that change places */
+  private readonly drawnBy = new WeakMap<PageTexture, { by: object; k: number }>();
+  /** What each step has drawn to in the page's last frame. Null: to several, one after another. */
+  private newest = new Map<object, readonly PageTexture[] | null>();
+  private older = this.newest;
+  private repeats = false;
 
   constructor(private readonly gpu: GpuRenderer) {}
 
@@ -30,6 +36,12 @@ export class EyeMemory {
 
   draws(t: PageTexture): boolean { return this.own.has(t); }
 
+  /** The page starts a frame of its own. */
+  frame(): void { this.repeats = false; this.older = this.newest; this.newest = new Map(); }
+
+  /** The page has skipped its frame, the one before is drawn once more: what that had from an earlier one is one picture too old by now. */
+  again(): void { this.repeats = true; this.newest = this.older; }
+
   /** A step is about to read it. Not drawn yet in this frame: it is a memory of an earlier one. */
   reads(t: PageTexture): void {
     if (!this.own.has(t) || this.written.has(t) || this.given.has(t) || isSummary(t)) return;
@@ -37,12 +49,29 @@ export class EyeMemory {
     const kept = this.remembered.get(t);
     if (!kept) { this.remembered.set(t, { from: null as unknown as GPUTexture, copies: [] }); return; }
     const texture = this.textureOf(t), copy = kept.copies[this.eye];
-    if (copy && texture === kept.from) this.copy(copy, texture);
+    if (copy && texture === kept.from) this.copy((this.repeats && this.successor(t, texture)) || copy, texture);
   }
 
   writes(t: PageTexture): void {
     this.own.add(t);
     this.written.add(t);
+  }
+
+  /** `by`: the step that has drawn all of these. */
+  wrote(all: readonly PageTexture[], by: object | null): void {
+    for (const t of all) this.writes(t);
+    if (!by || !all.length || this.repeats) return;
+    const before = this.newest.get(by);
+    this.newest.set(by, before === undefined || before?.[0] === all[0] ? all : null);
+    all.forEach((t, k) => this.drawnBy.set(t, { by, k }));
+  }
+
+  /** What this eye has got since in the other one of two textures that change places. */
+  private successor(t: PageTexture, texture: GPUTexture): GPUTexture | null {
+    const last = this.drawnBy.get(t), other = last && this.newest.get(last.by)?.[last.k];
+    if (!other || other === t) return null;
+    const kept = this.remembered.get(other), copy = kept?.copies[this.eye];
+    return copy && kept.from === this.textureOf(other) && (['width', 'height', 'format', 'mipLevelCount', 'sampleCount', 'depthOrArrayLayers'] as const).every((k) => copy[k] === texture[k]) ? copy : null;
   }
 
   /** The picture of this eye is finished: keep what it will need again. */
