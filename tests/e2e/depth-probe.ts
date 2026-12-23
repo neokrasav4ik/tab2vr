@@ -201,4 +201,196 @@ function find(a: Uint8Array, b: Uint8Array, again: Uint8Array, w: number, h: num
   return strong < whole * 0.8 || strong > whole * 2 ? null : { x: bx / w, y: by / h };
 }
 
-Object.assign(window, { __depth: measure });
+/** The bright dot in a part of the picture of an eye: the only one there is at that moment. */
+function near(px: Uint8Array, w: number, h: number, radius: number, least = 40): { x: number; y: number; bright: number } | null {
+  const at = (x: number, y: number) => { const i = (y * w + x) * 4; return px[i + 1]! - Math.max(px[i]!, px[i + 2]!); };
+  const step = Math.max(1, Math.floor(radius / 2));
+  let most = 0, bx = 0, by = 0;
+  for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) { const v = at(x, y); if (v > most) { most = v; bx = x; by = y; } }
+  if (most < least) return null;
+  const box = (r: number, f: (x: number, y: number, v: number) => void) => { for (let y = Math.max(0, Math.floor(by - r)); y < Math.min(h, by + r); y++) for (let x = Math.max(0, Math.floor(bx - r)); x < Math.min(w, bx + r); x++) f(x, y, at(x, y)); };
+  for (let k = 0; k < 4; k++) {
+    let sum = 0, sx = 0, sy = 0;
+    box(radius * 1.8, (x, y, v) => { if (v > most * 0.4) { sum += v; sx += v * (x + 0.5); sy += v * (y + 0.5); } });
+    if (!sum) return null;
+    bx = sx / sum; by = sy / sum;
+  }
+  let n = 0, whole = Math.PI * radius ** 2;
+  box(radius * 1.5, (_x, _y, v) => { if (v > most * 0.4) n++; });
+  return n < whole * (radius > 8 ? 0.75 : 0.5) || n > whole * 2.2 ? null : { x: bx, y: by, bright: most }; // something covers a part of it, or this is something else
+}
+
+/** What each eye has seen of one dot in one frame, degrees. */
+export interface Look { t: number; frame: number; across: number; up: number; off: number }
+export interface Strand { world: string; main: boolean; around: boolean; distance: number; yaw: number; pitch: number; looks: Look[]; hidden: number; /** only one eye has it: a pillar of a car may be in the way of the other one */ single: number }
+export interface LiveDepth { ok: boolean; frames: number; strands: Strand[]; notes: Array<[number, string]>; why: string[] }
+
+/** A player's head is never still. Degrees and meters, `t` in seconds. */
+export const headAt = (t: number) => ({
+  yaw: 14 * Math.sin(0.7 * t) + 5 * Math.sin(2.9 * t), pitch: 5 * Math.sin(0.9 * t) + 1.5 * Math.sin(3.7 * t), roll: 4 * Math.sin(1.1 * t),
+x: 0.1 * Math.sin(0.8 * t), y: 0.05 * Math.sin(1.3 * t), z: 0.22 * Math.sin(0.6 * t), // leans forward and back: far more than a car moves in one frame
+});
+
+/**
+ * The same, but in every frame while the game goes on and the head moves: what is right in one picture may be wrong in the next one.
+ * The dots stay with the page's camera, not with the head, so that they stay in front of the windows.
+ */
+export async function live(seconds = 20, options: { still?: boolean; dots?: Array<[number, number, number]>; sides?: Array<[number, number, number]>; background?: boolean } = {}): Promise<LiveDepth> {
+  const t = (window as never as { __tab2vr: object }).__tab2vr as never as {
+    active: { renderer: WebGLRenderer; camera: PerspectiveCamera; selector: { main: Scene } }; frameStats: object; rig: { meter: number };
+    eyeFrames?: { pageWorld: Matrix4; drawn: boolean; once: boolean; width: number; height: number; bend: { strength: number } | null; sides: Array<{ around: boolean; scene?: Scene; scenes?: Scene[] }>; camera: PerspectiveCamera } | null;
+  };
+  const device = (window as never as { __xrDevice: { quaternion: { set(...n: number[]): void }; position: { x: number; y: number; z: number; set(...n: number[]): void } } }).__xrDevice;
+  const { renderer } = t.active, gl = renderer.getContext() as WebGL2RenderingContext, home = { x: device.position.x, y: device.position.y, z: device.position.z };
+  const eyes = () => renderer.xr.getCamera().cameras as never as Eye[], pageWorld = () => t.eyeFrames?.pageWorld ?? t.active.camera.matrixWorld;
+  type Held = Layer & { frame?: number; /** where the first eye stood when this was drawn */ first?: Matrix4; dots: Array<{ mesh: Mesh; strand: Strand; placed: boolean; tried: number; bright: number }> };
+  const layers: Held[] = [], notes: LiveDepth['notes'] = [], start = performance.now(), now = () => (performance.now() - start) / 1000;
+  const add = (scene: Scene, camera: PerspectiveCamera) => {
+    const main = scene === t.active.selector.main;
+    let around = false;
+    try { around = !main && isAround(scene, camera); } catch { /* not ready */ }
+    const l: Held = { scene, camera, main, dots: [] };
+    layers.push(l);
+    for (const [yaw, pitch, distance] of main ? options.dots ?? [[-9, 4, 6], [7, 6, 40], [20, 2, 15]] : options.sides ?? [[-4, -9, 1], [13, -12, 1.4], [-17, -13, 0.8]]) {
+      let mesh: Mesh;
+      try { mesh = makeDot(scene); } catch { continue; }
+      mesh.visible = false;
+      // In a car that moves, the page's camera may stand elsewhere at the end of the frame. The other eye is measured from where the first one was.
+      if (!main) mesh.onBeforeRender = (_r, _s, by) => { if (l.frame !== frames && (by as unknown) === camera) { l.frame = frames; l.first = by.matrixWorld.clone(); } };
+      scene.add(mesh);
+      l.dots.push({ mesh, placed: false, tried: 0, bright: 0, strand: { world: (scene.name || (main ? 'world' : 'world ' + (layers.length - 1))) + ' ' + scene.uuid.slice(0, 4), main, around, distance, yaw, pitch, looks: [], hidden: 0, single: 0 } });
+    }
+  };
+  const had = Object.getOwnPropertyDescriptor(renderer, 'render'), { render } = renderer;
+  let depth = 0, frames = 0, before = '';
+  const found = new Map<Scene, PerspectiveCamera>();
+  renderer.render = function (this: WebGLRenderer, scene: Object3D, camera: PerspectiveCamera) {
+    if (!depth && (scene as Scene)?.isScene && camera?.isPerspectiveCamera && !(scene as Scene).overrideMaterial && !found.has(scene as Scene)) {
+      const target = renderer.getRenderTarget() as WebGLRenderTarget | null, e = camera.projectionMatrix.elements;
+      if ((!target || (target.width >= eyes()[0]!.viewport.z * 0.25 && !(target as { isWebGLCubeRenderTarget?: boolean }).isWebGLCubeRenderTarget)) && Math.abs(e[2]!) < 1e-5 && Math.abs(e[6]!) < 1e-5) found.set(scene as Scene, camera);
+    }
+    depth++;
+    try { return render.apply(this, [scene, camera] as never); } finally { depth--; }
+  } as WebGLRenderer['render'];
+
+  const place = (l: Held) => {
+    const m = (l.main ? pageWorld() : l.camera.matrixWorld).elements;
+    for (const d of l.dots) {
+      const { yaw, pitch, distance } = d.strand, far = distance * t.rig.meter, r = far * SIZE;
+      const [x, y, z] = [Math.sin(yaw / DEG) * Math.cos(pitch / DEG), Math.sin(pitch / DEG), -Math.cos(yaw / DEG) * Math.cos(pitch / DEG)];
+      const middle = [0, 1, 2].map((k) => m[12 + k]! + (m[k]! * x + m[4 + k]! * y + m[8 + k]! * z) * far) as [number, number, number];
+      d.mesh.matrix.makeScale(r, r, r).setPosition(...middle);
+      d.mesh.matrixWorld.copy(d.mesh.matrix);
+      d.mesh.matrix.premultiply(l.scene.matrixWorld.clone().invert());
+      d.placed = true;
+    }
+  };
+  const eyeIn = (l: Held, i: number): Matrix4 => { const e = eyes()[i]!.matrixWorld.clone(); return l.main ? e : e.premultiply(pageWorld().clone().invert()).premultiply(l.first ? l.first.clone().multiply(eyes()[0]!.matrixWorld.clone().invert().multiply(pageWorld())) : l.camera.matrixWorld); };
+  /** Found far from its place: is it still there without the dot? Then it is a green thing of the page. */
+  let doubt: { spots: Array<{ x: number; y: number }>; look: () => void; none: () => void } | null = null;
+  const settle = () => {
+    if (!doubt) return;
+    const same = doubt.spots.some(({ x, y }, i) => {
+      const { viewport: v } = eyes()[i]!, px = new Uint8Array(4);
+      gl.readPixels(v.x + Math.round(x), v.y + Math.round(y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      return px[1]! - Math.max(px[0]!, px[2]!) > 20;
+    });
+    if (same) doubt.none(); else doubt.look();
+    doubt = null;
+  };
+  const look = (l: Held, d: Held['dots'][number]) => {
+    d.tried++;
+    let far = false;
+    const pixels: Array<{ x: number; y: number }> = [];
+    const spots = [0, 1].map((i) => {
+      const { viewport: v, projectionMatrix: { elements: p } } = eyes()[i]!, s = d.mesh.position.clone().setFromMatrixPosition(d.mesh.matrixWorld).applyMatrix4(eyeIn(l, i).invert());
+      const [tx, ty] = [s.x / -s.z, s.y / -s.z], [cx, cy] = [((tx * p[0]! - p[8]! + 1) / 2) * v.z, ((ty * p[5]! - p[9]! + 1) / 2) * v.w];
+      const radius = (d.strand.distance * t.rig.meter * SIZE / -s.z) * p[5]! * v.w / 2 * Math.hypot(1, ty);
+      if (s.z > 0 || cx < radius * 2 || cy < radius * 2 || cx > v.z - radius * 2 || cy > v.w - radius * 2) return undefined;
+      const within = (reach: number, least?: number) => { // where it should be, and if it isn't there, all around
+        const [x, y] = [Math.max(0, Math.round(cx - reach)), Math.max(0, Math.round(cy - reach))], w = Math.min(v.z, Math.round(cx + reach)) - x, h = Math.min(v.w, Math.round(cy + reach)) - y, px = new Uint8Array(w * h * 4);
+        gl.readPixels(v.x + x, v.y + y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        const at = near(px, w, h, radius, least);
+        return at && { x: x + at.x, y: y + at.y, bright: at.bright };
+      };
+      let at = within(radius * 6);
+      if (!at && (at = within(radius * 40, Math.max(90, d.bright * 0.7)))) far = true;
+      if (at && !far) d.bright = d.bright ? d.bright * 0.8 + at.bright * 0.2 : at.bright;
+      if (at) pixels[i] = at;
+      return at && { x: (Math.atan(((at.x / v.z) * 2 - 1 + p[8]!) / p[0]!) - Math.atan(tx)) * DEG, y: (Math.atan(((at.y / v.w) * 2 - 1 + p[9]!) / p[5]!) - Math.atan(ty)) * DEG };
+    });
+    const [L, R] = spots, r2 = (n: number) => Math.round(n * 100) / 100;
+    if (L === undefined || R === undefined) return; // out of the view
+    // One of the eyes is always about right. What is far from its place in both is something of the page that looks like the dot, in its menu for one.
+    const right = (at: { x: number; y: number } | null) => !!at && Math.hypot(at.x, at.y) < 8;
+    if (!right(L) && !right(R)) { d.strand.hidden++; return; }
+    if (!L || !R) { d.strand.single++; return; }
+    const seen = { t: r2(now()), frame: frames, across: r2(L.x - R.x), up: r2(L.y - R.y), off: r2(Math.hypot(L.x + R.x, L.y + R.y) / 2) };
+    if (far) doubt = { spots: pixels, look: () => { d.strand.looks.push(seen); }, none: () => { d.strand.hidden++; } }; else d.strand.looks.push(seen);
+  };
+  let turn = 0;
+  const all = () => layers.flatMap((l) => l.dots.map((d) => ({ l, d })));
+  const stats = Object.getPrototypeOf(t.frameStats) as { end(...a: unknown[]): unknown }, { end } = stats;
+  const errors: string[] = [];
+  stats.end = function (...a) {
+    const r = end.apply(this, a);
+    try {
+      frames++;
+      const f = t.eyeFrames, state = f ? `${f.width}x${f.height} once ${f.once} lens ${f.bend?.strength.toFixed(3) ?? '-'} main ${t.active.selector.main.uuid.slice(0, 4)} sides ${f.sides.map((s) => (s.scenes ?? [s.scene!]).map((o) => o.uuid.slice(0, 4)).join('=') + (s.around ? '+' : '-')).join(' ')}` : 'no eye frames';
+      if (state !== before) { notes.push([Math.round(now() * 100) / 100, before = state]); }
+      const read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null, pack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, (renderer.xr as never as { getBaseLayer(): XRWebGLLayer }).getBaseLayer().framebuffer ?? null);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      const shown = all().find(({ d }) => d.mesh.visible);
+      if (frames % 2 === 0) { settle(); if (shown?.d.placed) look(shown.l, shown.d); }
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
+      for (const [scene, camera] of found) if (!layers.some((l) => l.scene === scene)) add(scene, camera);
+      if (!layers.some((l) => l.scene === t.active.selector.main)) add(t.active.selector.main, t.active.camera);
+      for (const l of layers) place(l);
+      // One dot at a time, for two frames: what is seen in a wrong place can't be another one.
+      const list = all().filter(({ d }) => d.strand.looks.length || d.tried < 8 || frames % 600 < 60); // what has never been seen is only a helper of the page
+      if (frames % 2 === 0) turn++;
+      for (const { d } of all()) d.mesh.visible = false;
+      if (list.length) list[turn % list.length]!.d.mesh.visible = true;
+      if (!options.still) {
+        const h = headAt(now()), [cy, sy, cx, sx, cz, sz] = [h.yaw, h.pitch, h.roll].flatMap((n) => [Math.cos(n / DEG / 2), Math.sin(n / DEG / 2)]) as [number, number, number, number, number, number];
+        device.quaternion.set(cy * sx * cz + sy * cx * sz, sy * cx * cz - cy * sx * sz, cy * cx * sz - sy * sx * cz, cy * cx * cz + sy * sx * sz);
+        device.position.set(home.x + h.x, home.y + h.y, home.z + h.z);
+      }
+    } catch (e) { if (errors.length < 3) errors.push(String((e as Error).stack ?? e)); }
+    return r;
+  };
+  const finish = (): LiveDepth => {
+    stats.end = end;
+    if (had) Object.defineProperty(renderer, 'render', had); else delete (renderer as Partial<WebGLRenderer>).render;
+    device.quaternion.set(0, 0, 0, 1);
+    device.position.set(home.x, home.y, home.z);
+    for (const l of layers) for (const { mesh } of l.dots) { l.scene.remove(mesh); mesh.geometry.dispose(); (mesh.material as { dispose(): void }).dispose(); }
+    const strands = layers.flatMap((l) => l.dots.map((d) => d.strand)), why = [...errors];
+    for (const s of strands) { const w = wrong(s); if (w) why.push(`${s.world} ${s.distance} m: ${w}`); }
+    if (!strands.some((s) => s.main && s.looks.length > 4)) why.push('the world was not seen');
+    return { ok: !why.length, frames, strands, notes, why };
+  };
+  if (options.background) { Object.assign(window, { __depthStop: finish }); return { ok: true, frames: 0, strands: [], notes: [], why: [] }; }
+  await new Promise((done) => setTimeout(done, seconds * 1000));
+  return finish();
+}
+
+/** Is this one seen double, for longer than a blink? */
+export function wrong(s: Strand): string {
+  const bad = (l: Look) => (Math.abs(l.up) > LIMIT.up || (s.main || s.around ? Math.abs(l.across) : l.across) > LIMIT.across);
+  const found = s.looks.filter(bad), n = found.length, all = s.looks.length + s.single + s.hidden;
+  // A leaf, or a drop on the windscreen, over half of a dot moves its middle, by less than its size and now to this side, now to that. An eye that is late does it more often.
+  const one = (k: 'across' | 'up') => Math.abs(found.reduce((sum, l) => sum + Math.sign(l[k]), 0)) >= n * 0.8, half = found.every((l) => Math.hypot(l.across, l.up) < 2 * SIZE * DEG);
+  // In the landscape one eye may have the dot behind a pillar, and what is found for it far away is something else.
+  const other = s.main && found.every((l) => Math.hypot(l.across, l.up) > 8);
+  const often = other || half && (s.main || !one('across') && !one('up')) ? 0.15 : 0.05;
+  // Nothing of its own world is ever before a dot. In the landscape a part of the car may be.
+  if (s.around && s.looks.length >= 5 && s.single > 2 && s.single / all > 0.05) return `only one eye has it in ${Math.round((s.single / all) * 100)} % of the frames`;
+  if (s.looks.length < 10 || n / s.looks.length < often || n < 3) return '';
+  const most = (k: 'across' | 'up') => Math.max(...s.looks.map((l) => Math.abs(l[k])));
+  return `double in ${Math.round((n / s.looks.length) * 100)} % of the frames, up to ${most('across')} across, ${most('up')} in height`;
+}
+
+Object.assign(window, { __depth: measure, __depthLive: live });

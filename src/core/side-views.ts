@@ -67,8 +67,8 @@ export class SideView {
   private seeing: ((view: SideView) => { place: Matrix4; projection: Matrix4 } | null) | null = null;
   private readonly undo: () => void;
 
-  /** `light`: there is little in it, next to the world. */
-  constructor(readonly scene: Scene, readonly camera: PerspectiveCamera, readonly light = false) {
+  /** `scenes`: all that the page draws with it. `light`: there is little in them, next to the world. */
+  constructor(public scenes: readonly Scene[], readonly camera: PerspectiveCamera, public light = false) {
     this.page = put(camera.matrixWorld.clone().identity(), camera.matrixWorld);
     this.lens = put(camera.projectionMatrix.clone().identity(), camera.projectionMatrix);
     this.given = put(camera.matrixWorld.clone().identity(), camera.matrixWorld);
@@ -128,11 +128,18 @@ export class SideView {
     put(this.given, c.matrixWorld); // a camera that is a copy of another one has got what the eye sees with it
   }
 
+  /** The page draws something else with it as well: how the hands of the driver move, for their blur. */
+  show(scenes: readonly Scene[], light: boolean): void {
+    if (scenes.some((s) => !this.scenes.includes(s))) this.checked = -Infinity;
+    this.scenes = scenes;
+    this.light = light;
+  }
+
   /** `now`: ms. A cockpit may come later than its camera. */
   look(now: number, meter: number): void {
     if (this.around || now - this.checked < 2000) return;
     this.checked = now;
-    this.around = surrounds(this.scene, this.camera, this.page, meter);
+    this.around = this.scenes.some((s) => surrounds(s, this.camera, this.page, meter));
   }
 
   /** The page has both in one place: they show the same world. */

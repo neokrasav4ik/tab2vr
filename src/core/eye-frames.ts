@@ -441,10 +441,16 @@ export class EyeFrames {
 
   /** The other worlds that the page's picture is made of. */
   setSides(seen: readonly Seen[], world: Seen | null): void {
-    const wanted = seen.filter((s) => s.camera !== this.camera && s.scene !== world?.scene);
-    if (wanted.length === this.sides.length && wanted.every((s) => this.sides.some((v) => v.camera === s.camera && v.scene === s.scene))) return;
-    this.sides = [...this.sides.filter((v) => { const stays = wanted.some((s) => v.camera === s.camera && v.scene === s.scene); if (!stays) v.dispose(); return stays; }),
-      ...wanted.filter((s) => !this.sides.some((v) => v.camera === s.camera && v.scene === s.scene)).map((s) => new SideView(s.scene, s.camera, s.triangles < (world?.triangles ?? 0) * 0.1))];
+    const wanted = new Map<PerspectiveCamera, { scenes: Scene[]; triangles: number }>(); // whatever it draws, a camera stands in one place
+    for (const { scene, camera, triangles } of seen) if (camera !== this.camera && scene !== world?.scene) {
+      const known = wanted.get(camera);
+      if (known) { known.scenes.push(scene); known.triangles = Math.max(known.triangles, triangles); } else wanted.set(camera, { scenes: [scene], triangles });
+    }
+    const light = (triangles: number) => triangles < (world?.triangles ?? 0) * 0.1;
+    for (const v of this.sides) { const w = wanted.get(v.camera); if (w) v.show(w.scenes, light(w.triangles)); }
+    if (wanted.size === this.sides.length && this.sides.every((v) => wanted.has(v.camera))) return;
+    for (const v of this.sides) if (!wanted.has(v.camera)) v.dispose();
+    this.sides = [...this.sides.filter((v) => wanted.has(v.camera)), ...[...wanted].filter(([c]) => !this.isSide(c)).map(([c, w]) => new SideView(w.scenes, c, light(w.triangles)))];
     if (this.numbers) this.numbers.sides = this.sides.map((s) => s.camera);
   }
 
@@ -482,7 +488,7 @@ export class EyeFrames {
 
   /** That second camera sees from the eye and as wide as the eye does. `apart`: it stays still in a scene of its own. */
   asEye(camera: PerspectiveCamera, draw: () => void, apart = false, scene: Scene | null = null): void {
-    const side = this.eye && this.sides.find((s) => s.camera === camera && (!scene || s.scene === scene));
+    const side = this.eye && this.sides.find((s) => s.camera === camera);
     if (side) return this.drawSide(side, draw);
     if (apart ? !this.eye || !this.applied : !this.holds(camera)) return draw();
     const eye = this.eye!.matrixWorld, { pageWorld } = this, inside = !!scene && this.inside(scene, camera), { weaponParallax, weaponSize } = inside ? WHOLE : this.settings, raised = inside ? 0 : this.raised;

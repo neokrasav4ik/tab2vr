@@ -134,6 +134,8 @@ export class LastPicture {
   /** One of the page's own buffers for its picture. */
   someTarget(): WebGLRenderTarget | null { return this.calls.find((c) => c.args && c.target && !(c.target as { isWebGLCubeRenderTarget?: boolean }).isWebGLCubeRenderTarget)?.target ?? null; }
   get isPlaying(): boolean { return this.playing; }
+  /** What the page hands to the shaders of its steps. */
+  *numbers(): Iterable<{ value: unknown }> { for (const c of this.calls) for (const { uniform } of c.uniforms) yield uniform; }
 
   /** The page's frame starts. `now`: ms; `always`: its picture will be needed for the other eye in any case. */
   begin(now: number, always = false): void {
