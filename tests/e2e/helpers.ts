@@ -24,7 +24,7 @@ export async function enterVr(page: Page): Promise<void> {
 export interface Blob { count: number; x: number; y: number }
 
 /** The pictures of the controllers have letters and icons in all colours. They are tested in buttons.spec.ts, everywhere else they are in the way. */
-async function putCardsAway(page: Page): Promise<void> {
+export async function putCardsAway(page: Page): Promise<void> {
   await page.evaluate(async () => {
     const t = window.__tab2vr as unknown as { help: { draw(): void } | null; presenting: boolean; frameStats: { frames: number } };
     if (!t.help || !t.presenting || Object.hasOwn(t.help, 'draw')) return;
