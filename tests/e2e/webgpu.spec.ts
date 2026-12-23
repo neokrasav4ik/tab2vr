@@ -184,6 +184,17 @@ for (const [mode, picture] of [['raf', 'simple'], ['pipeline', 'full'], ['steps'
   expect(errors).toEqual([]);
 });
 
+test('a page that copies one camera to another in every frame: both eyes have the lens of the headset', async ({ page }) => {
+  const errors = await open(page, 'mode=pipeline&camera=copied');
+  await enterVr(page);
+  await page.waitForTimeout(800);
+  const { left, right } = await eyes(page, 'red');
+  expect(Math.min(left.count, right.count)).toBeGreaterThan(100);
+  expect(Math.abs(left.count - right.count), 'as large in both').toBeLessThan(left.count * 0.15);
+  expect(await report(page)).toMatchObject({ picture: { mode: 'full' } });
+  expect(errors).toEqual([]);
+});
+
 test('fire that leaves the picture transparent is not black', async ({ page }, info) => {
   const errors = await open(page, 'mode=raf&fire');
   await enterVr(page);

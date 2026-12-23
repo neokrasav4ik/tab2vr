@@ -3,7 +3,7 @@
 // the first eye as the page asks for them, and for the other one after the page's frame, each with the numbers it had.
 import type { Matrix4 } from 'three';
 import type { Eye } from './eye-pipeline';
-import { withSize } from './eye-pipeline';
+import { holdMatrices, withSize } from './eye-pipeline';
 import { withBox, withWindow, standsWith } from './eye-frames';
 import { EyeMemory, isSummary, type PageTexture } from './eye-memory';
 import { eyeLens, EyeNumbers, shiftOf, type Made, type Target } from './eye-numbers';
@@ -312,18 +312,17 @@ export class FrameSteps {
   private through(camera: PerspectiveCamera, eye: Eye): () => void {
     const { matrixWorld, matrixWorldInverse, projectionMatrix, projectionMatrixInverse } = camera;
     const all = [matrixWorld, matrixWorldInverse, projectionMatrix, projectionMatrixInverse], saved = all.map((m) => m.elements.slice());
-    const own = Object.getOwnPropertyDescriptor(camera, 'updateMatrixWorld');
     const set = (m: Matrix4, from: ArrayLike<number>) => { for (let k = 0; k < 16; k++) m.elements[k] = from[k]!; };
     const lens = eyeLens(eye.projectionMatrix.clone(), eye.projectionMatrix, projectionMatrix, shiftOf(projectionMatrix));
     set(matrixWorld, eye.matrixWorld.elements);
     set(matrixWorldInverse, eye.matrixWorld.clone().invert().elements);
     set(projectionMatrix, lens.elements);
     set(projectionMatrixInverse, lens.invert().elements);
-    camera.updateMatrixWorld = () => { for (const c of camera.children) c.updateMatrixWorld(true); };
+    const letGo = holdMatrices(camera);
     return () => {
-      if (own) Object.defineProperty(camera, 'updateMatrixWorld', own);
-      else delete (camera as Partial<PerspectiveCamera>).updateMatrixWorld;
+      const asked = letGo();
       all.forEach((m, k) => set(m, saved[k]!));
+      if (asked) camera.updateProjectionMatrix();
     };
   }
 
