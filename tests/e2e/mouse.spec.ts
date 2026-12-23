@@ -264,3 +264,31 @@ test('third person: the stick turns the page\'s camera and the world with it, th
   await page.evaluate(() => window.__xrDevice.controllers.left!.updateButtonValue('trigger', 0));
   await expect.poll(aiming).toBeNull();
 });
+
+test('a game that hands the mouse on to itself in a way of its own is played with the controllers, and gets its way back', async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=shooter');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  // As a game does it that has put itself into a frame: the window around it has the mouse.
+  await page.evaluate(() => {
+    let has: Element | null = null;
+    const tell = () => document.dispatchEvent(new Event('pointerlockchange'));
+    Object.defineProperty(Document.prototype, 'pointerLockElement', { configurable: true, get: () => has });
+    Element.prototype.requestPointerLock = function () { has = this; tell(); return Promise.resolve(); };
+    Document.prototype.exitPointerLock = () => { has = null; tell(); };
+  });
+  await lock(page, true);
+  await enterVr(page);
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as unknown as { controls: { channel: string } }).controls.channel)).toBe('mouse');
+  await point(page, 0);
+  await page.waitForTimeout(500);
+  const { yaw } = await look(page);
+  await page.evaluate(() => window.__xrDevice.controllers.right!.updateAxes('thumbstick', -1, 0));
+  await expect.poll(async () => (await look(page)).yaw - yaw, 'the stick turns the body').toBeGreaterThan(0.4);
+  await page.evaluate(() => window.__xrDevice.controllers.right!.updateAxes('thumbstick', 0, 0));
+  await page.evaluate(() => window.__tab2vr.exit('test'));
+  await expect.poll(() => page.evaluate(() => document.pointerLockElement)).toBeNull();
+  await lock(page, true);
+  expect(await page.evaluate(() => document.pointerLockElement?.localName), 'its own way').toBe('canvas');
+});
