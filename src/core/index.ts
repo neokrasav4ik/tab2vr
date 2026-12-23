@@ -13,17 +13,21 @@ import { GpuScreen } from './gpu-screen';
 import { Graphics } from './graphics';
 import { HeadCamera } from './head-camera';
 import { HoldButton, readHands, VirtualGamepad, type Hand } from './input';
-import { KeySender } from './keys';
+import { ControlChoice, type Vec } from './controls';
+import { isWheel, KeySender } from './keys';
 import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
 import { LateReads } from './late-reads';
 import { LayerParts, withEyeLayers } from './layers';
 import { LastPicture } from './last-picture';
 import { coversPicture } from './overlays';
-import { capturePageErrors, Log } from './log';
+import { capturePageErrors, Log, readJson, safeLocalStorage } from './log';
 import { FrameQueue, withClock, withLateClock } from './loop';
 import { keepPicturesNear, patchPageScripts } from './page-scripts';
 import { applyPageSettings } from './page-settings';
-import { anglesOf, anglesOfRay, MouseAim, PointerLock, StickLook } from './mouse-look';
+import { PagePointer } from './page-pointer';
+import { guessMenu } from './page-ui';
+import { stayAwake } from './stay-awake';
+import { anglesOf, anglesOfRay, MouseAim, PointerLock, StickLook, type MouseLook } from './mouse-look';
 import { Panel } from './panel';
 import { CameraSelector, classifyPass, isViewSized, SceneSelector, type PassKind } from './passes';
 import { AutoWatch, choosePicture, type Choice } from './auto-mode';
@@ -46,6 +50,8 @@ import { asGpu, deviceDescription, gpuDescription, GpuDevices, gpuProblem, hasGp
 // By now the page and the browser are known to be fine: whatever is missing is on the headset's side.
 const NO_SESSION = 'the headset did not let the page in: check that it is on and connected to the PC, wait a few seconds and press Enter VR again. If it keeps failing, restart the browser and the headset\'s link';
 const STUCK = 'The headset does not let go of the page: press Exit VR again, or reload the page';
+const CONTROLS_KEY = 'tab2vr.controls';
+const AUTO_SETTINGS: Partial<Settings> = { hud: true };
 const ADVICE = 'advice: '; // marks our own words in the log
 const RECENT = 1000; // ms: a page that has drawn its scene this lately is still showing it
 const WARM_AFTER = 1500; // ms: the first scene a page draws isn't always the one it stays with
@@ -123,6 +129,8 @@ export class Tab2VR {
   private readonly lock: PointerLock | null = null;
   private mouseAim: MouseAim | null = null;
   private stickLook: StickLook | null = null;
+  /** pages without a profile: what plays them */
+  private controls: ControlChoice | null = null;
   private film: Film | null = null;
   private filmFailed = false;
   /** the page's own final shader, if the profile names its exposure */
@@ -188,14 +196,25 @@ export class Tab2VR {
     this.log = new Log('tab2vr.log');
     capturePageErrors(win, this.log);
     this.own = findProfile(profiles, win.location.href);
-    this.settings = loadSettings(this.own?.settings);
+    this.settings = loadSettings(this.firstSettings);
     this.log.info('tab2vr ' + version + ', profile: ' + (this.own?.id ?? 'auto') + ', page state: ' + win.document.readyState);
     if (this.profile?.pageSettings) applyPageSettings(win.localStorage, this.profile.pageSettings, this.log);
     this.frames = new FrameQueue(win, (e) => this.log.error('page frame error', e));
     if (this.profile?.startsAgain) new FreshStart(win, this.profile.startsAgain, this.log, () => this.presenting, () => this.discardViews());
     this.gamepad = new VirtualGamepad(win, () => this.session, this.profile?.buttons);
     this.keys = new KeySender(win, this.profile?.keys);
-    if (this.profile?.mouse) this.lock = new PointerLock(win);
+    this.keys.wheel = isWheel(this.profile?.keys ?? {});
+    if (this.profile?.mouse || !this.own) this.lock = new PointerLock(win, !this.own);
+    if (!this.own) {
+      this.controls = new ControlChoice(readJson(safeLocalStorage(), CONTROLS_KEY) ?? {});
+      stayAwake(win, () => this.presenting);
+      const page = new PagePointer(win), { lock, keys } = this;
+      keys.unlock = () => !!lock?.letGo();
+      keys.under = () => {
+        const x = win.innerWidth / 2, y = win.innerHeight / 2, el = page.pick(x, y, false);
+        return this.pointer.target ?? (el && { el, x, y });
+      };
+    }
     const { pixelRatio } = this.profile ?? {};
     if (pixelRatio) Object.defineProperty(win, 'devicePixelRatio', { configurable: true, get: () => pixelRatio, set: () => {} });
     this.holds = [
@@ -210,6 +229,7 @@ export class Tab2VR {
     installCapture({ win, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how) });
     this.panel = new Panel(win, this);
     this.ui = new UiMirror(win, this.log, this.settings, this.panel, () => this.pointer.adjusting, this.profile ?? undefined);
+    if (!this.own) this.ui.guess = (l) => (this.lock?.element ? false : this.lock?.had || guessMenu(win, l));
     this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => this.ui.refreshSoon(), barShift: () => this.ui.barShift, onBar: (x, y) => this.ui.onBar(x, y) });
     this.log.onLine((line) => {
       if (!line.startsWith(ADVICE) && isOutOfMemory(line)) this.setTrouble(OUT_OF_MEMORY);
@@ -223,6 +243,8 @@ export class Tab2VR {
     );
   }
 
+  private get firstSettings(): Partial<Settings> | undefined { return this.own ? this.own.settings : AUTO_SETTINGS; }
+  private get mouse(): MouseLook | undefined { return this.own ? this.own.mouse : this.controls?.mouse; }
   get profile(): Profile | null { return this.own ?? this.auto?.profile ?? null; }
   set profile(p) { this.own = p; }
   /** Its picture is chosen here, not by a profile. */
@@ -238,7 +260,7 @@ export class Tab2VR {
   get isDirect(): boolean { return !this.views.length && !!this.direct?.drawing; }
   get usesWebGpu(): boolean { return this.isDirect || !!(this.active ?? this.pickView() ?? this.views[0])?.gpu; }
   /** The right controller aims for a page that knows only the mouse. */
-  get aimsByHand(): boolean { return !!this.profile?.mouse && !this.profile.mouse.look; }
+  get aimsByHand(): boolean { return !!this.mouse && !this.mouse.look; }
   get holdsWeapon(): boolean { return !!this.profile?.eyeFrames && !!this.profile.handCamera; }
   /** Is there a 3D view to go into? */
   get ready(): boolean { return this.pickView() !== null || !!this.direct?.ready; }
@@ -593,10 +615,8 @@ export class Tab2VR {
     }
     if (this.profile?.headCamera || this.frameSteps) this.followHead(v, v.camera!);
     if (this.profile?.eyeFrames && !v.gpu) this.useEyeFrames(v, this.profile);
-    const { lock } = this;
-    const { mouse } = this.profile ?? {};
-    if (lock && mouse?.look) this.stickLook = new StickLook(mouse, (x, y) => lock.move(x, y));
-    else if (lock && mouse) this.mouseAim = new MouseAim(mouse, (x, y) => lock.move(x, y));
+    this.controls?.begin();
+    this.useMouse();
     const view = this.headCamera?.viewProjection ?? (this.eyeFrames ? v.camera!.matrixWorldInverse : undefined);
     if (this.profile?.shaders && view && !v.gpu) this.patches = new ShaderPatches(this.profile.shaders, view, v.camera!.projectionMatrix);
     if (this.profile?.lateReads && !v.gpu) this.reads = new LateReads(v.renderer.getContext() as WebGL2RenderingContext);
@@ -615,11 +635,58 @@ export class Tab2VR {
     this.log.info('step 3/4: connected, ' + (v.gpu ? 'WebGPU ' : '') + layer + ' ' + width + 'x' + height);
   }
 
+  /** What turns the page's view, if it plays with the mouse. */
+  private useMouse(): void {
+    const { lock, mouse } = this;
+    this.stickLook = this.mouseAim = null;
+    if (!lock || !mouse) return;
+    const move = (x: number, y: number) => {
+      this.controls?.sent(x);
+      // Many pages take a large jump of the mouse for a mistake of the browser, and leave it out or cut it.
+      const n = this.own ? 1 : Math.min(20, Math.ceil(Math.hypot(x, y) / 100));
+      for (let i = 0; i < n; i++) lock.move(x / n, y / n);
+    };
+    if (mouse.look) this.stickLook = new StickLook(mouse, move);
+    else if (!this.directVr) this.mouseAim = new MouseAim(mouse, move);
+  }
+
+  /** Pages without a profile: what they have shown so far may ask for other controls. */
+  private watchControls(place: { pos: Vec; dir: Vec }, pads: ReturnType<typeof readHands>): void {
+    const { controls, lock, gamepad: { gate } } = this;
+    if (!controls || !lock) return;
+    const { channel, person } = controls, stick = pads.left, free = !gate.all && !gate.hides('left', 'stick');
+    const [x, y] = free ? [stick?.axes[2] ?? 0, stick?.axes[3] ?? 0] : [0, 0];
+    const changed = controls.poll({
+      now: this.win.performance.now(), locked: !!lock.element, wanted: lock.wanted, padReads: this.gamepad.takeReads(), menu: this.ui.menu && !lock.element,
+      ...place, yaw: anglesOfRay(place.dir).yaw, walks: Math.hypot(x, y) > 0.3, forward: y < -0.6, side: x,
+      drives: !gate.all && [pads.left, pads.right].some((p) => p?.buttons[0]?.pressed),
+    });
+    if (this.mouseAim || this.stickLook) Object.assign((this.mouseAim ?? this.stickLook)!.options, { turn: controls.turn });
+    if (!changed) return;
+    this.gamepad.silent = controls.channel === 'mouse' || controls.channel === 'keys';
+    this.keys.use(controls.keys);
+    if (controls.wheel && !this.keys.wheel) this.log.note('controls: the left stick is a wheel');
+    this.keys.wheel = controls.wheel;
+    this.ui.setControls({ keys: controls.keys, mouse: controls.mouse });
+    if (channel === controls.channel && person === controls.person) return;
+    this.useMouse();
+    if (this.rig) this.rig.heading = null;
+    if (this.eyeFrames) { this.eyeFrames.aiming = null; this.eyeFrames.poses = controls.channel === 'mouse' ? 'none' : 'matrices'; }
+    this.log.note(`controls: ${controls.channel}${controls.channel === 'mouse' ? ', ' + controls.person + ' person' : ''}, ${controls.why}`);
+  }
+
+  private saveControls(): void {
+    const { controls } = this;
+    if (!controls || (controls.channel !== 'mouse' && controls.person === 'first')) return;
+    try { safeLocalStorage()?.setItem(CONTROLS_KEY, JSON.stringify({ person: controls.person, turn: +controls.turn.toFixed(6) })); } catch { /* no room */ }
+  }
+
   private useEyeFrames(v: View, p: Profile): void {
     this.eyeFrames?.dispose();
     this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig!, this.settings, p.marks ?? [], p.drawsEvery, p.redraws, p.eyeLens, p.eyeTurn, p.eyeDensity);
     this.eyeFrames.last = new LastPicture(v.renderer, v.camera!, () => v.depth > 0);
     this.eyeFrames.once = !!p.eyeOnce;
+    if (this.controls) this.eyeFrames.poses = this.controls.channel === 'mouse' ? 'none' : 'matrices';
   }
 
   /** Without a profile nobody has said what else the page does: a menu may be drawn otherwise than the game, and with another camera. */
@@ -653,8 +720,9 @@ export class Tab2VR {
     this.frameStats = new FrameStats();
     this.idleFrames = 0;
     const vr = this.directVr = page.enter(session, space, this.settings, this.profile?.followPitch);
-    const { width, height, layerName } = vr.eyes, { lock } = this, { mouse } = this.profile ?? {};
-    if (lock && mouse?.look) this.stickLook = new StickLook(mouse, (x, y) => lock.move(x, y));
+    const { width, height, layerName } = vr.eyes;
+    this.controls?.begin();
+    this.useMouse();
     this.xrInfo = { width, height, scale: 1, layer: layerName, frameRate: session.frameRate ?? null };
     const loop: XRFrameRequestCallback = (time, frame) => {
       if (this.directVr !== vr) return;
@@ -808,7 +876,7 @@ export class Tab2VR {
 
   resetSettings(): void {
     clearSettings();
-    Object.assign(this.settings, loadSettings(this.own?.settings));
+    Object.assign(this.settings, loadSettings(this.firstSettings));
     this.settingsChanged(Object.keys(this.settings));
   }
 
@@ -889,14 +957,14 @@ export class Tab2VR {
     const stick = this.lookStick(pad);
     if (!aim) {
       stickLook!.poll(stick, this.win.performance.now());
-      const { sight } = this.profile?.mouse ?? {};
+      const { sight } = this.mouse ?? {};
       if (this.eyeFrames) this.eyeFrames.aiming = playing && sight && this.keys.holds(sight) ? 'head' : null;
       return;
     }
-    const { sight } = this.profile!.mouse!;
+    const { sight } = this.mouse ?? {};
     const sighting = playing && !!sight && this.keys.holds(sight);
     aim.poll(
-      anglesOf(v.camera.quaternion), ray && free ? { yaw: ray.yaw - rig.centerYaw, pitch: ray.pitch } : null, stick, playing,
+      this.own ? anglesOf(v.camera.quaternion) : anglesOfRay(placeOf(v.camera).dir), ray && free ? { yaw: ray.yaw - rig.centerYaw, pitch: ray.pitch } : null, stick, playing,
       this.win.performance.now(), this.settings.steadyAim, sighting,
     );
     rig.heading = aim.heading;
@@ -925,6 +993,7 @@ export class Tab2VR {
 
   private onEnd(): void {
     const { session, active, directVr, restarting } = this;
+    this.saveControls();
     const reason = this.exitReason ?? (session ? 'ended by the headset or the browser' : 'it did not start');
     // First of all, nothing of ours thinks any more that there is a session.
     this.session = this.exitReason = this.threeEnd = null;
@@ -1016,6 +1085,7 @@ export class Tab2VR {
       for (const h of this.holds) h.poll(hands, now());
       this.placeEyes(v, frame);
       try { this.pollLaser(v.renderer.xr.getReferenceSpace(), frame); } catch (e) { this.log.error('controller pointer', e); }
+      if (this.controls && v.camera) this.watchControls(placeOf(v.camera), hands);
       this.keys.poll(hands, this.gamepad.gate, now());
       this.pollMouse(v, hands.right);
       if (v.selector.main && this.frameStats.frames % PATCH_EVERY === 0) {
@@ -1259,7 +1329,7 @@ export class Tab2VR {
       version: this.version, url: origin + pathname, browser: this.win.navigator.userAgent,
       three: threeRevision(this.win), api: this.usesWebGpu ? 'WebGPU' : 'WebGL', xrGpuBinding: hasGpuBinding(this.win),
       webGpuSession: !!this.session?.enabledFeatures?.includes('webgpu'), gpu, renderers: this.views.length, direct: this.isDirect ? direct!.found : null, sceneFound: this.ready, inVr: this.presenting,
-      profile: this.own?.id ?? null, picture: this.auto && { mode: this.auto.mode, why: this.auto.why }, settings: this.settings, xr: this.xrInfo,
+      profile: this.own?.id ?? null, picture: this.auto && { mode: this.auto.mode, why: this.auto.why }, controls: this.controls && { channel: this.controls.channel, person: this.controls.person, arrows: this.controls.arrows, wheel: this.controls.wheel, turn: +this.controls.turn.toFixed(5), why: this.controls.why }, settings: this.settings, xr: this.xrInfo,
       eyeDistanceMm: this.eyeDistance && +this.eyeDistance.toFixed(1),
       frames: { count: f.frames, intervalMs: +f.interval.toFixed(2), jsMs: +f.js.toFixed(2), headsetHz: hz, ...f.summary(hz) },
       menuScreen: { state: this.ui.state, texts: this.ui.texts, updateMs: +this.ui.cost.toFixed(1) },
@@ -1268,6 +1338,14 @@ export class Tab2VR {
       passes: this.stats, hints: hints(f, hz), log: this.log.lines, previousLog: this.log.previous,
     };
   }
+}
+
+/** Where the page itself has put its camera, and where that looks. */
+function placeOf(c: PerspectiveCamera): { pos: Vec; dir: Vec } {
+  const m = c.matrix.clone().compose(c.position, c.quaternion, c.scale);
+  if (c.parent) m.premultiply(c.parent.matrixWorld);
+  const e = m.elements, long = Math.hypot(e[8]!, e[9]!, e[10]!) || 1;
+  return { pos: [e[12]!, e[13]!, e[14]!], dir: [-e[8]! / long, -e[9]! / long, -e[10]! / long] };
 }
 
 /** Has it ended? On its own, or the session would keep the renderer it was started with in memory, with all of that world. */

@@ -428,6 +428,36 @@ function clipOf(el: Element, r: Rect, clips: Clips): Rect | undefined {
   return clip.w >= r.w && clip.h >= r.h ? undefined : clip;
 }
 
+const POINTS = [[0.5, 0.5], [0.3, 0.3], [0.5, 0.3], [0.7, 0.3], [0.3, 0.5], [0.7, 0.5], [0.3, 0.7], [0.5, 0.7], [0.7, 0.7]] as const;
+
+/**
+ * Pages without a profile: is this a menu? A menu lies between the player and the game: over the middle of the window there is something
+ * to see or to press. A HUD stays at the edges, or lets the mouse through. Undefined: the page has no picture there.
+ */
+export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean | undefined {
+  if (l.dialog) return true;
+  const { width, height } = l;
+  const middle = (r: Rect) => { const x = r.x + r.w / 2, y = r.y + r.h / 2; return x > width * 0.25 && x < width * 0.75 && y > height * 0.25 && y < height * 0.75; };
+  if (l.boxes.some((b) => !b.own && b.kind === 'selected' && middle(b))) return true;
+  let games = 0;
+  const covered = POINTS.map(([x, y]) => {
+    for (const el of win.document.elementsFromPoint(x * width, y * height)) {
+      if (el.localName === PANEL_TAG) continue;
+      const large = el.localName === 'canvas' && el.clientWidth > width * 0.5 && el.clientHeight > height * 0.5;
+      if (large) { games++; return false; }
+      if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      const cs = win.getComputedStyle(el);
+      if (cs.cursor === 'pointer' || el.matches('button,a[href],input,select,textarea,[role="button"]')) return true;
+      if (el !== win.document.body && el !== win.document.documentElement && (alphaOf(cs.backgroundColor) > 0.2 || cs.backgroundImage !== 'none')) return true;
+    }
+    return false;
+  });
+  const n = covered.filter(Boolean).length;
+  if (covered[0] || n >= 4) return true;
+  if (!games) return undefined;
+  return l.items.filter((i) => !i.own && middle(i)).length > 5; // it lets the mouse through, but nobody could play behind it
+}
+
 /** Is the page showing a menu, or is it the HUD during play? `menu`: the site's profile knows, no need to guess. `pictures`: the HUD has some, even if there is no text. */
 export function chooseContent(l: Layout, o: { hud: boolean; settingsOpen: boolean; mouseActive: boolean; menu?: boolean; pictures?: boolean }): Content {
   if (o.settingsOpen) return { state: 'menu', items: l.items.filter((i) => i.own), boxes: l.boxes.filter((b) => b.own) };

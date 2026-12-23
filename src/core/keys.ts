@@ -15,13 +15,15 @@ type Name = keyof typeof CONTROLS | 'right-stick-press';
 export type Control = keyof typeof CONTROLS | `${Name}-tap` | `${Name}-hold`;
 /**
  * control → KeyboardEvent.code; Mouse0, Mouse2: the left and the right mouse button; Pointer0: the left one for pages that wait for `pointerdown`; Wheel, WheelUp: one step of the wheel, down or up.
- * Several codes with spaces between them take turns, press by press.
+ * Button0, Button2: all that a browser sends for a press of that button, also outside play, where it is a click on what `under` says. Pause: Escape, or the mouse is let go, as a browser does it.
+ * Several codes with spaces between them take turns, press by press; with a + between them they go together.
  */
 export type KeyMap = Partial<Record<Control, string>>;
 
 const AXES: Record<Direction, [axis: number, sign: number]> = { up: [3, -1], down: [3, 1], left: [2, -1], right: [2, 1] };
 const HOLD_MS = 500; // shorter than what tab2vr itself does with a held button
 const TAP_MS = 80; // how long a page sees the key of a tap
+const STEER = { least: 0.15, most: 0.9, period: 110 }; // ms: short enough for the wheels, long enough for a page that draws seldom to see each press
 const PRESS = 0.45, RELEASE = 0.3; // apart, so that a stick held near the edge doesn't chatter
 
 const NAMED: Record<string, [key: string, keyCode: number]> = {
@@ -37,27 +39,52 @@ export function describeKey(code: string): { code: string; key: string; keyCode:
   return { code, key, keyCode };
 }
 
+/** A key turns the wheels all the way or not at all. Pressed for a part of the time only, it turns them that much. */
+export function steers(tilt: number, ms: number): boolean {
+  const share = (tilt - STEER.least) / (STEER.most - STEER.least);
+  return share > 0 && (share >= 0.9 || ms % STEER.period < Math.max(0.2, share) * STEER.period);
+}
+
+/** The left stick steers and does nothing else: the profile has the gas on a trigger. */
+export function isWheel(map: KeyMap): boolean { return !!map['left-stick-left'] && !!map['left-stick-right'] && !map['left-stick-up'] && !map['left-stick-down']; }
+
 export class KeySender {
-  private readonly controls: Array<{ control: Control; codes: string[]; turn: number }>;
+  /** The left stick turns wheels: half of its way is half of a turn. */
+  wheel = false;
+  private readonly turning = new Map<string, number>();
+  /** Pages without a profile: what a button of the mouse presses while the page has not caught it, px of the window. */
+  under: (() => { el: Element; x: number; y: number } | null) | null = null;
+  /** Lets go of the mouse, if the page has it. */
+  unlock: (() => boolean) | null = null;
+  private pressed = new Map<string, Element>();
+  private controls: Array<{ control: Control; codes: string[]; turn: number }> = [];
   /** when buttons with a tap or a hold were pressed, and until when a tap lasts */
   private readonly since = new Map<string, number>();
   private readonly tapped = new Map<string, number>();
   private down = new Set<string>();
   private active = new Set<Control>();
+  private readonly waiting = new Set<Control>();
 
-  constructor(private readonly win: Window & typeof globalThis, map: KeyMap = {}) {
-    this.controls = Object.entries(map).map(([control, codes]) => ({ control: control as Control, codes: codes.split(' '), turn: -1 }));
+  constructor(private readonly win: Window & typeof globalThis, map: KeyMap = {}) { this.use(map); }
+
+  /** Other keys from now on. A control that is held down and has got another one has to be let go first. */
+  use(map: KeyMap): void {
+    const before = new Map(this.controls.map((c) => [c.control, c.codes.join(' ')]));
+    this.controls = Object.entries(map).map(([control, codes]) => ({ control: control as Control, codes: codes.split(' '), turn: before.get(control as Control) === codes ? 0 : -1 }));
+    for (const control of [...this.active]) if (before.get(control) !== map[control]) { this.active.delete(control); this.waiting.add(control); }
+    this.send(new Set(this.controls.filter((c) => this.active.has(c.control)).flatMap((c) => c.codes[Math.max(0, c.turn)]!.split('+'))));
   }
 
   /** Once per headset frame, after the pointer has taken what is meant for the screen in VR. */
   poll(pads: Pads, gate: InputGate, now = 0): void {
     if (!this.controls.length) return;
+    for (const c of this.waiting) if (!this.isActive(c, pads, gate, now)) this.waiting.delete(c);
     const next = new Set<string>(); // two controls may share a key
     for (const c of this.controls) {
-      if (!this.isActive(c.control, pads, gate, now)) { this.active.delete(c.control); continue; }
+      if (!this.isActive(c.control, pads, gate, now) || this.waiting.has(c.control)) { this.active.delete(c.control); continue; }
       if (!this.active.has(c.control)) c.turn = (c.turn + 1) % c.codes.length;
       this.active.add(c.control);
-      next.add(c.codes[c.turn]!);
+      for (const code of c.codes[c.turn]!.split('+')) next.add(code);
     }
     this.send(next);
   }
@@ -66,7 +93,7 @@ export class KeySender {
   holds(code: string): boolean { return this.down.has(code); }
 
   release(): void {
-    for (const s of [this.active, this.since, this.tapped]) s.clear();
+    for (const s of [this.active, this.since, this.tapped, this.waiting]) s.clear();
     this.send(new Set());
   }
 
@@ -78,6 +105,12 @@ export class KeySender {
     const pad = pads[hand];
     if (typeof what === 'number') return !!pad?.buttons[what]?.pressed && !gate.hides(hand, what);
     const [axis, sign] = AXES[what];
+    if (this.wheel && hand === 'left' && axis === 2) {
+      const tilt = gate.hides(hand, 'stick') ? 0 : (pad?.axes[axis] ?? 0) * sign;
+      if (tilt <= STEER.least) { this.turning.delete(control); return false; }
+      if (!this.turning.has(control)) this.turning.set(control, now);
+      return steers(tilt, now - this.turning.get(control)!);
+    }
     return (pad?.axes[axis] ?? 0) * sign > (this.active.has(control as Control) ? RELEASE : PRESS) && !gate.hides(hand, 'stick');
   }
 
@@ -101,10 +134,30 @@ export class KeySender {
   }
 
   private fire(type: 'keydown' | 'keyup', code: string): void {
-    const { document: doc, KeyboardEvent } = this.win;
+    if (/^Button\d$/.test(code)) return this.button(type === 'keydown', code);
+    if (code === 'Pause') { if (type === 'keyup' || this.unlock?.()) return; this.key('keydown', 'Escape'); return this.key('keyup', 'Escape'); }
     if (/^(Mouse\d|Pointer0|Wheel(Up)?)$/.test(code)) return this.mouse(type === 'keydown', code);
+    this.key(type, code);
+  }
+
+  private key(type: 'keydown' | 'keyup', code: string): void {
+    const { document: doc, KeyboardEvent } = this.win;
     const shiftKey = this.down.has('ShiftLeft') || this.down.has('ShiftRight');
     (doc.activeElement ?? doc.body).dispatchEvent(new KeyboardEvent(type, { ...describeKey(code), shiftKey, bubbles: true, cancelable: true, composed: true }));
+  }
+
+  private button(down: boolean, code: string): void {
+    const { document: doc, MouseEvent, PointerEvent } = this.win;
+    const locked = doc.pointerLockElement, at = locked ? null : this.under?.() ?? null;
+    const to = down ? locked ?? at?.el : this.pressed.get(code);
+    if (!to) return;
+    if (down) this.pressed.set(code, to); else this.pressed.delete(code);
+    const button = Number(code.at(-1));
+    const init = { bubbles: true, cancelable: true, composed: true, view: this.win, clientX: at?.x ?? 0, clientY: at?.y ?? 0, button, buttons: down ? [1, 4, 2][button] ?? 0 : 0, detail: 1 };
+    to.dispatchEvent(new PointerEvent(down ? 'pointerdown' : 'pointerup', { ...init, detail: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+    to.dispatchEvent(new MouseEvent(down ? 'mousedown' : 'mouseup', init));
+    if (button === 0 && !down) to.dispatchEvent(new MouseEvent('click', init));
+    if (button === 2 && down) to.dispatchEvent(new MouseEvent('contextmenu', init));
   }
 
   /** For the element that has the mouse: outside play nobody does, and the ray is the mouse. */
