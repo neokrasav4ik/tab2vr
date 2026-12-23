@@ -51,6 +51,11 @@ describe('flight and names of the buttons', () => {
     for (const code of ['Space', 'KeyE', 'KeyQ', 'KeyF', 'KeyK', 'KeyV', 'ShiftLeft']) expect(there).toContain(code);
     expect(keys['right-trigger']).toBe('Space');
   });
+  it('who flies all the time does not run, jump or duck, if the page says no such thing', () => {
+    const texts = (flies: boolean) => rowsOf(state({ channel: 'keys', words: new KeyWords(), flies, aims: false, keys: { 'left-trigger': 'ShiftLeft', x: 'KeyC', 'right-trigger': 'Space' } })).map((r) => r.text);
+    expect(texts(true)).toEqual(['Steer']);
+    expect(texts(false)).toEqual(['Move', 'Run', 'Crouch', 'Jump']);
+  });
   it('where the page lists its keys and none is for a weapon, the triggers are not called Shoot and Aim', () => {
     const texts = (list: string) => { const w = new KeyWords(); w.readList(pairsIn(list)); return rowsOf(state({ words: w, keys: layoutOf('mouse', { words: w }) })).map((r) => r.text); };
     const dive = "['Move','W A S D'],['Jump','SPACE'],['Sprint','SHIFT'],['Interact','E'],['Torch','T'],['Stats','H'],['Pause','P']";
