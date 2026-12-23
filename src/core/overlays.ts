@@ -16,7 +16,9 @@ export function coversPicture(object: Object3D, camera: PerspectiveCamera | Orth
   return meshes.length <= MANY && meshes.some((m) => covers(m, camera));
 }
 
-function covers(mesh: Mesh, camera: PerspectiveCamera | OrthographicCamera): boolean {
+export type FlatCamera = PerspectiveCamera | OrthographicCamera;
+
+export function covers(mesh: Mesh, camera: FlatCamera): boolean {
   const { geometry } = mesh, material = [mesh.material].flat()[0] as Shaded | undefined;
   if (!geometry?.attributes['position']) return true; // corners made by the shader itself
   if (!geometry.boundingBox) geometry.computeBoundingBox();

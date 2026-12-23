@@ -10,6 +10,7 @@ export const UPLOADS = 3; // tiles a frame: handing a whole screen to the graphi
 const MAX_ASPECT = 0.75; // a taller screen gets narrower instead
 export const DOWN = 0.075, CURSOR = 0.025, DOT = 0.015; // meters at a distance of 1 m
 const RAY_WIDTH = 0.004, RAY_LENGTH = 1.2; // meters
+const RAY_ROOM = 1.5; // the strip is wider than the ray: its edges are soft in the picture itself, the headset's buffer may not smooth them
 
 export type Vec = [number, number, number];
 /** A part of the screen's picture, pixels. */
@@ -113,8 +114,19 @@ export abstract class FlatScreen<T extends Tile = Tile> {
       t.key = k;
       if (k === '') { t.waiting = false; this.clear(t); continue; }
       paint(t.ctx, t.part);
+      this.soften(t);
       t.waiting = true;
     }
+  }
+
+  /** Nothing on the pixels around the whole picture: it ends softly there, whatever buffer it is drawn to. */
+  private soften({ ctx, part: { x, y, w, h } }: T): void {
+    const { width, height } = this.pixels;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (x < 0) ctx.clearRect(0, 0, 1, h);
+    if (y < 0) ctx.clearRect(0, 0, w, 1);
+    if (x + w > width) ctx.clearRect(w - 1, 0, 1, h);
+    if (y + h > height) ctx.clearRect(0, h - 1, w, 1);
   }
 
   private turn = 0;
@@ -160,7 +172,7 @@ export function rayStrip({ from: a, to: b }: Laser['hit']): number[] {
   const d: Vec = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
   let w = cross(d, mid);
   if (Math.hypot(...w) < 1e-6) w = cross(d, [1, 0, 0]);
-  const n = RAY_WIDTH / (Math.hypot(...w) || 1);
+  const n = (RAY_WIDTH * RAY_ROOM) / (Math.hypot(...w) || 1);
   return [...d, 0, w[0] * n, w[1] * n, w[2] * n, 0, 0, 0, 1, 0, ...mid, 1];
 }
 
@@ -168,13 +180,16 @@ const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] -
 
 /** Fades out towards the hand. */
 export function drawRay(c: HTMLCanvasElement): HTMLCanvasElement {
-  c.width = 64; c.height = 4;
+  c.width = 64; c.height = 24;
   const g = c.getContext('2d')!;
   const fill = g.createLinearGradient(0, 0, 64, 0);
   fill.addColorStop(0, 'rgba(120,170,255,0.1)');
   fill.addColorStop(1, 'rgba(225,235,255,0.9)');
   g.fillStyle = fill;
-  g.fillRect(0, 0, 64, 4);
+  for (let y = 0; y < 24; y++) {
+    g.globalAlpha = Math.max(0, Math.min(1, (10 - Math.abs(y - 11.5)) / 4)); // half of it where the ray ends: 8 rows from the middle
+    if (g.globalAlpha) g.fillRect(0, y, 64, 1);
+  }
   return c;
 }
 
