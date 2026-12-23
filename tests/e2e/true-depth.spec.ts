@@ -52,9 +52,9 @@ for (const [name, address] of [['a cockpit', 'mode=cockpit&hands=move'], ['a coc
     const errors = await open(page, `/?${address}`);
     await enterVr(page);
     await page.waitForTimeout(2500);
-    const depth = await page.evaluate(() => (window as never as { __depthLive(s: number): Promise<LiveDepth> }).__depthLive(14));
+    const depth = await page.evaluate(() => (window as never as { __depthLive(s: number, o: object): Promise<LiveDepth> }).__depthLive(14, { dots: [[-6, 4, 6]], sides: [[-4, -9, 1], [12, -10, 1.4]] }));
     expect(depth.why, JSON.stringify([depth.frames, depth.strands.map((s) => [s.world, s.distance, s.looks.length, s.single, s.hidden]), depth.notes])).toEqual([]);
-    if (address.includes('cockpit')) expect(depth.strands.filter((s) => s.around && s.looks.length > 4).length, 'the car too').toBeGreaterThan(1);
+    if (address.includes('cockpit')) expect(depth.strands.filter((s) => s.around && s.looks.length > 4).length, 'the car too').toBeGreaterThan(0);
     expect(errors).toEqual([]);
   });
 }

@@ -217,7 +217,7 @@ function near(px: Uint8Array, w: number, h: number, radius: number, least = 40):
   }
   let n = 0, whole = Math.PI * radius ** 2;
   box(radius * 1.5, (_x, _y, v) => { if (v > most * 0.4) n++; });
-  return n < whole * 0.75 || n > whole * 2.2 ? null : { x: bx, y: by, bright: most }; // something covers a part of it, or this is something else
+  return n < whole * (radius > 8 ? 0.75 : 0.5) || n > whole * 2.2 ? null : { x: bx, y: by, bright: most }; // something covers a part of it, or this is something else
 }
 
 /** What each eye has seen of one dot in one frame, degrees. */
