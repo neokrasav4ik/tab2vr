@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { enterVr, eyes, frames, xrFrames } from './helpers';
+import { enterVr, eyes, frames, xrFrames, sameSharpness } from './helpers';
 
 interface Game { frames: number; game: { steps: number; sizes: string[] }; camera: { position: { x: number; y: number; z: number }; fov: number; aspect: number; view: { fullWidth: number; width: number } | null; matrixWorldInverse: { copy(...a: unknown[]): unknown } } }
 const game = (page: Page) => page.evaluate(() => {
@@ -9,6 +9,7 @@ const game = (page: Page) => page.evaluate(() => {
 
 for (const three of ['three', 'three-r150']) {
   test(`${three}: the page draws its own finished picture for each eye`, async ({ page }) => {
+    await sameSharpness(page);
     await page.addInitScript({ path: 'dist/test/emulator.js' });
     await page.addInitScript({ path: 'dist/tab2vr.user.js' });
     const errors: string[] = [];
@@ -71,6 +72,7 @@ for (const three of ['three', 'three-r150']) {
 
 for (const density of [1, 2]) {
   test(`the page takes its size from the element around its canvas, density ${density}`, async ({ page }) => {
+    await sameSharpness(page);
     await page.addInitScript({ path: 'dist/test/emulator.js' });
     await page.addInitScript({ path: 'dist/tab2vr.user.js' });
     const errors: string[] = [];

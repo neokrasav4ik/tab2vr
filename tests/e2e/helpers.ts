@@ -13,6 +13,9 @@ declare global {
 export const frames = (page: Page) => page.evaluate(() => window.__fixture?.frames ?? 0);
 export const xrFrames = (page: Page) => page.evaluate(() => window.__tab2vr.frameStats.frames);
 
+/** Before the page opens: the picture keeps the size of the eye, however quick the graphics card is. */
+export const sameSharpness = (page: Page) => page.addInitScript(() => localStorage.setItem('tab2vr.settings', JSON.stringify({ autoSharp: false })));
+
 export async function enterVr(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Enter VR' }).click();
   await expect.poll(() => xrFrames(page)).toBeGreaterThan(10);
