@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest';
+import { CursorHand, CursorStick, type Point } from '../../src/core/cursor-stick';
+import { ControlChoice, layoutOf } from '../../src/core/controls';
+
+const AREA = { x: 0, y: 0, w: 1280, h: 720 }, MIDDLE = { x: 640, y: 360 };
+/** A page that turns its view by what `rate` makes of the cursor, radians a second, and looks where `place` says. */
+function page(rate: (at: Point) => number, place: (at: Point) => number = () => 0, reads = true) {
+  const c = new CursorStick();
+  let now = 0, turned = 0, at: Point | null = null, moves = 0;
+  const run = (ms: number, x: number, y = 0, alone = true) => {
+    for (const end = now + ms; now < end;) {
+      now += 1000 / 72;
+      const to = c.poll({ x, y }, AREA, { yaw: turned + (at ? place(at) : 0), pitch: 0 }, alone, now);
+      if (to) { at = to; moves++; if (reads) c.read(); }
+      if (at) turned += rate(at) / 72;
+    }
+  };
+  return { c, run, at: () => at!, moves: () => moves };
+}
+const rudder = (at: Point) => -(at.x - 640) / 640;
+
+describe('the right stick as the cursor', () => {
+  it('goes to the middle when the game begins, out with the stick, and back', () => {
+    const p = page(rudder);
+    p.run(100, 0);
+    expect([p.at(), p.moves()]).toEqual([MIDDLE, 1]);
+    p.run(300, 1);
+    expect(p.at().x).toBeGreaterThan(1200);
+    expect(p.at().x).toBeLessThan(1280);
+    p.run(100, 0);
+    expect(p.at()).toEqual(MIDDLE);
+  });
+  it('a view that goes on turning is steered, and the cursor belongs to the middle', () => {
+    const p = page(rudder);
+    p.run(1000, 1);
+    p.run(200, 0);
+    p.run(1000, -1);
+    expect(p.c.steers).toBe(true);
+    p.run(100, 0);
+    expect(p.at()).toEqual(MIDDLE);
+  });
+  it('where nothing goes on turning the cursor is a place and stays there', () => {
+    for (const lean of [() => 0, (at: Point) => -(at.x - 640) / 6400]) {
+      const p = page(() => 0, lean);
+      for (let i = 0; i < 3; i++) { p.run(1000, 1); p.run(200, 0); }
+      expect(p.c.steers).toBe(false);
+      p.run(1000, 0.8);
+      const { x } = p.at();
+      for (const v of [0.6, 0.3, 0]) p.run(14, v);
+      p.run(300, 0);
+      expect(p.at().x).toBe(x);
+    }
+  });
+  it('a view that turns on its own says nothing: a road bends to one side, whatever the cursor does', () => {
+    const p = page(() => 0.3);
+    for (let i = 0; i < 4; i++) { p.run(1000, 1); p.run(200, 0); p.run(1000, -1); p.run(200, 0); }
+    expect(p.c.steers).toBe(false);
+  });
+  it('… nor does one that the player turns with something else', () => {
+    const p = page(rudder);
+    for (let i = 0; i < 4; i++) { p.run(1000, 1, 0, false); p.run(200, 0); }
+    expect(p.c.steers).toBe(false);
+  });
+  it('a page that never asks where the cursor is is left alone, until it shows something else', () => {
+    const p = page(() => 0, () => 0, false);
+    for (let i = 0; i < 200; i++) p.run(14, i % 2 ? 1 : -1);
+    expect(p.moves()).toBeLessThan(50);
+    expect(p.c.point).toBe(null);
+    p.c.begin();
+    p.run(100, 1);
+    expect(p.c.deaf).toBe(false);
+  });
+});
+
+describe('the right controller as the cursor', () => {
+  /** `shake`: radians, as a hand held out in the air. */
+  const held = (shake = 0) => {
+    const h = new CursorHand();
+    let now = 0, out: Point = { x: 0, y: 0 }, most = 0;
+    const run = (ms: number, yaw: number, pitch: number) => {
+      most = 0;
+      for (const end = now + ms; now < end;) { now += 1000 / 72; out = h.poll({ yaw: yaw + shake * Math.sin(now / 17), pitch: pitch + shake * Math.cos(now / 23) }, 1, now); most = Math.max(most, Math.hypot(out.x, out.y)); }
+      return out;
+    };
+    return { h, run, most: () => most };
+  };
+  it('a hand that is lowered after the menu has its middle there, and turns from there', () => {
+    const { run } = held();
+    run(100, 0.3, 0.1);
+    for (let i = 0; i < 20; i++) expect(run(20, 0.3 - i * 0.015, 0.1 - i * 0.04)).toEqual({ x: 0, y: 0 });
+    run(800, 0, -0.7);
+    expect(Math.hypot(run(14, 0, -0.7).x, run(14, 0, -0.7).y)).toBeLessThan(0.01);
+    expect(run(600, -0.6, -0.7).x).toBeCloseTo(1, 1);
+    expect(Math.abs(run(600, 0, -0.7).x)).toBeLessThan(0.05);
+    expect(run(600, 0, -0.5).y, 'up is up').toBeLessThan(-0.4);
+  });
+  it('a hand that points at the menu until the game has begun, and is lowered then, flies straight on from there', () => {
+    const { run } = held(0.004);
+    run(1000, 0.1, 0);
+    run(900, 0, -0.3);
+    expect(Math.hypot(run(300, 0, -0.3).x, run(300, 0, -0.3).y)).toBeLessThan(0.12);
+    run(3000, 0, -0.3);
+    expect(run(1500, 0, -0.55).y, 'later that is the way down').toBeGreaterThan(0.5);
+  });
+  it('a hand that is low from the start and turns down at once keeps its middle', () => {
+    const { run } = held(0.004);
+    run(1500, -0.1, -0.24);
+    expect(run(1200, 0.35, -0.55).x, 'to the left').toBeLessThan(-0.7);
+    expect(Math.hypot(run(700, -0.1, -0.24).x, run(100, -0.1, -0.24).y)).toBeLessThan(0.1);
+  });
+  it('a hand that has pointed at the menu and turns more than it sinks does not rest there', () => {
+    const { run } = held(0.004);
+    run(1000, 0, 0);
+    expect(run(1200, -0.4, -0.25).x, 'to the right').toBeGreaterThan(0.7);
+  });
+  it('trembling and sinking slowly it still flies straight on', () => {
+    const { run, most } = held(0.006);
+    run(1000, 0, -0.6);
+    let far = 0;
+    for (let i = 0; i < 100; i++) { run(200, 0, -0.6 - i * 0.002); far = Math.max(far, most()); }
+    expect(far).toBeLessThan(0.12);
+  });
+  it('a view that only leans after the cursor is not rocked by the hand', () => {
+    const p = page(() => 0, (at) => -(at.x - 640) / 6400);
+    for (let i = 0; i < 3; i++) { p.run(1000, 1); p.run(200, 0); }
+    expect(p.c.leans).toBe(true);
+    p.c.begin();
+    expect(p.c.leans, 'after a pause it is found out anew').toBe(false);
+    const still = page(() => 0);
+    for (let i = 0; i < 3; i++) { still.run(1000, 1); still.run(200, 0); }
+    expect(still.c.leans).toBe(false);
+  });
+});
+
+describe('buttons of a page that goes where the cursor is', () => {
+  it('a flight has the button of the mouse on the trigger, and no gas with it', () => {
+    expect(layoutOf('keys', { flies: true, cursor: true })['right-trigger']).toBe('Button0');
+    expect(layoutOf('keys', { flies: true, cursor: true })['right-grip']).toBe('Button2');
+    expect(layoutOf('keys', { flies: true })['right-trigger']).toBe('Space');
+  });
+  it('anything else keeps its gas', () => expect(layoutOf('keys', { cursor: true })['right-trigger']).toBe('Button0+KeyW'));
+  it('there is no cursor for a page that has caught the mouse', () => {
+    const c = new ControlChoice();
+    for (let i = 0; i < 200; i++) c.poll({ now: i * 14, locked: true, wanted: true, padReads: 0, padSticks: false, cares: false, fires: false, menu: false, pos: [0, 0, 0], dir: [0, 0, -1], yaw: 0, walks: false, forward: false, side: 0, drives: false, ahead: 0, roll: 0 });
+    expect([c.channel, c.hasCursor]).toEqual(['mouse', false]);
+  });
+});

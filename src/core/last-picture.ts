@@ -1,7 +1,7 @@
 // Pages that draw less often than the headset: some keep to 60 frames a second or fewer, some draw a menu now and then. Asked for the
 // second eye right after the first one, they do nothing, and that eye would stay black. So what the page has drawn last is noted, call
 // by call, and drawn again for an eye that got nothing: the same moment of the game, seen from where that eye is now.
-import type { Matrix4, Vector3 } from 'three';
+import type { Matrix4, Texture, Vector3 } from 'three';
 import type { Material, Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 
 type RenderArgs = Parameters<WebGLRenderer['render']>;
@@ -36,6 +36,8 @@ interface Call {
   /** One of the worlds that the picture is made of, with a camera of its own. */
   side: boolean;
   uniforms: Kept[];
+  /** By how much of a pixel the page has moved its picture, another way in each frame: it finds smooth edges like that. In numbers of its projection. */
+  shift: readonly [number, number] | null;
   /** The world from a camera that is not the player's: a reflection, a map, a screen on a wall. */
   apart: boolean;
 }
@@ -70,6 +72,32 @@ function setAir({ fog, color: [r, g, b], ...rest }: Air): void {
   for (const [k, v] of Object.entries(rest)) if (v !== undefined) (fog as unknown as Record<string, unknown>)[k] = v;
 }
 
+/** The pictures of a material without a shader of the page's own, as if they were its uniforms. */
+function picturesOf(m: Material): Uniform[] {
+  const own = m as unknown as Record<string, unknown>;
+  return Object.keys(own).filter((k) => (own[k] as Texture | null)?.isTexture).map((k) => ({ get value() { return own[k]; }, set value(v) { own[k] = v; } }));
+}
+
+const PART = 0.03; // more is not a part of a pixel, but another lens
+function shiftFrom(middle: readonly [number, number] | null, { projectionMatrix: { elements: e } }: PerspectiveCamera): readonly [number, number] | null {
+  if (!middle) return null;
+  const x = e[8]! - middle[0], y = e[9]! - middle[1], most = Math.max(Math.abs(x), Math.abs(y));
+  return most > 1e-6 && most < PART ? [x, y] : null;
+}
+
+/** Until the returned function is called. */
+function shifted({ projectionMatrix: p, projectionMatrixInverse: inverse }: PerspectiveCamera, [x, y]: readonly [number, number]): () => void {
+  const own = [p.clone(), inverse.clone()] as const;
+  p.elements[8]! += x;
+  p.elements[9]! += y;
+  inverse.copy(p).invert();
+  return () => { p.copy(own[0]); inverse.copy(own[1]); };
+}
+
+/** One texture, or several that are drawn at once: older versions of three.js have a list there. */
+function texturesOf({ texture, textures }: WebGLRenderTarget): Texture[] { return textures ?? [texture].flat(); }
+const isFlat = (t: WebGLRenderTarget): boolean => !(t as { isWebGLCubeRenderTarget?: boolean }).isWebGLCubeRenderTarget && !(t.depth > 1);
+
 function rootOf(object: Object3D): Object3D { let o = object; while (o.parent) o = o.parent; return o; }
 
 function hiddenIn(object: Object3D, found: Object3D[] = []): Object3D[] {
@@ -96,6 +124,21 @@ export function lasting<T extends Step>(calls: readonly T[]): Set<T> {
   return found;
 }
 
+type Reads = Pick<Call, 'target' | 'uniforms'>;
+const FEW = 16; // pixels: that only says how bright the whole view is, and has to be the same for both eyes
+/**
+ * What the page smooths its picture with: it reads these before it has drawn them in this frame, so they hold the picture of the frame before.
+ * `of`: the buffer that a texture belongs to.
+ */
+export function memories<T extends Reads>(calls: readonly T[], of: (texture: unknown) => WebGLRenderTarget | undefined): Set<WebGLRenderTarget> {
+  const found = new Set<WebGLRenderTarget>(), drawn = new Set<unknown>();
+  for (const { target, uniforms } of calls) {
+    for (const { value } of uniforms) { const t = of(value); if (t && !drawn.has(t) && t.width * t.height > FEW) found.add(t); }
+    drawn.add(target);
+  }
+  return found;
+}
+
 /** Which of the camera's numbers this is. */
 export function viewIn(value: unknown, camera: PerspectiveCamera): View | null {
   if (isMatrix(value)) return VIEWS.find((v) => near(value.elements, (v(camera) as Matrix4).elements)) ?? null;
@@ -109,11 +152,18 @@ export class LastPicture {
   private eye = 0;
   /** What a value would be for each eye, if it can be told how the page has made it. */
   live: ((value: unknown) => ((eye: number) => Matrix4 | Vector3) | null) | null = null;
+  /** The middle of the lens that the page's camera has got for this eye. */
+  middle: (() => readonly [number, number] | null) | null = null;
   /** Noting takes time in every frame, and most pages never skip one: until when it is worth it. Null: before the first frame. */
   private until: number | null = null;
   private readonly known = new WeakSet<object>();
   /** Worlds that the page has drawn more than once in one of its frames. Not in each of them: a reflection may be new only now and then. */
   private readonly shared = new WeakSet<object>();
+  /** Which buffer of the page a texture belongs to. */
+  private readonly owners = new WeakMap<object, WebGLRenderTarget>();
+  /** Buffers with the picture of the frame before, and one like that for the second eye: smoothed with what the other eye has seen, edges would tear. */
+  private readonly twins = new Map<WebGLRenderTarget, { twin: WebGLRenderTarget; drawn: boolean } | null>();
+  private apart = false;
   private readonly restore: () => void;
 
   /** `drawing`: the renderer is in the middle of a draw, and clears for itself. */
@@ -162,13 +212,16 @@ export class LastPicture {
     this.noted = null;
   }
 
-  /** The same picture from where the page's camera is now. `stand`: draws with a camera put where that one is. `eye`: which one that is. */
-  play(stand: (camera: PerspectiveCamera, draw: () => void) => void, eye = 0): void {
+  /** The same picture from where the page's camera is now. `stand`: draws with a camera put where that one is. `eye`: which one that is.
+   * `apart`: this eye is always drawn like this, and the page itself draws the other one. */
+  play(stand: (camera: PerspectiveCamera, draw: () => void) => void, eye = 0, apart = false): void {
     this.eye = eye;
     const r = this.renderer, now = this.call(null, [], false);
     this.playing = true;
     try {
       const done = lasting(this.calls);
+      if (apart) for (const t of memories(this.calls, (v) => this.owners.get(v as object))) if (!this.twins.has(t)) this.twins.set(t, null);
+      this.apart = apart && this.twins.size > 0;
       for (const c of this.calls) {
         if (done.has(c)) continue;
         this.set(c);
@@ -176,9 +229,30 @@ export class LastPicture {
         if (c.follows) stand(c.args![1] as PerspectiveCamera, draw); else draw();
       }
     } finally {
-      this.playing = false;
+      this.playing = this.apart = false;
       this.set(now);
     }
+  }
+
+  /** The second eye's own buffer instead of one that keeps a picture for the next frame. */
+  private twinOf(target: WebGLRenderTarget | null): WebGLRenderTarget | null {
+    if (!this.apart || !target || !this.twins.has(target)) return target;
+    let own = this.twins.get(target);
+    if (!own) this.twins.set(target, (own = { twin: target.clone() as WebGLRenderTarget, drawn: false }));
+    own.drawn = true;
+    return own.twin;
+  }
+
+  /** Until the second eye has drawn there itself, what it needs is still in the page's. */
+  private asSeen(value: unknown): unknown {
+    const target = this.apart && value && typeof value === 'object' ? this.owners.get(value) : undefined, own = target && this.twins.get(target);
+    if (!own?.drawn) return value;
+    return value === target!.depthTexture ? own.twin.depthTexture : texturesOf(own.twin)[texturesOf(target!).indexOf(value as Texture)] ?? value;
+  }
+
+  private forget(target: WebGLRenderTarget): void {
+    this.twins.get(target)?.twin.dispose();
+    this.twins.delete(target);
   }
 
   /**
@@ -206,11 +280,12 @@ export class LastPicture {
 
   dispose(): void {
     this.restore();
+    for (const t of [...this.twins.keys()]) this.forget(t);
     this.calls = [];
     this.noted = null;
   }
 
-  private draw({ scene, air, worn, layers, uniforms, hidden }: Call, args: RenderArgs): void {
+  private draw({ scene, air, worn, layers, uniforms, hidden, shift }: Call, args: RenderArgs): void {
     const [object, camera] = args as [Object3D, PerspectiveCamera], own = camera.layers.mask, changed = worn.filter(([m, material]) => m.material !== material).map(([m, material]) => ({ m, material, now: m.material }));
     const was = scene && some(object, WORLD), before = airOf(air?.fog);
     const seen = hidden && hiddenIn(object).filter((o) => !hidden.includes(o)), hide = hidden?.filter((o) => o.visible);
@@ -222,10 +297,11 @@ export class LastPicture {
     for (const k of asks) still[k] = false;
     for (const { m, material } of changed) m.material = material;
     camera.layers.mask = layers;
-    const values = uniforms.map(({ uniform }) => uniform.value);
-    for (const { uniform, value, live } of uniforms) uniform.value = live ? live(this.camera, this.eye) : value;
+    const values = uniforms.map(({ uniform }) => uniform.value), unshift = shift && shifted(camera, shift);
+    for (const { uniform, value, live } of uniforms) uniform.value = live ? live(this.camera, this.eye) : this.asSeen(value);
     try { this.renderer.render(...args); } finally {
       uniforms.forEach(({ uniform }, i) => { uniform.value = values[i]; });
+      unshift?.();
       for (const o of seen ?? []) o.visible = false;
       for (const o of hide ?? []) o.visible = true;
       camera.layers.mask = own;
@@ -240,7 +316,8 @@ export class LastPicture {
     const r = this.renderer, target = r.getRenderTarget() as WebGLRenderTarget | null, own = r as unknown as Record<string, unknown>;
     if (target && !this.known.has(target)) { // the page has thrown this picture away, with all that was made for it
       this.known.add(target);
-      target.addEventListener('dispose', () => { this.known.delete(target); if (this.calls.some((c) => c.target === target)) this.calls = []; });
+      if (isFlat(target)) for (const t of [...texturesOf(target), target.depthTexture]) if (t) this.owners.set(t, target);
+      target.addEventListener('dispose', () => { this.known.delete(target); this.forget(target); if (this.calls.some((c) => c.target === target)) this.calls = []; });
     }
     const [object, camera] = (args ?? []) as [Object3D?, PerspectiveCamera?], scene = object as Scene | undefined;
     const often = scene?.isScene && (!this.ready || this.shared.has(rootOf(scene)));
@@ -248,6 +325,7 @@ export class LastPicture {
     r.getClearColor({ copy: ({ r, g, b }: Color) => Object.assign(color, { r, g, b }) } as never);
     return {
       side, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
+      shift: camera === this.camera && this.middle ? shiftFrom(this.middle(), camera!) : null,
       args, clear, follows, target, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
       state: some(own, STATE),
       scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,
@@ -259,7 +337,7 @@ export class LastPicture {
   private set({ state, target, face, level, color: { alpha, ...color } }: Call): void {
     Object.assign(this.renderer, state);
     this.renderer.setClearColor({ isColor: true, ...color } as never, alpha);
-    this.renderer.setRenderTarget(target, face, level);
+    this.renderer.setRenderTarget(this.twinOf(target), face, level);
   }
 
   /** Pages use one shader for several steps, with other numbers for each. */
@@ -267,7 +345,7 @@ export class LastPicture {
     const kept: Kept[] = [];
     object.traverseVisible((o) => {
       const { material } = o as Mesh;
-      for (const m of (material ? [material].flat() : []) as WithUniforms[]) for (const uniform of Object.values(m.uniforms ?? {})) {
+      for (const m of (material ? [material].flat() : []) as WithUniforms[]) for (const uniform of m.uniforms ? Object.values(m.uniforms) : picturesOf(m)) {
         const { value } = uniform;
         const made = this.live?.(value), live = made ? (_: PerspectiveCamera, eye: number) => made(eye) : viewIn(value, this.camera);
         kept.push({ uniform, live, value: live ? null : isCopyable(value) ? value.clone() : Array.isArray(value) ? value.map((v: unknown) => (isCopyable(v) ? v.clone() : v)) : value });

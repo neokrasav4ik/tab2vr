@@ -22,6 +22,7 @@ import { ButtonHelp } from './button-help';
 import { ControlChoice, type Vec } from './controls';
 import { AimDepth } from './aim-depth';
 import { Orbit } from './orbit';
+import { CursorHand, CursorSender, type Area } from './cursor-stick';
 import { isWheel, KeySender } from './keys';
 import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
 import { LateReads } from './late-reads';
@@ -56,7 +57,8 @@ import { threeRevision, type PerspectiveCamera, type Scene, type WebGLRenderer, 
 import { GRAPHICS_BACK, GRAPHICS_LOST, isOutOfMemory, OUT_OF_MEMORY } from './trouble';
 import { UiMirror } from './ui-mirror';
 import type { Ray } from './flat-screen';
-import { VrScreen } from './vr-screen';
+import { VrScreen, type World } from './vr-screen';
+import { MarkPlaces, moved, over, type FarMark, type Sight } from './far-marks';
 import { WaitingRoom } from './waiting-room';
 import { WorldMaps, type MapCamera } from './world-maps';
 import { asGpu, deviceDescription, gpuDescription, GpuDevices, gpuProblem, hasGpuBinding, keepPicture, ScenePasses, withOnePicture, withoutHeadset, type GpuRenderer } from './webgpu';
@@ -156,6 +158,11 @@ export class Tab2VR {
   private controls: ControlChoice | null = null;
   private help: ButtonHelp | null = null;
   private rays: Partial<Record<Hand, Ray>> = {};
+  /** … and the right controller as the cursor, for those that go where it is */
+  private cursor: CursorSender | null = null;
+  private readonly cursorHand = new CursorHand();
+  private markPlaces: MarkPlaces | null = null;
+  private cursorArea: { area: Area; until: number } | null = null;
   private readonly pauseKey = new PauseKey();
   private wordsAt = -Infinity;
   private wasMenu = false;
@@ -256,8 +263,9 @@ export class Tab2VR {
       stayAwake(win, () => this.presenting);
       const page = new PagePointer(win), { lock, keys } = this;
       keys.unlock = () => !!lock?.letGo();
+      this.cursor = new CursorSender(win, (x, y) => page.pick(x, y, false));
       keys.under = () => {
-        const x = win.innerWidth / 2, y = win.innerHeight / 2, el = page.pick(x, y, false);
+        const { x, y } = this.controls?.cursor.point ?? { x: win.innerWidth / 2, y: win.innerHeight / 2 }, el = page.pick(x, y, false);
         return this.pointer.target ?? (el && { el, x, y });
       };
     }
@@ -278,6 +286,7 @@ export class Tab2VR {
     this.ui = new UiMirror(win, this.log, this.settings, this.panel, () => this.pointer.adjusting, this.profile ?? undefined);
     if (!this.own) {
       this.ui.guess = (l) => (this.lock?.element ? false : this.lock?.had || guessMenu(win, l));
+      this.ui.worldSeen = true;
       this.ui.game = (c) => this.views.some((v) => v.renderer.domElement === c);
     }
     this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => this.ui.refreshSoon(), barShift: () => this.ui.barShift, onBar: (x, y) => this.ui.onBar(x, y) });
@@ -761,7 +770,7 @@ export class Tab2VR {
     if (controls.wheel && this.keys.smooth === 'none') this.log.note('controls: the left stick is a wheel');
     this.keys.smooth = controls.smooth;
     this.ui.hole = controls.channel === 'mouse' ? AIM_HOLE : 0;
-    this.ui.setControls({ keys: controls.keys, mouse: controls.mouse, ...(controls.channel === 'gamepad' && { padNames: CAREFUL_NAMES }) });
+    this.ui.setControls({ keys: controls.keys, mouse: controls.mouse ?? (controls.cursor.steers ? { turn: controls.turn } : undefined), ...(controls.channel === 'gamepad' && { padNames: CAREFUL_NAMES }) });
     if (controls.rolls && !rolls) this.goAlong();
     if (channel === controls.channel && person === controls.person && flies === controls.flies && looks === !!controls.mouse) return;
     const { mouseAim: aim } = this;
@@ -775,6 +784,33 @@ export class Tab2VR {
 
   /** The game is on, no menu and nothing of ours is in front of it. */
   private get playing(): boolean { return !!this.controls?.channel && !this.gamepad.gate.all && (!!this.lock?.element || !this.ui.menu); }
+  /** Pages that go where the cursor is: the right controller moves it, and the right stick adds to that, while the game has the controllers. */
+  private pollCursor(v: View, dir: Vec, pads: ReturnType<typeof readHands>): void {
+    const { controls, cursor: sender, gamepad: { gate } } = this, pad = pads.right;
+    if (!controls || !sender) return;
+    if (!controls.hasCursor || gate.all) return this.leaveCursor();
+    const now = this.win.performance.now(), { cursor } = controls, known = cursor.steers;
+    if (!this.cursorArea || now > this.cursorArea.until) this.cursorArea = { area: this.areaOf(v), until: now + 1000 };
+    const free = !controls.stickTaken && !gate.hides('right', 'stick') && !pad?.buttons[3]?.pressed, left = pads.left?.axes;
+    const ray = cursor.deaf || cursor.leans ? null : this.aimRay, hand = this.cursorHand.poll(ray && anglesOfRay(ray.dir), this.settings.steadyAim, now);
+    const at = cursor.poll(
+      { x: Math.max(-1, Math.min(1, hand.x + (free ? pad?.axes[2] ?? 0 : 0))), y: Math.max(-1, Math.min(1, hand.y + (free ? pad?.axes[3] ?? 0 : 0))) }, this.cursorArea.area, anglesOfRay(dir),
+      Math.hypot(left?.[2] ?? 0, left?.[3] ?? 0) < 0.3, now,
+    );
+    this.ui.pointed = !!cursor.point && !cursor.leans && sender.seen;
+    if (at) sender.move(at, +this.keys.holds('Button0') + 2 * +this.keys.holds('Button2'), now, cursor.asks ? () => cursor.read() : null);
+    if (cursor.steers && !known) this.log.note('controls: the page goes where the cursor is: the right controller moves it');
+  }
+
+  private leaveCursor(): void { this.ui.pointed = false; if (this.cursorArea) { this.cursorArea = null; this.controls?.cursor.begin(); this.cursorHand.begin(); } }
+
+  /** What of the window the game is drawn on. */
+  private areaOf(v: View): Area {
+    const { innerWidth: w, innerHeight: h } = this.win, r = v.renderer.domElement.getBoundingClientRect?.();
+    const [x, y] = [Math.max(0, r?.left ?? 0), Math.max(0, r?.top ?? 0)], right = Math.min(w, r?.right ?? w), bottom = Math.min(h, r?.bottom ?? h);
+    return right - x > 100 && bottom - y > 100 ? { x, y, w: right - x, h: bottom - y } : { x: 0, y: 0, w, h };
+  }
+
   private get shown(): Shown { return { menu: this.ui.menu, texts: this.ui.texts }; }
 
   /** The page is played with a gamepad, but its pause is on the keyboard. */
@@ -818,7 +854,9 @@ export class Tab2VR {
       this.aimDepth?.dispose();
       this.aimDepth = new AimDepth(v.renderer);
       const numbers = this.eyeFrames.numbers = new EyeNumbers(v.camera!, true);
-      this.eyeFrames.last.live = (value) => numbers.liveOf(value);
+      const { eyeFrames } = this;
+      eyeFrames.last!.live = (value) => numbers.liveOf(value);
+      eyeFrames.last!.middle = () => eyeFrames.middle;
       this.eyeFrames.puts = true;
       this.eyeFrames.bend = new LensCheck(v.renderer, (k) => this.log.note(k ? `picture: the page bends it like a lens, x${k.toFixed(3)}: both eyes get even lenses` : 'picture: the page does not bend it any more'));
       this.eyeFrames.bend.strength = strength; // the same page, with another camera
@@ -1156,6 +1194,7 @@ export class Tab2VR {
 
   recenter(): void {
     this.recenterPending = true;
+    this.cursorHand.begin();
     this.log.info('recenter');
     this.ui.say('Recentered');
   }
@@ -1187,6 +1226,9 @@ export class Tab2VR {
     this.attempt('pointer', () => this.pointer.reset());
     this.attempt('keys', () => this.keys.release());
     this.mouseAim = this.stickLook = null;
+    this.leaveCursor();
+    this.markPlaces?.dispose();
+    this.markPlaces = null;
     this.attempt('mouse', () => this.lock?.stop());
     this.attempt('film', () => film?.dispose());
     this.attempt('head camera', () => headCamera?.dispose());
@@ -1258,7 +1300,11 @@ export class Tab2VR {
       for (const h of this.holds) h.poll(hands, now());
       this.placeEyes(v, frame);
       try { this.pollLaser(v.renderer.xr.getReferenceSpace(), frame); } catch (e) { this.log.error('controller pointer', e); }
-      if (this.controls && v.camera) this.watchControls(placeOf(v.camera), hands);
+      if (this.controls && v.camera) {
+        const place = placeOf(v.camera);
+        this.watchControls(place, hands);
+        this.pollCursor(v, place.dir, hands);
+      }
       this.keys.poll(hands, this.gamepad.gate, now());
       this.gamepad.poll(hands, now());
       this.pollMouse(v, hands.right);
@@ -1495,14 +1541,25 @@ export class Tab2VR {
     const { rig, laser, win } = this, { main } = v.selector;
     try {
       this.ui.draw({
-        owner: r, from: main, make: () => new VrScreen(win.document, r, main, target),
-        draw: (screen, cursor) => { screen.draw(v.render, rig, cursor, laser); },
+        owner: r, from: main, make: () => new VrScreen(win, r, main, target),
+        draw: (screen, cursor, marks, shown) => { screen.draw(v.render, rig, cursor, laser, v.camera && (marks.length || this.ui.pointed) ? this.worldOf(v.camera, marks) : null, shown); },
       });
       this.help?.draw(r, main, target, v.render, rig, this.playing, this.rays, win.performance.now());
     } finally {
       v.depth--;
       r.setRenderTarget(prev);
     }
+  }
+
+  /** What the page sees its world through, now that its frame is over, and what it saw it through while it drew. */
+  private worldOf(camera: PerspectiveCamera, marks: readonly FarMark[]): World {
+    camera.updateWorldMatrix(true, false);
+    const own = camera.projectionMatrix.elements, page = { world: camera.matrixWorld.elements, lens: own, own }, seen = this.eyeFrames?.sight;
+    const { innerWidth: w, innerHeight: h } = this.win, places = marks.map((m) => over(m.root, moved(m.el, this.win))), size = this.eyeFrames?.pictureSize ?? { w, h };
+    const sight: Sight = seen ? { world: seen.world.elements, lens: seen.lens.elements, own } : page, known = this.markPlaces ??= new MarkPlaces();
+    const far = marks.length ? known.poll(places, { w, h }, size, sight.lens, camera, camera.position) : [];
+    if (seen && known.ofEye) sight.size = size;
+    return { marks, places, far, sight, page, point: this.ui.pointed ? this.controls?.cursor.point ?? null : null };
   }
 
   // ------------------------------------------------------------- diagnostics

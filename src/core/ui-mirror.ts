@@ -6,9 +6,11 @@ import { MenuPictures } from './menu-pictures';
 import { Hints } from './hints';
 import { HudPieces, type Placed } from './hud-pieces';
 import { renameKeyCaps } from './key-caps';
-import { anyVisible, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readingPictures, viewOf, withoutShades, withoutUnder, type Content, type Layout, type Picture, type Rect, type ScreenState } from './page-ui';
+import { anyVisible, applyEdits, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readingPictures, viewOf, withoutShades, withoutUnder, type Content, type Layout, type Picture, type Rect, type ScreenState } from './page-ui';
 import { PageArt } from './page-art';
 import { PageCanvases } from './page-canvases';
+import { PageDrawings } from './page-drawings';
+import type { FarMark } from './far-marks';
 import { CanvasReader } from './small-copy';
 import { PictureGate } from './picture-gate';
 import type { Profile } from './profile';
@@ -37,7 +39,8 @@ export interface ScreenHost<S extends FlatScreen> {
   from: object;
   make(): S;
   /** `cursor`: mouse position as fractions of the page. */
-  draw(screen: S, cursor: { x: number; y: number } | null): void;
+  /** `far`: drawings that mark things in the world. `shown`: there is something on the screen itself. */
+  draw(screen: S, cursor: { x: number; y: number } | null, far: readonly FarMark[], shown: boolean): void;
 }
 
 /** Nobody knows what is on it now. */
@@ -50,6 +53,8 @@ export class UiMirror {
   cost = 0;
   /** The controller works as a mouse for the page: show all of it. */
   pointing = false;
+  /** Something of ours is shown out in the world, whether there is anything on the screen or not. */
+  pointed = false;
   /** How far above its place on the page our row of buttons is shown, px; 0: it is not on the screen. */
   barShift = 0;
   private bar: DOMRect | null = null;
@@ -95,6 +100,10 @@ export class UiMirror {
   private readonly gate = new PictureGate();
   private readonly art: PageArt;
   private readonly canvases: PageCanvases;
+  private readonly drawings: PageDrawings;
+  /** Can the screen show what is out in the world? */
+  worldSeen = false;
+  private far: readonly FarMark[] = [];
   private readonly reader: CanvasReader;
   private readonly pieces: HudPieces;
   private readonly ofMenus: MenuPictures;
@@ -107,6 +116,7 @@ export class UiMirror {
     this.hints = new Hints(page);
     this.art = new PageArt(win);
     this.reader = new CanvasReader(win);
+    this.drawings = new PageDrawings(win, this.art, (text) => applyEdits(text, this.hints.edits(text)));
     this.canvases = new PageCanvases(win, this.reader);
     this.pieces = new HudPieces(win, this.reader);
     this.ofMenus = new MenuPictures(win);
@@ -145,6 +155,8 @@ export class UiMirror {
     this.screen = null;
     this.failed = null;
     this.size = { width: 0, distance: 0 };
+    this.far = [];
+    this.pointed = false;
     this.state = 'empty';
     this.menu = false;
     this.texts = this.barShift = 0;
@@ -179,12 +191,12 @@ export class UiMirror {
   /** Call once per headset frame, after the scene has been drawn. */
   draw<S extends FlatScreen>(host: ScreenHost<S>): void {
     this.screen ??= this.create(host);
-    const screen = this.visible;
-    if (!screen) return;
+    const screen = this.enabled() ? this.screen : null, shown = !!this.drawn, far = this.enabled() ? this.far : [];
+    if (!screen || (!shown && !far.length && !this.pointed)) return;
     const { bar, mouse } = this;
     const x = mouse.x / this.win.innerWidth, y = mouse.y / this.win.innerHeight;
     const cursor = this.mouseActive() && !this.outside && x >= 0 && y >= 0 && x <= 1 && y <= 1 ? { x, y: cursorY(mouse, bar, this.barShift) / this.win.innerHeight } : null;
-    host.draw(screen as S, cursor);
+    host.draw(screen as S, cursor, far, shown);
   }
 
   private create({ owner, from, make }: ScreenHost<FlatScreen>): FlatScreen | null {
@@ -236,10 +248,11 @@ export class UiMirror {
   /** Yields after each piece of work; true: there is nothing to do yet. */
   private *updating(screen: FlatScreen): Generator<boolean | void, void> {
     const { settings } = this, began = this.now();
-    if (!this.enabled()) { this.state = 'empty'; this.barShift = 0; this.fitter.restore(); return; }
+    if (!this.enabled()) { this.state = 'empty'; this.barShift = 0; this.far = []; this.fitter.restore(); return; }
     if (this.page.fitMenus) this.fitter.update(this.page.fitMenus);
     yield;
-    const layout = yield* readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates);
+    const world = this.game && this.worldSeen ? this.drawings.overWorld() : [];
+    const layout = yield* readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates, !!this.game, world);
     yield;
     const menu = this.page.menus ? anyVisible(this.win.document, this.page.menus) : this.guess?.(layout);
     yield;
@@ -276,6 +289,13 @@ export class UiMirror {
       // A menu that is drawn on a canvas itself shows at once what the laser points at.
       content.pictures = yield* this.inMenu(content.pictures, layout, content.items.some((i) => !i.own) ? BEHIND_MS : 0);
     } else this.behind = null;
+    if (this.game && !settingsOpen && settings.hud) {
+      const { drawings, pictures } = yield* this.drawings.reading(world);
+      if (drawings.length) content.drawings = drawings;
+      if (pictures.length) content.pictures = [...(content.pictures ?? []), ...pictures];
+      if (content.state === 'empty' && (drawings.length || pictures.length)) Object.assign(content, { state: 'hud', boxes: layout.boxes.filter((b) => !b.own) });
+    }
+    this.far = world.length && content.state !== 'menu' && !settingsOpen && settings.hud ? yield* this.drawings.marks(world) : [];
     if (this.page.picturesRedrawn) {
       for (const { canvas } of content.pictures ?? []) if ('getContext' in canvas) this.gate.hold(canvas);
       while (!this.gate.ready && this.now() - began < PICTURE_MS) yield true;
@@ -291,7 +311,7 @@ export class UiMirror {
     else if (this.bar) content = withoutUnder(content, this.bar);
     const message = this.now() < this.message.until ? this.message.text : '';
     const pointing = this.pointing && !settingsOpen;
-    const visible = content.items.length > 0 || !!content.pictures?.length || !!message || pointing;
+    const visible = content.items.length > 0 || !!content.pictures?.length || !!content.drawings?.length || !!message || pointing;
     const { width, height } = layout;
     const view = viewOf(layout, settingsRect, barRoomOf(this.bar));
     const next = visible ? sameness([width, height, view, this.size, content, message, settingsOpen, pointing]) : '';
@@ -302,11 +322,11 @@ export class UiMirror {
     const { pixels } = screen, backdrop = settingsOpen ? 'solid' : pointing ? 'frame' : 'none';
     const s = pixels.width / view.w;
     const on = (p: Part) => contentIn(content, { x: view.x + p.x / s, y: view.y + p.y / s, w: p.w / s, h: p.h / s });
-    screen.show((p) => {
+    yield* screen.showing((p) => {
       const here = on(p), middle = MESSAGE_AT * pixels.height, room = pixels.width * 0.03;
       const says = p.y < middle + room && p.y + p.h > middle - room ? message : '';
       if (here.pictures?.some(unknown)) return null;
-      return here.items.length || here.boxes.length || here.pictures || says || backdrop !== 'none' ? sameness([view, here, says, backdrop]) : '';
+      return here.items.length || here.boxes.length || here.pictures || here.drawings || says || backdrop !== 'none' ? sameness([view, here, says, backdrop]) : '';
     }, (ctx, p) => drawPageUi(ctx, view, on(p), message, backdrop, pixels, p));
   }
 

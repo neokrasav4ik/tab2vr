@@ -20,6 +20,13 @@ export function mountPage(params: URLSearchParams): PageState {
     place('left:560px;top:500px;display:none', 'hidden');
   }
   if (params.get('ui') === 'hud') place('left:300px;top:200px', '██████');
+  if (params.get('ui') === 'drawings') {
+    // A ring whose colour is in the page's styles, a bar that is an element with a colour, and a shade over all of the window.
+    document.head.append(Object.assign(document.createElement('style'), { textContent: '.gauge{position:fixed;left:300px;top:200px;width:120px;height:120px;pointer-events:none}.gauge .ring{fill:none;stroke:#0ff;stroke-width:16}' }));
+    document.body.insertAdjacentHTML('beforeend', '<svg class="gauge" viewBox="0 0 100 100"><defs><circle r="50" fill="#0ff"/></defs><circle class="ring" cx="50" cy="50" r="40"/></svg>'
+      + '<div style="position:fixed;left:800px;top:220px;width:200px;height:30px;pointer-events:none"><i style="display:block;height:100%;background:#0ff;transform-origin:0 0;transform:scaleX(.5)"></i></div>'
+      + '<div style="position:fixed;inset:0;background:#f0f;opacity:.6;z-index:-1;pointer-events:none"></div>');
+  }
   if (params.get('ui') === 'canvas') {
     // A HUD on a canvas over the whole window, and a picture behind everything that is not one.
     for (const hud of [false, true]) {

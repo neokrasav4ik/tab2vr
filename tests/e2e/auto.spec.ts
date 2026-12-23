@@ -71,6 +71,42 @@ test('a HUD that the page draws on a canvas is on the screen in VR, its backgrou
   expect(errors).toEqual([]);
 });
 
+test('a ring that the page draws with SVG and a bar that is only a colour are on the screen in VR, a shade over the window is not', async ({ page }) => {
+  const errors = await open(page, 'mode=composer&ui=drawings');
+  await enterVr(page);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, 'both eyes').toBeGreaterThan(100);
+  const content = () => page.evaluate(() => {
+    const { last } = (window.__tab2vr as unknown as { ui: { last: { drawings?: Array<{ x: number; shapes: Array<{ line?: string; fill?: string }> }>; boxes: Array<{ kind: string; own: boolean; x: number; w: number }> } } }).ui;
+    return { drawings: last.drawings?.map((d) => ({ x: d.x, shapes: d.shapes.map((s) => [s.line, s.fill]) })), plates: last.boxes.filter((b) => b.kind === 'plate' && !b.own).map((b) => [b.x, b.w]) };
+  });
+  expect(await content()).toEqual({ drawings: [{ x: 300, shapes: [['rgb(0, 255, 255)', undefined]] }], plates: [[800, 100]] });
+  const { left, right } = await eyes(page, 'magenta');
+  expect(left.count + right.count).toBeLessThan(20_000);
+  // Somebody shouts across the window, in two lines: that is still no menu.
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="shout" style="position:fixed;left:340px;top:200px;width:600px;font-size:90px;pointer-events:none">Do not tell me how I have to drive</div>'));
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { items: Array<{ text: string }> } } }).ui.last.items.some((i) => i.text === 'drive'))).toBe(true);
+  // For a moment after the click on Enter VR the mouse is in use, and then the page counts as a menu, whatever is on it.
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as unknown as { menuScreen: { state: string } }).menuScreen.state), 'no menu').toBe('hud');
+  await page.evaluate(() => { document.querySelector<SVGElement>('.gauge')!.style.display = 'none'; });
+  await expect.poll(async () => (await content()).drawings, 'gone with the page').toBeUndefined();
+  expect(errors).toEqual([]);
+});
+
+for (const px of ['window', 'eye'] as const) test(`a ring that the page draws around something in its world is around it for each eye, placed by px of the ${px}`, async ({ page }) => {
+  const errors = await open(page, `mode=game&ring=${px}`);
+  await enterVr(page);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, 'both eyes').toBeGreaterThan(100);
+  for (const x of [0, 0.25, -0.2]) {
+    await page.evaluate((x) => { const { red } = window.__fixture as unknown as { red: { position: { x: number } } }; red.position.x = x; }, x);
+    await expect.poll(async () => {
+      const ring = await eyes(page, 'cyan'), box = await eyes(page, 'red'), off = (e: 'left' | 'right') => ring[e].x - box[e].x;
+      // Its middle is behind the face that is seen, so the ring is not quite in the middle of that; but as far as the box for both eyes.
+      return Math.max(Math.abs(off('left') + off('right')) / 5, Math.abs(ring.left.y - box.left.y), Math.abs(off('left') - off('right')));
+    }, `the box at ${x}`).toBeLessThan(0.012);
+  }
+  expect(errors).toEqual([]);
+});
+
 test('a canvas is read without waiting for the graphics card, and what is read is the same', async ({ page }) => {
   await open(page, 'mode=composer&ui=canvas');
   await enterVr(page);
@@ -225,4 +261,22 @@ test('a page that smears its picture by its own movement: while the head turns, 
   expect(smears.length).toBeGreaterThan(40);
   expect(Math.max(...smears.map((s) => s.moved)), 'the head turns').toBeGreaterThan(0.02);
   expect(Math.max(...smears.map((s) => s.off))).toBeLessThan(0.001);
+});
+
+for (const three of ['three', 'three-r150']) test(`${three}: a page that keeps some of its last picture: neither eye sees what the other one has seen`, async ({ page }) => {
+  test.setTimeout(90_000); // two pages, and many frames of each
+  const seen: Array<Awaited<ReturnType<typeof eyes>>> = [];
+  for (const trail of ['off', 'on']) {
+    const query = `three=${three}&mode=composer&trail=${trail}`;
+    if (trail === 'off') await open(page, query); else { await page.goto('/?' + query); await expect.poll(() => frames(page)).toBeGreaterThan(5); }
+    await enterVr(page);
+    const from = await xrFrames(page); // what was seen before VR has to fade first
+    await expect.poll(() => xrFrames(page), { timeout: 30_000 }).toBeGreaterThan(from + 45);
+    seen.push(await eyes(page, 'red'));
+  }
+  const [plain, kept] = seen as [typeof seen[0], typeof seen[0]];
+  for (const eye of ['left', 'right'] as const) {
+    expect(plain[eye].count).toBeGreaterThan(100);
+    expect(kept[eye].x, eye).toBeCloseTo(plain[eye].x, 2);
+  }
 });

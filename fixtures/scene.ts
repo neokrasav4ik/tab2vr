@@ -22,11 +22,13 @@
 //                                               draws the world into a buffer with a depth texture, which its own shader reads before that
 //   ?pad=off | keys                     never asks for a gamepad; keys: asks, but its pause is only on the keyboard
 //   ?blur=on                            composer: smears its picture by how far each point has moved since the last frame
+//   ?trail=on                           composer: what has been seen fades out over the next frames
 //   ?drive=walk | steps | car | plane       game: W, A, S and D walk, drive a car, or steer what flies by itself
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
 //   ?ui=menu | hud | form | canvas | eye-hud | picture               HTML interface over the canvas
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { AfterimagePass } from 'three/examples/jsm/postprocessing/AfterimagePass.js';
 import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -137,6 +139,7 @@ if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
     };
     composer.addPass(pass);
   }
+  if (params.get('trail') === 'on') composer.addPass(new AfterimagePass(0.85));
   composer.addPass(new ShaderPass(CopyShader));
 }
 
@@ -295,6 +298,7 @@ const cabin = mode === 'cockpit' ? (() => {
 })() : null;
 
 const state = mountPage(params);
+Object.assign(state, { red });
 // `race`: composer only. Its menu goes through buffers, the game itself straight to the screen, with another camera.
 const chase = new THREE.PerspectiveCamera(66, innerWidth / innerHeight, 0.1, 100);
 chase.position.set(0.4, 1.5, 1);
@@ -339,11 +343,19 @@ if (drive) {
   addEventListener('keydown', (e) => { keys.add(e.code); if (e.code === 'KeyD') car.turns++; });
   addEventListener('keyup', (e) => keys.delete(e.code));
 }
+// It flies towards the cursor, and never catches the mouse.
+const cursor = { x: 0, y: 0, dives: 0 };
+if (drive === 'bird') {
+  Object.assign(state, { cursor, look });
+  addEventListener('mousemove', (e) => { cursor.x = (e.clientX / innerWidth) * 2 - 1; cursor.y = (e.clientY / innerHeight) * 2 - 1; });
+  renderer.domElement.addEventListener('pointerdown', (e) => { if (e.button === 0) cursor.dives++; });
+}
 function move(): void {
   if (!drive) return;
   const way = (a: string, b: string) => Number(keys.has(a)) - Number(keys.has(b));
   if (drive === 'steps') { camera.translateZ(-way('KeyW', 'KeyS') * 0.05); return; } // the player is nowhere but in the camera
   if (drive === 'walk') { camera.position.z -= way('KeyW', 'KeyS') * 0.05; red.position.x -= way('KeyD', 'KeyA') * 0.05; return; }
+  if (drive === 'bird') { look.yaw -= cursor.x * 0.02; look.pitch = -cursor.y * 0.6; camera.rotation.set(look.pitch, look.yaw, 0, 'YXZ'); camera.translateZ(-0.05); return; }
   if (drive === 'plane') { camera.rotateX(way('KeyS', 'KeyW') * 0.01); camera.rotateY(way('KeyA', 'KeyD') * 0.01); camera.translateZ(-0.03); return; }
   car.speed += (way('KeyW', 'KeyS') * 0.2 - car.speed) * 0.05;
   car.yaw -= way('KeyD', 'KeyA') * car.speed * 0.1;
@@ -361,7 +373,7 @@ function play(time: number): void {
   move();
   look.clock += time - game.last || 1000;
   if (time > game.last) { game.last = time; game.steps++; }
-  if (drive !== 'steps') camera.position.x = 0; // y and z stay as they are
+  if (drive !== 'steps' && drive !== 'bird') camera.position.x = 0; // y and z stay as they are
   if (behind) camera.position.set(0, 1.6, 0).add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(-behind));
   const eye = { position: camera.position.clone(), quaternion: camera.quaternion.clone() };
   if (own) camera.updateMatrix();
@@ -379,8 +391,12 @@ function play(time: number): void {
   handCamera.updateMatrixWorld();
   const p = red.position.clone().project(camera);
   const size = renderer.getSize(new THREE.Vector2());
+  if (ring) { const s = params.get('ring') === 'eye' ? size : { x: innerWidth, y: innerHeight }; ring.setAttribute('transform', `translate(${((p.x + 1) / 2) * s.x} ${((1 - p.y) / 2) * s.y})`); }
   game.mark.style.transform = `translate3d(${((p.x + 1) / 2) * size.x}px, ${((1 - p.y) / 2) * size.y}px, 0)`;
 }
+
+// A mark on the red box, drawn over the whole window.
+const ring = params.has('ring') ? (document.body.insertAdjacentHTML('beforeend', '<svg style="position:fixed;left:0;top:0;width:100vw;height:100vh;overflow:visible;pointer-events:none"><g><circle r="24" fill="none" stroke="#0ff" stroke-width="16"/><text y="60" text-anchor="middle">12 m</text></g><g style="display:none" transform="translate(300 300)"><circle r="50" fill="#0ff"/></g></svg>'), document.querySelector('svg:last-of-type g')!) : null;
 
 const still = params.get('pause') === 'still';
 let redraws = 0;

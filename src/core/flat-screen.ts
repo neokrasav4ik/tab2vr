@@ -106,7 +106,10 @@ export abstract class FlatScreen<T extends Tile = Tile> {
   }
 
   /** `key`: what is on this part; '' for nothing, null if that can't be told. `paint`: draws it. */
-  show(key: (part: Part) => string | null, paint: (ctx: CanvasRenderingContext2D, part: Part) => void): void {
+  show(key: (part: Part) => string | null, paint: (ctx: CanvasRenderingContext2D, part: Part) => void): void { for (const _ of this.showing(key, paint)); }
+
+  /** The same in small steps, one after each part that is drawn: a few of them take longer than there is between two frames of the headset. */
+  *showing(key: (part: Part) => string | null, paint: (ctx: CanvasRenderingContext2D, part: Part) => void): Generator<void, void> {
     for (const t of this.tiles) {
       const k = key(t.part);
       if (k !== null && k === t.key) continue;
@@ -114,6 +117,7 @@ export abstract class FlatScreen<T extends Tile = Tile> {
       if (k === '') { t.waiting = false; this.clear(t); continue; }
       paint(t.ctx, t.part);
       t.waiting = true;
+      yield;
     }
   }
 

@@ -9,7 +9,7 @@ it('every part of the screen has its turn, however often the page changes them a
   const scene = new THREE.Scene();
   scene.add(new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ map: new THREE.Texture() })));
   const renderer = { render() {}, autoClear: true, clippingPlanes: [], outputColorSpace: 'srgb' };
-  const screen = new VrScreen(doc as never, renderer as never, scene, null);
+  const screen = new VrScreen({ document: doc } as never, renderer as never, scene, null);
   screen.fit(shapeOf({ width: 2, distance: 1 }, { width: 800, height: 600 }, { x: 0, y: 0, w: 800, h: 600 }));
   const eye = new THREE.PerspectiveCamera();
   const rig = { eye, meter: 1, world: new THREE.Matrix4() };

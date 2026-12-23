@@ -2,6 +2,7 @@
 // Browsers can't render HTML into a texture, so this is a simplified copy: text, buttons, form controls, selection.
 
 import { gradientColor, shownPart, type PageArt } from './page-art';
+import { paintDrawings, withAlpha, type Drawing } from './page-drawings';
 import { isLikelyKey, keyCapOf, makeRoom, type Edit, type Hints } from './hints';
 
 export const PANEL_TAG = 'tab2vr-panel';
@@ -53,8 +54,9 @@ export function readPageUi(win: Window & typeof globalThis, cover?: string, hint
   for (;;) { const step = reading.next(); if (step.done) return step.value; }
 }
 
+// `coloured`: every element with a colour behind it is shown with that: a bar, the panel under a number.
 /** The same in small steps: big pages take longer than there is between two frames of the headset. */
-export function* readingPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints, pinned?: string, bars?: string, plates?: string): Generator<void, Layout> {
+export function* readingPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints, pinned?: string, bars?: string, plates?: string, coloured = false, without: readonly Element[] = []): Generator<void, Layout> {
   const doc = win.document;
   const width = win.innerWidth, height = win.innerHeight;
   const out: Layout = { width, height, items: [], boxes: [], dialog: false };
@@ -175,6 +177,18 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     together();
   };
 
+  /** What it has of its own: a colour, an edge. Over most of the window it would only darken the game. */
+  const readPlate = (el: HTMLElement) => {
+    const cs = win.getComputedStyle(el), color = colorOf(cs), edge = parseFloat(cs.borderTopWidth) && parseFloat(cs.borderBottomWidth) && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 ? cs.borderTopColor : undefined;
+    if ((!color && !edge) || cs.visibility !== 'visible' || cs.display === 'contents') return;
+    const b = el.getBoundingClientRect(), { opacity, clip } = inherited(el);
+    if (opacity < MIN_OPACITY || b.width * b.height > width * height * 0.35) return;
+    const [l, t, r, d] = [Math.max(b.left, clip?.left ?? 0), Math.max(b.top, clip?.top ?? 0), Math.min(b.right, clip?.right ?? width), Math.min(b.bottom, clip?.bottom ?? height)];
+    if (r - l < 1 || d - t < 1) return;
+    const seen = (c: string) => (opacity < 0.95 ? withAlpha(c, Math.round(opacity * 10) / 10) : c);
+    out.boxes.push({ x: Math.round(l), y: Math.round(t), w: Math.max(1, Math.round(r - l)), h: Math.max(1, Math.round(d - t)), kind: 'plate', own: false, round: roundOf(cs, el, b), ...(color && { color: seen(color) }), ...(edge && { edge: seen(edge) }) });
+  };
+
   const readElement = (el: Element, own: boolean) => {
     const tag = el.localName;
     const input = tag === 'input' ? (el as HTMLInputElement) : null;
@@ -182,6 +196,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     const full = bars && !own && el.matches(bars) ? el.firstElementChild : null;
     const plate = !!plates && !own && el.matches(plates);
     const selected = !own && (el.matches(SELECTED) || el === doc.activeElement);
+    if (coloured && !own && !button && !selected && !input && el instanceof win.HTMLElement) return readPlate(el);
     if (!button && !selected && !plate && !full && !input && tag !== 'select' && tag !== 'textarea') return;
     const r = el.getBoundingClientRect();
     const { opacity, clip } = inherited(el);
@@ -216,7 +231,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     const walker = doc.createTreeWalker(start, SHOW_ELEMENT | SHOW_TEXT, (n) => {
       if (n.nodeType !== 1) return FILTER_ACCEPT;
       const el = n as Element;
-      if (SKIP.has(el.localName)) return FILTER_REJECT;
+      if (SKIP.has(el.localName) || without.includes(el)) return FILTER_REJECT;
       // checkVisibility() is also false for display: contents, whose children are visible.
       return el.checkVisibility() || win.getComputedStyle(el).display === 'contents' ? FILTER_ACCEPT : FILTER_REJECT;
     });
@@ -309,7 +324,7 @@ export type ScreenState = 'menu' | 'hud' | 'empty';
 /** `clip`: the part of it that shows, when it doesn't fit its scrolling container. `src`: of an image, which looks the same until that changes.
  * `hole`: a square in the middle of a canvas that is left out, a fraction of its height. */
 export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number; /** parts of the page where it is not shown */ without?: Rect[]; /** the part of the image that shows, its own pixels */ from?: Rect; /** its corners, px */ round?: number; /** a canvas that has been looked at: another number, another picture */ version?: number; /** a colour over it */ shade?: string; /** a background: under everything else */ behind?: boolean; /** the only colour of an icon */ ink?: string; /** the page's colour behind it */ back?: string }
-export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[]; pictures?: Picture[] }
+export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[]; pictures?: Picture[]; drawings?: Drawing[] }
 
 const VIEW_PAD = 12;
 const BAR_GAP = 8;
@@ -526,7 +541,8 @@ export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean |
   if (covered[0] || n >= 4) return true;
   if (hasPanel(win, width, height)) return true;
   if (!games) return undefined;
-  return l.items.filter((i) => !i.own && middle(i)).length > 5; // it lets the mouse through, but nobody could play behind it
+  // It lets the mouse through, but nobody could play behind it. A text of several lines comes in words: one shout across the window is no menu.
+  return l.items.reduce((n, i) => n + (i.own || !middle(i) ? 0 : i.backed ? 0.25 : 1), 0) > 5;
 }
 
 /** Is the page showing a menu, or is it the HUD during play? `menu`: the site's profile knows, no need to guess. `pictures`: the HUD has some, even if there is no text. */
@@ -550,6 +566,8 @@ export function contentIn(content: Content, part: Rect): Content {
   const out: Content = { state: content.state, items: content.items.filter(near), boxes: content.boxes.filter(near) };
   const pictures = content.pictures?.filter(near);
   if (pictures?.length) out.pictures = pictures;
+  const drawings = content.drawings?.filter((d) => near(d.open ?? d));
+  if (drawings?.length) out.drawings = drawings;
   return out;
 }
 
@@ -603,7 +621,9 @@ export function drawPageUi(
       if (b.edge) { ctx.strokeStyle = b.edge; ctx.lineWidth = 2 * s; ctx.stroke(); }
     }
     paint(front?.filter((p) => !p.src));
-    const onPlate = (i: Rect) => plates.some((b) => alphaOf(b.color ?? 'transparent') > 0.6 && i.x >= b.x - 2 && i.y >= b.y - 2 && i.x + i.w <= b.x + b.w + 2 && i.y + i.h <= b.y + b.h + 2);
+    if (content.drawings) paintDrawings(ctx, content.drawings, s);
+    const inside = (i: Rect, b: Rect) => i.x >= b.x - 2 && i.y >= b.y - 2 && i.x + i.w <= b.x + b.w + 2 && i.y + i.h <= b.y + b.h + 2;
+    const onPlate = (i: Rect) => content.drawings?.some((d) => d.solid?.some((b) => inside(i, b))) || plates.some((b) => alphaOf(b.color ?? 'transparent') > 0.6 && inside(i, b));
     for (const p of content.pictures ?? []) { // a dark icon of a light tab can't be seen against a night
       if (!p.ink || p.clip || !isDark(p.ink) || onPlate(p)) continue;
       ctx.fillStyle = LIGHT;

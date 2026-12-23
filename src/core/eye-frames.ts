@@ -176,6 +176,7 @@ export class EyeFrames {
   sighting = false;
   /** How far along the page's line of fire the crosshair is, scene units. */
   aimAt = AIM_AT;
+  sight: { world: Matrix4; lens: Matrix4 } | null = null;
   /** What the page has drawn last, for the frames that it skips. */
   last: LastPicture | null = null;
   /**
@@ -344,6 +345,7 @@ export class EyeFrames {
               for (const s of this.sides) s.see((v) => (this.followed ? { place: this.besideEye(v), projection: this.eye!.projectionMatrix } : null));
               let n: number;
               try { n = page(runs); } finally { for (const s of this.sides) s.rest(); }
+              if (!i && this.applied) this.look(this.camera);
               if (!runs++) ran = n;
               this.last?.end(this.drawn);
             }
@@ -379,13 +381,20 @@ export class EyeFrames {
     return ran;
   }
 
+  /** What the page has just seen its world through, and has put its marks over it by. */
+  private look({ matrixWorld, projectionMatrix }: PerspectiveCamera): void {
+    this.sight ??= { world: matrixWorld.clone(), lens: projectionMatrix.clone() };
+    this.sight.world.copy(matrixWorld);
+    this.sight.lens.copy(projectionMatrix);
+  }
+
   private drawAgain(last: LastPicture): void {
     const { camera: c, renderer: { shadowMap } } = this;
     this.draws(c);
     if (!this.applied) c.updateMatrixWorld();
     this.update.call(c, true); // and what hangs on it: the rest of the world stays where it was
     shadowMap.autoUpdate = false;
-    this.withNumbers(null, () => { last.play((camera, draw) => this.from(camera, c.matrixWorld.clone(), draw), this.index); });
+    this.withNumbers(null, () => { last.play((camera, draw) => this.from(camera, c.matrixWorld.clone(), draw), this.index, this.once && this.index > 0); });
   }
 
   /** While `draw` runs, everything the page has made of its camera's matrices is about this eye. `scene`: where its objects are. */
@@ -442,6 +451,9 @@ export class EyeFrames {
     return !!this.eye && this.applied && !cutsAway(camera) && (standsWith(camera, this.camera) || standsWith(camera, this.camera, this.pageWorld));
   }
 
+  /** Where the middle of this eye's lens is. */
+  get middle(): readonly [number, number] | null { const e = this.eye?.projectionMatrix.elements; return e && this.applied ? [e[8]!, e[9]!] : null; }
+
   /** The other worlds that the page's picture is made of. */
   setSides(seen: readonly Seen[], world: Seen | null): void {
     const wanted = new Map<PerspectiveCamera, { scenes: Scene[]; triangles: number }>(); // whatever it draws, a camera stands in one place
@@ -456,6 +468,9 @@ export class EyeFrames {
     this.sides = [...this.sides.filter((v) => wanted.has(v.camera)), ...[...wanted].filter(([c]) => !this.isSide(c)).map(([c, w]) => new SideView(w.scenes, c, light(w.triangles)))];
     if (this.numbers) this.numbers.sides = this.sides.map((s) => s.camera);
   }
+
+  /** What the page takes its picture for, px. */
+  get pictureSize(): { w: number; h: number } { return { w: this.width, h: this.height }; }
 
   /** The shapes that a camera of the page may have now: of an eye's picture, and of its lens. */
   get shapes(): number[] { return [this.width / this.height, ...(this.eye ? [lensOf(this.eye.projectionMatrix, 1).aspect] : [])]; }

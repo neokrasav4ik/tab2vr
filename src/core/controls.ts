@@ -3,6 +3,7 @@
 import type { Control, KeyMap, Smooth } from './keys';
 import { KeyWords, type Act } from './key-words';
 import type { MouseLook } from './mouse-look';
+import { CursorStick } from './cursor-stick';
 
 export type Vec = readonly [number, number, number];
 /** mouse: the page has caught the mouse, keys go with it; gamepad: it reads one; keys: neither. */
@@ -47,6 +48,8 @@ export interface Style {
   flies?: boolean;
   /** the page is played with a gamepad, and has not caught the mouse yet: a shot is a click on it as well */
   clicks?: boolean;
+  /** the page goes where the cursor is: the buttons of the mouse are pressed there */
+  cursor?: boolean;
   words?: KeyWords;
 }
 
@@ -56,10 +59,10 @@ function shotAtLeft(words: KeyWords): boolean {
   return !shot || (!!shot.unsure && !words.actOf('Button0'));
 }
 
-export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, clicks, words }: Style = {}): KeyMap {
-  if (channel === 'gamepad' && clicks) return { [TRIGGER]: 'Button0' };
+export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, clicks: shoots, cursor, words }: Style = {}): KeyMap {
+  if (channel === 'gamepad' && shoots) return { [TRIGGER]: 'Button0' };
   if (!channel || channel === 'gamepad') return {};
-  const mouse = channel === 'mouse', map: KeyMap = { ...WALK }, taken = new Set<string>(), acts = new Map<Control, Act>();
+  const mouse = channel === 'mouse', clicks = mouse || !!cursor, map: KeyMap = { ...WALK }, taken = new Set<string>(), acts = new Map<Control, Act>();
   const slots = flies ? FLYING : mouse && !wheel ? ON_FOOT : ANY;
   // Two or three words that nobody can place are no list of controls: they do not push out what is usual.
   const sure = !words || !!words.way || words.words.filter((w) => !/^(?:other|none|pause|again|map|items)$/.test(w.act)).length >= 3;
@@ -73,15 +76,15 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   }
   // First what the page names, then what is usual, as far as the page has nothing else on that key.
   for (const [control, wanted] of slots) {
-    const act = wanted.find((a, i) => { const code = words?.codeOf(a); return code && !taken.has(code) && !(code.startsWith('Button') && !mouse) && (!i || sure || words!.told(code)); });
-    if (act === 'fire' && mouse && shotAtLeft(words!)) put(control, 'Button0', act);
+    const act = wanted.find((a, i) => { const code = words?.codeOf(a); return code && !taken.has(code) && !(code.startsWith('Button') && !clicks) && (!i || sure || words!.told(code)); });
+    if (act === 'fire' && clicks && shotAtLeft(words!)) put(control, 'Button0', act);
     else if (act) put(control, words!.codeOf(act)!, act);
-    else if (control === TRIGGER && mouse && slots !== ANY) put(control, 'Button0', 'fire'); // whatever else a click may do
+    else if (control === TRIGGER && clicks && slots !== ANY) put(control, 'Button0', 'fire'); // whatever else a click may do
   }
   for (const [control, wanted, code] of slots) {
-    if (map[control] || !code || taken.has(code) || (code === 'Button2' && !mouse)) continue;
+    if (map[control] || !code || taken.has(code) || (code === 'Button2' && !clicks)) continue;
     const said = words?.actOf(code);
-    if (!said || said === 'other' || wanted.includes(said)) put(control, code === 'Button0' && !mouse ? 'Space' : code, wanted[0]!);
+    if (!said || said === 'other' || wanted.includes(said)) put(control, code === 'Button0' && !clicks ? 'Space' : code, wanted[0]!);
   }
   // Up and down are where everyone looks for them. Who goes down with a key of its own goes up with the one for a jump.
   if (!rolls && !(flies && words?.way === 'fly' && !words.codeOf('up'))) {
@@ -323,6 +326,8 @@ export class ControlChoice {
   rolls = false;
   private leansFor = 0;
   readonly words = new KeyWords();
+  /** Pages that play with the keys may look at the cursor as well. */
+  readonly cursor = new CursorStick();
   why = '';
   private menu = false;
   private readonly persons = new PersonWatch();
@@ -378,11 +383,15 @@ export class ControlChoice {
     // The camera behind a car goes where the car goes.
     return this.wheel ? { turn: this.turn, look: LOOK, aims: true, sight } : { turn: this.turn, glide: GLIDE, sight };
   }
+  /** The page is played with keys: it may look at the cursor as well. */
+  get hasCursor(): boolean { return this.channel === 'keys' && !this.menu; }
+  /** The right stick presses keys: then it does not move the cursor. */
+  stickTaken = false;
   /** The left stick turns wheels. */
   get wheel(): boolean { return !this.flies && this.wheels.wheel && (this.channel === 'keys' || (this.channel === 'mouse' && this.person === 'third')); }
   /** Which ways of the left stick may be pressed for a part of the time: half of its way is half of a turn. */
   get smooth(): Smooth { return this.flies && this.keysFly ? 'both' : this.wheel ? 'sides' : 'none'; }
-  get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, clicks: this.cares && !this.menu && !this.locked && !this.deafMouse && this.tries < TRIES, words: this.words }); }
+  get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, clicks: this.cares && !this.menu && !this.locked && !this.deafMouse && this.tries < TRIES, cursor: this.channel === 'keys' && this.cursor.steers, words: this.words }); }
 
   /** The page's words have changed. */
   learn(): void {
@@ -398,7 +407,8 @@ export class ControlChoice {
     if (this.words.way === 'fly') this.flies = true;
     // On foot the hand turns the view all the time: then nobody knows what the keys do to it.
     const plays = !f.menu && this.channel !== null, asks = f.walks || f.drives;
-    if (plays && this.channel === 'mouse' && f.locked && this.words.way !== 'walk' && !this.flies && this.flight.poll(asks, f.pos, f.dir, f.now)) this.flies = true;
+    const goes = (this.channel === 'mouse' && f.locked) || (this.channel === 'keys' && this.cursor.steers);
+    if (plays && goes && this.words.way !== 'walk' && !this.flies && this.flight.poll(asks, f.pos, f.dir, f.now)) this.flies = true;
     if (plays && this.channel === 'keys' && !this.flies && this.words.way !== 'walk' && this.words.way !== 'drive' && this.nose.poll(f.ahead, f.pos, f.dir)) this.flies = this.keysFly = true;
     const far = Math.abs(f.roll) > 0.7 || Math.abs(f.dir[1]) > 0.94;
     this.leansFor = this.flies && plays && far ? this.leansFor + dt : 0;
@@ -411,7 +421,7 @@ export class ControlChoice {
     const dt = Math.min(100, f.now - this.last);
     this.last = f.now;
     this.began ??= f.now;
-    const state = () => [this.channel, this.person, this.arrows, this.menu, this.wheel, this.flies, this.rolls, this.keysFly, this.locked, this.cares, this.deafMouse, this.tries < TRIES].join(), before = state(), news = this.news;
+    const state = () => [this.channel, this.person, this.arrows, this.menu, this.wheel, this.flies, this.rolls, this.keysFly, this.locked, this.cares, this.deafMouse, this.tries < TRIES, this.cursor.steers].join(), before = state(), news = this.news;
     this.news = false;
     this.menu = f.menu;
     this.locked = f.locked;
@@ -436,7 +446,9 @@ export class ControlChoice {
     if (this.channel !== 'gamepad' && !f.menu && !this.flies) this.wheels.poll(drives ? f.side : 0, f.pos, f.yaw, f.now);
     const plays = !f.menu && (this.channel === 'keys' || (this.channel === 'mouse' && f.locked));
     if (this.noWalk.poll(plays && !this.flies && f.forward, f.pos, dt)) this.arrows = !this.arrows;
-    return news || before !== state();
+    const changed = news || before !== state();
+    if (changed) this.stickTaken = Object.keys(this.keys).some((c) => /^right-stick-(?:up|down|left|right)$/.test(c));
+    return changed;
   }
 
   /** Some pages ask once, or only on some screen: that is not being played with one. */
