@@ -32,6 +32,15 @@ test('a game that is ready says what to press', async ({ page }) => {
   await expect(enter(page)).toBeEnabled();
 });
 
+test('a game that can\'t be drawn in VR: out of the black, with a reason', async ({ page }) => {
+  await open(page, '/');
+  await expect(enter(page)).toBeEnabled();
+  await page.evaluate(() => { (window.__tab2vr as unknown as { recenterIfAsked(): void }).recenterIfAsked = () => { throw new Error('test'); }; });
+  await enter(page).click();
+  await expect(said(page)).toContainText('can\'t draw this game', { timeout: 15_000 });
+  await expect(enter(page)).toBeEnabled();
+});
+
 test('no headset: known before the press, and forgotten when it is connected', async ({ page }) => {
   await open(page, '/', false);
   await expect(said(page)).toContainText('No headset found: connect it');

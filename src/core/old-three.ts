@@ -6,8 +6,18 @@ import { baseCtor, cloneCamera, type Mesh, type PerspectiveCamera, type WebGLRen
 type Eyes = ReturnType<WebGLRenderer['xr']['getCamera']>;
 interface OldXr { getCamera(camera?: PerspectiveCamera): Eyes; updateCamera?: (camera: PerspectiveCamera) => void }
 
+/** Before r123 matrices and turns had `getInverse(of)` and `inverse()` in place of `invert()`. Added to the page's classes, whose own code never looks for it. */
+export function withInvert(like: PerspectiveCamera): void {
+  const matrix = Object.getPrototypeOf(like.matrixWorld) as { invert?: unknown; getInverse?(m: unknown): unknown };
+  const turn = Object.getPrototypeOf(like.quaternion) as { invert?: unknown; inverse?(): unknown };
+  const add = (proto: object, value: unknown) => Object.defineProperty(proto, 'invert', { value, configurable: true, writable: true });
+  if (!matrix.invert && matrix.getInverse) add(matrix, function (this: typeof matrix) { return this.getInverse!(this); });
+  if (!turn.invert && turn.inverse) add(turn, function (this: typeof turn) { return this.inverse!(); });
+}
+
 /** `like`: any camera of the page, to ask for the eyes before the first picture. */
 export function modernXr(renderer: WebGLRenderer, like: PerspectiveCamera): () => void {
+  withInvert(like);
   const xr = renderer.xr as unknown as OldXr, { getCamera, updateCamera } = xr;
   if (updateCamera || getCamera.length === 0) return () => {};
   let eyes: Eyes | null = null;

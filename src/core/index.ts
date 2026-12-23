@@ -72,6 +72,9 @@ import { asGpu, deviceDescription, gpuDescription, GpuDevices, gpuProblem, hasGp
 // By now the page and the browser are known to be fine: whatever is missing is on the headset's side.
 const QUICK = 9; // measured frames
 const NO_SESSION = 'the headset did not let the page in: check that it is on and connected to the PC, wait a few seconds and press Enter VR again. If it keeps failing, restart the browser and the headset\'s link';
+/** Not one picture has come out: better the page on the monitor and a reason than a black headset. */
+const CANT_DRAW = 'tab2vr can\'t draw this game in VR: please press Copy diagnostics and send us the text';
+const CANT_DRAW_MS = 3000;
 const STUCK = 'The headset does not let go of the page: press Exit VR again, or reload the page';
 const CONTROLS_KEY = 'tab2vr.controls';
 /** The middle of a HUD on a canvas, a fraction of its height: what the page has there to aim with. */
@@ -244,6 +247,8 @@ export class Tab2VR {
   private threeEnd: EndListeners | null = null;
   /** What the player has to know until it is dealt with: it stays on the panel. */
   trouble: string | null = null;
+  /** since when every frame in VR has failed. Infinity: one has not */
+  private failing: number | null = null;
   /** why the session is ending, if it is us who end it */
   private exitReason: string | null = null;
   /** the game may be in a frame of this page, and this page in a frame of another */
@@ -310,7 +315,7 @@ export class Tab2VR {
     if (this.profile?.picturesNear) keepPicturesNear(win, this.profile.picturesNear);
     if (GpuPage.supported(win)) this.direct = new GpuPage(win, this.log, this.profile?.gpuCamera, this.profile?.eyeHistory);
     installCapture({ win, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how), onScene: (scene) => { if (!this.own) hookMath(scene); } });
-    this.framed = new GameFrame(win, () => this.views.length > 0 || !!this.direct?.drawing);
+    this.framed = new GameFrame(win, () => this.views.length > 0 || !!this.direct?.drawing, () => !!this.others.find());
     this.panel = new Panel(win, this);
     this.ui = new UiMirror(win, this.log, this.settings, this.panel, () => this.pointer.adjusting, this.profile ?? undefined);
     if (!this.own) {
@@ -717,7 +722,7 @@ export class Tab2VR {
     let session: XRSession | null = null;
     let ended = false;
     this.exitReason = null;
-    if (this.trouble === OUT_OF_MEMORY || this.trouble === GRAPHICS_BACK) this.trouble = null; // the player tries again, perhaps with fewer programs open
+    if (this.trouble === OUT_OF_MEMORY || this.trouble === GRAPHICS_BACK || this.trouble === CANT_DRAW) this.trouble = null; // the player tries again, perhaps with fewer programs open
     try {
       this.log.info('step 1/4: asking for a VR session');
       const request = this.win.navigator.xr.requestSession('immersive-vr', sessionOptions(!v || !!v.gpu)).then((s) => { this.lensMask.listen(s); return s; });
@@ -769,6 +774,7 @@ export class Tab2VR {
     const stats = this.frameStats = new FrameStats();
     if (!v.gpu) this.timer = new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, (ms, menu) => { stats.card(ms, menu); if (!menu || this.played) this.detail?.card(ms); this.sharpen(v, ms); });
     this.idleFrames = 0;
+    this.failing = null;
     this.active = v;
     v.graphics.apply(v.selector.main!, this.settings);
     if (v.gpu && this.profile?.eyePipeline) {
@@ -1022,6 +1028,14 @@ export class Tab2VR {
     this.autoTrouble = trouble;
     this.log.info('back to the simple picture: ' + trouble);
     this.win.setTimeout(() => this.restart());
+  }
+
+  private giveUp(): void {
+    const now = this.win.performance.now(), since = this.failing ??= now;
+    if (this.restarting || now - since < CANT_DRAW_MS) return;
+    this.failing = Infinity;
+    this.setTrouble(CANT_DRAW);
+    this.exit('no picture');
   }
 
   /** The same for a page that draws with WebGPU itself. */
@@ -1476,10 +1490,12 @@ export class Tab2VR {
       const drawn = now();
       if (this.mainDrawn) { this.drawSight(v); this.drawScreen(v); }
       this.frameStats.part('screen', now() - drawn);
+      if (this.mainDrawn) this.failing = Infinity;
       if (this.frameStats.frames === 1) this.log.info('first frame drawn' + (v.gpu ? '' : ', GL error: ' + v.renderer.getContext().getError()));
     } catch (e) {
       this.log.error('VR frame error', e);
       this.watchPicture(true);
+      this.giveUp();
     } finally {
       this.inXrFrame = false;
       this.headCamera?.endFrame();

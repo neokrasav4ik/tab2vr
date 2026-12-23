@@ -31,15 +31,17 @@ export function vrAllowed(doc: Document): boolean {
 
 /**
  * What there is in a page, for the page around it.
- * game: a 3D view; blocked: one that may not open VR; waiting: tab2vr, but no 3D view yet; closed: its game may be in a frame without tab2vr.
+ * game: a 3D view; blocked: one that may not open VR; foreign: a game that is not made with three.js; waiting: tab2vr, but no 3D view yet;
+ * closed: its game may be in a frame without tab2vr.
  */
-export type FrameState = 'game' | 'blocked' | 'waiting' | 'closed';
-const STATES: readonly unknown[] = ['game', 'blocked', 'waiting', 'closed'] satisfies FrameState[];
+export type FrameState = 'game' | 'blocked' | 'foreign' | 'waiting' | 'closed';
+const STATES: readonly unknown[] = ['game', 'blocked', 'foreign', 'waiting', 'closed'] satisfies FrameState[];
 
 const ICON = 'press the tab2vr icon of the browser, then “';
 const OWN_TAB = `VR is not allowed in this frame: ${ICON}Open the frame in its own tab”`;
 const SITE_BLOCKS = 'This site does not allow VR';
 const WAITING = 'No 3D scene yet, neither on this page nor in its frame: start the game first';
+const FOREIGN = 'tab2vr can\'t show this game in VR: it is not made with three.js';
 const NO_SCENE = 'No 3D scene on this page yet: start the game. If the game is in the frame from another site, ';
 const CLOSED = `${NO_SCENE}${ICON}VR in the frame”`;
 const BARRED = `${NO_SCENE}${ICON}Open the frame in its own tab”`;
@@ -59,8 +61,8 @@ export class GameFrame {
   advice: string | null = null;
   private address: string | null = null;
 
-  /** `hasView`: has the page itself a 3D view? */
-  constructor(private readonly win: Window & typeof globalThis, private readonly hasView: () => boolean) {
+  /** `hasView`: has the page itself a 3D view? `foreign`: does it draw one without three.js? */
+  constructor(private readonly win: Window & typeof globalThis, private readonly hasView: () => boolean, private readonly foreign: () => boolean = () => false) {
     this.inside = win.parent !== win;
     this.allowed = vrAllowed(win.document);
     win.addEventListener('message', (e: MessageEvent<unknown>) => {
@@ -85,8 +87,8 @@ export class GameFrame {
     if (!this.elsewhere && !own && found && !answer && this.win.performance.now() - this.since.at < ANSWER_MS) return;
     this.advice = this.elsewhere || (!own && !found) ? null
       : own ? (this.allowed ? null : this.inside ? OWN_TAB : SITE_BLOCKS)
-      : answer === 'waiting' ? WAITING : found!.vr ? CLOSED : BARRED;
-    this.tell(this.elsewhere ? answer! : own ? (this.allowed ? 'game' : 'blocked') : found ? answer ?? 'closed' : 'waiting');
+      : answer === 'foreign' ? FOREIGN : answer === 'waiting' ? WAITING : found!.vr ? CLOSED : BARRED;
+    this.tell(this.elsewhere ? answer! : own ? (this.allowed ? 'game' : 'blocked') : found ? answer ?? 'closed' : this.inside && this.foreign() ? 'foreign' : 'waiting');
   }
 
   private look(): ReturnType<typeof findGameFrame> {

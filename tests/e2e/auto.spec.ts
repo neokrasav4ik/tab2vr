@@ -41,7 +41,7 @@ for (const three of ['three', 'three-r150']) {
   }
 }
 
-for (const query of ['three=three&mode=raf', 'three=three-r150&mode=raf', 'three=three&mode=composer']) test(`${query}: a page that finishes its picture on another canvas`, async ({ page }) => {
+for (const query of ['three=three&mode=raf', 'three=three-r150&mode=raf', 'three=three-r128&mode=raf', 'three=three&mode=composer']) test(`${query}: a page that finishes its picture on another canvas`, async ({ page }) => {
   const errors = await open(page, query + '&finish=canvas');
   const flat = await eyes(page, 'red');
   expect(flat.left.count + flat.right.count, 'bright on the page').toBeGreaterThan(100);
