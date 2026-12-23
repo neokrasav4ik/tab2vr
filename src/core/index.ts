@@ -1474,7 +1474,7 @@ export class Tab2VR {
       const ran = this.eyeFrames && this.xrTarget ? this.eyeFrames.run(this.xrTarget, this.eyeRuns(v, time)) : this.runSteps(v, time);
       this.ui.pageEnds();
       this.copies?.pause();
-      this.quiet?.frame(ran, this.stats.main + this.stats.aux + this.stats.post);
+      this.quiet?.frame(ran);
       this.watchPicture(false);
       this.idleFrames = ran ? 0 : this.idleFrames + 1;
       if (this.idleFrames === 120) this.log.info('the page has stopped drawing frames: it is loading, or it started before tab2vr');
@@ -1589,15 +1589,16 @@ export class Tab2VR {
 
   /** The page's own frame. Returns how many of its callbacks ran. */
   private runPage(v: View, time: number): number {
-    let ran = this.quiet ? this.quiet.page(() => this.frames.flush(time)) : this.frames.flush(time);
+    const page = <T>(run: () => T): T => (this.quiet ? this.quiet.page(run) : run());
+    let ran = page(() => this.frames.flush(time));
     if (v.pageLoop) {
       ran++;
-      try { v.pageLoop(time, undefined as unknown as XRFrame); } catch (e) { this.log.error('page frame error', e); }
+      try { page(() => v.pageLoop!(time, undefined as unknown as XRFrame)); } catch (e) { this.log.error('page frame error', e); }
     }
     // Some versions of React Three Fiber keep their usual loop running as well: one drawing a frame is enough.
     if (v.xrLoop && !this.mainDrawn && !this.pipelineLayers) {
       ran++;
-      try { v.xrLoop(time, undefined as unknown as XRFrame); } catch (e) { this.log.error('page frame error', e); }
+      try { page(() => v.xrLoop!(time, undefined as unknown as XRFrame)); } catch (e) { this.log.error('page frame error', e); }
     }
     return ran;
   }

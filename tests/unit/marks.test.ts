@@ -29,7 +29,7 @@ describe('marks', () => {
 
 it("a headset's projection gets the page's near and far", () => {
   const headset = new PerspectiveCamera(90, 1, 0.1, 1000), page = new PerspectiveCamera(90, 1, 1, 15000);
-  withDepthRange(headset.projectionMatrix, 1, 15000);
+  withDepthRange(headset.projectionMatrix, { near: 1, far: 15000 });
   const p = new Vector3(3, 4, -200);
   expect(p.clone().applyMatrix4(headset.projectionMatrix).z).toBeCloseTo(p.clone().applyMatrix4(page.projectionMatrix).z, 6);
 });

@@ -9,6 +9,8 @@
 //                                               near its zero point; a lamp's view of a heavier world goes into a larger buffer; it follows the window only after a while)
 //   ?hands=move                        cockpit: every other second the driver's hands move, and the page draws how fast with the camera of the car
 //   ?bend=<n>                          cockpit: bends its finished picture like a lens
+//   ?reversed                          any: the depth buffer the other way round, as games with far views ask for
+//   ?stops                             raf, composer: the page's own loop stands still while three.js says that a headset is on
 //   ?finish=canvas                     any: three.js draws a dark picture to a canvas that nobody sees, and the page makes it bright on another one
 //   ?copy=canvas | <n>                 cockpit: copies as many pixels from the canvas of three.js as it has asked for, and like WebGPU fails when there are fewer;
 //                                               <n>: when they are more than n high. It asks for its next frame at the end of each
@@ -40,7 +42,7 @@ import { mountPage, readPad } from './page';
 
 const params = new URLSearchParams(location.search);
 const mode = params.get('mode') ?? 'raf';
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, reversedDepthBuffer: params.has('reversed') });
 renderer.setSize(innerWidth, innerHeight);
 const container = params.get('size') === 'container' ? document.createElement('div') : null;
 if (container) container.style.cssText = 'position:fixed;inset:0';
@@ -516,7 +518,7 @@ if (copy) { const tick = (time?: number) => { frame(time); requestAnimationFrame
 else if (mode === 'animloop') renderer.setAnimationLoop(frame);
 else {
   // r3f: like React Three Fiber, which hands its loop to renderer.xr for the time of a session.
-  const tick = (time?: number) => { if (closed) return; requestAnimationFrame(tick); if (mode !== 'r3f' || !renderer.xr.isPresenting) frame(time); };
+  const tick = (time?: number) => { if (closed) return; requestAnimationFrame(tick); if ((mode !== 'r3f' && !params.has('stops')) || !renderer.xr.isPresenting) frame(time); };
   tick();
 }
 if (mode === 'r3f') {

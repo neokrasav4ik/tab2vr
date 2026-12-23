@@ -7,7 +7,7 @@ type Eye = PerspectiveCamera & { _reversedDepth?: boolean };
 type Xr = { getCamera(): { cameras: Eye[] }; updateCamera?(camera: PerspectiveCamera): void };
 
 /** Earlier versions turned the lens round for each draw themselves; their cameras know nothing of it. */
-export function isReversed(renderer: WebGLRenderer, camera: PerspectiveCamera): boolean {
+function isReversed(renderer: WebGLRenderer, camera: PerspectiveCamera): boolean {
   return 'reversedDepth' in camera && !!(renderer.capabilities as { reversedDepthBuffer?: boolean }).reversedDepthBuffer;
 }
 

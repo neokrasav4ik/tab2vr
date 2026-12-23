@@ -1,7 +1,6 @@
 // WebGL pages that finish their picture themselves (sky, clouds, haze, glow, colours): the page's whole frame runs
 // once for each eye, straight into that eye's half of the headset's picture. The page's own camera stands in for the eye.
 // Both runs get the same time, so the second one moves nothing: the page must count its steps from the time of the frame.
-import { isReversed, reverseLens } from './reversed-depth';
 import type { Matrix4, Quaternion, Vector2, Vector3 } from 'three';
 import { unround, withoutLimits, type Detail, type Told } from './detail';
 import { withSize } from './eye-pipeline';
@@ -36,8 +35,9 @@ type Lens = Pick<PerspectiveCamera, 'fov' | 'aspect' | 'view'>;
 type EyeCamera = PerspectiveCamera & { viewport?: { x: number; y: number; z: number; w: number } };
 
 /** A projection of the headset with the page's own near and far: the page's shaders read distances from its depth. */
-export function withDepthRange(projection: Matrix4, near: number, far: number): void {
+export function withDepthRange(projection: Matrix4, { near, far, reversedDepth }: { near: number; far: number; /** near is 1, far is 0 */ reversedDepth?: boolean }): void {
   const e = projection.elements;
+  if (reversedDepth) { e[10] = near / (far - near); e[14] = (far * near) / (far - near); return; }
   e[10] = -(far + near) / (far - near);
   e[14] = (-2 * far * near) / (far - near);
 }
@@ -334,8 +334,7 @@ export class EyeFrames {
   run(target: WebGLRenderTarget, page: (n: number) => number): number {
     const real = this.renderer.xr.getCamera().cameras as EyeCamera[];
     if (!real.length || !real[0]!.viewport) return page(0);
-    const { strength = 0 } = this.bend ?? {}, round = strength ? real.map((e) => roundEye(e, strength)) : real;
-    const eyes = isReversed(this.renderer, this.camera) ? round.map(({ matrixWorld, viewport, projectionMatrix }) => ({ matrixWorld, viewport, projectionMatrix: reverseLens(projectionMatrix.clone()) }) as EyeCamera) : round;
+    const { strength = 0 } = this.bend ?? {}, eyes = strength ? real.map((e) => roundEye(e, strength)) : real;
     const { viewport, scissor, scissorTest } = target;
     const full = viewport.clone(), cut = scissor.clone();
     const { shadowMap, xr } = this.renderer;
@@ -599,7 +598,7 @@ export class EyeFrames {
     const { projectionMatrix: p, projectionMatrixInverse: inverse } = camera;
     const own = [p.clone(), inverse.clone()] as const;
     p.copy(this.eye!.projectionMatrix);
-    withDepthRange(p, camera.near, camera.far);
+    withDepthRange(p, camera);
     inverse.copy(p).invert();
     try { draw(); } finally { p.copy(own[0]); inverse.copy(own[1]); }
   }
@@ -747,7 +746,7 @@ export class EyeFrames {
   private setProjection(margin = 1): void {
     const { camera: c } = this;
     c.projectionMatrix.copy(this.eye!.projectionMatrix);
-    withDepthRange(c.projectionMatrix, c.near, c.far);
+    withDepthRange(c.projectionMatrix, c);
     const e = c.projectionMatrix.elements;
     for (const i of [0, 5, 8, 9]) e[i]! /= margin;
     c.projectionMatrixInverse.copy(c.projectionMatrix).invert();

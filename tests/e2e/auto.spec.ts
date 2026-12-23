@@ -59,6 +59,36 @@ for (const query of ['three=three&mode=raf', 'three=three-r150&mode=raf', 'three
   expect(errors).toEqual([]);
 });
 
+for (const mode of ['raf', 'composer']) test(`${mode}: with a reversed depth buffer the near still covers the far`, async ({ page: first, context }) => {
+  const count = async (query: string, page: Page) => {
+    const errors = await open(page, `mode=${mode}${query}`);
+    await enterVr(page);
+    await page.waitForTimeout(400);
+    await stereo(page);
+    expect(errors).toEqual([]);
+    return (await eyes(page, 'red')).left.count;
+  };
+  const usual = await count('', first), page = await context.newPage(), reversed = await count('&reversed', page);
+  expect(await page.evaluate(() => { const v = (window.__tab2vr as unknown as { active: { renderer: { capabilities: { reversedDepthBuffer?: boolean } } } }).active; return v.renderer.capabilities.reversedDepthBuffer; }), 'the browser can do it').toBe(true);
+  expect(reversed / usual).toBeGreaterThan(0.95);
+  expect(reversed / usual).toBeLessThan(1.05);
+});
+
+for (const mode of ['raf', 'composer']) test(`${mode}: a page that stops for a headset goes on`, async ({ page }) => {
+  const errors = await open(page, `mode=${mode}&stops`);
+  await enterVr(page);
+  await expect.poll(async () => (await report(page)).log.join(), { timeout: 15_000 }).toContain('stops drawing for a headset');
+  const before = await frames(page);
+  await expect.poll(() => frames(page)).toBeGreaterThan(before + 5);
+  await stereo(page);
+  await page.evaluate(() => window.__tab2vr.exit());
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => { const v = (window.__tab2vr as unknown as { views: Array<{ renderer: { xr: { isPresenting: boolean } } }> }).views[0]!; return v.renderer.xr.isPresenting; })).toBe(false);
+  await enterVr(page);
+  await stereo(page);
+  expect(errors).toEqual([]);
+});
+
 /** ms: a canvas is brought over in many small steps, and a busy computer takes its time for them. */
 const SLOW = 20_000;
 test('a HUD that the page draws on a canvas is on the screen in VR, its background is not', async ({ page }) => {

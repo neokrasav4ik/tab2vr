@@ -10,31 +10,37 @@ export class QuietSession {
   private idle = 0;
   private trial = 0;
   private state: 'watching' | 'trying' | 'on' | 'off' = 'watching';
+  /** the page's own code is running */
+  private inside = false;
+  private drawn = false;
   private hidden = false;
-  private before = 0;
 
   /** `onFound`: the page draws again. */
   constructor(private readonly xr: Presenting, private readonly onFound: () => void) {}
 
   /** The page's own code. */
   page<T>(run: () => T): T {
-    if ((this.state !== 'trying' && this.state !== 'on') || !this.xr.isPresenting) return run();
-    this.hidden = true;
-    this.xr.isPresenting = false;
-    try { return run(); } finally { this.hidden = false; this.xr.isPresenting = true; }
+    this.inside = true;
+    this.hidden = (this.state === 'trying' || this.state === 'on') && this.xr.isPresenting;
+    if (this.hidden) this.xr.isPresenting = false;
+    try { return run(); } finally {
+      if (this.hidden) this.xr.isPresenting = true;
+      this.inside = this.hidden = false;
+    }
   }
 
   /** three.js draws. */
   draw<T>(run: () => T): T {
+    if (this.inside) this.drawn = true;
     if (!this.hidden || this.xr.isPresenting) return run();
     this.xr.isPresenting = true;
     try { return run(); } finally { this.xr.isPresenting = false; }
   }
 
-  /** After each frame in VR. `ran`: callbacks of the page; `draws`: how often it has drawn so far. */
-  frame(ran: number, draws: number): void {
-    const drawn = draws !== this.before;
-    this.before = draws;
+  /** After each frame in VR. `ran`: callbacks of the page. */
+  frame(ran: number): void {
+    const { drawn } = this;
+    this.drawn = false;
     if (this.state === 'watching') {
       this.idle = drawn ? 0 : this.idle + (ran ? 1 : 0);
       if (this.idle >= IDLE) this.state = 'trying';
