@@ -1090,6 +1090,7 @@ export class Tab2VR {
     }
     const { sight } = this.mouse ?? {};
     const sighting = playing && !!sight && this.keys.holds(sight);
+    this.orbit.off = !!this.controls?.knowsPerson && this.controls.person === 'first';
     if (!this.own) this.orbit.takeAim(sighting, this.win.performance.now());
     this.aimDepth?.read(this.win.performance.now());
     const view = this.own ? anglesOf(v.camera.quaternion) : anglesOfRay(placeOf(v.camera).dir);

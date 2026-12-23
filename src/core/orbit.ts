@@ -71,8 +71,11 @@ export class Orbit {
   private pace: V3 = [0, 0, 0];
   private out: V3 | null = null;
 
+  /** It is known that the page shows no hero: a scene that it plays with another camera must not teach us one. */
+  off = false;
+
   /** How far the camera is from what it goes round; 0 in the first person. */
-  get radius(): number { const r = long(this.arm.offset); return r > REAL ? r : 0; }
+  get radius(): number { if (this.off) return 0; const r = long(this.arm.offset); return r > REAL ? r : 0; }
 
   /** The next place is taken at once. */
   snap(): void { this.out = null; }
@@ -93,6 +96,7 @@ export class Orbit {
    * looks without the hand; `still`: the player has not walked for a while. Returns where the player stands.
    */
   place(pos: V3, view: Angles, heading: number, level: number, still: boolean, now: number): V3 {
+    if (this.off) { this.forget(); return pos; }
     const axes = axesOf(view), { last } = this, dt = last ? Math.min(0.1, (now - last.at) / 1000) : 0;
     if (last && dt <= 0 && this.out) return this.out;
     if (last && long(add(pos, last.pos, -1)) > LEAP + 2 * this.radius) this.forget();

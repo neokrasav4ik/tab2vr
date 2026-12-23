@@ -114,26 +114,49 @@ const dot = (a: Vec, b: Vec): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const wrap = (a: number): number => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 export const distance = (a: Vec, b: Vec): number => Math.hypot(...sub(a, b));
 
-/** Tells the first person from the third while the player looks around without walking. */
+const AGAINST = 8, AGAINST_MS = 6000;
+
+/**
+ * Tells the first person from the third while the player looks around without walking. Once it is known, a scene that the page plays in the
+ * middle of a fight, with a camera of its own, must not change it: only turns that the mouse has asked for count then, many of them, and for long.
+ */
 export class PersonWatch {
-  private from: { pos: Vec; dir: Vec } | null = null;
+  private from: { pos: Vec; dir: Vec; at: number } | null = null;
   private votes = 0;
+  /** votes for the other person since it is known, and since when */
+  private against = 0;
+  private since = 0;
+  /** what the mouse has asked for since `from`, radians */
+  private asked = 0;
   get sure(): boolean { return Math.abs(this.votes) >= 3; }
 
+  /** The mouse was moved to turn the view by so many radians to the left. */
+  ask(yaw: number): void { this.asked += yaw; }
+
   /** `still`: the player has not asked to move for a while. Returns an answer once there is one. */
-  poll(pos: Vec, dir: Vec, still: boolean): Person | null {
+  poll(pos: Vec, dir: Vec, still: boolean, now = 0): Person | null {
+    const start = () => { this.from = { pos, dir, at: now }; this.asked = 0; };
     if (!still) { this.from = null; return null; }
-    if (!this.from) { this.from = { pos, dir }; return null; }
-    const turned = sub(dir, this.from.dir), moved = sub(pos, this.from.pos);
+    if (!this.from) { start(); return null; }
+    const { from, asked } = this, turned = sub(dir, from.dir), moved = sub(pos, from.pos);
     const long = Math.hypot(...turned);
     if (long < 0.12) return null;
-    this.from = { pos, dir };
+    start();
     if (long > 0.8) return null; // the page has put its camera somewhere else
     // A camera that looks at something `radius` ahead goes the other way as it turns.
     const radius = -dot(moved, turned) / (long * long), way = Math.hypot(...moved);
     const around = radius > 0.7 && radius * long > way * 0.8;
     if (!around && way > long * 0.5) return null; // it moves for another reason
-    this.votes = Math.max(-4, Math.min(4, this.votes + (around ? 1 : -1)));
+    const vote = around ? 1 : -1;
+    if (this.sure && vote !== Math.sign(this.votes)) {
+      const yaw = wrap(Math.atan2(-dir[0], -dir[2]) - Math.atan2(-from.dir[0], -from.dir[2]));
+      if (Math.abs(yaw) < 0.08 || yaw / asked < 0.4 || yaw / asked > 2.5) return null;
+      if (!this.against++) this.since = now;
+      if (this.against < AGAINST || now - this.since < AGAINST_MS) return null;
+      this.votes = 2 * vote;
+    }
+    this.against = 0;
+    this.votes = Math.max(-4, Math.min(4, this.votes + vote));
     return this.votes >= 3 ? 'third' : this.votes <= -3 ? 'first' : null;
   }
 }
@@ -329,7 +352,7 @@ export class ControlChoice {
   get stands(): boolean { return this.last - this.walkedAt > STILL; }
   /** It has been seen how the page's camera turns. */
   get knowsPerson(): boolean { return this.persons.sure; }
-  sent(x: number): void { this.gain.sent(x); this.lookedAt = this.last; this.pushed += Math.abs(x); }
+  sent(x: number): void { this.gain.sent(x); this.persons.ask(-x * this.turn); this.lookedAt = this.last; this.pushed += Math.abs(x); }
   /** The page has the mouse, also beside a gamepad. */
   private locked = false;
   /** It has caught the mouse and takes no notice of it while there is a gamepad. */
@@ -401,7 +424,7 @@ export class ControlChoice {
         if (this.channel === 'gamepad' && this.pushed > DEAF_PX) { this.deafMouse ||= this.went < this.pushed * 0.0001; this.pushed = this.went = 0; }
       }
       this.yaw = f.yaw;
-      if (!this.flies) this.person = this.persons.poll(f.pos, f.dir, f.now - this.walkedAt > STILL) ?? this.person;
+      if (!this.flies) this.person = this.persons.poll(f.pos, f.dir, f.now - this.walkedAt > STILL, f.now) ?? this.person;
     } else this.yaw = null;
     // The mouse turns the view too: then nobody knows what else has.
     const drives = this.channel === 'keys' || (f.locked && this.person === 'third' && f.now - this.lookedAt > STILL);

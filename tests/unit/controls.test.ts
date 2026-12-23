@@ -124,6 +124,18 @@ describe('the person', () => {
     run(120, { locked: true }, turning(0.1));
     expect(c.person).toBe('first');
   });
+  it('a scene with a camera of its own in the middle of a fight changes nothing', () => {
+    const { c, run } = game();
+    run(120, { locked: true }, turning(0.1));
+    run(300, { locked: true }, turning(5));
+    expect(c.person).toBe('first');
+  });
+  it('a page that has changed it for good is followed, once the mouse has turned it for long enough', () => {
+    const { c, run } = game();
+    run(120, { locked: true }, turning(0.1));
+    run(900, { locked: true }, (i) => { c.sent(-0.02 / c.turn); return turning(5)(i); });
+    expect(c.person).toBe('third');
+  });
   it('walking says nothing about it', () => {
     const { c, run } = game();
     run(200, { locked: true, walks: true }, turning(5));
