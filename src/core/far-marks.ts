@@ -34,9 +34,9 @@ export function moved(el: SVGGraphicsElement, win: Window & typeof globalThis): 
   return m;
 }
 
-/** Over the whole window, and it moves parts of itself: those are where things of the world are seen. */
+/** Over the whole window, it moves parts of itself and lets clicks through, unlike a menu: those parts are where things of the world are seen. */
 export function isOverWorld(svg: SVGElement, { width, height }: { width: number; height: number }, win: Window): boolean {
-  return width >= win.innerWidth * 0.9 && height >= win.innerHeight * 0.9 && !!svg.querySelector('g[transform*="translate"],g[style*="translate"]');
+  return width >= win.innerWidth * 0.9 && height >= win.innerHeight * 0.9 && !!svg.querySelector('g[transform*="translate"],g[style*="translate"]') && win.getComputedStyle(svg).pointerEvents === 'none';
 }
 
 /** The pieces that move on their own. */
