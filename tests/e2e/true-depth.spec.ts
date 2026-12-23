@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Depth, LiveDepth } from './depth-probe';
-import { enterVr, frames, sameSharpness } from './helpers';
+import { enterVr as enter, frames, putCardsAway, sameSharpness } from './helpers';
 
 /** The lenses of a real headset look outwards and down. With even ones, two equal pictures look like a faraway scene, not like two pictures. */
 const unevenLenses = (): void => {
@@ -11,6 +11,12 @@ const unevenLenses = (): void => {
     return m;
   } });
 };
+
+/** For its first seconds the player has pictures of the controllers in front of the car: a dot behind one is not seen, or by one eye only. */
+async function enterVr(page: Page): Promise<void> {
+  await enter(page);
+  await putCardsAway(page);
+}
 
 async function open(page: Page, address: string): Promise<string[]> {
   for (const f of ['emulator', 'depth-probe']) await page.addInitScript({ path: `dist/test/${f}.js` });
