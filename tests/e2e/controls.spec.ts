@@ -76,6 +76,19 @@ for (const picture of ['full', 'simple'] as const) test(`a shooter seen from beh
   const up = await eyes(page, 'white');
   expect(up.left.count).toBeGreaterThan(3);
   expect(white.left.y - up.left.y, 'it is where shots go').toBeGreaterThan(0.05);
+  if (picture === 'full') {
+    // The browser answers most questions about WebGL itself. These two go to the card's process, and the script stands still until it has done all it was told before.
+    const { asked, distance } = await page.evaluate(async () => {
+      const t = window.__tab2vr as unknown as { active: { renderer: { getContext(): WebGL2RenderingContext } }; aimDepth: { distance: number | null }; frameStats: { frames: number } };
+      const gl = t.active.renderer.getContext(), own = gl.getParameter, asked: number[] = [], from = t.frameStats.frames;
+      gl.getParameter = function (this: WebGL2RenderingContext, what: number) { if (what === gl.SAMPLES || what === gl.COLOR_WRITEMASK) asked.push(what); return own.call(this, what); };
+      while (t.frameStats.frames < from + 40) await new Promise((r) => setTimeout(r, 20));
+      delete (gl as Partial<WebGL2RenderingContext>).getParameter;
+      return { asked, distance: t.aimDepth.distance };
+    });
+    expect(distance, 'it knows how far the target is').toBeGreaterThan(0);
+    expect(asked, 'and does not wait for the card to find out').toEqual([]);
+  }
   await button(page, 'trigger', 1);
   await expect.poll(async () => (await look(page)).shots).toBe(1);
   await button(page, 'trigger', 0);
