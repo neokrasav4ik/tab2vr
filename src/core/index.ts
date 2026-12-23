@@ -59,6 +59,7 @@ import { SolidGlass } from './solid-glass';
 import { SolidPicture } from './solid-picture';
 import { threeRevision, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 import { GRAPHICS_BACK, GRAPHICS_LOST, isOutOfMemory, OUT_OF_MEMORY } from './trouble';
+import { NO_WEBXR, OtherEngines, refusal, startAdvice, watchWorkers, type StartState } from './start-advice';
 import { UiMirror } from './ui-mirror';
 import type { Ray } from './flat-screen';
 import { VrScreen, type World } from './vr-screen';
@@ -124,6 +125,8 @@ interface View {
   depth: number;
   scenes: number;
   device: object | null;
+  /** it has shown a scene without depth, see `startAdvice` */
+  flat: boolean;
   /** WebGPU: the device is gone, and three.js can't draw until the page is loaded again */
   lost: boolean;
   /** WebGL: the page is done with it */
@@ -310,11 +313,48 @@ export class Tab2VR {
     });
     // The headset would go on waiting for a page that is no longer there, and the next page would not get in.
     win.addEventListener('pagehide', () => this.exit('the page is closed'));
-    win.navigator.xr?.isSessionSupported('immersive-vr').then(
-      (ok) => this.log.info('headset: ' + (ok ? 'available' : 'not found')),
+    this.others = new OtherEngines(win);
+    watchWorkers(win);
+    this.lookForHeadset();
+    win.navigator.xr?.addEventListener?.('devicechange', () => this.lookForHeadset());
+    win.addEventListener('focus', () => { if (this.headset === false && !this.session) this.lookForHeadset(); }); // connected meanwhile
+  }
+
+  /** null: not known yet */
+  private headset: boolean | null = null;
+  private others!: OtherEngines;
+  /** has the player pressed Enter VR? From then on the panel says how that went */
+  private asked = false;
+  /** why the last press did nothing: other lines of the log must not push it off the panel */
+  private refused: string | null = null;
+  private refuse(why: string): void { this.refused = why; this.log.info(why); }
+
+  private lookForHeadset(): void {
+    this.win.navigator.xr?.isSessionSupported('immersive-vr').then(
+      (ok) => { if (this.headset !== ok) { this.headset = ok; this.refused = null; this.log.info('headset: ' + (ok ? 'available' : 'not found')); } },
       (e) => this.log.info('headset check failed: ' + (e as Error).message),
     );
   }
+
+  private get startState(): StartState {
+    const { win } = this, views = this.views.length + (this.isDirect ? 1 : 0);
+    return {
+      secure: win.isSecureContext, webxr: !!win.navigator.xr, headset: this.headset, views, ready: this.ready,
+      flat: this.views.some((v) => v.flat && !v.camera), other: views ? null : this.others.find(), gpu: this.gpuTrouble(),
+    };
+  }
+  /** Why WebGPU can't go into VR here. Before the page has its graphics device, only what is already sure. */
+  private gpuTrouble(v = this.pickView() ?? this.views[0] ?? null, device = this.isDirect ? this.direct!.device : null, early = !v?.gpu?.backend.device && !device): string | null {
+    if (!device && !v?.gpu) return null;
+    return gpuProblem(device ? {
+      revision: null, webgpu: true, binding: hasGpuBinding(this.win), deviceReady: this.devices.has(device), lost: this.lostDevice === device,
+    } : {
+      revision: threeRevision(this.win), webgpu: !!v!.gpu!.backend.isWebGPUBackend, binding: hasGpuBinding(this.win), deviceReady: early || this.devices.ready(v!.gpu!), lost: v!.lost,
+    });
+  }
+
+  /** What the panel says until there is a try to enter VR. */
+  get advice(): string | null { return this.session || this.entering ? null : this.refused ?? (this.asked && this.ready ? null : startAdvice(this.startState)); }
 
   private get firstSettings(): Partial<Settings> | undefined { return this.own ? this.own.settings : AUTO_SETTINGS; }
   private get mouse(): MouseLook | undefined { return this.own ? this.own.mouse : this.controls?.mouse; }
@@ -348,7 +388,7 @@ export class Tab2VR {
     const v: View = {
       renderer, gpu, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), camera: null,
-      canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, chain: gpu || this.own ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
+      canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, chain: gpu || this.own ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, flat: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
     this.log.info('renderer #' + ++this.found + ' found (' + how + '), ' + (gpu ? 'WebGPU, ' : '') + 'three r' + threeRevision(this.win));
@@ -434,6 +474,7 @@ export class Tab2VR {
       nested: v.gpu && !inVr ? v.scenes > 1 : v.depth > 1, toScreen: target === null || target === this.xrTarget,
       viewSized: isViewSized(target, v.canvasWidth), afterMain: this.mainDrawn,
     };
+    if (info.isScene && !info.isPerspective && info.toScreen && !v.flat && !v.camera && scene.children.length > 2) v.flat = true;
     // What the player holds must not take over from the world, however long the world takes to load.
     const held = !!this.profile?.handCamera && !!v.camera && info.isPerspective && (inVr && this.eyeFrames ? this.eyeFrames.holds(camera) : standsWith(camera, v.camera) && !cutsAway(camera));
     // The world once more in a single material: normals or depth for the page's own shaders (ambient occlusion), not a picture for the player.
@@ -641,24 +682,22 @@ export class Tab2VR {
   /** Must be called from a user gesture. */
   async enter(): Promise<void> {
     if (this.entering || this.session) return;
+    this.asked = true;
+    this.refused = null;
     const v = this.pickView();
-    if (!v && this.pickView(true)) return this.log.info('WebGL context is lost: wait a few seconds, and reload the page if it does not come back');
+    if (!v && this.pickView(true)) return this.refuse('WebGL context is lost: wait a few seconds, and reload the page if it does not come back');
     const direct = !v && this.direct?.ready ? this.direct : null;
-    if (!v && !direct) return this.log.info(this.views.length || this.isDirect ? 'no 3D scene yet: start the game first' : 'no three.js renderer on this page yet');
-    if (!this.win.navigator.xr) return this.log.info('this browser has no WebXR');
-    if (v?.renderer.xr.isPresenting) return this.log.info('the page is already in VR on its own');
+    if (!v && !direct) return this.log.info(startAdvice(this.startState));
+    if (!this.win.navigator.xr) return this.refuse(NO_WEBXR);
+    if (v?.renderer.xr.isPresenting) return this.refuse('the page is already in VR on its own');
     const device = direct?.device;
     if (device && this.watched !== device) {
       this.watched = device;
       this.watch(device, () => { this.lostDevice = device; }, () => this.directVr?.device === device);
       await Promise.resolve(); // a device that was lost before says so now
     }
-    const problem = device ? gpuProblem({
-      revision: null, webgpu: true, binding: hasGpuBinding(this.win), deviceReady: this.devices.has(device), lost: this.lostDevice === device,
-    }) : v?.gpu && gpuProblem({
-      revision: threeRevision(this.win), webgpu: !!v.gpu.backend.isWebGPUBackend, binding: hasGpuBinding(this.win), deviceReady: this.devices.ready(v.gpu), lost: v.lost,
-    });
-    if (problem) return this.log.info(problem);
+    const problem = this.gpuTrouble(v ?? undefined, device ?? null);
+    if (problem) return this.refuse(problem);
     const entry = this.entering = new Entry(this.win);
     const { limits } = this;
     const restoreSize: (session?: XRSession) => void = v ? keepSize(v.renderer) : () => {};
@@ -690,7 +729,7 @@ export class Tab2VR {
       if (session && !ended) await new Entry(this.win).wait(session.end(), limits.end, 'no answer').catch((x) => this.log.error('closing the session', x));
       if (this.active || this.directVr) this.onEnd();
       if (session) this.attempt('canvas size', () => restoreSize(session!));
-      else if (!entry.cancelled) this.log.info(NO_SESSION);
+      else if (!entry.cancelled) this.refuse(refusal(e, this.headset) ?? NO_SESSION);
     } finally {
       this.entering = null;
       this.panel.refresh();
@@ -1663,7 +1702,7 @@ export class Tab2VR {
     return {
       version: this.version, url: origin + pathname, browser: this.win.navigator.userAgent,
       three: threeRevision(this.win), api: this.usesWebGpu ? 'WebGPU' : 'WebGL', xrGpuBinding: hasGpuBinding(this.win),
-      webGpuSession: !!this.session?.enabledFeatures?.includes('webgpu'), gpu, renderers: this.views.length, direct: this.isDirect ? direct!.found : null, sceneFound: this.ready, inVr: this.presenting, frame: this.framed.report,
+      webGpuSession: !!this.session?.enabledFeatures?.includes('webgpu'), gpu, renderers: this.views.length, direct: this.isDirect ? direct!.found : null, sceneFound: this.ready, inVr: this.presenting, frame: this.framed.report, start: { ...this.startState, says: this.trouble ?? this.framed.advice ?? this.advice ?? this.log.last() },
       profile: this.own?.id ?? null, picture: this.auto && { mode: this.auto.mode, why: this.auto.why }, buttons: this.help?.report, controls: this.controls && { channel: this.controls.channel, person: this.controls.person, arrows: this.controls.arrows, flies: this.controls.flies, words: String(this.controls.words), keys: this.controls.keys, wheel: this.controls.wheel, turn: +this.controls.turn.toFixed(5), why: this.controls.why }, settings: this.settings, xr: this.xrInfo && { ...this.xrInfo, ...this.headsetLayer?.now, samples: this.headsetLayer?.now.smooth ? 'yes' : 'no' },
       sharpness: this.detail && { now: +this.detail.now.toFixed(2), own: +this.detail.own.toFixed(2), told: +this.detail.told.scale.toFixed(2), smooth: this.detail.smooth, canSmooth: this.detail.canSmooth, fixed: this.detail.fixed },
       eyeDistanceMm: this.eyeDistance && +this.eyeDistance.toFixed(1), lensMask: this.lensMask.report,

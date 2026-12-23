@@ -71,5 +71,6 @@ await Promise.all([
   emulator, scene('three'), scene('three-r150'),
   cp('fixtures/index.html', 'dist/test/index.html'),
   cp('fixtures/frame.html', 'dist/test/frame.html'),
+  cp('fixtures/other.html', 'dist/test/other.html'),
 ]);
 console.log('built tab2vr ' + version);
