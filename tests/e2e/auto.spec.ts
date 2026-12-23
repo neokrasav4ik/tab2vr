@@ -337,3 +337,20 @@ test('the result of a run in a corner is a menu, the buttons during play are non
   await page.evaluate(() => { document.getElementById('result')!.hidden = true; });
   await expect.poll(state).toBe('hud');
 });
+
+for (const mode of ['composer', 'hdr', 'raf']) test(`${mode}: a profile about the controls leaves the picture to be found out`, async ({ page }) => {
+  const errors = await open(page, `three=three&mode=${mode}`);
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], autoPicture: true, keys: { a: 'Space' } }; });
+  for (let k = 0; k < 2; k++) {
+    await enterVr(page);
+    await page.waitForTimeout(400);
+    await stereo(page);
+    expect(await report(page)).toMatchObject({ profile: 'test', picture: { mode: mode === 'raf' ? 'simple' : 'full' } });
+    const own = await page.evaluate(() => (window.__tab2vr as unknown as { profile: { keys?: object; eyeFrames?: boolean } }).profile);
+    expect(own.keys, 'its keys stay').toEqual({ a: 'Space' });
+    expect(!!own.eyeFrames).toBe(mode !== 'raf');
+    await page.evaluate(() => window.__tab2vr.exit());
+    await page.waitForTimeout(500);
+  }
+  expect(errors).toEqual([]);
+});

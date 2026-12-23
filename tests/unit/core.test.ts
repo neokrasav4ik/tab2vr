@@ -102,6 +102,13 @@ describe('profiles and settings', () => {
     expect(findProfile(profiles, 'https://ridgeline-mtb.vercel.app/play')?.id).toBe('ridgeline-mtb');
     expect(findProfile(profiles, 'https://example.com/')).toBeNull();
   });
+  it('a profile that leaves the picture to be found out says nothing about how to draw', () => {
+    const drawing = ['eyeFrames', 'eyePipeline', 'frameSteps', 'headCamera', 'depthPrepass', 'shaders', 'film', 'exposureUniform'] as const;
+    for (const p of profiles.filter((x) => x.autoPicture)) {
+      for (const k of drawing) expect(p[k], `${p.id}: ${k}`).toBeUndefined();
+      expect(p.settings?.filmColors, p.id).toBeUndefined();
+    }
+  });
   it('defaults ← profile ← saved, ignoring junk', () => {
     const s = loadSettings({ up: 1, forward: 2 }, memory({ 'tab2vr.settings': '{"up":3,"antialias":"yes","other":1}' }));
     expect(s).toEqual({ ...DEFAULT_SETTINGS, up: 3, forward: 2 });
