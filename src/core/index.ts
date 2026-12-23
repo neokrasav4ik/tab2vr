@@ -1792,7 +1792,7 @@ function endOf(session: XRSession): () => boolean {
 /** Is the world here rather than there? A canvas that can be seen through lies over a game: the cards of a menu, a map. It may well have more
  * pixels, when the game has made its own picture smaller to be quicker. */
 function goesBefore(v: View, best: View): boolean {
-  const over = (x: View) => !x.selector.main?.background && (x.renderer.getClearAlpha?.() ?? 1) < 1, area = ({ renderer: { domElement: c } }: View) => (c.clientWidth ?? 0) * (c.clientHeight ?? 0);
+  const over = (x: View) => !x.selector.main?.background && (x.renderer.getClearAlpha?.() ?? 1) < 1, area = ({ renderer: { domElement: c } }: View) => Math.min(c.clientWidth ?? 0, innerWidth) * Math.min(c.clientHeight ?? 0, innerHeight);
   const [a, b] = [over(v), over(best)];
   if (a !== b && area(a ? best : v) > area(a ? v : best) / 2) return b;
   return v.canvasWidth > best.canvasWidth;

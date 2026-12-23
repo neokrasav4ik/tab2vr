@@ -109,6 +109,9 @@ test('what a second renderer of the page draws on a canvas over the game is on t
   const errors = await open(page, 'mode=composer&ui=beside');
   await enterVr(page);
   await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, { message: 'both eyes', timeout: SLOW }).toBeGreaterThan(100);
+  // The canvas over the game has more pixels, and is still not where the world is.
+  expect(await page.evaluate(() => (window.__tab2vr as unknown as { active: { renderer: { domElement: HTMLCanvasElement } } }).active.renderer.domElement.style.pointerEvents)).toBe('');
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { pictures?: unknown[] } } }).ui.last.pictures?.length ?? 0), { timeout: SLOW }).toBe(1);
   await page.waitForTimeout(3000);
   expect((await eyes(page, 'cyan')).left.count, 'it stays').toBeGreaterThan(100);
   await stereo(page);

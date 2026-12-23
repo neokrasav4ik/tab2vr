@@ -540,7 +540,7 @@ if (params.get('ui') === 'beside') {
   const second = new THREE.WebGLRenderer({ alpha: true }), world = new THREE.Scene(), eye = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 10);
   second.setPixelRatio(1.5); // sharper than the game
   second.setSize(innerWidth, innerHeight);
-  second.domElement.style.cssText = 'position:fixed;inset:0;pointer-events:none';
+  Object.assign(second.domElement.style, { position: 'fixed', inset: '0', pointerEvents: 'none' });
   document.body.append(second.domElement);
   const card = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.5), new THREE.MeshBasicMaterial({ color: 0x00ffff }));
   card.position.set(-0.8, 0.3, -3);
