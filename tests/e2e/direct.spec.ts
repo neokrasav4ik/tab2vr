@@ -215,6 +215,10 @@ for (const query of ['swim', 'swim&zup']) {
     await aimAt(page, page.locator('#dive'));
     await pull(page);
     await expect.poll(async () => (await swim()).menu, 'the trigger has pressed the button').toBe(false);
+    await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as unknown as { buttons: { shown: string } }).buttons.shown), 'the names of the buttons').toBe('front');
+    const white = async (cards: boolean) => { const { left, right } = await eyes(page, 'white', cards); return Math.min(left.count, right.count); };
+    const withCards = await white(true);
+    expect(withCards, 'in both eyes').toBeGreaterThan(await white(false) + 300);
 
     await stick('left', 0, -1);
     await expect.poll(async () => (await swim()).keys, 'the left stick swims').toEqual(['ArrowUp']);

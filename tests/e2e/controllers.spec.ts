@@ -493,6 +493,27 @@ test('a menu that covers the HUD: only it is shown, with its pictures, and a dou
   expect(await errors(page)).toEqual([]);
 });
 
+test('Y opens a <dialog> of the page, and closes it as Escape does', async ({ page }) => {
+  await open(page, 'mode=game&pad=keys');
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<dialog id="paused"><button>Resume</button></dialog>');
+    const d = document.querySelector<HTMLDialogElement>('#paused')!;
+    addEventListener('keydown', (e) => { if (e.code === 'Escape' && !d.open) d.showModal(); });
+  });
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as unknown as { controls: { channel: string } }).controls.channel)).toBe('gamepad');
+  await page.waitForTimeout(3500); // the mouse has just been used
+  const isOpen = () => page.evaluate(() => document.querySelector<HTMLDialogElement>('#paused')!.open);
+  for (const is of [true, false, true]) {
+    await button(page, 'y-button', 1, 'left');
+    await page.waitForTimeout(100);
+    await button(page, 'y-button', 0, 'left');
+    await expect.poll(isOpen).toBe(is);
+    await page.waitForTimeout(1500);
+    expect(await isOpen(), 'and so it stays').toBe(is);
+  }
+  expect(await errors(page)).toEqual([]);
+});
+
 for (const elsewhere of [false, true]) for (const closed of ['', '&faded']) test(`a map that the page draws over its game${elsewhere ? ', whose picture is on another canvas' : ''}${closed && ', transparent until then'}: the laser presses on it, and Y closes it`, async ({ page }) => {
   if (elsewhere) await page.addInitScript(() => {
     new MutationObserver((_, o) => {

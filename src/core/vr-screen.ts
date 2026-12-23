@@ -2,6 +2,7 @@
 import type { BufferAttribute, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Texture, Vector3 } from 'three';
 import { CURSOR, DOT, DOWN, drawArrow, drawDot, drawRay, FlatScreen, rayStrip, tileCanvas, TILES, type Tile } from './flat-screen';
 import { placeFar, type FarMark, type Flat, type Sight } from './far-marks';
+import type { CardPicture } from './hand-cards';
 import type { Laser } from './laser';
 import { paintMark } from './page-drawings';
 import type { Rig } from './rig';
@@ -68,6 +69,33 @@ export function drawOver(r: WebGLRenderer, render: WebGLRenderer['render'], scen
     r.autoClear = autoClear;
     r.clippingPlanes = clippingPlanes;
   }
+}
+
+/** Pictures over the finished picture that are where they are put: the cards at the controllers. */
+export class OverPictures {
+  private readonly scene: Scene;
+  private readonly quad: ReturnType<typeof borrow>['quad'];
+  private rig: Rig | null = null;
+  constructor(readonly renderer: WebGLRenderer, from: Scene, target: WebGLRenderTarget | null) {
+    const { quad, SceneC } = borrow(renderer, from, target);
+    this.scene = new SceneC();
+    this.quad = quad;
+  }
+  readonly make = (canvas: HTMLCanvasElement): CardPicture => {
+    const [mesh, texture] = this.quad(canvas, 5, [[-0.5, 0.5], [0.5, 0.5], [-0.5, -0.5], [0.5, -0.5]]), over = this;
+    mesh.matrixAutoUpdate = mesh.visible = false;
+    this.scene.add(mesh);
+    return {
+      canvas,
+      get visible() { return mesh.visible; },
+      set visible(v) { mesh.visible = v; },
+      changed: () => { texture.needsUpdate = true; },
+      put: (m) => { mesh.matrix.fromArray(m); mesh.matrix.premultiply(over.rig!.world); mesh.matrixWorldNeedsUpdate = true; },
+    };
+  };
+  /** Before anything is put anywhere. */
+  begin(rig: Rig): void { this.rig = rig; }
+  draw(render: WebGLRenderer['render']): void { drawOver(this.renderer, render, this.scene, this.rig!); }
 }
 
 export class VrScreen extends FlatScreen<MeshTile> {

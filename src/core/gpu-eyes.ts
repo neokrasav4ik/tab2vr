@@ -1,5 +1,5 @@
 // Hands finished pictures to the headset with WebGPU, without three.js.
-import type { GpuScreen } from './gpu-screen';
+import type { GpuOver } from './gpu-screen';
 
 interface SubImage { colorTexture: GPUTexture; viewport: { x: number; y: number; width: number; height: number }; getViewDescriptor(): GPUTextureViewDescriptor }
 type Layer = XRLayer & { textureWidth: number; textureHeight: number };
@@ -78,7 +78,7 @@ export class GpuEyes {
   }
 
   /** The page's picture for this eye, and the menu over it. */
-  show(texture: GPUTexture | null, view: XRView, screen: GpuScreen | null): void {
+  show(texture: GPUTexture | null, view: XRView, over: readonly GpuOver[]): void {
     const { device } = this;
     const { colorTexture, viewport: v, getViewDescriptor } = this.subImage(view);
     const encoder = device.createCommandEncoder();
@@ -89,9 +89,9 @@ export class GpuEyes {
       pass.setBindGroup(0, this.groupOf(texture));
       pass.draw(3);
     }
-    if (screen) {
+    if (over.length) {
       pass.setPipeline(this.menu);
-      screen.draw(pass, this.menu, this.sampler, view);
+      for (const o of over) o.draw(pass, this.menu, this.sampler, view);
     }
     pass.end();
     device.queue.submit([encoder.finish()]);

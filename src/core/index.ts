@@ -17,7 +17,7 @@ import { Film, findUniform, needsFilm, type PageQuad } from './film';
 import { GpuTimer } from './gpu-timer';
 import { usualPlace } from './gpu-camera';
 import { GpuPage, type GpuPageInVr } from './gpu-page';
-import { GpuScreen } from './gpu-screen';
+import { type GpuOver, GpuScreen } from './gpu-screen';
 import { Graphics } from './graphics';
 import { HeadCamera } from './head-camera';
 import { CAREFUL_NAMES, HoldButton, readHands, VirtualGamepad, type Hand } from './input';
@@ -814,7 +814,7 @@ export class Tab2VR {
     const at = this.win.performance.now();
     if (at - this.wordsAt > WORDS_MS) { this.wordsAt = at; this.win.setTimeout(() => this.readWords()); } // between two frames
     if (this.pauseKey.poll(at, this.shown)) this.pressPause();
-    if (!this.directVr) this.help?.poll(pads, { pos: place.pos, pitch: anglesOfRay(place.dir).pitch }, this.playing, !!this.mouseAim && !!lock.element, !!this.stickLook, at);
+    this.help?.poll(pads, { pos: place.pos, pitch: anglesOfRay(place.dir).pitch }, this.playing, !!this.mouseAim && !!lock.element, !!this.stickLook, at);
     const { channel, person, flies, rolls } = controls, looks = !!controls.mouse, stick = pads.left, free = !gate.all && !gate.hides('left', 'stick');
     const [x, y] = free ? [stick?.axes[2] ?? 0, stick?.axes[3] ?? 0] : [0, 0];
     const changed = controls.poll({
@@ -1450,12 +1450,14 @@ export class Tab2VR {
       if (this.stickLook?.options.keepsBack && !this.own) look.y = 0; // that way it goes up and down
       this.stickLook?.poll(look, now());
       const shown = vr.frame(pose, () => this.frames.flush(time), () => {
-        let screen: GpuScreen | null = null;
+        const over: GpuOver[] = [];
         if (pose) this.ui.draw<GpuScreen>({
           owner: vr.device, from: vr.device, make: () => new GpuScreen(win.document, vr.device),
-          draw: (s, cursor) => { s.place(pose.transform, cursor, this.laser); screen = s; },
+          draw: (s, cursor) => { s.place(pose.transform, cursor, this.laser); over.push(s); },
         });
-        return screen;
+        const cards = pose && this.help?.drawDirect(vr.device, pose.transform, this.playing, this.rays, now());
+        if (cards) over.push(cards);
+        return over;
       });
       if (shown !== 'nothing') this.stats[shown]++;
       this.idleFrames = vr.ran ? 0 : this.idleFrames + 1;
