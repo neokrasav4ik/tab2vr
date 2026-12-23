@@ -220,6 +220,32 @@ it("what the page makes of its other cameras follows those, also when nothing bu
   n.dispose();
 });
 
+it('what was made of one of its other cameras stays about that one when the picture has other parts', () => {
+  const camera = new PerspectiveCamera(60, 1, 0.1, 100), cabin = new PerspectiveCamera(50, 1, 0.01, 10), hood = new PerspectiveCamera(50, 1, 0.01, 10), n = new EyeNumbers(camera, true);
+  const main = view(0.03), placeOf = (v: unknown) => (v as Vector3).x, inverse = new Matrix4();
+  hood.position.set(1, 0, 0);
+  cabin.position.set(2, 0, 0);
+  hood.updateMatrixWorld();
+  cabin.updateMatrixWorld();
+  n.sides = [hood, cabin];
+  n.watch(true);
+  inverse.copy(cabin.matrixWorld).invert();
+  n.pause();
+  n.look(0, main.world, main.projection, [view(1.1), view(2.1)]);
+  const place = n.liveOf(cabin.position.clone())!, back = n.liveOf(inverse)!;
+  expect(placeOf(place(0))).toBeCloseTo(2.1);
+  near(back(0) as Matrix4, view(2.1).world.invert());
+  n.sides = [cabin]; // the hood is out of the picture
+  n.look(0, main.world, main.projection, [view(2.2)]);
+  expect(placeOf(place(0))).toBeCloseTo(2.2);
+  near(back(0) as Matrix4, view(2.2).world.invert());
+  n.sides = []; // after a pause of the page nothing is known of its picture for a moment
+  n.look(0, main.world, main.projection, []);
+  expect(placeOf(place(0))).toBeCloseTo(2);
+  near(back(0) as Matrix4, new Matrix4().makeTranslation(-2, 0, 0));
+  n.dispose();
+});
+
 it('new matrices in every frame are the eye\'s, and the scene is not walked through for them every time', () => {
   const camera = new PerspectiveCamera(60, 1, 0.1, 100), n = new EyeNumbers(camera), scene = new Scene(), walk = vi.spyOn(scene, 'traverse');
   for (let k = 0; k < 40; k++) {
