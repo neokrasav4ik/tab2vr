@@ -232,7 +232,7 @@ export class EyeFrames {
   bend: LensCheck | null = null;
   /** How sharp the page draws. Null: as it does by itself at the size of the eye. */
   detail: Detail | null = null;
-  readonly edges = new SmoothEdges();
+  readonly edges: SmoothEdges;
   /** pixels of the largest picture of the world in this frame */
   private world: readonly [number, number] = [0, 0];
   private sides: SideView[] = [];
@@ -325,6 +325,8 @@ export class EyeFrames {
       else self.project.call(this);
     };
     if (turns) this.turnToEye();
+    this.edges = new SmoothEdges(win.navigator?.userAgent);
+    this.edges.watch(renderer);
     win.addEventListener('resize', this.onResize);
   }
 

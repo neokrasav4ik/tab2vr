@@ -57,6 +57,11 @@ describe('sharpness', () => {
   it('is as sharp as the eye within moments on a strong card, also when that idles along', () => {
     for (const full of [1.5, 3, 5]) for (const waits of [0, 250]) expect(until(full, waits), `${full} ms, ${waits}`).toBeLessThan(waits ? 4 : 3);
   });
+  it('does not blow up everything else for a world that the page makes smaller than the rest', () => {
+    const { d, last } = play((k) => k * 0.75, 2);
+    expect(last).toBeCloseTo(1, 1);
+    expect(d.told.scale).toBeLessThan(1.4);
+  });
   it('takes small steps again when a large one was too much', () => {
     // The clock goes up until the picture has 80 % of the pixels along a side, and no further.
     const { last, late } = play((k, free) => (free ? k : Math.min(0.45, k)), 13, 72 * 60, () => 1, true);
@@ -125,7 +130,7 @@ describe('sharpness', () => {
   it('goes past the limits of a page that has made its picture smaller by itself in the middle of the game', () => {
     let calls = 0; // level 1 for about ten seconds, then level 0: a share of the window, and at most so many pixels
     const { last } = play((k, free) => { const low = calls++ > 700, most = Math.sqrt((low ? 0.62e6 : 0.8e6) / (2688 * 2880)); return (free ? k : Math.min(most, k)) * (low ? 0.55 : 0.75); }, 5);
-    expect(last).toBeGreaterThan(1);
+    expect(last).toBeGreaterThan(0.94);
   });
 
   it('gets sharp again after a page that was late for a while has lowered its limit, and its share, by itself', () => {

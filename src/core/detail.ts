@@ -4,6 +4,7 @@
 // How long the card works tells only half of it: a strong one that has little to do slows its clock down, and then seems as busy as a weak one.
 // So the picture gets smaller only when frames really come late, and while none does, a somewhat larger one is tried: a strong card just speeds up.
 const FULL = 1.2; // times the pixels of the eye, along a side: more shows no more
+const WIDEST = 1.51; // times the size of the eye, for all buffers of a page that makes its world smaller than the rest
 const LEAST = 0.6;
 export const FREE = 0.6; // of the time of a frame: below that there is room for more
 const AIM = 0.72; // what a change aims at
@@ -53,6 +54,8 @@ export class Detail {
   /** The shape was right when last seen, or at least once. */
   private right = false;
   private known = false;
+  /** as sharp as it is worth here, and as sharp as the card can do for now */
+  private most = FULL;
   private top = FULL;
   private rest = 0;
   private brief = 0;
@@ -127,7 +130,7 @@ export class Detail {
     if (!this.own) { this.own = this.want = size; return false; }
     if (!this.fixed && this.want && Math.abs(size / this.want - 1) > STEP) return this.correct(before, now);
     this.tries = 0;
-    if (now >= this.restUntil) this.top = FULL;
+    if (now >= this.restUntil) this.top = this.most;
     // More than the card can do shows within moments.
     if (this.rise && this.late > BAD_SHARE) return this.fall(now, this.rise.size, 0);
     const last = this.samples.slice(SKIP).sort((a, b) => a - b), ms = last[Math.floor(last.length * 0.8)];
@@ -214,6 +217,12 @@ export class Detail {
     }
     let scale = Math.min(4, Math.max(0.25, (told.scale * want) / now));
     if (now > want && now < told.scale) scale = Math.min(scale, want); // less was not less than its limit yet
+    // Everything but the world is drawn larger than that already: it is only about what is still missing in the world.
+    if (told.free && want > 1 && scale > WIDEST) {
+      this.most = this.top = this.want = 1;
+      if (now >= SHARP) { this.tries = 0; return false; }
+      scale /= want;
+    }
     const free = told.free || now < want; // a lower limit of its own, maybe
     this.told = { scale: free && !told.free ? Math.min(scale, Math.max(want, told.scale)) : scale, free };
     this.begin();
