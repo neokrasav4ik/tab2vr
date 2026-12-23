@@ -41,6 +41,24 @@ for (const three of ['three', 'three-r150']) {
   }
 }
 
+for (const query of ['three=three&mode=raf', 'three=three-r150&mode=raf', 'three=three&mode=composer']) test(`${query}: a page that finishes its picture on another canvas`, async ({ page }) => {
+  const errors = await open(page, query + '&finish=canvas');
+  const flat = await eyes(page, 'red');
+  expect(flat.left.count + flat.right.count, 'bright on the page').toBeGreaterThan(100);
+  for (let k = 0; k < 2; k++) {
+    await enterVr(page);
+    await page.waitForTimeout(400);
+    await stereo(page); // the raw red is too dark to be counted
+    const r = await report(page);
+    expect(r.picture).toMatchObject({ mode: 'full', why: expect.stringContaining('another canvas') });
+    expect(r.log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
+    await page.evaluate(() => window.__tab2vr.exit());
+    await page.waitForTimeout(500);
+  }
+  expect((await eyes(page, 'red')).left.count, 'the page goes on as before').toBeGreaterThan(flat.left.count * 0.8);
+  expect(errors).toEqual([]);
+});
+
 test('a page that updates its camera before it places it: the head turns the view of both eyes', async ({ page }) => {
   await open(page, 'mode=composer&matrices=late');
   await enterVr(page);

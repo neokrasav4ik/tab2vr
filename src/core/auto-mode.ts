@@ -9,6 +9,8 @@ export interface PictureFacts {
   buffered: boolean;
   /** from inside of a full-screen draw: a pipeline of WebGPURenderer */
   inside: boolean;
+  /** WebGL: the page copies its picture to another canvas and changes its colours there */
+  recolored?: boolean;
 }
 export interface Choice { profile: Profile | null; mode: 'full' | 'simple'; why: string }
 
@@ -23,6 +25,7 @@ export function choosePicture(f: PictureFacts, wanted: boolean, trouble: string 
   if (!wanted) return simple('chosen in the settings');
   if (trouble) return simple(trouble);
   if (f.gpu && f.inside) return { profile: PIPELINE, mode: 'full', why: 'the page has a pipeline' };
+  if (f.recolored && !f.gpu) return { profile: EYES, mode: 'full', why: 'the page finishes its picture on another canvas' };
   if (!f.buffered) return simple('the page draws its world straight to the screen');
   return { profile: f.gpu ? STEPS : EYES, mode: 'full', why: 'the page finishes its picture itself' };
 }
