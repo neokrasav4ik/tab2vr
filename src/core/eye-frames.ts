@@ -508,10 +508,10 @@ export class EyeFrames {
     if (this.drawing) v.settle();
     v.look(this.win.performance.now(), this.rig.meter);
     v.around ||= this.sides.some((o) => o.around && o.standsWith(v)); // a part of the same cockpit, like the hood of the car
-    const own = c.projectionMatrix.clone();
+    const own = c.projectionMatrix.clone(), base = v.found.clone();
     // What is drawn before the world and has little in it is a sky: no head gets any nearer to it.
     v.quiet(() => this.from(c, this.besideEye(v, before && v.light), () => {
-      lensFor(c.projectionMatrix, own, [this.firstLens!, this.eye!.projectionMatrix, v.lens], this.eye!.projectionMatrix);
+      lensFor(c.projectionMatrix, own, [this.firstLens!, this.eye!.projectionMatrix, v.lens], this.eye!.projectionMatrix, base);
       c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
       draw();
     }));
