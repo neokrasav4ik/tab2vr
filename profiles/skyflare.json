@@ -1,7 +1,7 @@
 {
   "id": "skyflare",
   "match": ["https://skyflare-game.vercel.app/*"],
-  "settings": { "hud": true, "framebufferScale": 0.8 },
+  "settings": { "hud": true },
   "eyeFrames": true,
   "followPitch": 0.75,
   "marks": [

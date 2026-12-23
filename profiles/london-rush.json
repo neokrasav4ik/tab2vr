@@ -1,6 +1,7 @@
 {
   "id": "london-rush",
   "match": ["https://www.londonrush.online/*", "https://londonrush.online/*", "https://londonrush.vercel.app/*"],
+  "autoPicture": true,
   "settings": { "hud": true },
   "menus": "#title, #overlay:not(.hidden), #phone:not(.hidden), #photo, .share-sheet",
   "menusCover": true,

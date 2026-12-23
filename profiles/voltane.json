@@ -1,7 +1,6 @@
 {
   "id": "voltane",
   "match": ["https://playvoltane.com/play/*"],
-  "settings": { "framebufferScale": 0.8 },
   "eyePipeline": true,
   "headCamera": true,
   "buttons": { "5": null, "8": ["right", 1], "9": ["left", 3], "10": null },

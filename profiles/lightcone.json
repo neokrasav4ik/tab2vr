@@ -1,17 +1,7 @@
 {
   "id": "lightcone",
   "match": ["https://edge2.uk/lc*"],
-  "settings": { "filmColors": true, "exposure": 0.75 },
-  "exposureUniform": "exposure",
-  "film": { "adapt": { "key": 0.3, "power": 0.42, "min": 0.88, "max": 2.05 }, "samples": 2 },
-  "headCamera": true,
-  "shaders": [
-    { "find": "clip=projectionMatrix*viewMatrix*vec4(p,1.);", "replace": "clip=pageViewProjection*vec4(p,1.);" },
-    { "find": "gl_Position=clip;", "replace": "gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);" },
-    { "find": "cover*=seen;", "replace": "" },
-    { "find": "c=mix(c,c*veil.a+veil.rgb,share);", "replace": "" },
-    { "find": "gl_FragColor=vec4(squeeze(c),cover);", "replace": "gl_FragColor=vec4(c,cover);" }
-  ],
+  "autoPicture": true,
   "keys": {
     "left-stick-up": "KeyW", "left-stick-down": "KeyS", "left-stick-left": "KeyA", "left-stick-right": "KeyD",
     "right-stick-left": "ArrowLeft", "right-stick-right": "ArrowRight", "right-stick-up": "KeyE", "right-stick-down": "KeyQ",
