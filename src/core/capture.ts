@@ -7,16 +7,19 @@ export interface CaptureOptions {
   win: Window & typeof globalThis;
   antialias: boolean;
   onRenderer(renderer: WebGLRenderer, how: 'devtools' | 'late'): void;
+  /** The page has made a scene, long before it draws one. */
+  onScene?(scene: Scene): void;
 }
 
-export function installCapture({ win, antialias, onRenderer }: CaptureOptions): void {
+export function installCapture({ win, antialias, onRenderer, onScene }: CaptureOptions): void {
   let found = false;
   const report = (r: WebGLRenderer, how: 'devtools' | 'late') => { found = true; onRenderer(r, how); };
 
   const w = win as unknown as { __THREE_DEVTOOLS__?: EventTarget };
   const hub = (w.__THREE_DEVTOOLS__ ??= new EventTarget());
   hub.addEventListener('observe', (e) => {
-    const o = (e as CustomEvent).detail as { isWebGLRenderer?: boolean; isWebGPURenderer?: boolean } | null;
+    const o = (e as CustomEvent).detail as { isWebGLRenderer?: boolean; isWebGPURenderer?: boolean; isScene?: boolean } | null;
+    if (o?.isScene) return onScene?.(o as unknown as Scene);
     // Older versions have no isWebGLRenderer flag.
     if (o && (o.isWebGLRenderer || o.isWebGPURenderer || ('xr' in o && 'render' in o && 'getContext' in o))) {
       report(o as unknown as WebGLRenderer, 'devtools');
