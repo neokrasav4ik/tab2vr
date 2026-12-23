@@ -1,7 +1,6 @@
 {
   "id": "tailfin",
   "match": ["http://127.0.0.1:37269/*"],
-  "settings": { "framebufferScale": 0.8 },
   "headCamera": true,
   "eyePipeline": true,
   "buttons": { "1": null, "2": null, "4": null, "5": null, "13": ["right", 1] },

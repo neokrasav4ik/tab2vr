@@ -37,3 +37,23 @@ it('settings that are plain text', () => {
   };
   expect([after(null), after(''), after('90')]).toEqual(['0', '0', '90']);
 });
+
+it('a fast graphics card gets the best picture of the page, also where the first values were saved before', () => {
+  const settings = findProfile(profiles, 'https://playvoltane.com/play/')!.pageSettings!, key = settings[0]!.key;
+  const after = (saved: object | null, card: string) => {
+    let value = saved && JSON.stringify(saved);
+    const asked = vi.fn(() => card);
+    applyPageSettings({ getItem: () => value, setItem: (_, v) => { value = v; } }, settings, { info: vi.fn(), error: vi.fn() } as unknown as Log, asked);
+    expect(asked).toHaveBeenCalledTimes(1);
+    return JSON.parse(value!) as { preset: string; custom?: { level: string; motionBlur: number; grass?: number } };
+  };
+  const fast = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 (0x00002684) Direct3D11 vs_5_0 ps_5_0, D3D11)', slow = 'ANGLE (Intel, Intel(R) UHD Graphics 770)';
+  expect(key).toBe('tiny-torque.graphics');
+  expect(after(null, fast).custom).toMatchObject({ level: 'ultra', motionBlur: 0 });
+  const before = after({ preset: 'auto' }, slow);
+  expect(before.custom!.level).toBe('medium');
+  expect(after({ ...before, blurs: 2, custom: { ...before.custom, grass: 0.35 } }, fast).custom!.level, 'saved by an older version').toBe('ultra');
+  expect(after(before, slow).custom!.level).toBe('medium');
+  expect(after({ preset: 'high' }, fast), 'the choice of the player').toEqual({ preset: 'high' });
+  expect(after({ ...before, custom: { ...before.custom, motionBlur: 1 } }, fast).custom!.level, 'changed by the player').toBe('medium');
+});

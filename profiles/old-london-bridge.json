@@ -1,8 +1,7 @@
 {
   "id": "old-london-bridge",
   "match": ["https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/*"],
-  "settings": { "filmColors": true },
-  "exposureUniform": "expGain",
+  "autoPicture": true,
   "keys": {
     "left-stick-up": "KeyW", "left-stick-down": "KeyS", "left-stick-left": "KeyA", "left-stick-right": "KeyD",
     "right-stick-left": "ArrowLeft", "right-stick-right": "ArrowRight",

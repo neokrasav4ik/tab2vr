@@ -1,7 +1,6 @@
 {
   "id": "golden-line",
   "match": ["https://starknightt.github.io/golden-line/*"],
-  "settings": { "framebufferScale": 0.8 },
   "eyePipeline": true,
   "headCamera": true,
   "menus": "#failure",

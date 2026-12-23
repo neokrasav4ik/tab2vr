@@ -136,6 +136,15 @@ export function gpuName(gl: WebGLRenderingContext | WebGL2RenderingContext): str
   return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
 }
 
+/** The name of the graphics card before the page has drawn anything; empty if the browser does not say. */
+export function cardName(): string {
+  const gl = new OffscreenCanvas(1, 1).getContext('webgl', { powerPreference: 'high-performance' });
+  if (!gl) return '';
+  const name = gpuName(gl);
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  return name;
+}
+
 /** The oldest error that nobody has asked about yet; 0 if there is none. Forgets them all. */
 export function takeGlError(gl: WebGLRenderingContext | WebGL2RenderingContext): number {
   const first = gl.getError();
