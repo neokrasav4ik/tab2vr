@@ -31,7 +31,7 @@
 //   ?drive=walk | steps | car | plane       game: W, A, S and D walk, drive a car, or steer what flies by itself
 //   ?cull=own                           looks up, and leaves out the red box itself when that is not in view
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
-//   ?ui=menu | hud | form | list | column | tools | result | map | canvas | eye-hud | picture | beside      HTML interface over the canvas
+//   ?ui=menu | hud | form | list | column | tools | result | map | canvas | eye-hud | picture | dash | beside      HTML interface over the canvas
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { AfterimagePass } from 'three/examples/jsm/postprocessing/AfterimagePass.js';

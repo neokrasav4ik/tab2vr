@@ -93,6 +93,8 @@ export class UiMirror {
   guess: ((l: Layout) => boolean | undefined) | null = null;
   /** Pages without a profile: is the game itself drawn on this canvas? With this, the page's other canvases are looked for. */
   game: ((c: HTMLCanvasElement) => boolean) | null = null;
+  /** … and which one is it? */
+  gameCanvas: (() => HTMLCanvasElement | null) | null = null;
   /** … and on this one something else, by another renderer of the page? */
   other: ((c: HTMLCanvasElement) => boolean) | null = null;
   /** … a part of the middle of a large one that is left out: our own crosshair is in the world. */
@@ -312,7 +314,19 @@ export class UiMirror {
       const { drawings, pictures } = yield* this.drawings.reading(world, layout.panels);
       if (drawings.length) content.drawings = drawings;
       if (pictures.length) content.pictures = [...(content.pictures ?? []), ...pictures];
-      if (content.state === 'empty' && (drawings.length || pictures.length)) Object.assign(content, { state: 'hud', boxes: layout.boxes.filter((b) => !b.own) });
+      const canvas = content.state === 'menu' ? null : this.gameCanvas?.();
+      if (canvas) {
+        const own = yield* this.ofMenus.overGame(canvas, layout.panels ?? []);
+        if (own.length) {
+          content.pictures = [...(yield* readingPictures(this.win.document, own, undefined, undefined, this.art)), ...(content.pictures ?? [])];
+          const hands = yield* this.ofMenus.hands(own);
+          if (hands.length) {
+            content.drawings = [...(content.drawings ?? []), ...hands];
+            content.boxes = content.boxes.filter((b) => b.own || !hands.some((h) => Math.abs(h.x - b.x) < 2 && Math.abs(h.y - b.y) < 2 && Math.abs(h.w - b.w) < 3 && Math.abs(h.h - b.h) < 3)); // not once more as if they stood straight
+          }
+        }
+      }
+      if (content.state === 'empty' && (content.drawings?.length || content.pictures?.length)) Object.assign(content, { state: 'hud', boxes: layout.boxes.filter((b) => !b.own) });
     }
     if (this.hole && !this.page.pictures && content.state === 'hud') content = this.aim.without(content, layout, this.hole, this.now());
     this.far = world.length && content.state !== 'menu' && !settingsOpen && settings.hud ? yield* this.drawings.marks(world) : [];
