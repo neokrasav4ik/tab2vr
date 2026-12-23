@@ -143,6 +143,18 @@ test('a drawing whose colours are in the styles of the page has them in VR', asy
   expect(await errors(page)).toEqual([]);
 });
 
+test('an icon from the common set of the page is in VR, too', async ({ page }) => {
+  await open(page, 'ui=menu');
+  await enterVrByKey(page);
+  await expect.poll(() => cyan(page), 'the menu').toBeGreaterThan(200);
+  await page.waitForTimeout(500);
+  const before = await cyan(page);
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" style="position:absolute"><defs><linearGradient id="paint"><stop stop-color="#0ff"/></linearGradient></defs><symbol id="wings" viewBox="0 0 10 10"><rect width="10" height="10" fill="url(#paint)"/></symbol></svg>
+    <svg id="icon" width="200" height="200" style="position:fixed;z-index:1;left:40px;top:300px"><use href="#wings"/></svg>`));
+  await expect.poll(() => cyan(page)).toBeGreaterThan(before + 200);
+  expect(await errors(page)).toEqual([]);
+});
+
 test('a menu at the side is a menu, buttons of the HUD are not', async ({ page }) => {
   await page.addInitScript(() => {
     addEventListener('DOMContentLoaded', () => { document.body.insertAdjacentHTML('beforeend', `

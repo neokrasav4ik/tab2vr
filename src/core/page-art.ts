@@ -6,6 +6,7 @@ const KEPT = 300; // pictures
 const HANDED = ['fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin', 'visibility', 'font-family', 'font-size', 'font-style', 'font-weight', 'letter-spacing', 'text-anchor', 'paint-order'];
 const OWN: Record<string, string> = { opacity: '1', display: 'inline', transform: 'none', 'stop-color': 'rgb(0, 0, 0)', 'stop-opacity': '1', 'mix-blend-mode': 'normal', filter: 'none' };
 const STYLED = 1500; // parts
+const PARTS = 40; // that one drawing takes from elsewhere on the page
 
 /** Average colour of a CSS gradient, or null if this isn't one. */
 export function gradientColor(image: string): string | null {
@@ -102,6 +103,7 @@ export class PageArt {
     copy.setAttribute('height', String(Math.ceil(height * 2)));
     copy.setAttribute('style', style);
     this.dress(svg, copy);
+    this.bringParts(svg, copy);
     return 'data:image/svg+xml,' + encodeURIComponent(new this.win.XMLSerializer().serializeToString(copy));
   }
 
@@ -122,6 +124,25 @@ export class PageArt {
       for (const k in OWN) { const v = cs.getPropertyValue(k); if (v && v !== OWN[k]) out.setProperty(k, v); }
       if (out.transform) for (const k of ['transform-origin', 'transform-box']) out.setProperty(k, cs.getPropertyValue(k));
     });
+  }
+
+  /** What a drawing only points at (an icon from the page's common set, a gradient) comes along: outside of the page there is nothing to point at. */
+  private bringParts(svg: SVGSVGElement, copy: SVGSVGElement): void {
+    const has = new Set([...svg.querySelectorAll('[id]')].map((e) => e.id)), found: Element[] = [];
+    const follow = (text: string) => {
+      for (const [, a, b] of text.matchAll(/href="#([^"]+)"|url\((?:&quot;|["'])?#([^)"'&]+)/g)) {
+        const id = (a ?? b)!, part = has.has(id) || found.length >= PARTS ? null : svg.ownerDocument.getElementById(id);
+        has.add(id);
+        if (!part || !(part instanceof this.win.SVGElement)) continue;
+        found.push(part);
+        follow(part.outerHTML);
+      }
+    };
+    follow(copy.outerHTML);
+    if (!found.length) return;
+    const defs = svg.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'defs');
+    defs.append(...found.map((e) => e.cloneNode(true)));
+    copy.append(defs);
   }
 
   private load(src: string): HTMLImageElement | null {
