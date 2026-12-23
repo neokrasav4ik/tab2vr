@@ -491,8 +491,20 @@ const BACK = /^\s*(?:[×✕✖⨯]|(?:close|back|done|return|cancel|apply|save|o
 const GO = /^\s*(?:start|play|resume|continue|new game|begin|enter|deploy|старт|начать|играть|продолжить|новая игра|в игру|spielen|starten|weiter|fortsetzen|jouer|commencer|continuer|reprendre|jugar|empezar|comenzar|continuar|iniciar|jogar)(?![\p{L}])/iu;
 const WORD = /\p{L}{2}/u;
 
+const ROWS = 0.04; // of the window: a row of small buttons at the edge of a game takes less
+/** What lies over all of the game, seen or not, and keeps the mouse from it. */
+function sheetOf(win: Window & typeof globalThis, width: number, height: number): Element | null {
+  for (const el of win.document.elementsFromPoint(width / 2, height / 2)) {
+    if (el.localName === PANEL_TAG) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < width * 0.9 || r.height < height * 0.9) continue;
+    return el.localName === 'canvas' || el.querySelector('canvas') || el === win.document.body || el === win.document.documentElement ? null : el;
+  }
+  return null;
+}
+
 /**
- * A menu that leaves the middle to the game: it has a button that starts or goes on, among others. Or a panel at the side, for the
+ * A menu that leaves the middle to the game: it is a sheet over all of it with a list of things to press, or it has a button that starts or goes on, among others. Or a panel at the side, for the
  * player to see in the game what its settings change. A HUD has nothing to set but the volume, and nothing to close.
  */
 function hasPanel(win: Window & typeof globalThis, width: number, height: number): boolean {
@@ -508,6 +520,12 @@ function hasPanel(win: Window & typeof globalThis, width: number, height: number
   if (texts.some((b) => GO.test(b.textContent!) && usable(b))) {
     let n = 0;
     for (const b of texts) if (usable(b) && ++n > 2) return true;
+  }
+  const sheet = sheetOf(win, width, height);
+  if (sheet) {
+    let n = 0, area = 0;
+    for (const b of texts) if (sheet.contains(b) && usable(b)) { const r = b.getBoundingClientRect(); n++; area += r.width * r.height; }
+    if (n > 2 && area > width * height * ROWS) return true;
   }
   let settings = 0;
   for (const el of doc.querySelectorAll(SETTING)) if (usable(el) && ++settings > 2) return true;
