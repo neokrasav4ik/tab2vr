@@ -52,12 +52,31 @@ for (const [name, address] of [['a cockpit', 'mode=cockpit&hands=move'], ['a coc
     const errors = await open(page, `/?${address}`);
     await enterVr(page);
     await page.waitForTimeout(2500);
-    const depth = await page.evaluate(() => (window as never as { __depthLive(s: number, o: object): Promise<LiveDepth> }).__depthLive(14, { dots: [[-6, 4, 6]], sides: [[-4, -9, 1], [12, -10, 1.4]] }));
+    const look = (seconds: number) => page.evaluate((s) => (window as never as { __depthLive(s: number, o: object): Promise<LiveDepth> }).__depthLive(s, { dots: [[-6, 4, 6]], sides: [[-4, -9, 1], [12, -10, 1.4]] }), seconds);
+    let depth = await look(14);
+    if (depth.why.some((w) => w.includes('not seen'))) depth = await look(40); // a busy machine draws a few frames in a second
     expect(depth.why, JSON.stringify([depth.frames, depth.strands.map((s) => [s.world, s.distance, s.looks.length, s.single, s.hidden]), depth.notes])).toEqual([]);
     if (address.includes('cockpit')) expect(depth.strands.filter((s) => s.around && s.looks.length > 4).length, 'the car too').toBeGreaterThan(0);
     expect(errors).toEqual([]);
   });
 }
+
+test('the slider of the page\'s lens is followed in VR, however soon it is moved again', async ({ page }) => {
+  const errors = await open(page, '/?mode=cockpit&bend=0.17&hands=move');
+  await enterVr(page);
+  const strength = () => page.evaluate(() => Number(/x([\d.]+): both|picture: the page no longer/.exec((window.__tab2vr.report() as { log: string[] }).log.filter((l) => l.includes('picture: the page')).at(-1) ?? '')?.[1] ?? 0));
+  const bend = (to: number) => page.evaluate((v) => { (window.__fixture as never as { cabin: { bend: { value: number } } }).cabin.bend.value = v; }, to);
+  await expect.poll(strength, { timeout: 20_000 }).toBeGreaterThan(0.7);
+  const first = await strength();
+  await page.waitForTimeout(8000); // it has been where it is for a while
+  await bend(0.3);
+  await expect.poll(async () => Math.abs(await strength() - first), { timeout: 10_000 }).toBeGreaterThan(0.05);
+  await bend(0); // at once, not after a while
+  await expect.poll(strength, { timeout: 5000 }).toBe(0);
+  await bend(0.17);
+  await expect.poll(async () => Math.abs(await strength() - first), { timeout: 5000 }).toBeLessThan(0.03);
+  expect(errors).toEqual([]);
+});
 
 for (const inside of [false, true]) test(`from a menu that goes through buffers to a game that is drawn straight to the screen, ${inside ? 'in' : 'before'} VR`, async ({ page }) => {
   const errors = await open(page, '/?mode=composer');

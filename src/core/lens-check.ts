@@ -13,6 +13,7 @@ const SPOT = 4 / 128; // half of its size
 const SOON = 3, LATER = 12, AGAIN = 60, LONG = 1500; // frames
 const STEADY = 90; // frames: what changes more often is the time, or the speed of a car
 const USELESS = 3; // looks at the lens
+const CERTAIN = 0.02; // measuring the same lens again gives less of a difference than this
 const BENT = 0.012; // less than this can't be told from the pixels
 
 /** Where the light has come to, -1..1 from the middle, near `x`, `y`. `lit` and `dark`: RGBA with and without the spots. */
@@ -55,9 +56,9 @@ export class LensCheck {
   /** Tries that have shown nothing: something of the page may be in the way for a while, or for ever. */
   private vain = 0;
   /** The numbers of the page's steps, and in which frame each of them was seen to change. */
-  private readonly numbers = new WeakMap<object, { value: number; at: number; useless: number }>();
-  /** Those of them that may be about the lens. */
-  private readonly suspects = new Set<{ useless: number }>();
+  private readonly numbers = new WeakMap<object, { value: number; at: number; useless: number; lens: boolean }>();
+  /** Those of them that may be about the lens. `lens`: it has been seen to change with this one. */
+  private readonly suspects = new Set<{ useless: number; lens: boolean }>();
   private frame = 0;
   private sent: { sync: WebGLSync; buffers: WebGLBuffer[] } | null = null;
 
@@ -158,8 +159,11 @@ export class LensCheck {
     this.drop();
     const strength = strengthOf(lit!, dark!);
     if (strength === null) return; // nothing to be seen: another try
-    const other = Math.abs(strength - this.strength) >= 0.01;
-    for (const n of this.suspects) n.useless = other ? 0 : n.useless + 1;
+    const by = Math.abs(strength - this.strength), other = by >= 0.01;
+    for (const n of this.suspects) {
+      n.useless = other ? 0 : n.useless + 1;
+      if (by >= CERTAIN) n.lens = true;
+    }
     if (!this.anew) { this.wanted = false; this.vain = 0; this.suspects.clear(); }
     if (!other) return;
     this.strength = strength;
@@ -172,13 +176,14 @@ export class LensCheck {
       const { value } = u;
       if (typeof value !== 'number') continue;
       const known = this.numbers.get(u);
-      if (!known) { this.numbers.set(u, { value, at: this.frame, useless: 0 }); continue; }
+      if (!known) { this.numbers.set(u, { value, at: this.frame, useless: 0, lens: false }); continue; }
       if (known.value === value) continue;
       const steady = this.frame - known.at > STEADY;
       known.value = value;
       known.at = this.frame;
-      if (known.useless >= USELESS) continue; // it has nothing to do with the lens
-      if (this.suspects.has(known)) { if (!this.anew) this.again(AGAIN); } else if (steady) { this.suspects.add(known); this.again(); }
+      if (known.useless >= USELESS && !(known.lens && steady)) continue; // it has nothing to do with the lens
+      // A slider that is known to be the one of the lens is followed at once, however soon it is moved again.
+      if (this.suspects.has(known)) { if (!this.anew) this.again(known.lens ? LATER : AGAIN); } else if (steady || known.lens) { this.suspects.add(known); this.again(known.lens ? 1 : LATER); }
     }
   }
 
