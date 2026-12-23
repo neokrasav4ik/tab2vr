@@ -20,7 +20,7 @@ Click a line to open it: first the list, then a genre.
 - [Riffshift](https://riffshift.wasd.fly/): combat racing between the planets. Left stick: steer, right trigger: gas, left trigger: brake and reverse, right grip: boost, A: fire, B: drop a mine, left grip: handbrake, X: next camera, Y: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a frame limit in the game, tab2vr turns the limit off; it stays off when you play without a headset<br><br><a href="https://riffshift.wasd.fly/"><img src="pictures/riffshift.jpg" width="600" alt="Riffshift"></a>
 - [Voltane](https://playvoltane.com/play/): racing with radio-controlled cars. It needs a lot of memory: if it crashes, see [White picture or crashes](#white-picture-or-crashes). It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a graphics preset in the game, tab2vr sets one without motion blur and most other flat-screen effects; it stays when you play without a headset<br><br><a href="https://playvoltane.com/play/"><img src="pictures/voltane.jpg" width="600" alt="Voltane"></a>
 - [−34°](https://imperatoranton.github.io/severny-les/minus-34.html) \*: a winter rally at night, from behind the wheel. Choose **ENDLESS RALLY**<br><br><a href="https://imperatoranton.github.io/severny-les/minus-34.html"><img src="pictures/minus-34.jpg" width="600" alt="−34°"></a>
-- [Samir Simulator](https://wollymonjac.github.io/Samir-Simulator/) \*: 3 km of hot dirt road from behind the wheel, with a co-driver who gets more anxious with every mistake. Choose **Drive the stage**. Triggers: gas and brake, A: handbrake, X: next camera, Y: pause, grips: change gear<br><br><a href="https://wollymonjac.github.io/Samir-Simulator/"><img src="pictures/samir-simulator.jpg" width="600" alt="Samir Simulator"></a>
+- [Samir Simulator](https://wollymonjac.github.io/Samir-Simulator/) \*: 3 km of hot dirt road from behind the wheel, with a co-driver who gets more anxious with every mistake. Choose **Drive the stage**. Triggers: gas and brake, A: handbrake, X: next camera, Y: pause and back, grips: change gear<br><br><a href="https://wollymonjac.github.io/Samir-Simulator/"><img src="pictures/samir-simulator.jpg" width="600" alt="Samir Simulator"></a>
 - [Grid Hour](https://gridhour.gg/) \*: night races along the waterfront, and free roaming<br><br><a href="https://gridhour.gg/"><img src="pictures/grid-hour.jpg" width="600" alt="Grid Hour"></a>
 - [SHUTO](https://shuto-edenfall.tokengremlin.chatgpt.site/) \*: fast cars in a rainy neon Tokyo, with a map and a speedometer<br><br><a href="https://shuto-edenfall.tokengremlin.chatgpt.site/"><img src="pictures/shuto.jpg" width="600" alt="SHUTO"></a>
 
@@ -259,3 +259,11 @@ npm run e2e        # browser tests with an emulated headset
 ## License
 
 AGPL-3.0
+
+## Support
+
+If tab2vr was useful, a few satoshi go here:
+
+```
+bc1qppqdavfnkffmdrsq9nypsa2w57jmmeeurv7xew
+```
