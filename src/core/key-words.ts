@@ -276,6 +276,7 @@ export class KeyWords {
       }
       const last = run.at(-1);
       if (!pieces.length && last && 'keys' in last && /^\s*(?:[/,&+]|or|или)\s*$/.test(node.textContent ?? '')) last.or = true;
+      if (last && 'keys' in last && UNIT.test(node.textContent ?? '')) run.pop(); // the gear, and no part of what stands before the speed
       for (const p of pieces) if (p) run.push(p); else end();
     }
     end();

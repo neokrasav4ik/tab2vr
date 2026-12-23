@@ -196,7 +196,7 @@ test('a page that has something else on Start, and its pause on the keyboard: Y 
 test('the gear beside the speed is no key', async ({ page }) => {
   await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
     const hud = document.createElement('div');
-    hud.innerHTML = '<div><strong>0</strong><div><b>N</b><small>KM/H</small></div></div><div><span><kbd>WASD</kbd> Drive</span><span><kbd>Space</kbd> Drift</span><span><kbd>Shift</kbd> Boost</span></div>';
+    hud.innerHTML = '<div><small>Drift to score</small><strong>0</strong><div><b>N</b><small>KM/H</small></div></div><div><span><kbd>WASD</kbd> Drive</span><span><kbd>Space</kbd> Drift</span><span><kbd>Shift</kbd> Boost</span></div>';
     document.body.append(hud);
   }));
   await open(page, 'mode=game&pad=off&drive=car');

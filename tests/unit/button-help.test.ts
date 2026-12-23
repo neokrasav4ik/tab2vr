@@ -159,11 +159,12 @@ describe('flight and names of the buttons', () => {
   });
   it('a car on the keys: a key that the page is silent about is left alone, and the usual ones are named only if its scripts use them', () => {
     const w = new KeyWords();
-    w.readList([{ keys: 'WASD', does: 'Drive' }, { keys: 'SPACE', does: 'Drift' }, { keys: 'SHIFT', does: 'Boost' }]);
+    w.readList([{ keys: 'WASD', does: 'Drive' }, { keys: 'SPACE', does: 'Drift' }, { keys: 'SHIFT', does: 'Boost' }, { keys: 'ENTER', does: 'Select' }]);
     expect(w.car).toBe(true);
     w.scripted = { uses: ['KeyC'] };
     const keys = layoutOf('keys', { words: w }), rows = rowsOf(state({ channel: 'keys', aims: false, drives: true, words: w, keys })).map((r) => `${r.hand} ${r.part} ${r.text}`);
     expect(Object.values(keys)).not.toContain('KeyE');
+    expect(Object.values(keys), 'a word about its menu').not.toContain('Enter');
     expect(rows).toEqual(expect.arrayContaining(['right trigger Gas', 'left trigger Brake', 'left grip Boost', 'right grip Drift', 'right upper View']));
     expect(rows.filter((r) => /Reset|Crouch|Use/.test(r))).toEqual([]);
   });
