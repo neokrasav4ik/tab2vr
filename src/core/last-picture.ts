@@ -2,6 +2,7 @@
 // second eye right after the first one, they do nothing, and that eye would stay black. So what the page has drawn last is noted, call
 // by call, and drawn again for an eye that got nothing: the same moment of the game, seen from where that eye is now.
 import type { Matrix4, Texture, Vector3 } from 'three';
+import { Poses } from './poses';
 import type { Material, Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 
 type RenderArgs = Parameters<WebGLRenderer['render']>;
@@ -162,6 +163,7 @@ export class LastPicture {
   middle: (() => readonly [number, number] | null) | null = null;
   /** Noting takes time in every frame, and most pages never skip one: until when it is worth it. Null: before the first frame. */
   private until: number | null = null;
+  private always = false;
   private readonly known = new WeakSet<object>();
   /** Worlds that the page has drawn more than once in one of its frames. Not in each of them: a reflection may be new only now and then. */
   private readonly shared = new WeakSet<object>();
@@ -170,6 +172,7 @@ export class LastPicture {
   /** Buffers with the picture of the frame before, and one like that for the second eye: smoothed with what the other eye has seen, edges would tear. */
   private readonly twins = new Map<WebGLRenderTarget, { twin: WebGLRenderTarget; drawn: boolean } | null>();
   private apart = false;
+  private readonly poses = new Poses();
   private readonly windows = new WeakMap<object, { left: number; uniforms: Uniform[] }>();
   private readonly restore: () => void;
 
@@ -200,6 +203,8 @@ export class LastPicture {
   begin(now: number, always = false): void {
     this.until ??= now + LASTING;
     const wanted = always || now < this.until;
+    this.always = always;
+    this.poses.rest();
     this.noted = wanted ? [] : null;
     if (!wanted && this.calls.length) this.calls = []; // it gets older from here on
   }
@@ -208,7 +213,11 @@ export class LastPicture {
   missed(now: number): void { this.until = now + LASTING; }
 
   /** The page draws something, on its own and not from inside of another draw. `follows`: with a camera that stands where its first one does. */
-  note(args: RenderArgs, follows: boolean, side = false): void { if (!this.playing) this.noted?.push(this.call(args, [], follows, side)); }
+  note(args: RenderArgs, follows: boolean, side = false): void {
+    if (this.playing || !this.noted) return;
+    if (this.always && (args[0] as Scene).isScene) { this.poses.find(args[0]); this.poses.draws(); }
+    this.noted.push(this.call(args, [], follows, side));
+  }
 
   /** The page's frame is over. `drawn`: with a picture. */
   end(drawn: boolean): void {
@@ -226,6 +235,7 @@ export class LastPicture {
   play(stand: (camera: PerspectiveCamera, draw: () => void) => void, eye = 0, apart = false): void {
     this.eye = eye;
     const r = this.renderer, now = this.call(null, [], false);
+    if (!apart) this.poses.rest();
     this.playing = true;
     try {
       const done = lasting(this.calls);
@@ -239,6 +249,7 @@ export class LastPicture {
       }
     } finally {
       this.playing = this.apart = false;
+      this.poses.rest();
       this.set(now);
     }
   }
@@ -333,6 +344,7 @@ export class LastPicture {
 
   dispose(): void {
     this.restore();
+    this.poses.dispose();
     for (const t of [...this.twins.keys()]) this.forget(t);
     this.calls = [];
     this.noted = null;
