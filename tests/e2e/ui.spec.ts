@@ -102,6 +102,37 @@ test('a menu taller than the window is shrunk to fit it, only in VR', async ({ p
   expect(await errors(page)).toEqual([]);
 });
 
+test('a panel with settings at the side is a menu, a volume slider in the HUD is not', async ({ page }) => {
+  await page.addInitScript(() => {
+    const text = '<span style="font-size:24px;color:#fff">';
+    addEventListener('DOMContentLoaded', () => { document.body.insertAdjacentHTML('beforeend', `
+      <div id="panel" hidden style="position:fixed;right:0;top:0;width:260px;z-index:1000">${text}Seat</span><br><input type="range"><br><button>Done</button></div>
+      <div id="hud" style="position:fixed;left:0;bottom:0;width:260px;z-index:1000">${text}Speed 80</span><br><input type="range"><button>Mute</button></div>`); });
+  });
+  await open(page, '');
+  await enterVrByKey(page);
+  await expect.poll(() => screen(page), { timeout: 10_000 }).toMatchObject({ state: 'hud' });
+  const show = (open: boolean) => page.evaluate((v) => { document.querySelector<HTMLElement>('#panel')!.hidden = !v; }, open);
+  await show(true);
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  await show(false);
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'hud' });
+  expect(await errors(page)).toEqual([]);
+});
+
+test('a menu at the side is a menu, buttons of the HUD are not', async ({ page }) => {
+  await page.addInitScript(() => {
+    addEventListener('DOMContentLoaded', () => { document.body.insertAdjacentHTML('beforeend', `
+      <div style="position:fixed;left:0;top:0;z-index:1000;font-size:24px;color:#fff"><button id="go" hidden>Start the raid</button><br><button>Camera</button><button>Lights</button><button>Horn</button><p>Speed 80</p></div>`); });
+  });
+  await open(page, '');
+  await enterVrByKey(page);
+  await expect.poll(() => screen(page), { timeout: 10_000 }).toMatchObject({ state: 'hud' });
+  await page.evaluate(() => { document.querySelector<HTMLElement>('#go')!.hidden = false; });
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  expect(await errors(page)).toEqual([]);
+});
+
 async function enterVrByKey(page: Page): Promise<void> {
   await page.keyboard.press('Alt+v');
   await expect.poll(() => page.evaluate(() => window.__tab2vr.frameStats.frames)).toBeGreaterThan(10);

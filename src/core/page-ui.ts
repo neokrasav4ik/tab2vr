@@ -473,9 +473,12 @@ const POINTS = [[0.5, 0.5], [0.3, 0.3], [0.5, 0.3], [0.7, 0.3], [0.3, 0.5], [0.7
 const SETTING = 'input[type="range"],input[type="checkbox"],input[type="radio"],select';
 const BACK = /^\s*(?:[×✕✖⨯]|(?:close|back|done|return|cancel|apply|save|ok|назад|закрыть|готово|отмена|сохранить|вернуться|zurück|schließen|fertig|retour|fermer|volver|cerrar|listo)(?![\p{L}]))/iu;
 
+const GO = /^\s*(?:start|play|resume|continue|new game|begin|enter|deploy|старт|начать|играть|продолжить|новая игра|в игру|spielen|starten|weiter|fortsetzen|jouer|commencer|continuer|reprendre|jugar|empezar|comenzar|continuar|iniciar|jogar)(?![\p{L}])/iu;
+const WORD = /\p{L}{2}/u;
+
 /**
- * A panel at the side, for the player to see in the game what its settings change. A HUD has nothing to set but the volume, and nothing
- * to close.
+ * A menu that leaves the middle to the game: it has a button that starts or goes on, among others. Or a panel at the side, for the
+ * player to see in the game what its settings change. A HUD has nothing to set but the volume, and nothing to close.
  */
 function hasPanel(win: Window & typeof globalThis, width: number, height: number): boolean {
   const { document: doc } = win;
@@ -486,13 +489,15 @@ function hasPanel(win: Window & typeof globalThis, width: number, height: number
     const top = doc.elementsFromPoint(x, y).find((e) => e.localName !== PANEL_TAG);
     return !!top && (el.contains(top) || (el as HTMLInputElement).labels?.[0]?.contains(top) === true) && el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   };
+  const buttons = [...doc.querySelectorAll('button,a[href],[role="button"]')], texts = buttons.filter((b) => WORD.test(b.textContent ?? ''));
+  if (texts.some((b) => GO.test(b.textContent!) && usable(b))) {
+    let n = 0;
+    for (const b of texts) if (usable(b) && ++n > 2) return true;
+  }
   let settings = 0;
   for (const el of doc.querySelectorAll(SETTING)) if (usable(el) && ++settings > 2) return true;
   if (!settings) return false;
-  for (const el of doc.querySelectorAll('button,a[href],[role="button"]')) {
-    if ((BACK.test(el.textContent ?? '') || BACK.test(el.getAttribute('aria-label') ?? '')) && usable(el)) return true;
-  }
-  return false;
+  return buttons.some((b) => (BACK.test(b.textContent ?? '') || BACK.test(b.getAttribute('aria-label') ?? '')) && usable(b));
 }
 
 /**

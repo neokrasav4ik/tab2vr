@@ -65,6 +65,23 @@ test('dragging a slider of the page', async ({ page }) => {
   expect(Math.abs(+(await page.locator('#volume').inputValue()) - 80)).toBeLessThan(4);
 });
 
+test('in a menu the stick moves the slider and the list under the ray, and the game does not see it', async ({ page }) => {
+  await open(page, 'ui=form');
+  await expect.poll(() => mode(page)).toBe('menu');
+  const seen = () => page.evaluate(() => Math.max(0, ...[...navigator.getGamepads()].flatMap((p) => p?.axes.map(Math.abs) ?? [])));
+  await aimAt(page, page.locator('#volume'));
+  await stick(page, 1, 0);
+  await expect.poll(async () => +(await page.locator('#volume').inputValue())).toBeGreaterThan(50);
+  expect(await seen()).toBeLessThan(0.1);
+  await stick(page, 0, 0);
+  await aimAt(page, page.locator('#list'));
+  await stick(page, 0, 1);
+  await expect.poll(() => page.locator('#list').evaluate((e) => e.scrollTop)).toBeGreaterThan(50);
+  expect(await seen()).toBeLessThan(0.1);
+  await stick(page, 0, 0);
+  expect(await errors(page)).toEqual([]);
+});
+
 test('everything in the settings can be done from a controller', async ({ page }, info) => {
   await open(page, 'ui=hud');
   await openSettings(page);
