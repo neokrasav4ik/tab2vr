@@ -3,7 +3,9 @@
 // direction for each eye, and the same thing ends up in two places. So spots are sent through the steps of the page instead of its world,
 // and where they come out tells whether it does that. If so, the page gets even lenses (see `roundEye`).
 import type { LastPicture } from './last-picture';
-import type { WebGLRenderer, WebGLRenderTarget } from './three';
+import { type Bend, LensGrid, stepOf } from './lens-grid';
+import type { FlatCamera } from './overlays';
+import type { Material, Object3D, WebGLRenderer, WebGLRenderTarget } from './three';
 
 /** Of the way from the middle to the edge; whole pixels of the small picture. */
 const NEAR = 24 / 128, FAR = 72 / 128;
@@ -15,7 +17,10 @@ const STEADY = 90; // frames: what changes more often is the time, or the speed 
 const USELESS = 3; // looks at the lens
 const CERTAIN = 0.03; // rain on a windscreen bends the picture too: the same lens comes out this much stronger or weaker
 const ENOUGH = 5; // looks for a smaller difference than that: the one in the middle counts
+const TRIES = 5; // to see spots in a picture that is made straight
 const BENT = 0.012; // less than this can't be told from the pixels
+
+interface Lens { strength: number; bend: Bend }
 
 /** Where the light has come to, -1..1 from the middle, near `x`, `y`. `lit` and `dark`: RGBA with and without the spots. */
 export function comesTo(lit: ArrayLike<number>, dark: ArrayLike<number>, side: number, x: number, y: number, reach: number): { x: number; y: number } | null {
@@ -32,7 +37,10 @@ export function comesTo(lit: ArrayLike<number>, dark: ArrayLike<number>, side: n
 }
 
 /** How strong the page's lens has to be for the middle to come out as large as it is, if the page bends its picture. 0: it doesn't. */
-export function strengthOf(lit: ArrayLike<number>, dark: ArrayLike<number>, side = SIDE): number | null {
+export const strengthOf = (lit: ArrayLike<number>, dark: ArrayLike<number>, side = SIDE): number | null => lensIn(lit, dark, side)?.strength ?? null;
+
+/** The same, and how the picture is bent away from its middle. */
+export function lensIn(lit: ArrayLike<number>, dark: ArrayLike<number>, side = SIDE): Lens | null {
   const scale: number[] = [];
   for (const [x, y] of SPOTS) {
     const far = Math.max(Math.abs(x), Math.abs(y)), p = comesTo(lit, dark, side, x, y, far > 0.3 ? 0.24 : 0.09);
@@ -43,7 +51,12 @@ export function strengthOf(lit: ArrayLike<number>, dark: ArrayLike<number>, side
   }
   const mean = (a: number[]) => a.reduce((s, n) => s + n, 0) / a.length, near = mean(scale.slice(0, 4)), far = mean(scale.slice(4));
   // Both spots of a pair move by the same if the page only shifts its picture: the mean of them does not.
-  return Math.max(Math.abs(near - 1) / 3, Math.abs(far - 1), Math.abs(near - far) / 2) > BENT ? 1 / (near - ((far - near) * NEAR ** 2) / (FAR ** 2 - NEAR ** 2)) : 0;
+  const bent = Math.max(Math.abs(near - 1) / 3, Math.abs(far - 1), Math.abs(near - far) / 2) > BENT;
+  const [x, y] = [0, 2].map((i) => {
+    const [n, f] = [mean(scale.slice(i, i + 2)), mean(scale.slice(i + 4, i + 6))], [pn, pf] = [(n * NEAR) ** 2, (f * FAR) ** 2], by = (1 / f - 1 / n) / (pf - pn);
+    return { by, a: 1 / n - by * pn };
+  }) as [{ by: number; a: number }, { by: number; a: number }];
+  return { strength: bent ? 1 / (near - ((far - near) * NEAR ** 2) / (FAR ** 2 - NEAR ** 2)) : 0, bend: { a: (x.a + y.a) / 2, x: x.by, y: y.by } };
 }
 
 /**
@@ -73,29 +86,59 @@ export class LensCheck {
   private readonly suspects = new Set<{ useless: number; lens: boolean }>();
   private frame = 0;
   /** What the last looks have shown, until there are enough of them to tell a small difference. */
-  private readonly close: number[] = [];
-  private sent: { sync: WebGLSync; buffers: WebGLBuffer[] } | null = null;
+  private readonly close: Lens[] = [];
+  private sent: { sync: WebGLSync; buffers: WebGLBuffer[]; tried: Material[] | null } | null = null;
+  private bend: Bend | null = null;
+  private readonly grid = new LensGrid();
+  /** Last steps that have been drawn as a net, and whether the picture was straight then: a shader may take its places from elsewhere. */
+  private readonly steps = new WeakMap<Material, { straight: boolean | null; tries: number }>();
+  /** One of them has not been tried yet. */
+  private untried = false;
+  /** While spots are sent. bent: as the page draws, straight: with the net. */
+  private looking: 'bent' | 'straight' | null = null;
+  private tried: Material[] = [];
 
   constructor(private readonly renderer: WebGLRenderer, private readonly found: (strength: number) => void) {}
 
   /** The page may have been set otherwise in its menu. */
   again(waits = LATER): void { this.wanted = this.anew = true; this.waits = waits; this.vain = 0; }
 
+  /** The same page, with another camera. */
+  like(other: LensCheck): void { this.strength = other.strength; this.bend = other.bend; this.grid.set(this.bend, this.strength); }
+
+  /** The page draws a step of its picture to the screen. */
+  step(object: Object3D, camera: FlatCamera, draw: () => void): void {
+    if (!this.strength || !this.grid.wanted || this.looking === 'bent') return draw();
+    const mesh = stepOf(object, camera), material = mesh?.material as Material | undefined;
+    if (!material) return draw();
+    let known = this.steps.get(material);
+    if (!known) this.steps.set(material, (known = { straight: null, tries: 0 }));
+    if (this.looking) this.tried.push(material);
+    else if (known.straight === null && known.tries < TRIES) this.untried = true;
+    if (this.looking || known.straight) this.grid.draw(mesh!, draw); else draw();
+  }
+
   /** After the picture of a frame. `into`: what the page draws to the screen meanwhile goes to that target. */
   poll(last: LastPicture, into: (target: WebGLRenderTarget, draw: () => void) => void): void {
     this.frame++;
     this.watch(last.numbers());
     if (this.sent) return this.read();
-    if (!this.wanted || --this.waits > 0) return;
-    this.waits = Math.min(LONG, LATER * 2 ** ++this.vain);
-    this.anew = false;
+    const net = !this.wanted && this.untried;
+    if (!net && (!this.wanted || --this.waits > 0)) return;
+    if (net) this.untried = false;
+    else {
+      this.waits = Math.min(LONG, LATER * 2 ** ++this.vain);
+      this.anew = false;
+    }
     const r = this.renderer, gl = r.getContext() as WebGL2RenderingContext, before = r.getRenderTarget() as WebGLRenderTarget | null;
     if (!gl.fenceSync || !before && !last.ready) return;
     const buffers: WebGLBuffer[] = [];
     for (const spots of [true, false]) {
       const to = this.target ??= this.make(last);
       if (!to) return;
-      into(to, () => last.through((world) => this.paint(world && spots, world)));
+      this.looking = net ? 'straight' : 'bent';
+      this.tried = [];
+      try { into(to, () => last.through((world) => this.paint(world && spots, world))); } finally { this.looking = null; }
       r.setRenderTarget(to);
       const buffer = gl.createBuffer()!, bound = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
@@ -105,13 +148,14 @@ export class LensCheck {
       buffers.push(buffer);
     }
     r.setRenderTarget(before);
-    this.sent = { sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!, buffers };
+    this.sent = { sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!, buffers, tried: net ? this.tried : null };
   }
 
   dispose(): void {
     if (this.sent) this.drop();
     this.target?.dispose();
     this.target = null;
+    this.grid.dispose();
   }
 
   private make(last: LastPicture): WebGLRenderTarget | null {
@@ -165,33 +209,50 @@ export class LensCheck {
   }
 
   private read(): void {
-    const gl = this.renderer.getContext() as WebGL2RenderingContext, { sync, buffers } = this.sent!;
+    const gl = this.renderer.getContext() as WebGL2RenderingContext, { sync, buffers, tried } = this.sent!;
     if (gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED) return;
     const bound = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
     const [lit, dark] = buffers.map((b) => { const px = new Uint8Array(SIDE * SIDE * 4); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, b); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, px); return px; });
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, bound);
     this.drop();
-    const strength = strengthOf(lit!, dark!);
-    if (strength === null) return; // nothing to be seen: another try
+    const lens = lensIn(lit!, dark!);
+    if (tried) return this.judge(tried, lens);
+    if (!lens) return; // nothing to be seen: another try
+    const { strength } = lens;
     const certain = Math.abs(strength - this.strength) >= CERTAIN, near = !certain && Math.abs(strength - this.strength) >= 0.01;
     if (certain) this.close.length = 0;
     // Later on only the page's own slider is a reason to doubt a small difference: water on the glass comes and goes.
-    else if (this.close.length || near && [...this.suspects].some((n) => n.lens)) this.close.push(strength);
+    else if (this.close.length || near && [...this.suspects].some((n) => n.lens)) this.close.push(lens);
     for (const n of this.suspects) {
       n.useless = certain ? 0 : n.useless + 1;
       if (certain) n.lens = true;
     }
     if (!this.anew) { this.wanted = false; this.vain = 0; this.suspects.clear(); }
-    if (certain) { this.take(strength); this.close.push(strength); }
+    if (certain) { this.take(lens); this.close.push(lens); }
     if (this.close.length && this.close.length < ENOUGH) { this.wanted = true; this.waits = LATER; return; }
-    const middle = this.close.sort((a, b) => a - b)[ENOUGH >> 1];
+    const middle = this.close.sort((a, b) => a.strength - b.strength)[ENOUGH >> 1];
+    const [a, x, y] = (['a', 'x', 'y'] as const).map((k) => this.close.map(({ bend }) => bend[k]).sort((p, q) => p - q)[ENOUGH >> 1]) as [number, number, number];
     this.close.length = 0;
-    if (middle !== undefined && Math.abs(middle - this.strength) >= 0.01) this.take(middle);
+    if (!middle) return;
+    if (Math.abs(middle.strength - this.strength) >= 0.01) this.take({ strength: middle.strength, bend: { a, x, y } });
+    else if (this.strength) this.grid.set((this.bend = { a, x, y }), this.strength);
   }
 
-  private take(strength: number): void {
+  private take({ strength, bend }: Lens): void {
     this.strength = strength;
+    this.grid.set((this.bend = bend), strength);
     this.found(strength);
+  }
+
+  /** The picture has been drawn with the net: is it straight now? */
+  private judge(steps: readonly Material[], lens: Lens | null): void {
+    const { bend, strength } = this, was = bend ? Math.max(bend.x, bend.y) : 0;
+    const straight = !!lens && Math.abs(lens.bend.a / strength - 1) < CERTAIN && Math.max(Math.abs(lens.bend.x), Math.abs(lens.bend.y)) < was / 3 + 0.01;
+    for (const m of new Set(steps)) {
+      const known = this.steps.get(m)!;
+      known.tries++;
+      if (lens) known.straight = straight; else if (known.tries < TRIES) this.untried = true;
+    }
   }
 
   /** A number that has been the same for a while has another value: the player moves a slider, or the page goes on to something else. */

@@ -1,13 +1,14 @@
-import { Matrix4, Mesh, BoxGeometry, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Scene, ShaderMaterial, Texture, Vector3 } from 'three';
+import { BufferGeometry, Float32BufferAttribute, type BufferAttribute, Matrix4, Mesh, BoxGeometry, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Scene, ShaderMaterial, Texture, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { comesTo, SPOTS, strengthOf, asScreen } from '../../src/core/lens-check';
+import { comesTo, lensIn, SPOTS, strengthOf, asScreen } from '../../src/core/lens-check';
+import { netOf, stepOf, straight, worthIt } from '../../src/core/lens-grid';
 import { lensFor, put, SideView, surrounds } from '../../src/core/side-views';
 import { ViewChain, worldOf } from '../../src/core/view-chain';
 import { aroundBoth, roundEye } from '../../src/core/eye-frames';
 
 const target = (width = 100, height = 50) => ({ width, height, texture: new Texture() }) as never as { texture: Texture };
 const step = (...reads: Array<{ texture: Texture }>) => new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({ uniforms: Object.fromEntries(reads.map((t, i) => ['m' + i, { value: t.texture }])) }));
-const flat = new OrthographicCamera();
+const flat = new OrthographicCamera(), flatCamera = flat;
 
 describe('ViewChain: what the finished picture is made of', () => {
   const world = new Scene(), car = new Scene(), crowd = new Scene();
@@ -141,6 +142,34 @@ describe('the lens of the page', () => {
   it('finds where a spot has come to', () => { expect(comesTo(picture((r) => r), dark, side, 0.5625, 0, 0.2)!.x).toBeCloseTo(0.5625, 2); });
   it('a picture that is left as it is', () => { expect(strengthOf(picture((r) => r), dark)).toBe(0); });
   it('a barrel makes the middle larger', () => { expect(strengthOf(picture((r) => r * (1.15 - 0.3 * r * r)), dark)).toBeCloseTo(1 / 1.15, 1); });
+  it('how far it is bent away from the middle', () => {
+    // where a place of the picture was before: p * (0.83 + 0.17 * p²)
+    const to = (r: number) => { let p = r; for (let i = 0; i < 40; i++) p -= (p * (0.83 + 0.17 * p * p) - r) / (0.83 + 0.51 * p * p); return p; };
+    const { bend } = lensIn(picture(to), dark)!;
+    expect(bend.a).toBeCloseTo(0.83, 1);
+    expect(bend.x).toBeCloseTo(0.17, 1);
+    expect(bend.y).toBeCloseTo(0.17, 1);
+  });
+  it('a net in the place of the page\'s rectangle: every corner has the page\'s own numbers, and stands where a straight picture has it', () => {
+    const bend = { a: 0.83, x: 0.17, y: 0.1 }, k = 0.83, big = new BufferGeometry();
+    big.setAttribute('position', new Float32BufferAttribute([-1, 3, 0, -1, -1, 0, 3, -1, 0], 3));
+    big.setAttribute('uv', new Float32BufferAttribute([0, 2, 0, 0, 2, 0], 2));
+    for (const flat of [new PlaneGeometry(2, 2), big]) {
+      const { position, uv } = netOf(flat as never, bend, k, 8)!.attributes as never as Record<'position' | 'uv', BufferAttribute>;
+      let edge = 0;
+      for (let i = 0; i < position.count; i++) {
+        const [x, y] = straight(bend, k, uv.getX(i) * 2 - 1, uv.getY(i) * 2 - 1);
+        expect(position.getX(i)).toBeCloseTo(x, 5);
+        expect(position.getY(i)).toBeCloseTo(y, 5);
+        edge = Math.max(edge, uv.getX(i));
+      }
+      expect(edge).toBe(1);
+      expect(stepOf(new Mesh(flat, new ShaderMaterial()) as never, flatCamera as never)).toBeTruthy();
+    }
+    expect(stepOf(new Mesh(new BoxGeometry(2, 2, 2), new ShaderMaterial()) as never, flatCamera as never)).toBeNull();
+    expect(worthIt(bend, k)).toBe(true);
+    expect(worthIt({ a: 1.1, x: -0.1, y: -0.1 }, 1.1), 'the edges would stay empty').toBe(false);
+  });
   it('nothing to be seen', () => { expect(strengthOf(dark, dark)).toBeNull(); });
   it('roundEye: straight ahead is in the same place of the eye\'s picture', () => {
     const projectionMatrix = new Matrix4().fromArray([0.903, 0, 0, 0, 0, 0.8354, 0, 0, -0.2424, -0.193, -1, -1, 0, 0, -0.1, 0]);

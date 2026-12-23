@@ -619,7 +619,10 @@ export class Tab2VR {
     try {
       if (main && line && into) this.aimDepth!.watch(into, args[1] as PerspectiveCamera, line.from, line.dir, this.orbit.radius ? this.orbit.radius + 0.5 : 0.7, world);
       else if (main) world();
-      else if (toScreen && v.depth === 1) eyeFrames!.onCanvas(args[0] as Scene, args[1] as PerspectiveCamera, first, drawn);
+      else if (toScreen && v.depth === 1) {
+        const [scene, camera] = args as [Scene, PerspectiveCamera], { bend } = eyeFrames!;
+        eyeFrames!.onCanvas(scene, camera, first, bend ? () => bend.step(scene, camera, drawn) : drawn);
+      }
       else drawn();
     } finally { if (toScreen) r.setRenderTarget(target); }
   }
@@ -1009,7 +1012,7 @@ export class Tab2VR {
 
   private useEyeFrames(v: View, p: Profile): void {
     this.maps?.dispose(); // the last to change the renderer is the first to give it back
-    const { strength = 0 } = this.eyeFrames?.bend ?? {};
+    const bend = this.eyeFrames?.bend;
     this.eyeFrames?.dispose();
     this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig!, this.settings, p.marks ?? [], p.drawsEvery, p.redraws, p.eyeLens, p.eyeTurn, p.eyeDensity);
     if (v.selector.main) this.eyeFrames.watchViews(v.selector.main);
@@ -1029,7 +1032,7 @@ export class Tab2VR {
       this.eyeFrames.puts = true;
       this.eyeFrames.keepSize();
       this.eyeFrames.bend = new LensCheck(v.renderer, (k) => this.log.note(k ? `picture: the page bends it like a lens, x${k.toFixed(3)}: both eyes get even lenses` : 'picture: the page does not bend it any more'));
-      this.eyeFrames.bend.strength = strength; // the same page, with another camera
+      if (bend) this.eyeFrames.bend.like(bend);
       if (v.chain) this.eyeFrames.setSides(v.chain.seen, v.chain.world);
     }
     this.maps = new WorldMaps(v.renderer);

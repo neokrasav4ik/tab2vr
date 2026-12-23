@@ -68,6 +68,24 @@ for (const [name, address] of [['a cockpit', 'mode=cockpit&hands=move'], ['a coc
   });
 }
 
+// One dot alone is up to a pixel off in this small picture, and that is a quarter of a degree: the mean of several tells.
+for (const [three, where, places] of [['three', 'at the side', [[25, -8], [26.3, -7], [27.6, -8], [28.9, -7], [30.2, -8]]], ['three-r150', 'above', [[-7.3, 25], [-4.1, 25], [-1.7, 25], [1.2, 25], [3.6, 25], [6.9, 25]]]] as const) {
+  test(`${three}: what is near is as deep ${where} as in the middle of a picture that the page bends`, async ({ page }) => {
+    const errors = await open(page, `/?three=${three}&mode=cockpit&bend=0.17`);
+    await enterVr(page);
+    await expect.poll(() => log(page), { timeout: 20_000 }).toContain('bends it like a lens');
+    await page.waitForTimeout(3000);
+    const depth = await page.evaluate((p) => (window as never as { __depth(o: object): Promise<Depth> }).__depth({ distances: [1], places: p }), places as never);
+    const worlds = depth.worlds.filter((w) => w.dots.length);
+    expect(worlds.map((w) => w.main || w.around), 'the world and the car').toEqual([true, true]);
+    for (const { name, dots } of worlds) {
+      expect(dots.length, name).toBeGreaterThan(3);
+      for (const k of ['across', 'up'] as const) expect(Math.abs(dots.reduce((sum, d) => sum + d[k], 0) / dots.length), JSON.stringify([name, k, dots])).toBeLessThan(0.1);
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
 test('the slider of the page\'s lens is followed in VR, however soon it is moved again', async ({ page }) => {
   const errors = await open(page, '/?mode=cockpit&bend=0.17&hands=move');
   await enterVr(page);
