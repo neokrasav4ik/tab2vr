@@ -739,6 +739,9 @@ export class EyeFrames {
     if (this.detail?.frame(Math.sqrt((w * h) / (this.width * this.height)), h && (w / h) * (this.height / this.width), period, now)) this.sized = false;
   }
 
+  /** From the next frame on `detail` says how large. */
+  retell(detail: Detail): void { this.detail = detail; this.sized = false; }
+
   private asEyeSized(run: () => void): void {
     const { win, renderer, density } = this;
     const [width, height] = this.told.map((n) => n / density) as [number, number];

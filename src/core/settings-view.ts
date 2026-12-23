@@ -14,6 +14,7 @@ const meters = (key: Keys<number>) => (app: Tab2VR) => app.settings[key].toFixed
 
 const CONTROLS: Control[] = [
   { kind: 'check', key: 'fullPicture', label: 'Full picture', on: (app) => app.choosesPicture, note: () => 'turn off if it looks wrong or is slow, needs restart' },
+  { kind: 'check', key: 'autoSharp', webgl: true, label: 'Auto sharpness', note: () => 'as sharp and smooth as your graphics card can do in time' },
   {
     kind: 'range', key: 'framebufferScale', label: 'Resolution', min: 0.4, max: 1.5, step: 0.05,
     note: ({ settings: { framebufferScale: k }, xrInfo, presenting, scaling }) => {

@@ -226,3 +226,29 @@ test('a page that smears its picture by its own movement: while the head turns, 
   expect(Math.max(...smears.map((s) => s.moved)), 'the head turns').toBeGreaterThan(0.02);
   expect(Math.max(...smears.map((s) => s.off))).toBeLessThan(0.001);
 });
+
+test('finished pictures go to a buffer without samples, a world of its own gets them back', async ({ page }) => {
+  const smooth = () => page.evaluate(() => window.__tab2vr.session?.renderState.baseLayer?.antialias);
+  const errors = await open(page, 'three=three&mode=composer');
+  await enterVr(page);
+  await stereo(page);
+  expect(await smooth()).toBe(false);
+  await page.evaluate(() => {
+    interface Active { renderer: { setRenderTarget(t: null): void; render(s: unknown, c: unknown): void }; selector: { main: unknown }; camera: unknown }
+    const { renderer: r, selector, camera } = (window.__tab2vr as unknown as { active: Active }).active;
+    const draw = () => { r.setRenderTarget(null); r.render(selector.main, camera); requestAnimationFrame(draw); };
+    requestAnimationFrame(draw);
+  });
+  await expect.poll(smooth).toBe(true);
+  const n = await xrFrames(page);
+  await expect.poll(() => xrFrames(page)).toBeGreaterThan(n + 10);
+  await stereo(page);
+  expect((await report(page)).log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('a world that is drawn straight into the headset\'s buffer keeps its samples', async ({ page }) => {
+  await open(page, 'three=three&mode=raf');
+  await enterVr(page);
+  expect(await page.evaluate(() => window.__tab2vr.session?.renderState.baseLayer?.antialias)).toBe(true);
+});

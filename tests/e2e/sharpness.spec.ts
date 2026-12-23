@@ -5,10 +5,10 @@ import { enterVr, eyes, frames } from './helpers';
 interface Inside { cabin: { outside: { width: number; height: number; samples: number }; fit(): void } }
 interface Vr { detail: { card(ms: number): void } | null; eyeFrames: { width: number; height: number } | null; report(): { sharpness: object | null; log: string[] } }
 
-async function open(page: Page, query: string): Promise<void> {
+async function open(page: Page, query: string, mode = 'cockpit'): Promise<void> {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
-  await page.goto('/?three=three&mode=cockpit&' + query);
+  await page.goto(`/?three=three&mode=${mode}&${query}`);
   await expect.poll(() => frames(page)).toBeGreaterThan(5);
   await enterVr(page);
 }
@@ -54,4 +54,27 @@ test('a page that takes the size of its window by itself in the middle of the ga
   await page.waitForTimeout(300);
   await page.evaluate(() => { (window as unknown as { __fixture: Inside }).__fixture.cabin.fit(); });
   await expect.poll(async () => { const { x, y } = await sharp(page); return Math.abs(x / y - 1); }, { timeout: 8000 }).toBeLessThan(0.02);
+});
+
+test('a world that is drawn straight into the headset\'s buffer gets larger on a quick card, smaller on a slow one, and as it was when that is switched off', async ({ page }) => {
+  await open(page, '', 'raf');
+  const layer = () => page.evaluate(() => { const l = window.__tab2vr.session!.renderState.baseLayer!; return { width: l.framebufferWidth, smooth: l.antialias, seen: (window.__tab2vr as unknown as { headsetLayer: { now: { scale: number } } }).headsetLayer.now.scale }; });
+  const feed = (ms: number) => page.evaluate((ms) => {
+    const w = window as unknown as { __feed?: number }, vr = window.__tab2vr as unknown as Vr, { card } = Object.getPrototypeOf(vr.detail) as { card(ms: number): void };
+    vr.detail!.card = () => {};
+    clearInterval(w.__feed);
+    w.__feed = window.setInterval(() => { if (vr.detail) card.call(vr.detail, ms); }, 20);
+  }, ms);
+  const before = await layer();
+  await feed(2);
+  await expect.poll(async () => (await layer()).seen, { timeout: 8000 }).toBeCloseTo(1.2, 2);
+  const { left, right } = await eyes(page, 'red');
+  expect(Math.min(left.count, right.count)).toBeGreaterThan(100);
+  await feed(60);
+  await expect.poll(async () => (await layer()).seen, { timeout: 12_000 }).toBeLessThan(0.7);
+  expect((await layer()).smooth, 'the samples that the page has asked for stay').toBe(before.smooth);
+  await page.evaluate(() => { (window.__tab2vr as unknown as { change(s: object): void }).change({ autoSharp: false }); });
+  await expect.poll(async () => { const { seen, smooth } = await layer(); return [seen, smooth]; }).toEqual([1, before.smooth]);
+  const { log } = await page.evaluate(() => (window.__tab2vr as unknown as Vr).report());
+  expect(log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
 });
