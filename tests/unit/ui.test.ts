@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Graphics } from '../../src/core/graphics';
-import { alphaOf, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, type Layout, type TextItem, unstretched, viewOf, withoutShades } from '../../src/core/page-ui';
+import { alphaOf, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, type Layout, type TextItem, unstretched, viewOf, withoutShades, fillingOf } from '../../src/core/page-ui';
 import { clearSettings, DEFAULT_SETTINGS, loadSettings, saveSettings } from '../../src/core/settings';
 import { YawFollower } from '../../src/core/flat-screen';
 
@@ -179,4 +179,13 @@ describe('Graphics', () => {
     expect(renderer.toneMappingExposure).toBe(1.5);
     expect(shadowMap.autoUpdate).toBe(true);
   });
+});
+
+it('an emblem that is cut out has the colour of what covers it, not of its edge', () => {
+  const el = { clipPath: 'polygon(0 0, 100% 0, 50% 100%)', width: '68px', height: '68px' }, over = { content: '""', position: 'absolute', opacity: '1', width: '65px', height: '65px', backgroundColor: 'rgb(8, 27, 38)', backgroundImage: 'none' };
+  const of = (cs: object, before: object) => fillingOf({} as Element, cs as never, { getComputedStyle: (_: Element, which?: string) => (which === '::before' ? before : { content: 'none' }) } as never);
+  expect(of(el, over)).toBe('rgb(8, 27, 38)');
+  expect(of({ ...el, clipPath: 'none' }, over)).toBeNull();
+  expect(of(el, { ...over, height: '1px' })).toBeNull();
+  expect(of(el, { ...over, backgroundColor: 'rgba(8, 27, 38, 0.2)' })).toBeNull();
 });
