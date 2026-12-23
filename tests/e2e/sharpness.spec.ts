@@ -45,6 +45,23 @@ test('a page with a limit for a monitor draws as sharp as the eye when the card 
   await expect.poll(() => page.evaluate(() => { const { width, height } = (window as unknown as { __fixture: Inside }).__fixture.cabin.outside; return width / height; }), 'the page has its window again').toBeCloseTo(1280 / 720, 1);
 });
 
+test('what looks like a menu in the middle of the game does not keep the picture from getting sharp', async ({ page }) => {
+  await open(page, 'limit=500');
+  const menu = () => page.evaluate(() => (window.__tab2vr as unknown as { frameStats: { menu: boolean } }).frameStats.menu);
+  await expect.poll(menu).toBe(false);
+  await page.evaluate(() => {
+    const d = document.createElement('div');
+    d.setAttribute('role', 'dialog');
+    d.textContent = 'Buy a lamp?';
+    d.style.cssText = 'position:fixed;left:30%;top:30%;width:40%;height:40%;z-index:9;background:#222;color:#fff';
+    document.body.append(d);
+  });
+  await expect.poll(menu).toBe(true);
+  await card(page, 2);
+  await expect.poll(async () => (await sharp(page)).y, { timeout: 12_000 }).toBeGreaterThan(1.1);
+  expect(await menu()).toBe(true);
+});
+
 test('a slow card gets a smaller picture', async ({ page }) => {
   await open(page, '');
   await card(page, 40);

@@ -672,7 +672,7 @@ export class Tab2VR {
     }
     this.rig = new Rig(v.camera!, this.profile?.followPitch);
     const stats = this.frameStats = new FrameStats();
-    if (!v.gpu) this.timer = new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, (ms, menu) => { stats.card(ms, menu); if (!menu) this.detail?.card(ms); this.sharpen(v, ms); });
+    if (!v.gpu) this.timer = new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, (ms, menu) => { stats.card(ms, menu); if (!menu || this.played) this.detail?.card(ms); this.sharpen(v, ms); });
     this.idleFrames = 0;
     this.active = v;
     v.graphics.apply(v.selector.main!, this.settings);
@@ -729,10 +729,15 @@ export class Tab2VR {
     if (this.eyeFrames) this.eyeFrames.retell(this.detail); else this.headsetLayer?.asMade(this.settings.framebufferScale);
   }
 
+  /** The first menu often has a lighter world behind it than the game. Later ones have the game itself, or are a HUD taken for a menu. */
+  private played = false;
+
   /** After the page's frame: the picture may be made sharper or not so sharp from the next one on. */
   private tune(v: View, now: number): void {
     const { detail, eyeFrames, headsetLayer: layer, settings } = this;
-    if (!detail || !settings.autoSharp || this.frameStats.menu) return;
+    if (!detail || !settings.autoSharp) return;
+    this.played ||= !this.frameStats.menu;
+    if (!this.played) return;
     const period = this.frameStats.period(this.session?.frameRate) ?? 0;
     if (eyeFrames) return eyeFrames.tune(period, now);
     // The world goes straight into the headset's buffer, so that is what changes.
