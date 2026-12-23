@@ -5,7 +5,7 @@ const ahead = (yaw: number): Vec => [-Math.sin(yaw), 0, -Math.cos(yaw)];
 function game(saved = {}) {
   const c = new ControlChoice(saved);
   let now = 0;
-  const f: InputFacts = { now, locked: false, wanted: false, padReads: 0, menu: false, pos: [0, 1.6, 0], dir: ahead(0), yaw: 0, walks: false, forward: false, side: 0, drives: false };
+  const f: InputFacts = { now, locked: false, wanted: false, padReads: 0, menu: false, pos: [0, 1.6, 0], dir: ahead(0), yaw: 0, walks: false, forward: false, side: 0, drives: false, ahead: 0, roll: 0 };
   const run = (frames: number, more: Partial<InputFacts> = {}, each?: (i: number) => Partial<InputFacts>) => {
     Object.assign(f, more);
     for (let i = 0; i < frames; i++) c.poll(Object.assign(f, { now: (now += 1000 / 72) }, each?.(i)));
@@ -67,8 +67,16 @@ describe('what a page is played with', () => {
     expect(feet.c.wheel).toBe(false);
   });
   it('a click in a menu, the gas in play', () => {
-    expect(layoutOf('keys', true, false)['right-trigger']).toBe('Button0');
-    expect(layoutOf('keys', false, true)['right-trigger']).toBe('Button0+ArrowUp');
+    expect(layoutOf('keys', { menu: true })['right-trigger']).toBe('Button0');
+    expect(layoutOf('keys', { arrows: true })['right-trigger']).toBe('Button0+ArrowUp');
+  });
+  it('without words: what most pages take', () => {
+    expect(layoutOf('mouse')).toEqual({
+      'left-stick-up': 'KeyW', 'left-stick-down': 'KeyS', 'left-stick-left': 'KeyA', 'left-stick-right': 'KeyD', 'right-trigger': 'Button0', 'left-trigger': 'Button2',
+      'left-grip': 'ShiftLeft', 'right-grip': 'KeyR', a: 'KeyE', b: 'KeyC', x: 'Space', 'right-stick-press-tap': 'Wheel', 'y-tap': 'Pause',
+    });
+    expect(layoutOf('keys')).toMatchObject({ 'right-trigger': 'Button0+KeyW', 'left-trigger': 'KeyS', 'right-grip': 'Space', a: 'KeyE', b: 'KeyC', 'x-hold': 'KeyR' });
+    expect(layoutOf('keys')).not.toHaveProperty('x');
   });
 });
 
@@ -105,5 +113,64 @@ describe('the person', () => {
     const { c, run } = game();
     run(400, { locked: true }, (i) => { c.sent(-4); return { yaw: i * 4 * 0.006 }; });
     expect(c.turn).toBeCloseTo(0.006, 3);
+  });
+});
+
+describe('what flies', () => {
+  const nose = (i: number): Vec => { const p = Math.sin(i / 60) * 0.5, y = i * 0.004; return [-Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p)]; };
+  /** Moves where it looks, `on` and on. */
+  const flight = () => { let pos: Vec = [0, 100, 0]; return (i: number): Partial<InputFacts> => { const dir = nose(i); pos = [pos[0] + dir[0], pos[1] + dir[1], pos[2] + dir[2]]; return { pos, dir, yaw: i * 0.004 }; }; };
+
+  it('the page says so: its keys on the stick, the hand turns nothing', () => {
+    const { c, run } = game();
+    c.words.words.push({ code: 'Space', act: 'fire' }, { code: 'KeyF', act: 'missile' }, { code: 'ShiftLeft', act: 'boost' }, { code: 'KeyT', act: 'target' }, { code: 'KeyR', act: 'other' }, { code: 'KeyB', act: 'shield' }, { code: 'KeyC', act: 'camera' }, { code: 'KeyN', act: 'light' }, { code: 'KeyP', act: 'pause' });
+    Object.assign(c.words, { way: 'fly', roll: ['KeyQ', 'KeyE'] });
+    c.learn();
+    run(60, { locked: true });
+    expect([c.flies, c.rolls, c.mouse, c.smooth]).toEqual([true, true, undefined, 'both']);
+    expect(c.keys).toEqual({
+      'left-stick-up': 'KeyW', 'left-stick-down': 'KeyS', 'left-stick-left': 'KeyA', 'left-stick-right': 'KeyD', 'right-stick-left': 'KeyQ', 'right-stick-right': 'KeyE',
+      'right-trigger': 'Space', 'left-trigger': 'ShiftLeft', 'right-grip': 'KeyF', 'a-tap': 'KeyT', b: 'KeyB', x: 'KeyC', 'left-grip': 'KeyN', 'a-hold': 'KeyR', 'y-tap': 'Pause',
+    });
+  });
+  it('it goes on by itself, where the mouse looks: the stick steers then, not the hand', () => {
+    const { c, run } = game();
+    run(400, { locked: true }, flight());
+    expect(c.flies).toBe(true);
+    expect(c.mouse).toMatchObject({ flies: true });
+    expect(c.keys['right-trigger']).toBe('Button0');
+  });
+  it('who is carried along looks elsewhere, who stands goes nowhere, who walks asks for it', () => {
+    const boat = game(), still = game(), walk = game();
+    boat.run(600, { locked: true }, (i) => ({ dir: nose(i), pos: [0, 1.6, -i * 0.2] }));
+    still.run(600, { locked: true }, (i) => ({ dir: nose(i) }));
+    walk.run(600, { locked: true, walks: true }, flight());
+    expect([boat.c.flies, still.c.flies, walk.c.flies]).toEqual([false, false, false]);
+  });
+  it('a flight on keys: the stick tips the nose, both ways', () => {
+    const plane = game();
+    const way = (i: number) => (Math.floor(i / 100) % 2 ? -1 : 1);
+    const go = (tip: (i: number) => number) => { let p = 0; return (i: number): Partial<InputFacts> => { p += tip(i); return { ahead: way(i), walks: true, forward: way(i) > 0, dir: [0, Math.sin(p), -Math.cos(p)], pos: [0, 0, -i * 0.3] }; }; };
+    plane.run(100);
+    plane.run(520, {}, go((i) => way(i) * 0.006));
+    expect([plane.c.flies, plane.c.smooth, plane.c.keys['right-trigger']]).toEqual([true, 'both', 'Space']);
+    for (const long of [8, 15, 25, 40]) for (const from of [0, 1, 2, 3]) {
+      const car = game();
+      car.run(100);
+      car.run(3000, {}, go((i) => Math.cos(i / long + from) * 0.12 / long));
+      expect(car.c.flies, `hills ${long} ${from}`).toBe(false);
+    }
+  });
+  it('a gamepad is better than the mouse there', () => {
+    const { c, run } = game();
+    run(400, { locked: true, padReads: 1 }, flight());
+    expect(c.channel).toBe('gamepad');
+  });
+  it('it leans far over: the horizon goes along', () => {
+    const { c, run } = game();
+    run(400, { locked: true }, flight());
+    expect(c.rolls).toBe(false);
+    run(60, { roll: 1.2 }, flight());
+    expect(c.rolls).toBe(true);
   });
 });

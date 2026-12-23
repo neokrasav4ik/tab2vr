@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { KeyWords } from '../../src/core/key-words';
+
+/** As much of a document as is read here. */
+function dom(html: string): Element {
+  interface N { nodeType: number; localName: string; data: string; childNodes: N[] }
+  const root: N = { nodeType: 1, localName: 'body', data: '', childNodes: [] }, open = [root];
+  for (const [, close, tag, text] of html.matchAll(/<(\/?)([a-z0-9]+)[^>]*>|([^<]+)/g)) {
+    if (text !== undefined) open.at(-1)!.childNodes.push({ nodeType: 3, localName: '', data: text, childNodes: [] });
+    else if (close) open.pop();
+    else { const el: N = { nodeType: 1, localName: tag!, data: '', childNodes: [] }; open.at(-1)!.childNodes.push(el); if (tag !== 'br') open.push(el); }
+  }
+  return root as unknown as Element;
+}
+const read = (html: string) => { const w = new KeyWords(); w.read(dom(html)); return w; };
+const list = (html: string) => Object.fromEntries(read(html).words.map((w) => [w.code.replace(/^Key/, ''), w.act]));
+
+describe('what the keys of a page do, in its own words', () => {
+  it('a line with dots or dashes between', () => {
+    const fly = '<p>WSAD/QE — fly  ·  Mouse — aim  ·  Shift — boost  ·  Ctrl — brake<br>Space — fire  ·  F — torpedo  ·  T — cycle target  ·  R — nearest<br>B — barrier shield  ·  C — camera  ·  P / Esc — pause</p>';
+    expect(list(fly)).toEqual({ ShiftLeft: 'boost', ControlLeft: 'brake', Space: 'fire', F: 'missile', T: 'target', R: 'other', B: 'shield', C: 'camera', P: 'pause' });
+    expect(read(fly)).toMatchObject({ way: 'fly', roll: ['KeyQ', 'KeyE'], arrows: false });
+    const foot = '<div>WASD move · SHIFT run · Mouse aim · Click shoot · R reload<br> 1-4 weapons · E buy/interact/revive · TAB scoreboard · ESC pause<br> F — KNIFE </div>';
+    expect(list(foot)).toEqual({ ShiftLeft: 'sprint', Button0: 'fire', R: 'reload', E: 'use', Tab: 'none', F: 'melee' });
+    expect(read(foot).way).toBe('walk');
+    expect(list('<small>WASD drive · Space handbrake · V camera · F car · E interact · X punch · H horn · O photo · Esc pause</small>'))
+      .toEqual({ Space: 'handbrake', V: 'camera', F: 'car', E: 'use', X: 'melee', H: 'horn', O: 'none' });
+  });
+  it('sentences', () => {
+    expect(list('<p>Computer: WASD or arrow keys to move, mouse to aim, click to shoot, Q or right click to zoom in, R to reload, E to use, F for the flashlight, Shift to sprint, C to crouch, Space to jump and climb, G for a grenade.</p>'))
+      .toEqual({ Button0: 'fire', Q: 'aim', R: 'reload', E: 'use', F: 'light', ShiftLeft: 'sprint', C: 'crouch', Space: 'jump', G: 'throw' });
+    expect(list('<div>Hold <b>E</b> to revive <span>Survivor</span></div><div>Press T to chat</div>')).toEqual({ E: 'use', T: 'none' });
+    expect(list('<div>Hold <kbd>Space</kbd> to hover, then tap <kbd>Shift</kbd> to fly.</div>'), 'a jetpack is no plane').not.toHaveProperty('way');
+    expect(read('<div>Hold <kbd>Space</kbd> to hover, then tap <kbd>Shift</kbd> to fly.</div>').way).toBeNull();
+  });
+  it('lists, whichever comes first', () => {
+    const want = { F: 'light', R: 'reload', ShiftLeft: 'sprint' };
+    expect(list('<dl><div><dt>WASD</dt><dd>Move</dd></div><div><dt>F</dt><dd>Flashlight</dd></div><div><dt>R</dt><dd>Reload</dd></div><div><dt>Shift</dt><dd>Sprint</dd></div></dl>')).toEqual(want);
+    expect(list('<div><span><kbd>F</kbd>Light</span><span><kbd>R</kbd>Reload</span><span><kbd>Shift</kbd>Run</span></div>')).toEqual(want);
+    expect(list('<div><button>Flashlight <kbd>F</kbd></button><button>Reload <kbd>R</kbd></button><button>Sprint <kbd>Shift</kbd></button></div>')).toEqual(want);
+    expect(list('<p>Controls</p><p><kbd>F</kbd> flashlight <kbd>R</kbd> reload <kbd>Shift</kbd> sprint</p>')).toEqual(want);
+  });
+  it('a race that a key starts again', () => {
+    expect(list('<div><p><span>START RACE</span><b>R</b></p><p><span>BACK ON ROAD</span><b>B</b></p><p><span>CAMERA</span><i>Chase</i></p></div>')).toEqual({ R: 'again', B: 'respawn' });
+  });
+  it('letters that are no keys', () => {
+    expect(list('<p>A new game for you. I run a shop.</p><h1>Squadron X</h1><div>RANK <b>S</b></div><p>Plan B: jump later</p>')).toEqual({});
+  });
+  it('a compass, buttons of a menu', () => {
+    const keys = '<p><b>F</b> light</p><p><b>R</b> reload</p><p><b>G</b> grenade</p>';
+    expect(list(keys + '<div><span>E</span><span>120</span><span>S</span></div><button>Levels <kbd>L</kbd></button><p>[ CLICK TO FLY ]</p>')).toEqual({ F: 'light', R: 'reload', G: 'throw' });
+  });
+  it('what was read before stays, and the same text says nothing new', () => {
+    const w = new KeyWords();
+    expect(w.read(dom('<p>Press E to use</p>'))).toBe(true);
+    expect(w.read(dom('<p>Press E to use</p>'))).toBe(false);
+    expect(w.read(dom('<p>Press R to reload</p>'))).toBe(true);
+    expect(w.words.map((x) => x.act)).toEqual(['use', 'reload']);
+  });
+});

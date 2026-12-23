@@ -1,6 +1,7 @@
 // Pages without a profile: what plays them, from facts about their input and their camera. Nothing is pressed here to find out:
 // all of it is learnt from what the player does.
-import type { KeyMap } from './keys';
+import type { Control, KeyMap, Smooth } from './keys';
+import { KeyWords, type Act } from './key-words';
 import type { MouseLook } from './mouse-look';
 
 export type Vec = readonly [number, number, number];
@@ -11,20 +12,75 @@ export type Person = 'first' | 'third';
 
 const WALK: KeyMap = { 'left-stick-up': 'KeyW', 'left-stick-down': 'KeyS', 'left-stick-left': 'KeyA', 'left-stick-right': 'KeyD' };
 const ARROWS: Record<string, string> = { KeyW: 'ArrowUp', KeyS: 'ArrowDown', KeyA: 'ArrowLeft', KeyD: 'ArrowRight' };
-const ON_FOOT: KeyMap = {
-  ...WALK, 'right-trigger': 'Button0', 'left-trigger': 'Button2', 'left-grip': 'ShiftLeft', 'right-grip': 'KeyR',
-  a: 'KeyE', b: 'KeyC', x: 'Space', 'y-tap': 'Pause', 'right-stick-press-tap': 'Wheel',
-};
+/** A control, what it is for, and the key that most pages take for that. */
+type Slot = [control: Control, acts: Act[], code?: string];
+const TRIGGER: Control = 'right-trigger';
+const ON_FOOT: Slot[] = [
+  [TRIGGER, ['fire'], 'Button0'], ['left-trigger', ['aim'], 'Button2'], ['left-grip', ['sprint', 'boost'], 'ShiftLeft'], ['right-grip', ['reload'], 'KeyR'],
+  ['a', ['use'], 'KeyE'], ['b', ['crouch'], 'KeyC'], ['x', ['jump'], 'Space'], ['right-stick-press-tap', ['swap'], 'Wheel'],
+];
 /** Good for walking and for driving, as long as nobody knows which of them it is. */
-const ANY: KeyMap = {
-  ...WALK, 'right-trigger': 'Button0+KeyW', 'left-trigger': 'KeyS', 'left-grip': 'ShiftLeft', 'right-grip': 'Space',
-  a: 'KeyE', b: 'KeyC', 'x-hold': 'KeyR', 'y-tap': 'Pause', // R puts a car back on the road, or starts the race again: not by accident
-};
+const ANY: Slot[] = [
+  [TRIGGER, ['gas'], 'Button0+KeyW'], ['left-trigger', ['brake'], 'KeyS'], ['left-grip', ['boost', 'sprint'], 'ShiftLeft'], ['right-grip', ['handbrake', 'jump'], 'Space'],
+  ['a', ['use', 'car'], 'KeyE'], ['b', ['camera', 'crouch'], 'KeyC'], ['x', ['horn', 'fire']],
+  ['x-hold', ['respawn'], 'KeyR'], // R puts a car back on the road, or starts the race again: not by accident
+];
+const FLYING: Slot[] = [
+  [TRIGGER, ['fire'], 'Button0'], ['left-trigger', ['boost', 'faster', 'gas'], 'ShiftLeft'], ['right-grip', ['missile', 'aim'], 'Button2'], ['left-grip', ['brake', 'slower']],
+  ['a', ['target', 'use']], ['b', ['shield']], ['x', ['camera'], 'KeyC'],
+];
+/** What a page names besides goes here, one after another: first where nothing is, then to a longer press of a button that is only tapped. */
+const SPARE: Control[] = ['a', 'b', 'x', 'right-grip', 'left-grip'];
+const TAPPED = /^(?:use|reload|camera|light|map|items|target|missile|swap|heal|horn|car|gear|throw|other)$/;
+const SECOND: Array<[Control, Control]> = [['a', 'a-hold'], ['b', 'b-hold'], ['x', 'x-hold'], ['right-grip', 'right-grip-hold']];
 
-/** `menu`: the page shows one, and the trigger is a click there, also beside the buttons. */
-export function layoutOf(channel: Channel | null, menu: boolean, arrows: boolean, wheel = false): KeyMap {
+export interface Style {
+  /** the page shows a menu, and the trigger is a click there, also beside the buttons */
+  menu?: boolean;
+  /** the letters for moving are deaf */
+  arrows?: boolean;
+  /** the left stick turns wheels */
+  wheel?: boolean;
+  flies?: boolean;
+  words?: KeyWords;
+}
+
+export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, words }: Style = {}): KeyMap {
   if (!channel || channel === 'gamepad') return {};
-  const map: KeyMap = { ...(channel === 'mouse' && !wheel ? ON_FOOT : ANY), ...(menu && { 'right-trigger': 'Button0' }) };
+  const mouse = channel === 'mouse', map: KeyMap = { ...WALK }, taken = new Set<string>(), acts = new Map<Control, Act>();
+  const slots = flies ? FLYING : mouse && !wheel ? ON_FOOT : ANY;
+  const put = (control: Control, code: string, act: Act) => { map[control] = code; acts.set(control, act); taken.add(code); };
+  const rolls = flies && words?.roll;
+  if (rolls) { map['right-stick-left'] = rolls[0]; map['right-stick-right'] = rolls[1]; for (const r of rolls) taken.add(r); }
+  // First what the page names, then what is usual, as far as the page has nothing else on that key.
+  for (const [control, wanted] of slots) {
+    const act = wanted.find((a) => { const code = words?.codeOf(a); return code && !taken.has(code) && !(code.startsWith('Button') && !mouse); });
+    if (act) put(control, words!.codeOf(act)!, act);
+  }
+  for (const [control, wanted, code] of slots) {
+    if (map[control] || !code || taken.has(code) || (code === 'Button2' && !mouse)) continue;
+    const said = words?.actOf(code);
+    if (!said || said === 'other' || wanted.includes(said)) put(control, code === 'Button0' && !mouse ? 'Space' : code, wanted[0]!);
+  }
+  // The gas stays on its trigger whatever the page says about other keys.
+  if (slots === ANY) { map[TRIGGER] = 'Button0+KeyW'; map['left-trigger'] = 'KeyS'; }
+  const more = (words?.words ?? []).filter((w) => !taken.has(w.code) && !/^(?:none|pause|again)$/.test(w.act) && !/^(?:Button|Wheel)/.test(w.code) && !(w.act !== 'other' && [...acts.values()].includes(w.act)));
+  more.sort((a, b) => +(a.act === 'other') - +(b.act === 'other'));
+  for (const { code, act } of more) {
+    const careful = act === 'respawn';
+    const free = !careful && SPARE.find((c) => !map[c] && !map[(c + '-tap') as Control]);
+    if (free) { put(free, code, act); continue; }
+    const second = SECOND.find(([c, hold]) => !map[hold] && (!map[c] || TAPPED.test(acts.get(c)!)));
+    if (second) {
+      const [c, hold] = second, first = map[c];
+      if (first) { delete map[c]; map[(c + '-tap') as Control] = first; }
+      put(hold, code, act);
+    } else if (!map['left-stick-press-tap']) put('left-stick-press-tap', code, act);
+  }
+  // Two uses of one button: the short one must not come with the long one.
+  for (const [c, hold] of SECOND) if (map[c] && map[hold]) { map[(c + '-tap') as Control] = map[c]!; delete map[c]; }
+  map['y-tap'] = 'Pause';
+  if (menu) map[TRIGGER] = 'Button0';
   return arrows ? Object.fromEntries(Object.entries(map).map(([c, codes]) => [c, codes.replace(/Key[WASD]/, (k) => ARROWS[k]!)])) : map;
 }
 
@@ -117,6 +173,48 @@ export class WheelWatch {
   }
 }
 
+const FLOWN = 0.93; // cosine: it goes where the camera looks
+/** Nobody asks it to move, and it goes on, and always to where the page's camera looks, also up and down: that flies. Who is only carried along looks elsewhere. */
+export class FlightWatch {
+  private from: { pos: Vec; dir: Vec; at: number } | null = null;
+  private seen: Vec[] = [];
+  poll(asks: boolean, pos: Vec, dir: Vec, now: number): boolean {
+    const { from } = this;
+    if (asks || !from) { this.from = asks ? null : { pos, dir, at: now }; return false; }
+    const ms = now - from.at;
+    if (ms < STEP) return false;
+    this.from = { pos, dir, at: now };
+    const way = sub(pos, from.pos), long = Math.hypot(...way), turned = distance(dir, from.dir);
+    if (long < ms * 0.002 || turned > 0.6) { this.seen = []; return false; } // it stands, or the page shows something else
+    if (dot(way, dir) / long < FLOWN && dot(way, from.dir) / long < FLOWN) { this.seen = []; return false; }
+    if (this.seen.every((d) => distance(d, dir) > 0.12)) this.seen.push(dir);
+    const up = this.seen.map((d) => d[1]);
+    return this.seen.length >= 4 && Math.max(...up) - Math.min(...up) > 0.15;
+  }
+}
+
+const TIPPED = 0.25; // radians in one press of the stick: hills seldom tip a car that much, and not when it is told to
+/** The stick forward and back tips the nose, one way and the other: a flight on keys. */
+export class NoseWatch {
+  private from: { pitch: number; pos: Vec; way: number } | null = null;
+  private last = { pitch: 0, pos: [0, 0, 0] as Vec };
+  /** which way it went for "forward", press by press */
+  private votes: Array<{ way: number; tip: number }> = [];
+  /** `ahead`: the stick, -1..1. */
+  poll(ahead: number, pos: Vec, dir: Vec): boolean {
+    const way = Math.abs(ahead) > 0.6 ? Math.sign(ahead) : 0, { from, last } = this;
+    if (from && from.way !== way && distance(last.pos, from.pos) > 1) {
+      const tipped = last.pitch - from.pitch;
+      if (Math.abs(tipped) > TIPPED) this.votes = [...this.votes, { way: from.way, tip: Math.sign(tipped) * from.way }].slice(-4);
+      else this.votes = [];
+    }
+    this.last = { pitch: Math.asin(Math.max(-1, Math.min(1, dir[1]))), pos };
+    if (from?.way !== way) this.from = way ? { ...this.last, way } : null;
+    const { votes } = this;
+    return votes.length === 4 && votes.every((v) => v.tip === votes[0]!.tip) && votes.filter((v) => v.way > 0).length === 2;
+  }
+}
+
 export interface InputFacts {
   /** ms */
   now: number;
@@ -137,6 +235,10 @@ export interface InputFacts {
   /** the left stick to the side, -1..1 */
   side: number;
   drives: boolean;
+  /** the left stick forward, -1..1 */
+  ahead: number;
+  /** how far the page's camera leans to a side, radians */
+  roll: number;
 }
 
 const LISTEN = 1000; // ms: before that nobody can say whether the page reads the gamepad
@@ -146,11 +248,21 @@ export class ControlChoice {
   channel: Channel | null = null;
   person: Person = 'first';
   arrows = false;
+  /** It is a plane or a ship: nothing of it follows the hand. */
+  flies = false;
+  /** Its keys turn it, not only the mouse. */
+  private keysFly = false;
+  /** It rolls over as well: the player has to go along, or up and down mean nothing. */
+  rolls = false;
+  private leansFor = 0;
+  readonly words = new KeyWords();
   why = '';
   private menu = false;
   private readonly persons = new PersonWatch();
   private readonly gain: TurnWatch;
   private readonly wheels = new WheelWatch();
+  private readonly flight = new FlightWatch();
+  private readonly nose = new NoseWatch();
   private readonly noWalk = new DeafWatch(1500);
   private readonly noPad = new DeafWatch(6000);
   private padDeaf = false;
@@ -177,33 +289,62 @@ export class ControlChoice {
   sent(x: number): void { this.gain.sent(x); this.lookedAt = this.last; }
   get mouse(): MouseLook | undefined {
     if (this.channel !== 'mouse') return undefined;
+    // A ship that followed the hand would fly out of the player's sight. The stick turns it, unless that has to roll it.
+    if (this.flies) return this.words.roll && this.keysFly ? undefined : { turn: this.turn, look: LOOK, flies: true };
     return this.person === 'third' ? { turn: this.turn, look: LOOK, sight: 'Button2' } : { turn: this.turn };
   }
   /** The left stick turns wheels. */
-  get wheel(): boolean { return this.wheels.wheel && (this.channel === 'keys' || (this.channel === 'mouse' && this.person === 'third')); }
-  get keys(): KeyMap { return layoutOf(this.channel, this.menu, this.arrows, this.wheel); }
+  get wheel(): boolean { return !this.flies && this.wheels.wheel && (this.channel === 'keys' || (this.channel === 'mouse' && this.person === 'third')); }
+  /** Which ways of the left stick may be pressed for a part of the time: half of its way is half of a turn. */
+  get smooth(): Smooth { return this.flies && this.keysFly ? 'both' : this.wheel ? 'sides' : 'none'; }
+  get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, words: this.flies ? this.words : undefined }); }
+
+  /** The page's words have changed. */
+  learn(): void {
+    if (this.words.way !== 'fly') return;
+    const { arrows } = this.words;
+    this.arrows = arrows;
+    this.keysFly = true;
+    this.news = true;
+  }
+  private news = false;
+
+  private watchFlight(f: InputFacts, dt: number): void {
+    const before = this.flies;
+    if (this.words.way === 'fly') this.flies = true;
+    // On foot the hand turns the view all the time: then nobody knows what the keys do to it.
+    const plays = !f.menu && this.channel !== null, asks = f.walks || f.drives;
+    if (plays && this.channel === 'mouse' && f.locked && this.words.way !== 'walk' && !this.flies && this.flight.poll(asks, f.pos, f.dir, f.now)) this.flies = true;
+    if (plays && this.channel === 'keys' && !this.flies && this.words.way !== 'walk' && this.words.way !== 'drive' && this.nose.poll(f.ahead, f.pos, f.dir)) this.flies = this.keysFly = true;
+    const far = Math.abs(f.roll) > 0.7 || Math.abs(f.dir[1]) > 0.94;
+    this.leansFor = this.flies && plays && far ? this.leansFor + dt : 0;
+    if (this.flies && this.channel !== 'gamepad' && (this.words.roll || this.leansFor > 500)) this.rolls = true;
+    if (this.flies && !before) this.why += '; it flies';
+  }
 
   /** Once per headset frame. True: the controls are others now. */
   poll(f: InputFacts): boolean {
     const dt = Math.min(100, f.now - this.last);
     this.last = f.now;
     this.began ??= f.now;
-    const before = [this.channel, this.person, this.arrows, this.menu, this.wheel].join();
+    const state = () => [this.channel, this.person, this.arrows, this.menu, this.wheel, this.flies, this.rolls, this.keysFly].join(), before = state(), news = this.news;
+    this.news = false;
     this.menu = f.menu;
     if (f.walks) this.walkedAt = f.now;
     this.countReads(f.padReads);
     this.chooseChannel(f, dt);
+    this.watchFlight(f, dt);
     if (f.locked) {
       if (this.yaw !== null) this.gain.poll(wrap(f.yaw - this.yaw));
       this.yaw = f.yaw;
-      this.person = this.persons.poll(f.pos, f.dir, f.now - this.walkedAt > STILL) ?? this.person;
+      if (!this.flies) this.person = this.persons.poll(f.pos, f.dir, f.now - this.walkedAt > STILL) ?? this.person;
     } else this.yaw = null;
     // The mouse turns the view too: then nobody knows what else has.
     const drives = this.channel === 'keys' || (f.locked && this.person === 'third' && f.now - this.lookedAt > STILL);
-    if (this.channel !== 'gamepad' && !f.menu) this.wheels.poll(drives ? f.side : 0, f.pos, f.yaw, f.now);
+    if (this.channel !== 'gamepad' && !f.menu && !this.flies) this.wheels.poll(drives ? f.side : 0, f.pos, f.yaw, f.now);
     const plays = !f.menu && (this.channel === 'keys' || (this.channel === 'mouse' && f.locked));
-    if (this.noWalk.poll(plays && f.forward, f.pos, dt)) this.arrows = !this.arrows;
-    return before !== [this.channel, this.person, this.arrows, this.menu, this.wheel].join();
+    if (this.noWalk.poll(plays && !this.flies && f.forward, f.pos, dt)) this.arrows = !this.arrows;
+    return news || before !== state();
   }
 
   /** Some pages ask once, or only on some screen: that is not being played with one. */
@@ -223,8 +364,8 @@ export class ControlChoice {
     }
     const pad = this.readsPad && !this.padDeaf;
     // In the first person the hand has to aim, also on pages that could be played with a gamepad. From behind a hero a gamepad is better.
-    if (pad && this.person === 'third' && (f.locked || this.channel === 'mouse')) return set('gamepad', 'the page reads a gamepad and shows its hero');
-    if (f.locked && (this.channel !== 'gamepad' || this.person === 'first')) return set('mouse', 'the page has caught the mouse');
+    if (pad && (this.person === 'third' || this.flies) && (f.locked || this.channel === 'mouse')) return set('gamepad', 'the page reads a gamepad and shows its hero');
+    if (f.locked && (this.channel !== 'gamepad' || (this.person === 'first' && !this.flies))) return set('mouse', 'the page has caught the mouse');
     if (this.channel === 'mouse' || !this.counted || f.now - this.began! < LISTEN) return;
     if (f.wanted && !this.readsPad) return set('mouse', 'the page plays with the mouse');
     if (pad) set('gamepad', 'the page reads a gamepad');

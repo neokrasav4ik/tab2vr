@@ -15,7 +15,7 @@
 //   ?size=container                   game: takes its size from the element around its canvas, and once more from the renderer before it draws;
 //                                               draws the world into a buffer with a depth texture, which its own shader reads before that
 //   ?pad=off                            never asks for a gamepad
-//   ?drive=walk | steps | car               game: W, A, S and D walk, or drive a car
+//   ?drive=walk | steps | car | plane       game: W, A, S and D walk, drive a car, or steer what flies by itself
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
 //   ?ui=menu | hud | form               HTML interface over the canvas
 import * as THREE from 'three';
@@ -235,6 +235,7 @@ function move(): void {
   const way = (a: string, b: string) => Number(keys.has(a)) - Number(keys.has(b));
   if (drive === 'steps') { camera.translateZ(-way('KeyW', 'KeyS') * 0.05); return; } // the player is nowhere but in the camera
   if (drive === 'walk') { camera.position.z -= way('KeyW', 'KeyS') * 0.05; red.position.x -= way('KeyD', 'KeyA') * 0.05; return; }
+  if (drive === 'plane') { camera.rotateX(way('KeyS', 'KeyW') * 0.01); camera.rotateY(way('KeyA', 'KeyD') * 0.01); camera.translateZ(-0.03); return; }
   car.speed += (way('KeyW', 'KeyS') * 0.2 - car.speed) * 0.05;
   car.yaw -= way('KeyD', 'KeyA') * car.speed * 0.1;
   camera.rotation.set(0, car.yaw, 0);

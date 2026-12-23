@@ -13,6 +13,8 @@ export interface MouseLook {
    * The player looks around freely, and shots go where the head looks: the page's camera is the eye by the time it shoots.
    */
   look?: number;
+  /** With `look`: the stick steers what flies. Up is up, as fast as to the sides. */
+  flies?: boolean;
   /**
    * The code of `keys` that takes aim. First person: while it is held, the hand is steadied more, and with `handCamera` the sight
    * of the weapon stands before each eye, on the point where shots go. With `look`: the crosshair is shown while it is held.
@@ -156,7 +158,7 @@ export class StickLook {
     const dt = this.last === null ? 0 : Math.min(LONGEST, (now - this.last) / 1000);
     this.last = now;
     const way = (dt * (this.options.look ?? 0)) / this.options.turn;
-    const x = this.rest.x + curve(stick.x) * way, y = this.rest.y - curve(stick.y) * way * RISE; // up: the camera rises and looks down
+    const x = this.rest.x + curve(stick.x) * way, y = this.rest.y + curve(stick.y) * way * (this.options.flies ? 1 : -RISE); // up: the camera rises and looks down
     const [px, py] = [Math.round(x), Math.round(y)];
     this.rest = { x: x - px, y: y - py };
     if (px || py) this.move(px, py);
