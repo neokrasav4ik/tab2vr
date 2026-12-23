@@ -229,8 +229,8 @@ export class FrameSteps {
       if (this.dark) { this.eyes = this.place(); this.eyes.forEach((_, i) => this.toScreen(i, clear)); return true; }
     }
     this.begun = false;
-    this.memory.again();
-    if (this.saw) this.numbers.again();
+    this.memory.again(!this.saw);
+    if (this.saw) this.numbers.again(); else this.numbers.same();
     this.begin('again');
     this.saw = this.steps.some((s) => s.camera);
     withSize(this.renderer as never, this.width, this.height, () => { this.eyes.forEach((_, i) => this.again(i)); });

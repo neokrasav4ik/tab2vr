@@ -47,3 +47,21 @@ it('a page that smooths with one texture: that is the picture drawn last anyway'
   memory.frame(); memory.again();
   expect(draw('4-', a, a)).toEqual(['3-0', '3-1']);
 });
+
+it('the very same frame once more gets the picture that it had then, however often; the next one goes on from what was drawn last', () => {
+  const { memory, page, draw } = setup(), [a, b] = [page(), page()];
+  memory.frame(); draw('0-', a, b);
+  memory.frame(); draw('1-', b, a);
+  memory.frame(); draw('2-', a, b);
+  memory.frame(); expect(draw('3-', b, a)).toEqual(['2-0', '2-1']);
+  for (const k of [4, 5]) { memory.frame(); memory.again(true); expect(draw(k + '-', b, a)).toEqual(['2-0', '2-1']); }
+  memory.frame(); expect(draw('6-', a, b)).toEqual(['5-0', '5-1']);
+});
+
+it('the same for a page that smooths with one texture', () => {
+  const { memory, page, draw } = setup(), a = page();
+  for (const k of [1, 2, 3]) { memory.frame(); draw(k + '-', a, a); }
+  for (const k of [4, 5]) { memory.frame(); memory.again(true); expect(draw(k + '-', a, a)).toEqual(['2-0', '2-1']); }
+  memory.frame(); expect(draw('6-', a, a)).toEqual(['5-0', '5-1']);
+  memory.frame(); memory.again(true); expect(draw('7-', a, a)).toEqual(['5-0', '5-1']);
+});

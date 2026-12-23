@@ -93,8 +93,8 @@ export class EyeNumbers {
   private readonly restore: Array<() => void> = [];
   private readonly hooks: MathHooks;
   private readonly watcher: MathWatcher;
-  /** For each eye: what it saw when it was last drawn, and before that. */
-  private readonly views: Array<{ now: Known; before: Known }> = [];
+  /** For each eye: what it saw when it was last drawn, and before that. `earlier`: what `before` was in the page's last frame. */
+  private readonly views: Array<{ now: Known; before: Known; earlier: Known }> = [];
   /** The page's other cameras, for other parts of its picture. */
   sides: readonly PerspectiveCamera[] = [];
   /** Another number when an eye sees something else: a page may draw fifty times in a frame, and nearly always for the same view. */
@@ -188,7 +188,7 @@ export class EyeNumbers {
       this.frame++;
       this.lastFrom = this.from;
       this.from = this.frame;
-      for (const v of this.views) v.before = v.now;
+      for (const v of this.views) { v.earlier = v.before; v.before = v.now; }
       for (const [t, n] of this.notes) if (this.frame - n.seen > KEEP) { this.notes.delete(t); this.mine = null; }
     }
     this.watches(true);
@@ -198,6 +198,12 @@ export class EyeNumbers {
 
   /** The same frame of the page once more, from another place. */
   again(): void { this.sight++; for (const v of this.views) v.before = v.now; }
+
+  /**
+   * The page's last frame once more, compared with the same view as then. Things that move are where they were, and so is where the page
+   * thinks they came from: compared with a later view, a handlebar that rides along would seem to jump, and smear.
+   */
+  same(): void { this.sight++; for (const v of this.views) v.before = v.earlier; }
 
   /**
    * The page has not drawn its world in this frame, the last one is drawn once more. What it calculated then is still what is now,
@@ -220,7 +226,7 @@ export class EyeNumbers {
       && sides.every((v, k) => sees(known.sides![k]!, v.world, v.projection))) return;
     this.sight++;
     const now = { world: world.clone(), projection: projection.clone(), cameras: this.sides, ...(sides.length && { sides: sides.map((v) => ({ world: v.world.clone(), projection: v.projection.clone() })) }) };
-    if (this.views[i]) this.views[i]!.now = now; else this.views[i] = { now, before: now };
+    if (this.views[i]) this.views[i]!.now = now; else this.views[i] = { now, before: now, earlier: now };
   }
 
   private otherDepths(): boolean {

@@ -262,3 +262,22 @@ it('new matrices in every frame are the eye\'s, and the scene is not walked thro
   expect(walk.mock.calls.length).toBeLessThan(12);
   n.dispose();
 });
+
+it('the same frame once more, however often, is compared with what its own last frame was; the next one with what was drawn last', () => {
+  const p = page(), scene = new Scene();
+  const was = (x: number) => { const restore = p.numbers.toEye(0, scene); near(p.was, clip(view(x))); restore(); };
+  for (const x of [0, 0.1, 0.2]) { p.frame(x); look(p.numbers, 0, view(x)); }
+  for (let k = 1; k <= 3; k++) {
+    p.numbers.watch(true);
+    p.numbers.pause();
+    look(p.numbers, 0, view(9)); // the page has moved on, but not drawn
+    p.numbers.skipped();
+    p.numbers.same();
+    look(p.numbers, 0, view(0.2 + k));
+    was(0.1);
+  }
+  p.frame(0.3);
+  look(p.numbers, 0, view(0.3));
+  was(3.2);
+  p.numbers.dispose();
+});
