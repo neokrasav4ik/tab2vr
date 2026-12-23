@@ -1,6 +1,7 @@
 // Pages that finish their picture themselves work with their camera's matrices: they keep them, multiply and invert them,
 // and compare this frame's view with the last one's. When their picture is drawn for each eye, all of that has to be about the eye.
 // How the page got such a matrix is noted while it calculates, and calculated again for each eye.
+import { hookMath, type MathWatcher } from './math-hooks';
 import type { Matrix4, Vector2, Vector3 } from 'three';
 import type { PerspectiveCamera, Scene } from './three';
 
@@ -81,45 +82,13 @@ export class EyeNumbers {
   private depth: readonly [number, number] = [0, 0];
 
   /**
-   * The hooks stay for the whole session: changing three.js's classes every frame would slow the page down.
    * `eyesOwn`: the camera itself has the lens of the eye while the page runs, so the page's own shift can't be told from that.
    */
   constructor(private readonly camera: PerspectiveCamera, private readonly eyesOwn = false) {
     this.own = this.sources();
-    const self = this;
-    const matrix = Object.getPrototypeOf(camera.matrixWorld) as Matrix4, vector = Object.getPrototypeOf(camera.position) as Vector3;
-    const { clone, copy, multiplyMatrices, invert } = matrix, { setFromMatrixPosition } = vector;
-    matrix.copy = function (this: Matrix4, m) {
-      const recipe = self.watching ? self.recipeOf(m) : null;
-      copy.call(this, m);
-      self.note(this, recipe);
-      return this;
-    };
-    matrix.clone = function (this: Matrix4) {
-      const recipe = self.watching ? self.recipeOf(this) : null, m = clone.call(this) as typeof this;
-      self.note(m, recipe);
-      return m;
-    };
-    matrix.multiplyMatrices = function (this: Matrix4, a, b) {
-      const x = self.watching ? self.recipeOf(a) : null;
-      if (!x) return multiplyMatrices.call(this, a, b) as typeof this; // so it is for nearly all of them, and a large scene has thousands
-      const y = self.recipeOf(b);
-      multiplyMatrices.call(this, a, b);
-      self.note(this, y && { op: 'product', a: x, b: y, size: sizeOf(x) + sizeOf(y) });
-      return this;
-    };
-    matrix.invert = function (this: Matrix4) {
-      const a = self.watching ? self.recipeOf(this) : null;
-      invert.call(this);
-      self.note(this, a && { op: 'inverse', a, size: sizeOf(a) + 1 });
-      return this;
-    };
-    vector.setFromMatrixPosition = function (this: Vector3, m) {
-      setFromMatrixPosition.call(this, m);
-      if (self.watching) self.note(this, self.recipeOf(m), true);
-      return this;
-    };
-    this.restore.push(() => { Object.assign(matrix, { clone, copy, multiplyMatrices, invert }); vector.setFromMatrixPosition = setFromMatrixPosition; });
+    const hooks = hookMath(camera), watcher = this.watcher();
+    hooks.watcher = watcher;
+    this.restore.push(() => { if (hooks.watcher === watcher) hooks.watcher = null; });
     if (eyesOwn) return;
     // A page may read from its projection how far its lens looks aside. That is hardly ever anything, but for an eye it is a lot.
     // Two numbers don't tell where they come from, so these are marked.
@@ -138,6 +107,41 @@ export class EyeNumbers {
       if (camera.updateProjectionMatrix !== marked) return;
       if (own) Object.defineProperty(camera, 'updateProjectionMatrix', own); else delete (camera as Partial<PerspectiveCamera>).updateProjectionMatrix;
     });
+  }
+
+  private watcher(): MathWatcher {
+    return {
+      copy: (own, to, from) => {
+        const recipe = this.watching ? this.recipeOf(from) : null;
+        own.call(to, from);
+        this.note(to, recipe);
+        return to;
+      },
+      clone: (own, from) => {
+        const recipe = this.watching ? this.recipeOf(from) : null, m = own.call(from);
+        this.note(m, recipe);
+        return m;
+      },
+      product: (own, to, a, b) => {
+        const x = this.watching ? this.recipeOf(a) : null;
+        if (!x) return own.call(to, a, b); // so it is for nearly all of them, and a large scene has thousands
+        const y = this.recipeOf(b);
+        own.call(to, a, b);
+        this.note(to, y && { op: 'product', a: x, b: y, size: sizeOf(x) + sizeOf(y) });
+        return to;
+      },
+      inverse: (own, m) => {
+        const a = this.watching ? this.recipeOf(m) : null;
+        own.call(m);
+        this.note(m, a && { op: 'inverse', a, size: sizeOf(a) + 1 });
+        return m;
+      },
+      placeOf: (own, to, m) => {
+        own.call(to, m);
+        if (this.watching) this.note(to, this.recipeOf(m), true);
+        return to;
+      },
+    };
   }
 
   /** The page starts its frame. `drew`: it has drawn its picture in the last one. */

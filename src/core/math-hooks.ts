@@ -1,0 +1,40 @@
+// Hooks on three.js's own matrix functions: tell what a page calculates from what.
+import type { Matrix4, Vector3 } from 'three';
+import type { Object3D } from './three';
+
+/** Does the calculation itself, with the function it is given, and notes what it needs. */
+export interface MathWatcher {
+  copy(own: Matrix4['copy'], to: Matrix4, from: Matrix4): Matrix4;
+  clone(own: Matrix4['clone'], from: Matrix4): Matrix4;
+  product(own: Matrix4['multiplyMatrices'], to: Matrix4, a: Matrix4, b: Matrix4): Matrix4;
+  inverse(own: Matrix4['invert'], m: Matrix4): Matrix4;
+  placeOf(own: Vector3['setFromMatrixPosition'], to: Vector3, m: Matrix4): Vector3;
+}
+export interface MathHooks { watcher: MathWatcher | null }
+
+const installed = new WeakMap<object, MathHooks>();
+
+/**
+ * To be put in place as early as the page's three.js can be found, and they stay: once the browser has compiled the page's code
+ * for these classes, any change to them makes it slower for good (a game with many objects: 2 ms in every frame). Before that they
+ * cost nothing. `object`: any object of the page's three.js.
+ */
+export function hookMath(object: Pick<Object3D, 'matrixWorld' | 'position'>): MathHooks {
+  const matrix = Object.getPrototypeOf(object.matrixWorld) as Matrix4, vector = Object.getPrototypeOf(object.position) as Vector3;
+  const known = installed.get(matrix);
+  if (known) return known;
+  const hooks: MathHooks = { watcher: null };
+  installed.set(matrix, hooks);
+  const { clone, copy, multiplyMatrices, invert } = matrix, { setFromMatrixPosition } = vector;
+  matrix.copy = function (this: Matrix4, m) { return (hooks.watcher ? hooks.watcher.copy(copy, this, m) : copy.call(this, m)) as typeof this; };
+  matrix.clone = function (this: Matrix4) { return (hooks.watcher ? hooks.watcher.clone(clone, this) : clone.call(this)) as typeof this; };
+  matrix.multiplyMatrices = function (this: Matrix4, a, b) {
+    return (hooks.watcher ? hooks.watcher.product(multiplyMatrices, this, a, b) : multiplyMatrices.call(this, a, b)) as typeof this;
+  };
+  // Very old versions have none.
+  if (invert) matrix.invert = function (this: Matrix4) { return (hooks.watcher ? hooks.watcher.inverse(invert, this) : invert.call(this)) as typeof this; };
+  vector.setFromMatrixPosition = function (this: Vector3, m) {
+    return (hooks.watcher ? hooks.watcher.placeOf(setFromMatrixPosition, this, m) : setFromMatrixPosition.call(this, m)) as typeof this;
+  };
+  return hooks;
+}

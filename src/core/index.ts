@@ -22,6 +22,7 @@ import { LayerParts, withEyeLayers } from './layers';
 import { LastPicture } from './last-picture';
 import { coversPicture } from './overlays';
 import { capturePageErrors, Log, readJson, safeLocalStorage } from './log';
+import { hookMath } from './math-hooks';
 import { FrameQueue, withClock, withLateClock } from './loop';
 import { keepPicturesNear, patchPageScripts } from './page-scripts';
 import { applyPageSettings } from './page-settings';
@@ -243,7 +244,7 @@ export class Tab2VR {
     if (this.profile?.scripts) patchPageScripts(win, this.profile.scripts, this.log);
     if (this.profile?.picturesNear) keepPicturesNear(win, this.profile.picturesNear);
     if (GpuPage.supported(win)) this.direct = new GpuPage(win, this.log, this.profile?.gpuCamera, this.profile?.eyeHistory);
-    installCapture({ win, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how) });
+    installCapture({ win, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how), onScene: (scene) => { if (!this.own) hookMath(scene); } });
     this.panel = new Panel(win, this);
     this.ui = new UiMirror(win, this.log, this.settings, this.panel, () => this.pointer.adjusting, this.profile ?? undefined);
     if (!this.own) {
