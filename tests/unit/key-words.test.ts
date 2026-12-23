@@ -26,6 +26,11 @@ describe('what the keys of a page do, in its own words', () => {
     expect(list('<small>WASD drive · Space handbrake · V camera · F car · E interact · X punch · H horn · O photo · Esc pause</small>'))
       .toEqual({ Space: 'handbrake', V: 'camera', F: 'car', E: 'use', X: 'melee', H: 'horn', O: 'none' });
   });
+  it('"hold" beside a key says how to press it, not what it does', () => {
+    const w = read('<div><div>Sprint</div><div><span>Shift</span></div><div>Crouch</div><div><span>C</span><span>/</span><span>Ctrl</span></div><div>Fire</div><div><span>LMB</span></div><div>Interact / Buy</div><div><span>F</span><span>hold</span></div><div>Knife</div><div><span>V</span></div><div>Build</div><div><span>hold</span><span>B</span></div><div>Reload</div><div><span>R</span></div><div>Pause</div><div><span>Esc</span></div></div>');
+    expect(w.labelOf('KeyF')).toBe('Interact');
+    expect(['KeyV', 'KeyB', 'KeyR'].map((k) => w.labelOf(k))).toEqual(['Knife', 'Build', 'Reload']);
+  });
   it('one swims with the arrows; two keys beside "down / up" are one for each', () => {
     const w = read('<p><i><b>←</b><b>↑</b><b>↓</b><b>→</b></i>Swim <i><b>Q</b><b>E</b></i>Down / up <i><b>Shift</b></i>Faster <i><b>1</b>–<b>6</b></i>Viewpoints</p><p><i><b>T</b></i>Torch <i><b>Esc</b></i>Menu <i><b>M</b></i>Mute</p>');
     expect(w).toMatchObject({ way: 'walk', arrows: true, menus: true });

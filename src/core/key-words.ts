@@ -260,7 +260,7 @@ export class KeyWords {
   /** Pairs keys with what stands beside them, in the smallest part of the page that has both. Returns what is still alone. */
   private last(el: Element, out: Array<Pair | Turns>, inside = false): Piece[] {
     const pressed = inside || /^(?:button|a)$/.test(el.localName);
-    let run: Piece[] = [];
+    let run: Piece[] = [], hold = false;
     const all: Piece[] = [];
     const end = () => {
       const found = pairUp(run);
@@ -279,7 +279,13 @@ export class KeyWords {
       const last = run.at(-1);
       if (!pieces.length && last && 'keys' in last && /^\s*(?:[/,&+]|or|или)\s*$/.test(node.textContent ?? '')) last.or = true;
       if (last && 'keys' in last && UNIT.test(node.textContent ?? '')) run.pop(); // the gear, and no part of what stands before the speed
-      for (const p of pieces) if (p) run.push(p); else end();
+      for (const p of pieces) {
+        // "Interact | F | hold", "hold | F": how a key is pressed, no name for what it does.
+        if (p && 'text' in p && HOW.test(p.text)) { const key = run.at(-1); if (key && 'keys' in key) key.held = true; else hold = true; continue; }
+        if (p && 'keys' in p && hold) p.held = true;
+        hold = false;
+        if (p) run.push(p); else end();
+      }
     }
     end();
     return all.length > 12 ? [null] : all;
@@ -336,6 +342,7 @@ function byCommas(text: string): string[] {
   return out;
 }
 
+const HOW = /^\s*\(?(?:hold|удерживать)\)?\s*$/i;
 const SHORT = 3; // letters: "to", "the"
 const known = (pairs: readonly Pair[]) => pairs.filter((p) => actOf(p.does) !== 'other').length;
 
