@@ -253,6 +253,7 @@ test('a page with its own pipeline is drawn sharper by a quick card and less sha
 for (const [mode, picture] of [['raf', 'simple'], ['pipeline', 'full'], ['steps', 'full']] as const) test(`${mode}, without a profile: ${picture} picture`, async ({ page }) => {
   const errors = await open(page, 'mode=' + mode);
   await enterVr(page);
+  await keepSize(page); // in a small picture the glow is wider, and tints the red
   await page.waitForTimeout(800);
   const red = await eyes(page, 'red');
   expect(Math.min(red.left.count, red.right.count)).toBeGreaterThan(100);
