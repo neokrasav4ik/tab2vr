@@ -29,16 +29,19 @@ export class HeadCamera {
   private readonly own: boolean;
   private readonly update: PerspectiveCamera['updateMatrixWorld'];
   private readonly saved;
+  /** Where the head has been put. */
+  private readonly placed;
 
   constructor(readonly camera: PerspectiveCamera, private readonly rig: Rig, private readonly settings: Settings, private readonly projections: () => readonly Matrix4[]) {
     this.viewProjection = camera.matrixWorld.clone();
     this.local = camera.matrixWorld.clone();
     this.saved = { pos: camera.position.clone(), quat: camera.quaternion.clone(), scale: camera.scale.clone(), zoom: camera.zoom };
+    this.placed = { pos: camera.position.clone(), quat: camera.quaternion.clone() };
     this.own = Object.hasOwn(camera, 'updateMatrixWorld');
     this.update = camera.updateMatrixWorld;
     const self = this;
     camera.updateMatrixWorld = function (this: PerspectiveCamera, force?: boolean) {
-      if (self.armed && !self.applied) self.apply();
+      if (self.armed && (!self.applied || self.setAnew())) self.apply();
       self.update.call(this, force);
     };
   }
@@ -63,11 +66,20 @@ export class HeadCamera {
     else delete (this.camera as Partial<PerspectiveCamera>).updateMatrixWorld;
   }
 
+  /**
+   * The page has asked for its camera's place early in the frame, and moves the camera only now: the head has to go along, or it
+   * is a frame behind everything that the page moves with the camera. Who only shifts or only turns it does so from where the head is.
+   */
+  private setAnew(): boolean {
+    const { camera: c, placed } = this;
+    return !c.position.equals(placed.pos) && !c.quaternion.equals(placed.quat);
+  }
+
   private apply(): void {
     const { camera: c, saved, rig } = this;
     saved.pos.copy(c.position);
     saved.quat.copy(c.quaternion);
-    saved.zoom = c.zoom;
+    if (!this.applied) saved.zoom = c.zoom;
     rig.follow(c, this.settings);
     this.applied = true;
     rig.headInWorld(c.position, c.quaternion);
@@ -75,6 +87,8 @@ export class HeadCamera {
       this.local.compose(c.position, c.quaternion, c.scale).premultiply(this.viewProjection.copy(c.parent.matrixWorld).invert());
       this.local.decompose(c.position, c.quaternion, saved.scale);
     }
+    this.placed.pos.copy(c.position);
+    this.placed.quat.copy(c.quaternion);
     const { x, y } = coverage(this.projections());
     const tan = Math.max(y, x / c.aspect) * MARGIN;
     if (tan > 0 && Number.isFinite(tan)) c.zoom = Math.tan((c.fov * Math.PI) / 360) / tan;
