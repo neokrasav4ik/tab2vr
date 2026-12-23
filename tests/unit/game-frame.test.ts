@@ -41,7 +41,7 @@ describe('GameFrame', () => {
     expect(g.advice).toBe(null);
     w.wait(3500);
     g.update();
-    expect(g.advice).toContain('VR in the game’s frame');
+    expect(g.advice).toContain('VR in the frame');
   });
 
   it('leaves the panel to the frame with the game', () => {

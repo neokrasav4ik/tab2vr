@@ -187,10 +187,12 @@ tab2vr works out by itself how such a game is played: with a gamepad, or with ke
 Some sites, such as itch.io and Claude artifacts, show the game in a frame that comes from another address. The browser gives tab2vr access to each address separately, so it asks once more:
 
 1. Open the page and start the game there (on itch.io: **Run game**).
-2. Click the tab2vr icon. Press **VR on this site**, or **VR in the game’s frame** if the site is on already, and allow the access. The page reloads.
+2. Click the tab2vr icon. Below **VR on this site** there is a second button for the frame: **VR on this site and in the frame**, or **VR in the frame** if the site is on already. Press it and allow the access. The page reloads.
 3. Start the game again. The panel with **Enter VR** is now at the top of the frame, not of the page.
 
-If the page does not allow VR in its frame, the icon offers **Open the game in its own tab** instead. Not every game works in a tab of its own.
+If the page does not allow VR in its frame, the second button is **Open the frame in its own tab**. Not every game works in a tab of its own.
+
+The second button also appears when the large frame is something else, such as a video. If the game is not in a frame, just press **VR on this site**.
 
 ## Sites that draw with WebGPU
 

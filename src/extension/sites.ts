@@ -10,6 +10,7 @@ export async function enabledSites(): Promise<string[]> {
   return ((await chrome.storage.local.get('sites')).sites as string[] | undefined) ?? [];
 }
 
-/** `next`: what to do when the sites are on and the browser has access to them. */
+/** `next`: what to do when the sites are on and the browser has access to all of them. */
 export interface SetSite { type: 'set-site'; patterns: string[]; enabled: boolean; next?: { tab: number; open?: string } }
 export interface GoOn { type: 'go-on' }
+export interface Forget { type: 'forget' }

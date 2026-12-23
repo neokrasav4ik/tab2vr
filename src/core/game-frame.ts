@@ -4,13 +4,14 @@
 export interface FoundFrame { url: string; /** may it open VR there? */ vr: boolean }
 
 /**
- * The frame a page shows its game in, if there is one: the largest, larger than any canvas of the page itself. Ads are smaller.
+ * The frame a page may show its game in: the largest, larger than any canvas of the page itself. Ads are smaller, but a video or a
+ * consent window looks the same from outside: only tab2vr inside the frame knows for sure.
  * The extension's popup sends this function into pages as text: it must not use anything from outside.
  */
 export function findGameFrame(): (FoundFrame & { element: HTMLIFrameElement }) | null {
   const area = (e: Element): number => {
     const { width, height } = e.getBoundingClientRect();
-    return Math.min(width, height) > 300 && width * height >= 120_000 && e.checkVisibility({ visibilityProperty: true }) ? width * height : 0;
+    return Math.min(width, height) > 300 && width * height >= 120_000 && e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ? width * height : 0;
   };
   let element: HTMLIFrameElement | null = null, most = 0;
   for (const f of document.querySelectorAll('iframe')) {
@@ -30,16 +31,18 @@ export function vrAllowed(doc: Document): boolean {
 
 /**
  * What there is in a page, for the page around it.
- * game: a 3D view; blocked: one that may not open VR; waiting: tab2vr, but no 3D view yet; closed: its game is in a frame without tab2vr.
+ * game: a 3D view; blocked: one that may not open VR; waiting: tab2vr, but no 3D view yet; closed: its game may be in a frame without tab2vr.
  */
 export type FrameState = 'game' | 'blocked' | 'waiting' | 'closed';
 const STATES: readonly unknown[] = ['game', 'blocked', 'waiting', 'closed'] satisfies FrameState[];
 
 const ICON = 'press the tab2vr icon of the browser, then “';
-const OWN_TAB = `VR is not allowed in this frame: ${ICON}Open the game in its own tab”`;
+const OWN_TAB = `VR is not allowed in this frame: ${ICON}Open the frame in its own tab”`;
 const SITE_BLOCKS = 'This site does not allow VR';
-const WAITING = 'The game is in a frame, no 3D scene there yet: start the game first';
-const CLOSED = `The game is in a frame from another site: ${ICON}VR in the game’s frame”`;
+const WAITING = 'No 3D scene yet, neither on this page nor in its frame: start the game first';
+const NO_SCENE = 'No 3D scene on this page yet: start the game. If the game is in the frame from another site, ';
+const CLOSED = `${NO_SCENE}${ICON}VR in the frame”`;
+const BARRED = `${NO_SCENE}${ICON}Open the frame in its own tab”`;
 /** A frame that has just appeared has not had the time to answer. */
 const ANSWER_MS = 3000;
 
@@ -82,7 +85,7 @@ export class GameFrame {
     if (!this.elsewhere && !own && found && !answer && this.win.performance.now() - this.since.at < ANSWER_MS) return;
     this.advice = this.elsewhere || (!own && !found) ? null
       : own ? (this.allowed ? null : this.inside ? OWN_TAB : SITE_BLOCKS)
-      : answer === 'waiting' ? WAITING : found!.vr ? CLOSED : OWN_TAB;
+      : answer === 'waiting' ? WAITING : found!.vr ? CLOSED : BARRED;
     this.tell(this.elsewhere ? answer! : own ? (this.allowed ? 'game' : 'blocked') : found ? answer ?? 'closed' : 'waiting');
   }
 
