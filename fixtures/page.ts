@@ -87,6 +87,10 @@ export function mountPage(params: URLSearchParams): PageState {
     menu.innerHTML = '<button style="position:absolute;left:500px;top:300px">Start</button>';
     document.body.append(c, menu);
   }
+  if (params.get('ui') === 'column') {
+    // The same list right on the game, without a sheet.
+    document.body.insertAdjacentHTML('beforeend', ['Manual', 'Assisted', 'Trail select', 'Leaderboard'].map((t, i) => `<button style="position:fixed;z-index:1000;left:108px;top:${200 + i * 84}px;width:330px;height:${i < 2 ? 80 : 40}px">${t}</button>`).join(''));
+  }
   if (params.get('ui') === 'list' || params.get('ui') === 'tools') {
     // list: a sheet over the game that nobody sees, with things to buy at its side; tools: the same with small buttons in a row, as during play.
     const menu = document.createElement('div'), rows = params.get('ui') === 'list';
