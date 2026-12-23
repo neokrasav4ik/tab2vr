@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { Matrix4, PerspectiveCamera, Scene, Vector2, Vector3 } from 'three';
 import { eyeLens, EyeNumbers, shiftOf } from '../../src/core/eye-numbers';
 import { lend } from '../../src/core/frame-steps';
@@ -158,4 +158,32 @@ it('a page that is run once for both eyes, with the camera at the first one: a s
   }
   expect(numbers.liveOf(other)).toBe(null);
   numbers.dispose();
+});
+
+it('a page that draws many times in a frame: calculated once for a view, and anew as soon as anything about it is another', () => {
+  const p = page(), scene = new Scene(), made = vi.spyOn(p.numbers, 'valueFor');
+  for (const x of [0, 0.1]) { p.frame(x); look(p.numbers, 0, view(x)); }
+  const draw = (v: ReturnType<typeof view>): [Matrix4, number] => {
+    made.mockClear();
+    look(p.numbers, 0, v);
+    const restore = p.numbers.toEye(0, scene), is = p.now.clone();
+    restore();
+    return [is, made.mock.calls.length];
+  };
+  expect(draw(view(0.1))[1]).toBeGreaterThan(0);
+  expect(draw(view(0.1))[1]).toBe(0);
+  near(draw(view(0.1))[0], clip(view(0.1)));
+  const [moved, again] = draw(view(0.4));
+  expect(again).toBeGreaterThan(0);
+  near(moved, clip(view(0.4)));
+  p.camera.near = 0.5;
+  p.camera.updateProjectionMatrix();
+  expect(draw(view(0.4))[1], 'the depth of the page is another').toBeGreaterThan(0);
+  p.camera.near = 0.1;
+  p.camera.updateProjectionMatrix();
+  p.frame(0.4);
+  look(p.numbers, 0, view(0.4));
+  const restore = p.numbers.toEye(0, scene);
+  near(p.was, clip(view(0.4)));
+  restore();
 });
