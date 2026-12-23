@@ -193,7 +193,9 @@ export class HandCards {
     const d = sub(eye, at), long = Math.hypot(...d) || 1, z: Vec = [d[0] / long, d[1] / long, d[2] / long];
     const wide = Math.hypot(z[0], z[2]) || 1, x: Vec = [z[2] / wide, 0, -z[0] / wide], y: Vec = [z[1] * x[2], z[2] * x[0] - z[0] * x[2], -z[1] * x[0]];
     // As with the screen: a near plane further away than this would cut it off.
-    const k = Math.max(1, (rig.eye.near * 1.3) / (long * rig.meter)), m = rig.meter, [w, h] = [size[0] * k * m, size[1] * k * m];
+    // It is the nearest corner that counts: beside and above the middle of the view the card is turned, and that one comes closer.
+    const e = rig.eye.matrix.elements, ahead = (v: Vec) => -(v[0] * e[8]! + v[1] * e[9]! + v[2] * e[10]!), corner = -ahead(d) - (Math.abs(ahead(x)) * size[0] + Math.abs(ahead(y)) * size[1]) / 2;
+    const k = Math.max(1, (rig.eye.near * 1.3) / (Math.max(corner, long * 0.4) * rig.meter)), m = rig.meter, [w, h] = [size[0] * k * m, size[1] * k * m];
     mesh.matrix.fromArray([x[0] * w, x[1] * w, x[2] * w, 0, y[0] * h, y[1] * h, y[2] * h, 0, z[0], z[1], z[2], 0, (eye[0] - d[0] * k) * m, (eye[1] - d[1] * k) * m, (eye[2] - d[2] * k) * m, 1]);
     mesh.matrix.premultiply(rig.world);
     mesh.matrixWorldNeedsUpdate = true;
