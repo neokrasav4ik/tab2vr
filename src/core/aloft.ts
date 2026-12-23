@@ -54,6 +54,7 @@ const DEAD = 0.2;
 export class Climb {
   private at: number | null = null;
   private time = 0;
+  get on(): boolean { return this.at !== null; }
   /** `up`: the stick, -1..1. `pitch`: of the hand. Returns the pitch to look at. */
   poll(up: number, pitch: number, now: number): number {
     const dt = Math.min(0.05, (now - this.time) / 1000), push = Math.max(0, Math.abs(up) - DEAD) / (1 - DEAD);
