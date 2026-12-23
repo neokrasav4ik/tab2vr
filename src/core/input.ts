@@ -33,7 +33,7 @@ export class InputGate {
   all = false;
   private readonly held = new Set<string>();
 
-  capture(hand: Hand, button: number): void { this.held.add(hand + button); }
+  capture(hand: Hand, button: number | 'stick'): void { this.held.add(hand + button); }
 
   /** Once per frame, before anything is captured. */
   update(hands: Pads): void {

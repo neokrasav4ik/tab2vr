@@ -4,7 +4,8 @@ import { PagePointer } from './page-pointer';
 import type { FlatScreen, Ray, ScreenHit } from './flat-screen';
 
 /**
- * off: the game has the controllers; menu: the page shows a menu, only presses on its buttons are taken from the game;
+ * off: the game has the controllers; menu: the page shows a menu, only what does something there is taken from the game: presses on its
+ * buttons, a stick over a slider or over a list that is longer than its window;
  * page: the ray is a mouse for the whole page; settings: only our own settings can be pressed.
  */
 export type LaserMode = 'off' | 'menu' | 'page' | 'settings';
@@ -136,7 +137,7 @@ export class LaserPointer {
         this.on.changed();
       }
     }
-    if (full) this.stick(pads, x, y, now, dt);
+    if (full || mode === 'menu') this.stick(pads, x, y, now, dt, full);
     return { hit, pressed: this.page.pressed };
   }
 
@@ -146,16 +147,19 @@ export class LaserPointer {
     this.control = this.page.clickable(this.under);
   }
 
-  private stick(pads: Pads, x: number, y: number, now: number, dt: number): void {
-    let sx = 0, sy = 0;
-    for (const p of [pads.left, pads.right]) {
+  private stick(pads: Pads, x: number, y: number, now: number, dt: number, full: boolean): void {
+    let sx = 0, sy = 0, by: Hand = 'right';
+    for (const h of ['left', 'right'] as const) {
+      const p = pads[h];
       if (!p || isDown(p, STICK)) continue; // pressing the stick tilts it a little
       const [px, py] = [p.axes[2] ?? 0, p.axes[3] ?? 0];
-      if (Math.hypot(px, py) > Math.hypot(sx, sy)) [sx, sy] = [px, py];
+      if (Math.hypot(px, py) > Math.hypot(sx, sy)) [sx, sy, by] = [px, py, h];
     }
     const sideways = Math.abs(sx) > Math.abs(sy);
     const step = this.steps.poll(sideways ? sx : 0, now);
     const slider = step ? this.page.slider(this.under) : null;
+    if (!full && (slider || (!sideways && Math.abs(sy) > DEAD_ZONE && this.under && this.page.scrolls(this.under, sy)))) this.gate.capture(by, 'stick');
+    else if (!full) return;
     if (slider) { this.page.nudge(slider, step); this.nudgedAt = now; this.on.changed(); }
     if (!sideways && Math.abs(sy) > DEAD_ZONE && this.under) { this.page.scroll(this.under, x, y, sy * SCROLL_SPEED * dt); this.on.changed(); }
   }

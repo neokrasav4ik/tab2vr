@@ -1,0 +1,150 @@
+// The picture of a game may be put together from several worlds, each with a camera of its own: the landscape, a cockpit whose driver
+// sits near its zero point, what the player holds. The eyes stand around each of these cameras as they stand around the first one.
+import type { Matrix4 } from 'three';
+import type { Mesh, PerspectiveCamera, Scene } from './three';
+
+/** Two numbers of a projection: where something is in the picture is `scale` times its tangent, minus `middle`. */
+interface Axis { scale: number; middle: number }
+const AXES = [[0, 8], [5, 9]] as const;
+const axes = (p: { elements: ArrayLike<number> }): Axis[] => AXES.map(([s, m]) => ({ scale: p.elements[s]!, middle: p.elements[m]! }));
+const same = (a: number, b: number): boolean => Math.abs(a - b) < 1e-4;
+
+/**
+ * The page has drawn with the lens `own`, and its first camera with `page`: the lens for this eye. A camera that shows a part of the
+ * first one's picture shows the same part of the eye's; one with another angle of view sees as wide as the eye does. The depth stays.
+ */
+export function lensFor(out: Matrix4, own: Matrix4, pages: readonly Matrix4[], eye: Matrix4): Matrix4 {
+  const a = axes(own), e = axes(eye);
+  let part = a.map(() => ({ scale: 1, shift: 0 }));
+  for (const page of pages) {
+    const parts = axes(page).map((p, i) => { const scale = a[i]!.scale / p.scale; return { scale, shift: scale * p.middle - a[i]!.middle }; });
+    // Along one side of the picture at least it is the whole of it.
+    if (!parts.some((p) => same(p.scale, 1) && same(p.shift, 0))) continue;
+    part = parts;
+    break;
+  }
+  out.copy(own);
+  AXES.forEach(([s, m], i) => {
+    out.elements[s] = part[i]!.scale * e[i]!.scale;
+    out.elements[m] = part[i]!.scale * e[i]!.middle - part[i]!.shift;
+  });
+  return out;
+}
+
+/** `to` becomes `from`. Not with `copy`: that is watched, and what comes from a camera of the page is later changed to what an eye sees. */
+export function put(to: Matrix4, from: Matrix4): Matrix4 { for (let i = 0; i < 16; i++) to.elements[i] = from.elements[i]!; return to; }
+
+const SIDE = 0.4, WIDE = 1.2, BEHIND = 0.15; // meters
+
+/** Is the player inside of it, as in a cockpit? What is held is in front only. `meter`: scene units. */
+export function surrounds(scene: Scene, camera: PerspectiveCamera, place: Matrix4, meter = 1): boolean {
+  const back = place.clone().invert(), { mask } = camera.layers;
+  let left = 0, right = 0, behind = 0;
+  scene.traverseVisible((o) => {
+    const { geometry, isMesh } = o as Mesh;
+    if (!isMesh || !geometry?.attributes['position'] || !(o.layers.mask & mask)) return;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const box = geometry.boundingBox!.clone().applyMatrix4(o.matrixWorld).applyMatrix4(back);
+    if (!Number.isFinite(box.min.x + box.max.x + box.max.z)) return;
+    left = Math.min(left, box.min.x);
+    right = Math.max(right, box.max.x);
+    behind = Math.max(behind, box.max.z);
+  });
+  return -left > SIDE * meter && right > SIDE * meter && right - left > WIDE * meter && behind > BEHIND * meter;
+}
+
+/** Such a camera. While the page runs, it calculates with what the first eye sees, as it does with its first camera. */
+export class SideView {
+  /** Where the page has put it, world. */
+  readonly page: Matrix4;
+  /** The page's own lens. */
+  readonly lens: Matrix4;
+  around = false;
+  private checked = -Infinity;
+  /** What the camera had to hold for the eye: unless the page has written something else since. */
+  private readonly given: Matrix4;
+  private readonly glass: Matrix4;
+  private seeing: ((view: SideView) => { place: Matrix4; projection: Matrix4 } | null) | null = null;
+  private readonly undo: () => void;
+
+  /** `light`: there is little in it, next to the world. */
+  constructor(readonly scene: Scene, readonly camera: PerspectiveCamera, readonly light = false) {
+    this.page = put(camera.matrixWorld.clone().identity(), camera.matrixWorld);
+    this.lens = put(camera.projectionMatrix.clone().identity(), camera.projectionMatrix);
+    this.given = put(camera.matrixWorld.clone().identity(), camera.matrixWorld);
+    this.glass = put(camera.projectionMatrix.clone().identity(), camera.projectionMatrix);
+    const own = (['updateMatrixWorld', 'updateProjectionMatrix'] as const).map((k) => [k, Object.getOwnPropertyDescriptor(camera, k)] as const);
+    const { updateMatrixWorld, updateProjectionMatrix } = camera, self = this;
+    camera.updateMatrixWorld = function (this: PerspectiveCamera, force?: boolean) {
+      updateMatrixWorld.call(this, force);
+      if (!self.seeing || this !== camera) return;
+      put(self.page, this.matrixWorld);
+      self.place();
+    };
+    camera.updateProjectionMatrix = function (this: PerspectiveCamera) {
+      updateProjectionMatrix.call(this);
+      if (this !== camera) return;
+      put(self.lens, this.projectionMatrix);
+      if (self.seeing) self.focus();
+    };
+    this.undo = () => { for (const [k, d] of own) if (d) Object.defineProperty(camera, k, d); else delete (camera as Partial<PerspectiveCamera>)[k]; };
+  }
+
+  /** Until `rest`, the page finds in this camera what the eye sees. */
+  see(eye: NonNullable<SideView['seeing']>): void {
+    put(this.page, this.camera.matrixWorld);
+    put(this.lens, this.camera.projectionMatrix);
+    this.seeing = eye;
+    this.place();
+    this.focus();
+  }
+
+  rest(): void {
+    if (!this.seeing) return;
+    this.seeing = null;
+    const { camera: c } = this;
+    if (c.matrixWorld.equals(this.given)) { c.matrixWorld.copy(this.page); c.matrixWorldInverse.copy(this.page).invert(); }
+    if (c.projectionMatrix.equals(this.glass)) { c.projectionMatrix.copy(this.lens); c.projectionMatrixInverse.copy(this.lens).invert(); }
+  }
+
+  /** Its own matrices are left alone while `run` puts the camera somewhere else. */
+  quiet(run: () => void): void {
+    const { camera: c, seeing } = this, world = put(c.matrixWorld.clone(), c.matrixWorld), lens = put(c.projectionMatrix.clone(), c.projectionMatrix);
+    this.seeing = null;
+    try { run(); } finally {
+      this.seeing = seeing;
+      c.matrixWorld.copy(world);
+      c.matrixWorldInverse.copy(world).invert();
+      c.projectionMatrix.copy(lens);
+      c.projectionMatrixInverse.copy(lens).invert();
+    }
+  }
+
+  /** The page draws with it: a page that writes its matrices itself has not asked for anything. */
+  settle(): void {
+    const { camera: c } = this;
+    if (!c.matrixWorld.equals(this.given)) put(this.page, c.matrixWorld);
+    if (c.matrixWorldAutoUpdate !== false && !c.parent && c.matrixAutoUpdate) this.page.compose(c.position, c.quaternion, c.scale);
+  }
+
+  /** `now`: ms. A cockpit may come later than its camera. */
+  look(now: number, meter: number): void {
+    if (this.around || now - this.checked < 2000) return;
+    this.checked = now;
+    this.around = surrounds(this.scene, this.camera, this.page, meter);
+  }
+
+  dispose(): void { this.rest(); this.undo(); }
+
+  private place(): void {
+    const view = this.seeing?.(this), { camera: c } = this;
+    if (view) { c.matrixWorld.copy(view.place); c.matrixWorldInverse.copy(view.place).invert(); }
+    put(this.given, c.matrixWorld);
+  }
+
+  private focus(): void {
+    const view = this.seeing?.(this), { camera: c } = this;
+    if (view) { lensFor(c.projectionMatrix, this.lens, [], view.projection); c.projectionMatrixInverse.copy(c.projectionMatrix).invert(); }
+    put(this.glass, c.projectionMatrix);
+  }
+}

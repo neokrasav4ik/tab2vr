@@ -58,6 +58,7 @@ const scene = (three) => build({
 await Promise.all([
   build({ ...common, entryPoints: ['fixtures/webgpu.ts'], outfile: 'dist/test/webgpu.js', format: 'esm', target: 'chrome140' }),
   build({ ...common, entryPoints: ['fixtures/direct.ts'], outfile: 'dist/test/direct.js', format: 'esm', target: 'chrome140' }),
+  build({ ...common, entryPoints: ['tests/e2e/depth-probe.ts'], outfile: 'dist/test/depth-probe.js', format: 'iife' }),
   build({ ...common, entryPoints: ['tests/e2e/emulator-webgpu.ts'], outfile: 'dist/test/emulator-webgpu.js', format: 'iife' }),
   build({
     ...common, entryPoints: ['src/extension/background.ts', 'src/extension/popup.ts'], outdir: 'dist/extension', format: 'esm',
