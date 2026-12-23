@@ -20,8 +20,19 @@ export async function enterVr(page: Page): Promise<void> {
 
 export interface Blob { count: number; x: number; y: number }
 
+/** The pictures of the controllers have letters and icons in all colours. They are tested in buttons.spec.ts, everywhere else they are in the way. */
+async function putCardsAway(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const t = window.__tab2vr as unknown as { help: { draw(): void } | null; presenting: boolean; frameStats: { frames: number } };
+    if (!t.help || !t.presenting || Object.hasOwn(t.help, 'draw')) return;
+    t.help.draw = () => {};
+    for (const end = t.frameStats.frames + 2, last = performance.now() + 2000; t.presenting && t.frameStats.frames < end && performance.now() < last;) await new Promise((r) => setTimeout(r, 10));
+  });
+}
+
 /** Where a colour is in each half of the screen: x and y are the average position within the half, 0…1; y grows downwards. */
 export async function eyes(page: Page, color: 'red' | 'yellow' | 'magenta' | 'cyan' | 'white'): Promise<{ left: Blob; right: Blob }> {
+  await putCardsAway(page);
   const png = (await page.screenshot()).toString('base64');
   return page.evaluate(async ([data, name]) => {
     const img = new Image();
