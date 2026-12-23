@@ -1,8 +1,47 @@
 # tab2vr
 
-Open three.js and webgpu websites and games in PCVR. A browser extension for Chrome and Edge that puts you inside the page's 3D scene through WebXR.
+**Play three.js and WebGPU browser games in PCVR, even if they have no VR mode.** tab2vr is a free extension for Chrome and Edge on Windows. It puts you inside the page's 3D scene and maps the game to your controllers.
 
-Early development: many three.js games already work, but expect rough edges, and some sites will not work yet.
+**This is a beta.** Many games already play well, but expect bugs, and some games do not work yet: see [Known problems](#known-problems). tab2vr is only for sites made with three.js or WebGPU. Unity, Babylon.js and PlayCanvas games do not work.
+
+**You need:** a Windows PC, Chrome or Edge, and a headset connected to the PC. So far it has been tried in a Quest over Virtual Desktop with an RTX 4090. Reports about other headsets and cards are very welcome.
+
+[Install](#install) · [Games](#supported-sites) · [Known problems](#known-problems) · [Report a problem](#report-a-problem)
+
+## Install
+
+1. Open [Releases](https://github.com/neokrasav4ik/tab2vr/releases) and download `tab2vr-extension.zip` from the newest one (under **Assets**).
+2. Unpack it into a folder that you will keep. If you delete the folder, the extension stops working.
+3. Open `chrome://extensions` (in Edge: `edge://extensions`) and turn on **Developer mode**.
+4. Press **Load unpacked** and pick the folder.
+
+**To update:** replace the files in the same folder, then press the reload arrow on the tab2vr card in `chrome://extensions`.
+
+## Use
+
+1. Connect the headset to the PC (Virtual Desktop, Link, SteamVR).
+2. Open a site, click the tab2vr icon and press **VR on this site**. The page reloads.
+3. Start the game and press **Enter VR** at the top of the page. If the game is in a frame of the page, see [Games inside a frame](#games-inside-a-frame).
+
+| Action | Keyboard | Controllers |
+|---|---|---|
+| Enter VR | Alt+V | aim at **Enter VR** on the PC desktop shown in the headset |
+| Exit VR, or stop entering it | Alt+X | hold Y for 1.5 s, or **Exit VR** in the settings |
+| Recenter | Alt+R | hold the left stick for 0.8 s |
+| Settings | Alt+S | hold the right stick for 0.8 s; B closes them |
+| Press things on the screen | mouse | aim the ray, pull the trigger |
+| Move a slider | mouse | drag it with the trigger, or tilt a stick left / right for small steps |
+| Move the view | Alt+I / K forward, back; Alt+O / L up, down (with Shift: bigger steps); Alt+0 reset | settings: View forward, View up, Reset view |
+| Make the world look bigger or smaller | | settings: **World scale** (also changes the distance between the eyes) |
+| View from behind | Alt+C | settings |
+| Page menus in VR | Alt+M | settings |
+| Size of the menus in VR | | settings: **Menu size**, **Settings size**, **Menu distance** |
+| HUD during play | Alt+U | settings |
+| Use any part of the page | mouse | settings: **Point at the page**, then trigger: click, stick: scroll, B: back to the game |
+| Hide the panel | Alt+H | × on the panel. To bring it back: hold the right stick, or click the tab2vr icon and press **Show the panel** |
+
+During play the controllers act as a standard gamepad. For some games that only know the keyboard, the controllers press keys instead: the sticks walk and turn, the buttons do what the game's keys do. In shooters that need a mouse, the right controller aims. Where a game's hints name a key, the screen in VR names the button of the controller: `A` instead of `E`, `Right trigger` instead of `LMB`. The page's menus appear on a screen in front of you: press things on it with a controller or with the mouse.
+Settings are remembered for each site. **Auto sharpness** makes the picture as sharp and smooth as your graphics card can do in time, even where the page itself draws less; in the first seconds in VR you can see it getting clearer. If the picture stutters all the same, lower **Resolution** (then press **Restart VR**, if the panel asks for it) or make shadows cheaper. If the picture is dark and harsh compared with the page, try **Film colours**. In shooters where your right hand aims, **Steady aim** leaves out its trembling: more is calmer but slower. If the hands and the weapon look too large, make **Weapon size** smaller. If something goes wrong, press **Copy diagnostics** and attach the text to an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
 ## Supported sites
 
@@ -123,37 +162,6 @@ The pictures were not taken in VR. They belong to the authors of the sites: some
 
 Many other three.js games work too, also with the controllers: see [Games that are not on the list](#games-that-are-not-on-the-list). Sites that draw with WebGPU need three.js r185 or newer, or no three.js at all, and [a browser flag](#sites-that-draw-with-webgpu).
 
-## Install
-
-1. Download `tab2vr-extension.zip` from [Releases](https://github.com/neokrasav4ik/tab2vr/releases) and unpack it.
-2. Open `chrome://extensions` (or `edge://extensions`), turn on **Developer mode**, press **Load unpacked** and pick the unpacked folder.
-
-## Use
-
-1. Connect the headset to the PC (Virtual Desktop, Link, SteamVR).
-2. Open a site, click the tab2vr icon and press **VR on this site**. The page reloads.
-3. Start the game and press **Enter VR** at the top of the page. If the game is in a frame of the page, see [Games inside a frame](#games-inside-a-frame).
-
-| Action | Keyboard | Controllers |
-|---|---|---|
-| Enter VR | Alt+V | aim at **Enter VR** on the PC desktop shown in the headset |
-| Exit VR, or stop entering it | Alt+X | hold Y for 1.5 s, or **Exit VR** in the settings |
-| Recenter | Alt+R | hold the left stick for 0.8 s |
-| Settings | Alt+S | hold the right stick for 0.8 s; B closes them |
-| Press things on the screen | mouse | aim the ray, pull the trigger |
-| Move a slider | mouse | drag it with the trigger, or tilt a stick left / right for small steps |
-| Move the view | Alt+I / K forward, back; Alt+O / L up, down (with Shift: bigger steps); Alt+0 reset | settings: View forward, View up, Reset view |
-| Make the world look bigger or smaller | | settings: **World scale** (also changes the distance between the eyes) |
-| View from behind | Alt+C | settings |
-| Page menus in VR | Alt+M | settings |
-| Size of the menus in VR | | settings: **Menu size**, **Settings size**, **Menu distance** |
-| HUD during play | Alt+U | settings |
-| Use any part of the page | mouse | settings: **Point at the page**, then trigger: click, stick: scroll, B: back to the game |
-| Hide the panel | Alt+H | × on the panel. To bring it back: hold the right stick, or click the tab2vr icon and press **Show the panel** |
-
-During play the controllers act as a standard gamepad. For some games that only know the keyboard, the controllers press keys instead: the sticks walk and turn, the buttons do what the game's keys do. In shooters that need a mouse, the right controller aims. Where a game's hints name a key, the screen in VR names the button of the controller: `A` instead of `E`, `Right trigger` instead of `LMB`. The page's menus appear on a screen in front of you: press things on it with a controller or with the mouse.
-Settings are remembered for each site. **Auto sharpness** makes the picture as sharp and smooth as your graphics card can do in time, even where the page itself draws less; in the first seconds in VR you can see it getting clearer. If the picture stutters all the same, lower **Resolution** (then press **Restart VR**, if the panel asks for it) or make shadows cheaper. If the picture is dark and harsh compared with the page, try **Film colours**. In shooters where your right hand aims, **Steady aim** leaves out its trembling: more is calmer but slower. If the hands and the weapon look too large, make **Weapon size** smaller. If something goes wrong, press **Copy diagnostics** and attach the text to an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
-
 ## Games that are not on the list
 
 tab2vr works out by itself how such a game is played: with a gamepad, or with keys and the mouse. If the game knows a gamepad, the controllers are one. If not, they press the game's keys:
@@ -245,6 +253,22 @@ The first command changes a system-wide Windows setting: programs that ask for a
 ```
 reg delete "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\kernel" /v GlobalTimerResolutionRequests /f
 ```
+
+## Known problems
+
+- To enter VR, you have to aim at **Enter VR** on the PC desktop shown in the headset. The browser requires a click on the page.
+- Heavy games, such as Skybreak and Bike NYC, can drop frames even on an RTX 4090. Try a lower **Resolution** in the settings.
+- In games that are not on the list, some buttons may do the wrong thing, and there is no screen to change them yet.
+- In some games parts of the HUD, pictures in menus or the glow around lights are missing, or hints still name keyboard keys.
+- WebGPU games need [a browser flag](#sites-that-draw-with-webgpu).
+- Problems of single games are in the notes of each [release](https://github.com/neokrasav4ik/tab2vr/releases).
+
+## Report a problem
+
+1. Right after the problem, press **Copy diagnostics** in the tab2vr panel at the top of the page. If the panel is hidden, click the tab2vr icon and press **Show the panel**.
+2. Open an [issue](https://github.com/neokrasav4ik/tab2vr/issues/new/choose), paste the text and say which game it was and what you saw.
+
+tab2vr sends nothing by itself. The text contains the address of the page (without anything after `?`), your browser, graphics card, controllers, settings, frame times and a log, which may include error messages of the page. Look through it before you post it: issues are public.
 
 ## Build
 
