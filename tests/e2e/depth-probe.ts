@@ -320,8 +320,8 @@ export async function live(seconds = 20, options: { still?: boolean; dots?: Arra
     const [L, R] = spots, r2 = (n: number) => Math.round(n * 100) / 100;
     if (L === undefined || R === undefined) return; // out of the view
     // One of the eyes is always about right. What is far from its place in both is something of the page that looks like the dot, in its menu for one.
-    const near = (at: { x: number; y: number } | null) => !!at && Math.hypot(at.x, at.y) < 8;
-    if (!near(L) && !near(R)) { d.strand.hidden++; return; }
+    const right = (at: { x: number; y: number } | null) => !!at && Math.hypot(at.x, at.y) < 8;
+    if (!right(L) && !right(R)) { d.strand.hidden++; return; }
     if (!L || !R) { d.strand.single++; return; }
     const seen = { t: r2(now()), frame: frames, across: r2(L.x - R.x), up: r2(L.y - R.y), off: r2(Math.hypot(L.x + R.x, L.y + R.y) / 2) };
     if (far) doubt = { spots: pixels, look: () => { d.strand.looks.push(seen); }, none: () => { d.strand.hidden++; } }; else d.strand.looks.push(seen);
@@ -378,10 +378,13 @@ export async function live(seconds = 20, options: { still?: boolean; dots?: Arra
 /** Is this one seen double, for longer than a blink? */
 export function wrong(s: Strand): string {
   const bad = (l: Look) => Math.abs(l.up) > LIMIT.up || (s.main || s.around ? Math.abs(l.across) : l.across) > LIMIT.across;
-  const n = s.looks.filter(bad).length, all = s.looks.length + s.single + s.hidden;
+  const found = s.looks.filter(bad), n = found.length, all = s.looks.length + s.single + s.hidden;
+  // A leaf or a snowflake over half of a dot moves its middle, by less than its size and now to this side, now to that. An eye that is late does it more often.
+  const one = (k: 'across' | 'up') => Math.abs(found.reduce((sum, l) => sum + Math.sign(l[k]), 0)) >= n * 0.8, half = found.every((l) => Math.hypot(l.across, l.up) < SIZE * DEG);
+  const often = half && !one('across') && !one('up') ? 0.15 : 0.05;
   // Nothing of its own world is ever before a dot. In the landscape a part of the car may be.
   if (s.around && s.looks.length >= 5 && s.single > 2 && s.single / all > 0.05) return `only one eye has it in ${Math.round((s.single / all) * 100)} % of the frames`;
-  if (s.looks.length < 10 || n / s.looks.length < 0.05 || n < 3) return '';
+  if (s.looks.length < 10 || n / s.looks.length < often || n < 3) return '';
   const most = (k: 'across' | 'up') => Math.max(...s.looks.map((l) => Math.abs(l[k])));
   return `double in ${Math.round((n / s.looks.length) * 100)} % of the frames, up to ${most('across')} across, ${most('up')} in height`;
 }
