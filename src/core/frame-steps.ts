@@ -2,6 +2,7 @@
 // edges, glow and colours, one full-screen step after another. The page's frame runs once, and its steps are noted. They are drawn for
 // the first eye as the page asks for them, and for the other one after the page's frame, each with the numbers it had.
 import type { Matrix4 } from 'three';
+import { shared, unround, withAreaLimit, withoutLimits, type Detail } from './detail';
 import type { Eye } from './eye-pipeline';
 import { holdMatrices, withSize } from './eye-pipeline';
 import { withBox, withWindow, standsWith } from './eye-frames';
@@ -43,6 +44,8 @@ interface State { own: Record<string, unknown>; color: Color; alpha: number; tar
   quad: { material: { vertexNode?: unknown }; vertexNode: unknown } | null }
 
 const FEW_DRAWS = 16; // more is a world, not a full-screen step: its numbers stay as they are for the whole frame
+const STEADY = 30; // drawn frames in a row: the page skips none
+const RETELL = 1000; // ms
 const MAX_REPEATS = 5; // more: the page is loading, or the graphics card can't keep up
 
 /** What there is to draw in a world: another number, and there may be things in it whose shaders are not ready. */
@@ -103,8 +106,24 @@ export class FrameSteps {
   private readonly ofWorlds = new WeakMap<object, Set<ValueNode>>();
   private readonly known = new WeakSet<object>();
   private readonly finished = new WeakSet<object>();
-  private width = 0;
-  private height = 0;
+  /** What the page has been told of its picture. */
+  width = 0;
+  height = 0;
+  /** How sharp the page draws its world. Null: as it does by itself at the size of the eye. */
+  detail: Detail | null = null;
+  /** The size of an eye, that of the largest picture of the world lately, and of the one in this frame. */
+  private eye: readonly [number, number] = [0, 0];
+  private seen: readonly [number, number] = [0, 0];
+  private shown: readonly [number, number] | null = null;
+  /** What the page's limit in pixels leaves of the world, instead of what the page works out. */
+  private share = 1;
+  private retold = -Infinity;
+  /** The page has to be told again. */
+  private stale = false;
+  /** The page draws its world smaller than the rest by a limit in pixels. */
+  private hasShare = false;
+  /** drawn frames since the last skipped one */
+  private steady = Infinity;
   private readonly boxes: HTMLElement[];
   private readonly restore: Array<() => void> = [];
 
@@ -123,8 +142,7 @@ export class FrameSteps {
   /** Runs the page's frame. Returns what `page` returns. */
   run(target: WebGLRenderTarget, page: () => number): number {
     this.target = target;
-    const width = Math.round(target.width * this.scale()), height = Math.round(target.height * this.scale());
-    if (width !== this.width || height !== this.height) this.resize(width, height);
+    this.fit(target);
     this.numbers.watch(this.saw);
     this.begun = this.drew = this.saw = false;
     const last = this.steps;
@@ -134,13 +152,13 @@ export class FrameSteps {
     r.setRenderTarget(this.left);
     let ran = 0;
     try {
-      withSize(this.renderer as never, width, height, () => {
+      withSize(this.renderer as never, this.width, this.height, () => {
         try { ran = page(); } finally { this.numbers.pause(); this.running = false; }
         this.showAtOnce(last);
         if (this.drew) this.others();
       });
     } finally {
-      if (this.drew) { this.skipped = 0; this.dark = false; } else this.steps = last;
+      if (this.drew) { this.skipped = 0; this.dark = false; this.steady++; } else { this.steps = last; this.steady = 0; }
       this.left = r.getRenderTarget() as WebGLRenderTarget | null;
       r.setRenderTarget(null);
     }
@@ -181,7 +199,11 @@ export class FrameSteps {
     };
     this.live(step);
     if (toScreen) this.drew = true;
-    if (step.camera) this.saw = true;
+    if (step.camera) {
+      this.saw = true;
+      const [w, h] = target ? [target.width, target.height] : [this.width, this.height];
+      if (!this.shown || w * h > this.shown[0] * this.shown[1]) this.shown = [w, h];
+    }
     return true;
   }
 
@@ -232,12 +254,48 @@ export class FrameSteps {
 
   private isPlayers(camera: PerspectiveCamera): boolean { return camera === this.camera || standsWith(camera, this.camera); }
 
-  private resize(width: number, height: number): void {
+  /**
+   * The page is told its size. Its buffers are empty then, and if it skips the frame there is nothing to show: a page that
+   * skips some gets another size right after one of those.
+   */
+  private fit(target: WebGLRenderTarget): void {
+    const eye = [target.width, target.height].map((n) => Math.round(n * this.scale())) as [number, number], { scale = 1, free = false } = this.detail?.told ?? {};
+    const { size, share } = free && this.hasShare ? shared(scale, this.detail!.own) : { size: scale, share: 1 };
+    const [width, height] = eye.map((n) => (free ? unround(n * size) : Math.round(n * size))) as [number, number], other = eye.some((n, i) => n !== this.eye[i]);
+    if (!other && width === this.width && height === this.height && share === this.share && !this.stale) return;
+    if (!other && this.steady > 0 && this.steady < STEADY) return;
+    this.eye = eye;
+    this.share = share;
+    this.stale = false;
+    this.resize(width, height, free, other);
+  }
+
+  private resize(width: number, height: number, free: boolean, anew: boolean): void {
     this.width = width;
     this.height = height;
     this.steps = []; // the buffers they were for are gone
-    this.showing = [];
-    withBox(this.boxes, width, height, () => withWindow(this.win, width, height, 1, () => withSize(this.renderer as never, width, height, () => this.leave())));
+    if (anew) this.showing = [];
+    const { Math: math } = this.win as Window & typeof globalThis, tell = () => this.leave();
+    withBox(this.boxes, width, height, () => withWindow(this.win, width, height, 1, () => withSize(this.renderer as never, width, height, () => {
+      if (free) withoutLimits(math, [width, height], tell, this.share); else this.hasShare = withAreaLimit(math, width * height, null, tell) || (this.hasShare && !anew);
+    })));
+  }
+
+  /** After a frame: the page may have to draw larger or smaller from the next one on. */
+  tune(period: number, now: number): void {
+    const { shown, eye: [width, height] } = this;
+    this.shown = null;
+    if (shown) this.seen = shown;
+    const { detail, seen: [w, h] } = this, sharp = Math.sqrt((w * h) / (width * height));
+    if (!detail) return;
+    // Pages work out their size again for reasons of their own, and nobody has lifted their limit then.
+    if (shown && this.hasShare && detail.told.free && this.share > detail.own * 1.05 && Math.abs(w / (this.width * detail.own) - 1) < 0.02) {
+      if (now - this.retold < RETELL) return;
+      this.retold = now;
+      this.stale = true;
+      return;
+    }
+    detail.frame(sharp, h && (w / h) * (height / width), period, now);
   }
 
   private begin(): void {

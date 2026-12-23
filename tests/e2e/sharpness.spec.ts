@@ -77,6 +77,32 @@ test('what looks like a menu in the middle of the game does not keep the picture
   expect(await menu()).toBe(true);
 });
 
+test('smooth edges for a page that draws its world in several parts, and copies the first one for the next', async ({ page }) => {
+  await open(page, 'later=on');
+  const gl = () => page.evaluate(() => { const { renderer } = (window.__tab2vr as unknown as { active: { renderer: { getContext(): WebGLRenderingContext } } }).active; return renderer.getContext().getError(); });
+  const seen = async () => { const [box, red] = [await eyes(page, 'magenta'), await eyes(page, 'red')]; return [box.left.count, box.right.count, red.left.count, red.right.count]; };
+  await page.waitForTimeout(500);
+  const before = await seen();
+  expect(Math.min(...before)).toBeGreaterThan(100);
+  await gl();
+  await card(page, 2);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __fixture: Inside }).__fixture.cabin.outside.samples), { timeout: 12_000 }).toBe(4);
+  await page.waitForTimeout(500);
+  const after = await seen();
+  after.forEach((n, i) => { expect(Math.abs(n / before[i]! - 1), 'all parts are still there').toBeLessThan(0.15); });
+  expect(await gl(), 'GL error').toBe(0);
+});
+
+test('the last step of a page draws a pixel for each one of its picture, however large that is', async ({ page }) => {
+  await open(page, 'limit=500&exact=1');
+  const wrong = async () => { const [red, cyan] = [await eyes(page, 'red'), await eyes(page, 'cyan')]; return [red.left.count, red.right.count, +(Math.min(cyan.left.count, cyan.right.count) > 10_000)]; };
+  expect(await wrong(), 'smaller than the eye').toEqual([0, 0, 1]);
+  await card(page, 2);
+  await expect.poll(async () => (await sharp(page)).y, { timeout: 12_000 }).toBeGreaterThan(1.1);
+  await page.waitForTimeout(500);
+  expect(await wrong(), 'larger').toEqual([0, 0, 1]);
+});
+
 const log = (page: Page) => page.evaluate(() => (window.__tab2vr as unknown as Vr).report().log);
 const goesOn = async (page: Page) => { const n = await frames(page); await expect.poll(() => frames(page), { message: 'the page goes on drawing', timeout: 15_000 }).toBeGreaterThan(n + 15); };
 

@@ -1,9 +1,8 @@
 {
   "id": "skatepark",
   "match": ["https://starknightt.github.io/skate-park/*"],
-  "settings": { "hud": true, "filmColors": true },
-  "exposureUniform": "cameraNear",
-  "film": { "samples": 2, "finish": { "input": "inputBuffer", "set": { "e0Intensity": 0, "e1UVig": 0, "e2UVig": 0 } } },
+  "autoPicture": true,
+  "settings": { "hud": true },
   "menus": ".pause.show, .help.show",
   "menusCover": true,
   "buttons": { "4": null, "11": null },

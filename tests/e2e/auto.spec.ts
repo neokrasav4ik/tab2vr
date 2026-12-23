@@ -249,6 +249,22 @@ test('a HUD with small letters, made for the shape of an eye, is shown larger an
   expect(errors).toEqual([]);
 });
 
+test('what a filled panel of the page hides is not on the screen in VR, what stands over the panel is', async ({ page }) => {
+  const errors = await open(page, 'mode=composer');
+  await page.evaluate(() => {
+    const at = 'position:absolute;pointer-events:none;left:400px;font-size:30px';
+    document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;inset:0;z-index:30;display:grid;place-items:center"><div style="width:600px;height:400px;background:#fed;color:#000"><button style="font-size:30px">Resume</button></div></div>
+      <div style="position:fixed;inset:0;pointer-events:none"><b style="${at};top:300px;z-index:99">Title of the game</b><svg style="position:absolute;left:600px;top:320px" width="80" height="80"><circle cx="40" cy="40" r="30" stroke="#0ff" fill="none" stroke-width="3"/></svg></div>
+      <b style="${at};top:400px;z-index:31">Saved</b><b style="${at};top:20px">Score</b>`);
+  });
+  await enterVr(page);
+  const texts = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { items: Array<{ text: string; own: boolean }> } | null } }).ui.last?.items.filter((i) => !i.own).map((i) => i.text));
+  await expect.poll(texts).toEqual(expect.arrayContaining(['Resume', 'Saved', 'Score']));
+  expect(await texts()).not.toContain('Title of the game');
+  expect(await page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { drawings?: unknown[] } } }).ui.last.drawings ?? [])).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test('a button that a page fills with a gradient is filled in VR too: dark letters on a dark panel are not all there is', async ({ page }) => {
   const errors = await open(page, 'mode=composer');
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;left:300px;top:200px;width:600px;height:300px;background:#112"><button style="position:absolute;left:150px;top:100px;width:300px;height:100px;border:0;color:#112;background:linear-gradient(110deg,#0ff,#0ef)">NEW GAME</button></div>'));
@@ -366,4 +382,21 @@ test('the result of a run in a corner is a menu, the buttons during play are non
   await expect.poll(state).toBe('menu');
   await page.evaluate(() => { document.getElementById('result')!.hidden = true; });
   await expect.poll(state).toBe('hud');
+});
+
+for (const mode of ['composer', 'hdr', 'raf']) test(`${mode}: a profile about the controls leaves the picture to be found out`, async ({ page }) => {
+  const errors = await open(page, `three=three&mode=${mode}`);
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], autoPicture: true, keys: { a: 'Space' } }; });
+  for (let k = 0; k < 2; k++) {
+    await enterVr(page);
+    await page.waitForTimeout(400);
+    await stereo(page);
+    expect(await report(page)).toMatchObject({ profile: 'test', picture: { mode: mode === 'raf' ? 'simple' : 'full' } });
+    const own = await page.evaluate(() => (window.__tab2vr as unknown as { profile: { keys?: object; eyeFrames?: boolean } }).profile);
+    expect(own.keys, 'its keys stay').toEqual({ a: 'Space' });
+    expect(!!own.eyeFrames).toBe(mode !== 'raf');
+    await page.evaluate(() => window.__tab2vr.exit());
+    await page.waitForTimeout(500);
+  }
+  expect(errors).toEqual([]);
 });

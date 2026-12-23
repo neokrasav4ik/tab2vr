@@ -2,7 +2,7 @@ import { Detail, FREE } from './detail';
 import { texturesOf } from './slanted';
 import { CameraCopies } from './camera-copies';
 import { installCapture } from './capture';
-import { FrameStats, gpuName, hints, takeGlError } from './diag';
+import { cardName, FrameStats, gpuName, hints, takeGlError } from './diag';
 import { AIM_AT, cutsAway, EyeFrames, standsWith } from './eye-frames';
 import { LensCheck } from './lens-check';
 import { drawAim } from './marks';
@@ -14,6 +14,7 @@ import { FreshStart } from './fresh-start';
 import { FrameSteps } from './frame-steps';
 import { GameFrame } from './game-frame';
 import { Film, findUniform, needsFilm, type PageQuad } from './film';
+import { GpuClock } from './gpu-clock';
 import { GpuTimer } from './gpu-timer';
 import { usualPlace } from './gpu-camera';
 import { GpuPage, type GpuPageInVr } from './gpu-page';
@@ -45,7 +46,7 @@ import { AimTrace } from './aim-trace';
 import { LensMask } from './lens-mask';
 import { HeadsetLayer, onlyCovers } from './headset-layer';
 import { Panel } from './panel';
-import { CameraSelector, classifyPass, isViewSized, SceneSelector, type PassKind } from './passes';
+import { CameraSelector, classifyPass, isViewSized, isViewSizedIn, SceneSelector, type PassKind } from './passes';
 import { AutoWatch, choosePicture, type Choice } from './auto-mode';
 import { FinishPass, PageFinish, type Finish } from './page-finish';
 import { PauseKey, type Shown } from './pause';
@@ -83,7 +84,6 @@ const CONTROLS_KEY = 'tab2vr.controls';
 const AIM_HOLE = 0.1;
 const WORDS_MS = 5000;
 const LOOK = 1.8; // radians a second: the stick, where it turns the page's view
-const AUTO_SETTINGS: Partial<Settings> = { hud: true };
 const ADVICE = 'advice: '; // marks our own words in the log
 const RECENT = 1000; // ms: a page that has drawn its scene this lately is still showing it
 const WARM_AFTER = 1500; // ms: the first scene a page draws isn't always the one it stays with
@@ -206,7 +206,7 @@ export class Tab2VR {
   private patches: ShaderPatches | null = null;
   private glass: SolidGlass | null = null;
   private reads: LateReads | null = null;
-  private timer: GpuTimer | null = null;
+  private timer: GpuTimer | GpuClock | null = null;
   private readonly parts = new LayerParts();
   /** WebGPU, when the bare scene goes to the headset */
   private solid: SolidPicture | null = null;
@@ -279,7 +279,7 @@ export class Tab2VR {
     this.own = findProfile(profiles, win.location.href);
     this.settings = loadSettings(this.firstSettings);
     this.log.info('tab2vr ' + version + ', profile: ' + (this.own?.id ?? 'auto') + ', page state: ' + win.document.readyState);
-    if (this.profile?.pageSettings) applyPageSettings(win.localStorage, this.profile.pageSettings, this.log);
+    if (this.profile?.pageSettings) applyPageSettings(win.localStorage, this.profile.pageSettings, this.log, cardName);
     this.frames = new FrameQueue(win, (e) => { const again = this.keepsSize && !!this.eyeFrames?.failed(); if (!again) this.log.error('page frame error', e); return again || this.sizeFailed(); });
     if (this.profile?.startsAgain) new FreshStart(win, this.profile.startsAgain, this.log, () => this.presenting, () => this.discardViews());
     this.gamepad = new VirtualGamepad(win, () => this.session, this.profile?.buttons);
@@ -317,7 +317,7 @@ export class Tab2VR {
     if (this.profile?.scripts) patchPageScripts(win, this.profile.scripts, this.log);
     if (this.profile?.picturesNear) keepPicturesNear(win, this.profile.picturesNear);
     if (GpuPage.supported(win)) this.direct = new GpuPage(win, this.log, this.profile?.gpuCamera, this.profile?.eyeHistory);
-    installCapture({ win, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how), onScene: (scene) => { if (!this.own) hookMath(scene); } });
+    installCapture({ win, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how), onScene: (scene) => { if (this.picksPicture) hookMath(scene); } });
     this.framed = new GameFrame(win, () => this.views.length > 0 || !!this.direct?.drawing, () => !!this.others.find());
     this.panel = new Panel(win, this);
     this.ui = new UiMirror(win, this.log, this.settings, this.panel, () => this.pointer.adjusting, this.profile ?? undefined);
@@ -376,12 +376,20 @@ export class Tab2VR {
   /** What the panel says until there is a try to enter VR. */
   get advice(): string | null { return this.session || this.entering ? null : this.refused ?? (this.asked && this.ready ? null : startAdvice(this.startState)); }
 
-  private get firstSettings(): Partial<Settings> | undefined { return this.own ? this.own.settings : AUTO_SETTINGS; }
+  /** What the site's profile says, and how its picture is drawn. */
+  private both: Profile | null = null;
+  private choose(auto: Choice): void {
+    this.auto = auto;
+    this.both = this.own && auto.profile ? { ...auto.profile, ...this.own } : null;
+  }
+  private get firstSettings(): Partial<Settings> | undefined { return this.own?.settings; }
   private get mouse(): MouseLook | undefined { return this.own ? this.own.mouse : this.controls?.mouse; }
-  get profile(): Profile | null { return this.own ?? this.auto?.profile ?? null; }
-  set profile(p) { this.own = p; }
+  get profile(): Profile | null { return this.both ?? this.own ?? this.auto?.profile ?? null; }
+  set profile(p) { this.own = p; this.both = null; }
+  /** How to get the page's picture into the headset is found out from the way it draws: no profile says it. */
+  private get picksPicture(): boolean { return !this.own || !!this.own.autoPicture; }
   /** Its picture is chosen here, not by a profile. */
-  get choosesPicture(): boolean { return !this.own && !this.isDirect; }
+  get choosesPicture(): boolean { return this.picksPicture && !this.isDirect; }
 
   /** For scripts of a page that are changed by its profile, see `scripts` there. */
   readonly sees = (...box: Parameters<GpuPageInVr['sees']>): boolean | undefined => this.directVr?.sees(...box);
@@ -408,7 +416,7 @@ export class Tab2VR {
     const v: View = {
       renderer, gpu, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), camera: null,
-      canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, chain: gpu || this.own ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
+      canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
     this.log.info('renderer #' + ++this.found + ' found (' + how + '), ' + (gpu ? 'WebGPU, ' : '') + 'three r' + threeRevision(this.win));
@@ -489,11 +497,12 @@ export class Tab2VR {
     if (!inVr) { v.canvasWidth = r.domElement.width; v.shape = r.domElement.width / r.domElement.height; }
     this.watchDevice(v);
 
+    const small = inVr && this.frameSteps?.width && this.frameSteps.width < v.canvasWidth ? this.frameSteps : null;
     const info = {
       isScene: !!scene?.isScene, isPerspective: !!camera?.isPerspectiveCamera, isMainScene: false,
       // A WebGPU pipeline draws the world from inside its full-screen quad.
       nested: v.gpu && !inVr ? v.scenes > 1 : v.depth > 1, toScreen: target === null || target === this.xrTarget,
-      viewSized: isViewSized(target, v.canvasWidth), afterMain: this.mainDrawn,
+      viewSized: small ? isViewSizedIn(target, small, camera === v.camera) : isViewSized(target, v.canvasWidth), afterMain: this.mainDrawn,
     };
     if (info.isScene && !info.isPerspective && info.toScreen && !v.flat && !v.camera && scene.children.length > 2) v.flat = true;
     // What the player holds must not take over from the world, however long the world takes to load.
@@ -517,7 +526,7 @@ export class Tab2VR {
       v.render.apply(r, args);
       if (v.depth === 1) v.chain?.note(scene, camera, target, r.info.render.triangles - before, this.win.performance.now(), [r.domElement.width / r.domElement.height, this.win.innerWidth / this.win.innerHeight]);
       if (candidate && this.noteCandidate(v, scene, camera, width, r.info.render.triangles - before)) { v.buffered = target !== null; v.inside = v.depth > 1; }
-      if (target === null && v.depth === 1 && !this.own) v.finish?.drew();
+      if (target === null && v.depth === 1 && this.picksPicture) v.finish?.drew();
       return;
     }
 
@@ -525,13 +534,13 @@ export class Tab2VR {
       this.eyePipeline.prepare(this.eyeSize, info.toScreen, () => { v.render.apply(r, args); });
       return;
     }
-    if (candidate && (info.isMainScene = this.noteCandidate(v, scene, camera, width, null)) && !v.gpu && !this.own) v.buffered = target !== null && target !== this.xrTarget;
+    if (candidate && (info.isMainScene = this.noteCandidate(v, scene, camera, width, null)) && !v.gpu && this.picksPicture) v.buffered = target !== null && target !== this.xrTarget;
     if (this.frameSteps?.running) {
       this.drawingEyes = true;
       try { if (this.frameSteps.takes(args, info.toScreen)) { this.stats[info.isMainScene ? 'main' : info.toScreen ? 'post' : 'aux']++; return; } } finally { this.drawingEyes = false; }
     }
     if (this.eyeFrames?.target) {
-      if (!this.own && info.toScreen && this.eyeFrames.drawn && !info.isPerspective && !coversPicture(scene, camera)) { this.stats.aux++; return; }
+      if (this.picksPicture && info.toScreen && this.eyeFrames.drawn && !info.isPerspective && !coversPicture(scene, camera)) { this.stats.aux++; return; }
       if (v.depth === 1) {
         const side = info.isPerspective && this.eyeFrames.isSide(camera);
         this.eyeFrames.last?.note(args, info.isPerspective && !side && ((standsWith(camera, this.eyeFrames.camera) && !cutsAway(camera)) || this.eyeFrames.holds(camera)), side);
@@ -587,7 +596,7 @@ export class Tab2VR {
     this.maps?.touched(target);
     const draw = () => {
       const run = () => { v.render.apply(r, args); };
-      if (this.profile?.handCamera && !main) eyeFrames!.asEye(args[1] as PerspectiveCamera, run, apart, this.own ? null : args[0] as Scene); else run();
+      if (this.profile?.handCamera && !main) eyeFrames!.asEye(args[1] as PerspectiveCamera, run, apart, !this.picksPicture ? null : args[0] as Scene); else run();
     }, drawn = () => { if (v.depth === 1) eyeFrames!.withNumbers(v.selector.main, draw, args[1] as PerspectiveCamera); else draw(); };
     this.stats[main ? 'main' : toScreen ? 'post' : 'aux']++;
     const fire = main && this.aimDepth && v.depth === 1 ? () => eyeFrames!.fire : null;
@@ -598,11 +607,13 @@ export class Tab2VR {
     if (this.profile?.mirrors && !main) eyeFrames!.mirror(args[1] as PerspectiveCamera);
     if (this.patches && !(args[1] as PerspectiveCamera).isPerspectiveCamera) this.patches.apply(args[0] as Scene); // the page's full-screen shaders
     if (toScreen && this.headsetLayer?.isFlat && ((args[1] as PerspectiveCamera).isPerspectiveCamera || !onlyCovers(args[0] as Scene, args[1] as PerspectiveCamera))) this.needSmooth('the page draws more than its finished picture');
+    const first = !eyeFrames!.drawn;
     if (toScreen) { r.setRenderTarget(eyeFrames!.target); this.mainDrawn = eyeFrames!.drawn = true; }
     const world = () => { v.graphics.draw(this.frameStats.frames, this.settings, drawn); }, line = fire?.(), into = r.getRenderTarget() as WebGLRenderTarget | null;
     try {
       if (main && line && into) this.aimDepth!.watch(into, args[1] as PerspectiveCamera, line.from, line.dir, this.orbit.radius ? this.orbit.radius + 0.5 : 0.7, world);
       else if (main) world();
+      else if (toScreen && v.depth === 1) eyeFrames!.onCanvas(args[0] as Scene, args[1] as PerspectiveCamera, first, drawn);
       else drawn();
     } finally { if (toScreen) r.setRenderTarget(target); }
   }
@@ -670,7 +681,7 @@ export class Tab2VR {
     if (v.gpu) return; // it compiles for a pair of eyes only during a session
     // In VR the page's own frame draws the scene into the same buffer of the page as now: its shaders are ready.
     // Others would be made for nothing, and in big scenes that holds up the game for a minute.
-    if ((this.own ? this.own.eyeFrames : this.settings.fullPicture && !this.autoTrouble) && v.buffered && scene) { v.warmedUp = scene; v.warm = true; return; }
+    if ((this.picksPicture ? this.settings.fullPicture && !this.autoTrouble : this.own!.eyeFrames) && v.buffered && scene) { v.warmedUp = scene; v.warm = true; return; }
     if (this.active || this.entering || !scene || !v.camera || v.warmedUp === scene || isLost(v)) return;
     v.warmedUp = scene;
     v.warm = false;
@@ -762,11 +773,11 @@ export class Tab2VR {
     const { limits } = this;
     const ended = endOf(session);
     if (!v.gpu) await entry.wait(this.adapt(v), limits.connect, `the graphics card was not ready in ${limits.connect / 1000} s`);
-    if (!this.own) {
+    if (this.picksPicture) {
       this.finish = v.finish?.find() ?? null;
-      this.auto = choosePicture({ gpu: !!v.gpu, buffered: v.buffered, inside: v.inside, recolored: !!this.finish }, this.settings.fullPicture, this.autoTrouble);
+      this.choose(choosePicture({ gpu: !!v.gpu, buffered: v.buffered, inside: v.inside, recolored: !!this.finish }, this.settings.fullPicture, this.autoTrouble));
       this.autoWatch = new AutoWatch();
-      this.log.info(`picture: ${this.auto.mode}, ${this.auto.why}`);
+      this.log.info(`picture: ${this.auto!.mode}, ${this.auto!.why}`);
     }
     if (!v.gpu) { const old = modernXr(v.renderer, v.camera!), lens = reverseEyes(v.renderer, v.camera!); this.restoreOldXr = () => { lens(); old(); }; }
     this.rig = new Rig(v.camera!, this.profile?.followPitch);
@@ -775,7 +786,8 @@ export class Tab2VR {
       if (this.mouseAim) pos.set(...this.orbit.place([pos.x, pos.y, pos.z], anglesOf(look), this.rig!.heading!, this.mouseAim.level ?? 0, !!this.controls?.stands, this.win.performance.now()));
     };
     const stats = this.frameStats = new FrameStats();
-    if (!v.gpu) this.timer = new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, (ms, menu) => { stats.card(ms, menu); if (!menu || this.played) this.detail?.card(ms); this.sharpen(v, ms); });
+    const card = (ms: number, menu: boolean) => { stats.card(ms, menu); if (!menu || this.played) this.detail?.card(ms); if (!v.gpu) this.sharpen(v, ms); };
+    this.timer = v.gpu ? new GpuClock(v.gpu.backend.device as unknown as GPUDevice, card) : new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, card);
     this.idleFrames = 0;
     this.failing = null;
     this.quiet = new QuietSession(v.renderer.xr, () => this.log.info('the page stops drawing for a headset: it is not told of ours'));
@@ -783,7 +795,7 @@ export class Tab2VR {
     v.graphics.apply(v.selector.main!, this.settings);
     if (v.gpu && this.profile?.eyePipeline) {
       this.copies = new CameraCopies(v.camera!);
-      this.eyePipeline = new EyePipeline(v.renderer, v.gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale);
+      this.eyePipeline = new EyePipeline(v.renderer, v.gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale * (this.detail?.told.scale ?? 1));
     }
     if (v.gpu && this.profile?.frameSteps) {
       this.frameSteps = new FrameSteps(this.win, v.renderer, v.gpu, v.render, v.camera!, () => v.selector.main, () => {
@@ -807,7 +819,8 @@ export class Tab2VR {
     v.setAnimationLoop.call(v.renderer, (t, f) => this.onFrame(v, t, f));
     this.restoreXrLoop = takeXrLoop(v.renderer, (cb) => { v.xrLoop = cb; });
     this.headsetLayer = v.gpu ? null : new HeadsetLayer(!!this.eyeFrames && v.buffered);
-    if (!v.gpu && !this.detail) this.detail = this.newDetail();
+    if (!this.detail && (!v.gpu || this.frameSteps || this.eyePipeline)) this.detail = this.newDetail(); // what goes straight into the headset's buffer has its size: with WebGPU that one never changes
+    if (this.frameSteps) this.frameSteps.detail = this.detail;
     let over = false;
     const release = stopLateStart(session, () => over || ended());
     try {
@@ -847,7 +860,7 @@ export class Tab2VR {
   private plain(): void {
     if (!this.detail) return;
     this.detail = this.newDetail();
-    if (this.eyeFrames) this.eyeFrames.retell(this.detail); else this.headsetLayer?.asMade(this.settings.framebufferScale);
+    if (this.eyeFrames) this.eyeFrames.retell(this.detail); else if (this.frameSteps) this.frameSteps.detail = this.detail; else this.headsetLayer?.asMade(this.settings.framebufferScale);
   }
 
   /** The first menu often has a lighter world behind it than the game. Later ones have the game itself, or are a HUD taken for a menu. */
@@ -861,6 +874,8 @@ export class Tab2VR {
     if (!this.played) return;
     const period = this.frameStats.period(this.session?.frameRate) ?? 0;
     if (eyeFrames) return eyeFrames.tune(period, now);
+    if (this.frameSteps) return this.frameSteps.tune(period, now);
+    if (this.eyePipeline) return void detail.frame(detail.told.scale, 1, period, now);
     // The world goes straight into the headset's buffer, so that is what changes.
     if (!layer?.canChange || this.film || settings.filmColors || !this.mainDrawn) return;
     detail.canSmooth = detail.smooth || !layer.now.smooth;
@@ -985,12 +1000,13 @@ export class Tab2VR {
     const { strength = 0 } = this.eyeFrames?.bend ?? {};
     this.eyeFrames?.dispose();
     this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig!, this.settings, p.marks ?? [], p.drawsEvery, p.redraws, p.eyeLens, p.eyeTurn, p.eyeDensity);
+    if (v.selector.main) this.eyeFrames.watchViews(v.selector.main);
     this.eyeFrames.last = new LastPicture(v.renderer, v.camera!, () => v.depth > 0);
     this.eyeFrames.once = !!p.eyeOnce;
     this.eyeFrames.detail = this.detail = this.newDetail(); // what is known is about another way to draw
-    if (!this.own && this.finish) this.eyeFrames.finish = new FinishPass(v.renderer, this.finish);
+    if (this.picksPicture && this.finish) this.eyeFrames.finish = new FinishPass(v.renderer, this.finish);
     if (this.controls) this.eyeFrames.poses = this.controls.channel === 'mouse' ? 'none' : 'matrices';
-    if (!this.own) {
+    if (this.picksPicture) {
       this.aimDepth?.dispose();
       this.aimDepth = new AimDepth(v.renderer);
       const numbers = this.eyeFrames.numbers = new EyeNumbers(v.camera!, true);
@@ -998,6 +1014,7 @@ export class Tab2VR {
       eyeFrames.last!.live = (value) => numbers.liveOf(value);
       eyeFrames.last!.middle = () => eyeFrames.middle;
       this.eyeFrames.puts = true;
+      this.eyeFrames.keepSize();
       this.eyeFrames.bend = new LensCheck(v.renderer, (k) => this.log.note(k ? `picture: the page bends it like a lens, x${k.toFixed(3)}: both eyes get even lenses` : 'picture: the page does not bend it any more'));
       this.eyeFrames.bend.strength = strength; // the same page, with another camera
       if (v.chain) this.eyeFrames.setSides(v.chain.seen, v.chain.world);
@@ -1007,11 +1024,11 @@ export class Tab2VR {
 
   /** Without a profile nobody has said what else the page does: a menu may be drawn otherwise than the game, and with another camera. */
   private adjustPicture(v: View): void {
-    if (this.own || v.gpu || !this.auto || !v.camera) return;
+    if (!this.picksPicture || v.gpu || !this.auto || !v.camera) return;
     if (!this.auto.profile && v.buffered) {
       const next = choosePicture({ gpu: false, buffered: true, inside: v.inside }, this.settings.fullPicture, this.autoTrouble);
       if (!next.profile) return;
-      this.auto = next;
+      this.choose(next);
       this.log.info(`picture: ${next.mode}, ${next.why}`);
     } else if (!this.eyeFrames) return;
     else if (this.eyeFrames.camera === v.camera) {
@@ -1019,12 +1036,12 @@ export class Tab2VR {
       if (this.wasMenu !== this.ui.menu) { this.wasMenu = this.ui.menu; this.eyeFrames.bend?.again(); }
       return;
     }
-    this.useEyeFrames(v, this.auto.profile!);
+    this.useEyeFrames(v, this.profile!);
   }
 
   /** The full picture does not work here: the simple one from now on. */
   private watchPicture(failed: boolean): void {
-    if (this.own || !this.auto?.profile || this.autoTrouble) return;
+    if (!this.picksPicture || !this.auto?.profile || this.autoTrouble) return;
     const { main, aux, post } = this.stats, drawn = main + aux + post;
     const trouble = this.autoWatch.frame(drawn !== this.drawnBefore, this.mainDrawn, failed, this.win.performance.now()); // a page may run and draw nothing: it is loading, or waits in a menu
     this.drawnBefore = drawn;
@@ -1437,7 +1454,7 @@ export class Tab2VR {
     const now = () => this.win.performance.now();
     this.frameStats.begin(now());
     this.frameStats.menu = this.ui.state === 'menu';
-    this.timer?.begin(this.frameStats.menu);
+    this.timer?.begin(this.frameStats.menu, !!this.detail?.eager && this.settings.autoSharp);
     if (this.frameStats.frames === 1) {
       this.log.info('step 4/4: first headset frame');
       const old = v.gpu ? 0 : takeGlError(v.renderer.getContext());

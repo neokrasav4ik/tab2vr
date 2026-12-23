@@ -4,6 +4,7 @@
 // How long the card works tells only half of it: a strong one that has little to do slows its clock down, and then seems as busy as a weak one.
 // So the picture gets smaller only when frames really come late, and while none does, a somewhat larger one is tried: a strong card just speeds up.
 const FULL = 1.2; // times the pixels of the eye, along a side: more shows no more
+const WIDEST = 1.51; // times the size of the eye, for all buffers of a page that makes its world smaller than the rest
 const LEAST = 0.6;
 export const FREE = 0.6; // of the time of a frame: below that there is room for more
 const AIM = 0.72; // what a change aims at
@@ -12,13 +13,17 @@ const SAMPLES = 9; // about a second of the game
 const FEW = 3, HOPELESS = 1.4; // so many samples do when all of them take so many times a frame: at 15 fps a second of samples would take six
 const SKIP = 2; // samples after a change: buffers are being made
 const STEP = 0.06; // smaller changes aren't worth the hitch
+const SHARP = 1 / (1 + STEP); // from here on edges are what is missing most
 const REST = 30_000; // ms after more was too much, twice as long each time
 const BRIEF = 12_000; // ms after running late with nothing new: another program, or a heavy place, and that passes
 const LOOK = 6, WAIT = 500; // frames and ms until the page draws at a new size: many wait for the window to come to rest first
 const SMOOTH = 1.4; // times the work, at most, with several samples on every edge
-const SHARP = 0.95; // from here on edges are what is missing most
 const TRY = 1.15; // times the size, when the ms alone don't promise that there is room
+const LEAP = 1.35; // the same on a card that has just sped up for more: few large changes are over sooner than many small ones
+const EAGER = 6; // samples, as long as nothing has been too much yet: the player has just come in, and looks at a picture that is not sharp
+const SOON = 300; // frames after a change
 const LATE_FRAME = 1.4; // times a frame
+const MORE = 1.05, AS_MUCH = 1.15; // ms against a frame, and against before: see `inTime`
 const MEMORY = 0.03; // of a frame in the share of late ones: that is about the last half second
 const CALM_SHARE = 0.02, LATE_SHARE = 0.12, BAD_SHARE = 0.3;
 const SPEEDS_UP = 0.93; // ms for a pixel, against before: the card has raised its clock
@@ -50,6 +55,8 @@ export class Detail {
   /** The shape was right when last seen, or at least once. */
   private right = false;
   private known = false;
+  /** as sharp as it is worth here, and as sharp as the card can do for now */
+  private most = FULL;
   private top = FULL;
   private rest = 0;
   private brief = 0;
@@ -57,12 +64,21 @@ export class Detail {
   /** share of late frames lately */
   private late = 0;
   private last = 0;
+  private lastSize = 0;
   /** The last change asked more of the card; `size` was fine. */
-  private rise: { size: number; smooth: boolean; rate: number } | null = null;
+  private rise: { size: number; smooth: boolean; rate: number; leap?: boolean } | null = null;
   /** Smooth edges have been tried once, whatever the ms promised: at worst that costs a moment, and they are worth a lot. */
   private dared = false;
   /** This card raises its clock when it gets more to do. */
   private speedsUp = false;
+  /**
+   * The ms of the card say that it takes longer than a frame, and yet frames were in time at this size: the browser's own work and that of the frame
+   * before are in them too. When frames come late later on and the card takes no longer than then, it is the script that is late, and a smaller picture
+   * would only be a worse one.
+   */
+  private inTime: { size: number; ms: number } | null = null;
+  /** A large step has been too much. */
+  private careful = false;
 
   /** `free`: may it be changed at all. */
   constructor(private readonly note: (text: string) => void) {}
@@ -77,8 +93,11 @@ export class Detail {
     this.begin();
   }
 
+  /** Nothing has been too much for the card yet, and it may have room for more: it should be asked often how long it works. */
+  get eager(): boolean { return !this.rest && !this.brief && this.frames < SOON; }
+
   /** Frames have been in time for a while. */
-  get calm(): boolean { return this.frames > 40 && this.late < CALM_SHARE; }
+  get calm(): boolean { return this.frames > (this.eager ? 20 : 40) && this.late < CALM_SHARE; }
 
   /** ms of the graphics card for a frame of the game (not of a menu). */
   card(ms: number): void {
@@ -98,7 +117,10 @@ export class Detail {
     // Pages that find themselves too slow, or quick again, change their size on their own, and take it from the real window. That is seen at
     // once, and must not last. Those that do it again and again within moments are asked less often.
     const other = Math.abs(shape - 1) > OTHER;
-    if (!(other && this.right) && (this.frames < LOOK || now - this.since < WAIT)) return false;
+    const there = !!this.want && this.known && Math.abs(size / this.want - 1) <= STEP; // no need to wait for the window any more
+    if (this.samples.length && Math.abs(size / this.lastSize - 1) > 0.01) this.samples = []; // they are about the old size
+    this.lastSize = size;
+    if (!(other && this.right) && (this.frames < LOOK || (!there && now - this.since < WAIT))) return false;
     if (other) {
       if (this.odd >= TRIES && (!this.known || now - this.oddAt < AGAIN)) return false;
       this.odd++;
@@ -115,15 +137,16 @@ export class Detail {
     if (!this.own) { this.own = this.want = size; return false; }
     if (!this.fixed && this.want && Math.abs(size / this.want - 1) > STEP) return this.correct(before, now);
     this.tries = 0;
-    if (now >= this.restUntil) this.top = FULL;
+    if (now >= this.restUntil) this.top = this.most;
     // More than the card can do shows within moments.
     if (this.rise && this.late > BAD_SHARE) return this.fall(now, this.rise.size, 0);
     const last = this.samples.slice(SKIP).sort((a, b) => a - b), ms = last[Math.floor(last.length * 0.8)];
     const hopeless = last.length >= FEW && last[0]! > period * HOPELESS;
-    if ((last.length < SAMPLES && !hopeless) || !ms || !period) return false;
+    if ((last.length < (this.eager ? EAGER : SAMPLES) && !hopeless) || !ms || !period) return false;
     const { rise } = this, room = period / ms, rate = ms / size ** 2, awake = now >= this.restUntil;
     if (this.late > LATE_SHARE) return room * LATE < 1 && this.fall(now, Math.max(rise?.size ?? 0, size * Math.sqrt(AIM * room)), ms);
     if (!this.calm) return false;
+    if (ms > period * MORE && size >= (this.inTime?.size ?? 0) * SHARP) this.inTime = { size: Math.max(size, this.inTime?.size ?? 0), ms: Math.max(ms, this.inTime?.ms ?? 0) };
     if (rise) { // it went well
       this.rise = null;
       if (rise.smooth === this.smooth) this.speedsUp = rate < rise.rate * SPEEDS_UP;
@@ -138,9 +161,9 @@ export class Detail {
     // Not sure at all: one step, and only on if the card has sped up for it. Beyond the pixels of the eye that isn't worth it.
     if (!sure && (size >= SHARP || !awake)) return false;
     if (!sure && rise && !this.speedsUp) { this.wait(now); return false; }
-    const next = Math.min(this.top, sure || Math.min(1, size * TRY));
+    const leap = !sure && this.speedsUp && !this.careful, next = Math.min(this.top, sure || Math.min(1, size * (leap ? LEAP : TRY)));
     if (next <= size * (1 + STEP)) return false;
-    this.rise = { size, smooth: this.smooth, rate };
+    this.rise = { size, smooth: this.smooth, rate, leap };
     return this.go(next, ms);
   }
 
@@ -148,9 +171,14 @@ export class Detail {
   private fall(now: number, next: number, ms: number): boolean {
     const { rise } = this, size = this.now;
     this.rise = null;
+    if (ms && this.inTime && ms <= this.inTime.ms * AS_MUCH) {
+      next = Math.max(next, this.inTime.size);
+      if (next > size * (1 - STEP)) return false;
+    }
     if (this.smooth && (!rise || !rise.smooth)) { this.wait(now, true); return this.edges(false, ms); }
     next = Math.max(Math.min(LEAST, this.own), next);
     if (this.fixed || next > size * (1 - STEP)) return false;
+    if (rise?.leap) { this.careful = true; return this.go(next, ms); } // a smaller step may do
     this.wait(now, !rise);
     this.top = next;
     return this.go(next, ms);
@@ -201,6 +229,12 @@ export class Detail {
     }
     let scale = Math.min(4, Math.max(0.25, (told.scale * want) / now));
     if (now > want && now < told.scale) scale = Math.min(scale, want); // less was not less than its limit yet
+    // Everything but the world is drawn larger than that already: it is only about what is still missing in the world.
+    if (told.free && want > 1 && scale > WIDEST) {
+      this.most = this.top = this.want = 1;
+      if (now >= SHARP) { this.tries = 0; return false; }
+      scale /= want;
+    }
     const free = told.free || now < want; // a lower limit of its own, maybe
     this.told = { scale: free && !told.free ? Math.min(scale, Math.max(want, told.scale)) : scale, free };
     this.begin();
@@ -225,16 +259,40 @@ export function unround(size: number): number {
 /**
  * While `run` runs, a limit for the size of a picture doesn't limit what the page has just been told: `sizes` (of `unround`), at one pixel
  * to a px. The usual ways to write one: `min(1920, width)`, `min(devicePixelRatio, 2200 / width)`, `min(1, sqrt(2e6 / (width * height)))`.
+ * The last one often has a least share around it, `max(0.5, sqrt(…))`, so it is already the root that doesn't tell the limit. `share`: what it tells instead.
  */
-export function withoutLimits(math: Pick<Math, 'min'>, sizes: readonly [number, number], run: () => void): void {
+export function withoutLimits(math: Pick<Math, 'min' | 'sqrt'>, sizes: readonly [number, number], run: () => void, share = 1): void {
   const { min } = math, area = sizes[0] * sizes[1], told = (n: number) => sizes.some((s) => Math.abs(s - n) < 1);
   const limitsSize = (n: number) => n >= 480 && n < Math.max(...sizes) && !told(n);
-  const limitsShare = (n: number) => n > 0.1 && n < 1 && !chosen(n) && (sizes.some((s) => n * s >= 480 && round(n * s, 10)) || round(n * n * area, 100));
+  const limitsShare = (n: number) => n > 0.1 && n < 1 && n !== share && !chosen(n) && (sizes.some((s) => n * s >= 480 && round(n * s, 10)) || round(n * n * area, 100));
   math.min = (...n) => {
     const least = min(...n);
     if (n.length < 2 || !(n.some(told) ? limitsSize(least) : limitsShare(least))) return least;
     const rest = n.some(told) ? n.filter((x) => !limitsSize(x)) : [1, ...n.filter((x) => !limitsShare(x))];
     return min(...rest);
   };
-  try { run(); } finally { math.min = min; }
+  try { withAreaLimit(math, area, share, run); } finally { math.min = min; }
+}
+
+/** Runs `run`. True: the page has worked out in it which share of `area` a limit in pixels leaves. `share`: what it finds instead. */
+export function withAreaLimit(math: Pick<Math, 'sqrt'>, area: number, share: number | null, run: () => void): boolean {
+  const { sqrt } = math;
+  let met = false;
+  math.sqrt = (x) => {
+    const n = sqrt(x), pixels = x * area;
+    if (!(x > 0.01 && x < 1) || chosen(x) || pixels < 480 * 270 || Math.abs(pixels - 100 * Math.round(pixels / 100)) > 1e-3) return n;
+    met = true;
+    return share ?? n;
+  };
+  try { run(); } finally { math.sqrt = sqrt; }
+  return met;
+}
+
+/**
+ * Pages with such a share draw only their world smaller, and everything after it at the full size. `scale`: how sharp the world is to be, `own`: how sharp the
+ * page makes it by itself. The full size stays as long as the share alone can do it.
+ */
+export function shared(scale: number, own: number): { size: number; share: number } {
+  if (scale >= 1) return { size: scale, share: 1 };
+  return scale >= own ? { size: 1, share: +scale.toFixed(3) } : { size: scale / own, share: own };
 }

@@ -16,6 +16,8 @@ export interface Profile {
   /** URL patterns: `*` matches anything. */
   match: string[];
   settings?: Partial<Settings>;
+  /** The page's whole picture, with its glow and its colours, is drawn as on pages without a profile: the profile is only about controls and menus. Goes with none of the fields that say how to draw. */
+  autoPicture?: boolean;
   /** Overrides for the controller → standard gamepad mapping. */
   buttons?: ButtonMap;
   /** Controls of the headset → keyboard and mouse buttons, for pages that don't read gamepads. */

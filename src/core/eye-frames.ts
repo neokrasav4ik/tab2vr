@@ -1,7 +1,7 @@
 // WebGL pages that finish their picture themselves (sky, clouds, haze, glow, colours): the page's whole frame runs
 // once for each eye, straight into that eye's half of the headset's picture. The page's own camera stands in for the eye.
 // Both runs get the same time, so the second one moves nothing: the page must count its steps from the time of the frame.
-import type { Matrix4, Quaternion, Vector2, Vector3 } from 'three';
+import type { DirectionalLight, Frustum, Matrix4, Object3D, Quaternion, Vector2, Vector3 } from 'three';
 import { unround, withoutLimits, type Detail, type Told } from './detail';
 import { withSize } from './eye-pipeline';
 import type { EyeNumbers } from './eye-numbers';
@@ -9,6 +9,8 @@ import type { FinishPass } from './page-finish';
 import type { LastPicture } from './last-picture';
 import { drawAim, drawMarks, type Mark } from './marks';
 import type { V3 } from './orbit';
+import { onlyCovers } from './headset-layer';
+import { AskedSize, OwnSize } from './own-size';
 import { SmoothEdges } from './smooth-edges';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
@@ -170,6 +172,17 @@ export function withWindow(win: Window, width: number, height: number, ratio: nu
   try { run(); } finally { for (const [k, d] of own) if (d) Object.defineProperty(win, k, d); }
 }
 
+/** A lens that sees what each of these sees. Pages leave out what is not in view, and that picture is drawn for the other eye too. */
+export function aroundBoth(lenses: readonly Matrix4[]): Matrix4 {
+  const all = lenses[0]!.clone(), e = all.elements;
+  for (const [size, middle] of [[0, 8], [5, 9]] as const) {
+    const from = Math.min(...lenses.map(({ elements: l }) => (l[middle]! - 1) / l[size]!)), to = Math.max(...lenses.map(({ elements: l }) => (l[middle]! + 1) / l[size]!));
+    e[size] = 2 / (to - from);
+    e[middle] = (to + from) / (to - from);
+  }
+  return all;
+}
+
 /** A lens that looks as far to every side, `k` times as strong, and where its picture is for the eye's part of it to be where it was. */
 export function roundEye(eye: EyeCamera, k: number): EyeCamera {
   const { x, y, z, w } = eye.viewport!, e = eye.projectionMatrix.elements, [mx, my] = [e[8]!, e[9]!];
@@ -189,6 +202,8 @@ export class EyeFrames {
   height = 0;
   /** The page's picture goes here instead of its canvas. */
   target: WebGLRenderTarget | null = null;
+  /** That, while it is the headset's and not one of ours. */
+  private screen: WebGLRenderTarget | null = null;
   /** The page has drawn its picture for this eye. */
   drawn = false;
   /** Show where the page's camera aims, when the head looks elsewhere, or the middle of what the head sees. */
@@ -222,7 +237,9 @@ export class EyeFrames {
   bend: LensCheck | null = null;
   /** How sharp the page draws. Null: as it does by itself at the size of the eye. */
   detail: Detail | null = null;
-  readonly edges = new SmoothEdges();
+  readonly edges: SmoothEdges;
+  /** The page's last step gets a canvas as large as the page believes. For pages without a profile. */
+  private ownSize: { canvas: OwnSize; asked: AskedSize } | null = null;
   /** pixels of the largest picture of the world in this frame */
   private world: readonly [number, number] = [0, 0];
   private sides: SideView[] = [];
@@ -230,6 +247,8 @@ export class EyeFrames {
   private readonly at: Matrix4;
   /** The lens of the first eye: the page has calculated with it. */
   private firstLens: Matrix4 | null = null;
+  /** What both eyes see together, if the page is asked only once for the two of them. */
+  private wideLens: Matrix4 | null = null;
   /** What the page has put off when it was told its new size: it looks at its window only then. */
   private later: Array<() => void> = [];
   /** which eye is drawn, and whether the world was drawn for the first one */
@@ -271,6 +290,7 @@ export class EyeFrames {
   private unturn: (() => void) | null = null;
   private readonly scl: Vector3;
   private readonly mat: Matrix4;
+  private readonly outOf: Matrix4;
   /** Where the page itself has put its camera in this run, world. */
   private readonly pageWorld: Matrix4;
   /** The canvas and what holds it: pages take the size of their picture from either, or from the window. */
@@ -292,6 +312,7 @@ export class EyeFrames {
     this.early = { pos: this.pos.clone(), quat: this.quat.clone() };
     this.given = { pos: this.pos.clone(), quat: this.quat.clone() };
     this.mat = camera.matrixWorld.clone();
+    this.outOf = camera.matrixWorld.clone();
     this.kept = camera.matrixWorld.clone();
     this.pageWorld = camera.matrixWorld.clone();
     this.at = camera.matrixWorld.clone();
@@ -313,6 +334,8 @@ export class EyeFrames {
       else self.project.call(this);
     };
     if (turns) this.turnToEye();
+    this.edges = new SmoothEdges(win.navigator?.userAgent);
+    this.edges.watch(renderer);
     win.addEventListener('resize', this.onResize);
   }
 
@@ -343,9 +366,10 @@ export class EyeFrames {
     this.width = eyes[0]!.viewport!.z;
     this.height = eyes[0]!.viewport!.w;
     this.firstLens = eyes[0]!.projectionMatrix;
+    this.wideLens = this.once || this.last?.ready ? aroundBoth(eyes.map((e) => e.projectionMatrix)) : null;
     this.world = [0, 0];
     this.edges.turn(!!this.detail?.smooth);
-    this.target = target;
+    this.target = this.screen = target;
     this.placed = false;
     this.raise();
     this.numbers?.watch(this.saw);
@@ -412,7 +436,7 @@ export class EyeFrames {
       scissor.copy(cut);
       target.scissorTest = scissorTest;
       xr.enabled = enabled;
-      this.target = null;
+      this.target = this.screen = null;
       this.settle();
     }
     return ran;
@@ -646,8 +670,11 @@ export class EyeFrames {
     this.bend?.dispose();
     this.last?.dispose();
     this.finish?.dispose();
+    this.ownSize?.canvas.dispose();
+    this.ownSize?.asked.dispose();
     this.numbers?.dispose();
     this.unturn?.();
+    this.unview?.();
     this.gone = true;
     for (const f of this.later.splice(0)) f();
     for (const c of this.mirrors) delete (c.projectionMatrix as Partial<Matrix4>).copy;
@@ -745,12 +772,39 @@ export class EyeFrames {
 
   private setProjection(margin = 1): void {
     const { camera: c } = this;
-    c.projectionMatrix.copy(this.eye!.projectionMatrix);
-    withDepthRange(c.projectionMatrix, c);
-    const e = c.projectionMatrix.elements;
-    for (const i of [0, 5, 8, 9]) e[i]! /= margin;
+    this.lensOfEye(c.projectionMatrix, margin);
     c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
   }
+
+  private lensOfEye(to: Matrix4, margin: number): Matrix4 {
+    const { camera: c } = this;
+    to.copy((margin > 1 && this.wideLens) || this.eye!.projectionMatrix);
+    withDepthRange(to, c);
+    for (const i of [0, 5, 8, 9]) to.elements[i]! /= margin;
+    return to;
+  }
+
+  /**
+   * Many pages work out themselves which parts of their world are in view, with three.js's Frustum and their camera. Whatever they have done
+   * to the camera by then, they mean what will be seen: that is where the head looks. Their aim and their labels don't go through this.
+   */
+  watchViews(scene: Object3D): void {
+    let some: Frustum | undefined;
+    scene.traverse((o: Object3D) => { some ??= (o as Partial<DirectionalLight>).shadow?.getFrustum?.(); });
+    const proto = some && Object.getPrototypeOf(some) as Frustum, own = proto?.setFromProjectionMatrix;
+    if (!proto || !own || this.unview) return;
+    const self = this, view = this.mat.clone();
+    proto.setFromProjectionMatrix = function (this: Frustum, m: Matrix4, ...rest: never[]) {
+      const { eye, camera: c } = self;
+      if (eye && !self.applied && self.followed && view.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse).equals(m)) {
+        const lens = self.lensOfEye(view, MARGIN);
+        m = lens.multiply(self.outOf.copy(eye.matrixWorld).invert());
+      }
+      return own.call(this, m, ...rest);
+    };
+    this.unview = () => { proto.setFromProjectionMatrix = own; };
+  }
+  private unview: (() => void) | null = null;
 
   private restore(): void {
     if (this.eye && this.seen) { this.unsee(); this.project.call(this.camera); }
@@ -822,6 +876,17 @@ export class EyeFrames {
   private get told(): [number, number] {
     const { scale = 1, free = false } = this.detail?.told ?? {}, size = [this.width * scale, this.height * scale] as const;
     return size.map(free ? unround : Math.round) as [number, number];
+  }
+
+  keepSize(): void { this.ownSize ??= { canvas: new OwnSize(this.renderer), asked: new AskedSize(this.renderer) }; }
+
+  /** `paint` draws `scene` where the picture of this eye belongs, which is set as the target already. `first`: nothing is there yet. */
+  onCanvas(scene: Object3D, camera: PerspectiveCamera, first: boolean, paint: () => void): void {
+    const { ownSize: own, target, eye } = this;
+    if (!own || own.canvas.trouble || !first || !eye || !target || target !== this.screen || !onlyCovers(scene, camera)) return paint();
+    const place = { ...eye.viewport! }, size = OwnSize.needed(scene, own.asked, this.told, place);
+    if (!size) return paint();
+    own.canvas.draw(target, place, ...size, paint);
   }
 
   /** The page has drawn its world into this. */

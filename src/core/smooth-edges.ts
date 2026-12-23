@@ -1,10 +1,12 @@
 // Smooth edges for pages that draw their world into a buffer of their own without them: on a monitor small steps on an edge hardly show, in a
 // headset they flicker with every movement of the head. The graphics card then takes several samples on every edge, and three.js makes the
-// finished picture of them. That works for a buffer which gets its world in one go: what a page adds to it later would find it resolved already.
-import type { WebGLRenderTarget } from './three';
+// finished picture of them after each draw. A page may draw into the same buffer several times: on a computer the
+// samples stay for the next draw, in the browser of a standalone headset three.js throws them away.
+import type { WebGLRenderer, WebGLRenderTarget } from './three';
 
 const SAMPLES = 4;
 const SURE = 30; // frames
+const DRAWS = 8; // each of them makes the finished picture anew, of all pixels
 const KINDS = new Set([1009, 1016]); // UnsignedByteType, HalfFloatType: every card can blend samples of these
 
 export class SmoothEdges {
@@ -14,6 +16,31 @@ export class SmoothEdges {
   private same = 0;
   private readonly changed = new Set<WebGLRenderTarget>();
   private on = false;
+  private restore: (() => void) | null = null;
+  private readonly most: number;
+
+  constructor(userAgent = '') { this.most = /OculusBrowser/.test(userAgent) ? 1 : DRAWS; }
+
+  /**
+   * Pages copy what they have drawn so far, for glass and water that the rest is seen through. From samples there is no copying:
+   * they get the finished picture.
+   */
+  watch(renderer: WebGLRenderer): void {
+    const r = renderer as unknown as Record<'copyFramebufferToTexture', ((...args: unknown[]) => unknown) | undefined>, { copyFramebufferToTexture: copy } = r, own = Object.getOwnPropertyDescriptor(r, 'copyFramebufferToTexture');
+    if (!copy) return;
+    const { changed } = this, mine = r.copyFramebufferToTexture = function (this: unknown, ...args: unknown[]) {
+      const target = renderer.getRenderTarget() as WebGLRenderTarget | null;
+      if (!target || !changed.has(target)) return copy.apply(this, args);
+      const { samples } = target, [face, level] = [renderer.getActiveCubeFace(), renderer.getActiveMipmapLevel()];
+      target.samples = 0;
+      renderer.setRenderTarget(target, face, level);
+      try { return copy.apply(this, args); } finally {
+        target.samples = samples;
+        renderer.setRenderTarget(target, face, level);
+      }
+    };
+    this.restore = () => { if (r.copyFramebufferToTexture !== mine) return; if (own) Object.defineProperty(r, 'copyFramebufferToTexture', own); else delete r.copyFramebufferToTexture; };
+  }
 
   /** The page draws something for the first eye, not from inside of another draw. `world`: what the player sees. */
   note(target: WebGLRenderTarget, world: boolean): void {
@@ -24,7 +51,7 @@ export class SmoothEdges {
   /** After the picture of the first eye. */
   endEye(): void {
     const { world: t } = this;
-    const fits = !!t && this.draws.get(t) === 1 && (this.changed.has(t) || !t.samples) && KINDS.has(t.texture.type) && ((t as { textures?: unknown[] }).textures?.length ?? 1) === 1;
+    const fits = !!t && this.draws.get(t)! <= this.most && (this.changed.has(t) || !t.samples) && KINDS.has(t.texture.type) && ((t as { textures?: unknown[] }).textures?.length ?? 1) === 1;
     if (t) { this.same = fits && t === this.candidate ? this.same + 1 : 0; this.candidate = t; }
     if (t && this.on && !fits && this.changed.has(t)) this.set(t, 0);
     if (t && this.on && this.possible && !this.changed.has(t)) this.set(t, SAMPLES); // the page has made another buffer
@@ -47,5 +74,5 @@ export class SmoothEdges {
     target.dispose(); // three.js makes it anew at the next draw
   }
 
-  dispose(): void { this.turn(false); }
+  dispose(): void { this.turn(false); this.restore?.(); this.restore = null; }
 }

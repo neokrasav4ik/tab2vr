@@ -1,18 +1,7 @@
 {
   "id": "what-the-water-keeps",
   "match": ["https://what-the-water-keeps.vercel.app/*"],
-  "settings": { "filmColors": true },
-  "exposureUniform": "uExposure",
-  "film": { "finish": { "input": "tDiffuse", "set": { "uVignette": 0, "uGrain": 0, "uHasDepth": 0, "uAspect": 0 } } },
-  "headCamera": true,
-  "depthPrepass": true,
+  "autoPicture": true,
   "pictures": ".title__mark",
-  "shaders": [
-    { "find": "vec2 sc = gl_FragCoord.xy * uScreen.xy;", "replace": "vec4 pageClip = pageViewProjection * vec4(vWorld, 1.0), pageRay = pageViewProjection * vec4(-V, 0.0), pageAt = pageClip; vec2 sc = pageAt.xy / pageAt.w * 0.5 + 0.5; for (int i = 0; i < 4; i++) { pageAt = pageClip + pageRay * (clamp(sceneZ(sc) - pageClip.w, 0.0, 200.0) / max(pageRay.w, 0.05)); sc = pageAt.xy / pageAt.w * 0.5 + 0.5; }" },
-    { "find": "own = smoothstep(0.35, 1.5, length((sr - sc) * uPre.xy));", "replace": "own = max(smoothstep(0.35, 1.5, length((sr - sc) * uPre.xy)), smoothstep(0.1, 0.4, max(here.r, max(here.g, here.b))));" },
-    { "find": "float zW = 1.0 / gl_FragCoord.w;", "replace": "float zW = pageClip.w;" },
-    { "later": true, "find": "float d = texture2D(tDepth, gl_FragCoord.xy / uRes).r;", "replace": "vec4 pageClip = pageViewProjection * vec4(cameraPosition + vRay * 400.0, 1.0); float d = texture2D(tDepth, pageClip.xy / pageClip.w * 0.5 + 0.5).r;" },
-    { "later": true, "find": "vec2 uv = gl_FragCoord.xy * uScreen.xy, e = 0.667 * uScreen.xy;", "replace": "vec4 pageClip = pageViewProjection * vec4(vWorld, 1.0); vec2 uv = pageClip.xy / pageClip.w * 0.5 + 0.5, e = 0.667 * uScreen.xy;" }
-  ],
   "buttons": { "9": ["right", 5] }
 }

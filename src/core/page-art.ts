@@ -2,6 +2,11 @@
 import type { Rect } from './page-ui';
 
 const KEPT = 300; // pictures
+/** What the page's styles can say about a part of a drawing. The first ones go on to what is inside of it. */
+const HANDED = ['fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin', 'visibility', 'font-family', 'font-size', 'font-style', 'font-weight', 'letter-spacing', 'text-anchor', 'paint-order'];
+const OWN: Record<string, string> = { opacity: '1', display: 'inline', transform: 'none', 'stop-color': 'rgb(0, 0, 0)', 'stop-opacity': '1', 'mix-blend-mode': 'normal', filter: 'none' };
+const STYLED = 1500; // parts
+const PARTS = 40; // that one drawing takes from elsewhere on the page
 
 /** Average colour of a CSS gradient, or null if this isn't one. */
 export function gradientColor(image: string): string | null {
@@ -57,7 +62,7 @@ export interface Art { canvas: HTMLImageElement; src: string; from?: Rect; ink?:
 /** Pictures made of what can't be drawn on a canvas as it is. They take a moment to load, and are there in one of the next updates. */
 export class PageArt {
   private readonly images = new Map<string, HTMLImageElement>();
-  private readonly drawings = new WeakMap<Element, { look: string; src: string; ink?: string }>();
+  private readonly drawings = new WeakMap<Element, { look: string; src: string; ink?: string; /** not for long like this */ moves?: boolean; /** the last one that was loaded: it stays until the next one is */ shown?: Art }>();
 
   constructor(private readonly win: Window & typeof globalThis) {}
 
@@ -83,9 +88,12 @@ export class PageArt {
     if (!width || !height) return null;
     const style = `color:${cs.color};fill:${cs.fill};stroke:${cs.stroke};stroke-width:${cs.strokeWidth}`, look = [width, height, style, svg.innerHTML].join();
     let known = this.drawings.get(svg);
-    if (known?.look !== look) this.drawings.set(svg, (known = { look, src: this.sourceOf(svg, width, height, style), ...(/currentcolor/i.test(svg.outerHTML) && { ink: cs.color }) }));
+    // While it fades in or unfolds, it looks different every time without a word in the page.
+    const moves = svg.getAnimations({ subtree: true }).some((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity);
+    if (known?.look !== look || known.moves) this.drawings.set(svg, (known = { look, moves, shown: known?.shown, src: this.sourceOf(svg, width, height, style), ...(/currentcolor/i.test(svg.outerHTML) && { ink: cs.color }) }));
     const canvas = this.load(known.src);
-    return canvas && { canvas, src: known.src, ...(known.ink && { ink: known.ink }) };
+    if (canvas) known.shown = { canvas, src: known.src, ...(known.ink && { ink: known.ink }) };
+    return known.shown ?? null;
   }
 
   private sourceOf(svg: SVGSVGElement, width: number, height: number, style: string): string {
@@ -94,7 +102,47 @@ export class PageArt {
     copy.setAttribute('width', String(Math.ceil(width * 2)));
     copy.setAttribute('height', String(Math.ceil(height * 2)));
     copy.setAttribute('style', style);
+    this.dress(svg, copy);
+    this.bringParts(svg, copy);
     return 'data:image/svg+xml,' + encodeURIComponent(new this.win.XMLSerializer().serializeToString(copy));
+  }
+
+  /** What classes and rules of the page do to the parts goes into the copy. Only what differs from the part around: a colour from outside still gets in. */
+  private dress(svg: SVGSVGElement, copy: SVGSVGElement): void {
+    const from = svg.querySelectorAll('*'), to = copy.querySelectorAll<SVGElement>('*'), { win } = this;
+    if (from.length > STYLED) return;
+    const seen = new Map<Element, string[]>(), of = (el: Element) => {
+      let v = seen.get(el);
+      if (!v) { const cs = win.getComputedStyle(el); seen.set(el, (v = HANDED.map((k) => cs.getPropertyValue(k)))); }
+      return v;
+    };
+    from.forEach((el, i) => {
+      const around = el.parentElement, out = to[i]?.style;
+      if (!around || !out) return;
+      const cs = win.getComputedStyle(el), was = of(around);
+      of(el).forEach((v, k) => { if (v !== was[k]) out.setProperty(HANDED[k]!, v); });
+      for (const k in OWN) { const v = cs.getPropertyValue(k); if (v && v !== OWN[k]) out.setProperty(k, v); }
+      if (out.transform) for (const k of ['transform-origin', 'transform-box']) out.setProperty(k, cs.getPropertyValue(k));
+    });
+  }
+
+  /** What a drawing only points at (an icon from the page's common set, a gradient) comes along: outside of the page there is nothing to point at. */
+  private bringParts(svg: SVGSVGElement, copy: SVGSVGElement): void {
+    const has = new Set([...svg.querySelectorAll('[id]')].map((e) => e.id)), found: Element[] = [];
+    const follow = (text: string) => {
+      for (const [, a, b] of text.matchAll(/href="#([^"]+)"|url\((?:&quot;|["'])?#([^)"'&]+)/g)) {
+        const id = (a ?? b)!, part = has.has(id) || found.length >= PARTS ? null : svg.ownerDocument.getElementById(id);
+        has.add(id);
+        if (!part || !(part instanceof this.win.SVGElement)) continue;
+        found.push(part);
+        follow(part.outerHTML);
+      }
+    };
+    follow(copy.outerHTML);
+    if (!found.length) return;
+    const defs = svg.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'defs');
+    defs.append(...found.map((e) => e.cloneNode(true)));
+    copy.append(defs);
   }
 
   private load(src: string): HTMLImageElement | null {

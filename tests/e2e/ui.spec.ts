@@ -120,6 +120,41 @@ test('a panel with settings at the side is a menu, a volume slider in the HUD is
   expect(await errors(page)).toEqual([]);
 });
 
+test('a page that says twice that it is ready gets one panel', async ({ page }) => {
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', (e) => { if (e.isTrusted) setTimeout(() => document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true }))); }));
+  await open(page, '');
+  await expect(page.locator('tab2vr-panel')).toHaveCount(1);
+  await enterVrByKey(page);
+  expect(await errors(page)).toEqual([]);
+});
+
+test('a drawing whose colours are in the styles of the page has them in VR', async ({ page }) => {
+  await open(page, 'ui=menu');
+  await enterVrByKey(page);
+  await expect.poll(() => cyan(page), 'the menu').toBeGreaterThan(200);
+  await page.waitForTimeout(500);
+  const before = await cyan(page);
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', `<style>#wing { position: fixed; z-index: 1; left: 40px; top: 300px } #wing .in { fill: #0ff } #wing .out { opacity: 0 } @keyframes come { from { opacity: 0 } } #wing g { animation: come .5s }</style>
+    <svg id="wing" width="200" height="200" viewBox="0 0 10 10"><defs><clipPath id="round"><circle cx="5" cy="5" r="5"/></clipPath><rect id="part" width="10" height="10"/></defs>
+      <g class="in" clip-path="url(#round)"><use href="#part"/></g><rect class="out" width="10" height="10"/></svg>`));
+  await expect.poll(() => cyan(page)).toBeGreaterThan(before + 200);
+  await page.waitForTimeout(700);
+  expect(await cyan(page), 'and keeps them').toBeGreaterThan(before + 200);
+  expect(await errors(page)).toEqual([]);
+});
+
+test('an icon from the common set of the page is in VR, too', async ({ page }) => {
+  await open(page, 'ui=menu');
+  await enterVrByKey(page);
+  await expect.poll(() => cyan(page), 'the menu').toBeGreaterThan(200);
+  await page.waitForTimeout(500);
+  const before = await cyan(page);
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" style="position:absolute"><defs><linearGradient id="paint"><stop stop-color="#0ff"/></linearGradient></defs><symbol id="wings" viewBox="0 0 10 10"><rect width="10" height="10" fill="url(#paint)"/></symbol></svg>
+    <svg id="icon" width="200" height="200" style="position:fixed;z-index:1;left:40px;top:300px"><use href="#wings"/></svg>`));
+  await expect.poll(() => cyan(page)).toBeGreaterThan(before + 200);
+  expect(await errors(page)).toEqual([]);
+});
+
 test('a menu at the side is a menu, buttons of the HUD are not', async ({ page }) => {
   await page.addInitScript(() => {
     addEventListener('DOMContentLoaded', () => { document.body.insertAdjacentHTML('beforeend', `
@@ -130,6 +165,22 @@ test('a menu at the side is a menu, buttons of the HUD are not', async ({ page }
   await expect.poll(() => screen(page), { timeout: 10_000 }).toMatchObject({ state: 'hud' });
   await page.evaluate(() => { document.querySelector<HTMLElement>('#go')!.hidden = false; });
   await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  expect(await errors(page)).toEqual([]);
+});
+
+test('two large buttons at the side are a menu if one of them starts the game', async ({ page }) => {
+  await page.addInitScript(() => {
+    const button = 'style="display:block;width:410px;height:70px"';
+    addEventListener('DOMContentLoaded', () => { document.body.insertAdjacentHTML('beforeend', `
+      <div style="position:fixed;left:40px;top:300px;z-index:1000;font-size:24px;color:#fff"><button id="first" ${button}>Lights</button><button ${button}>Watch a demo</button><p>Speed 80</p></div>`); });
+  });
+  await open(page, '');
+  await enterVrByKey(page);
+  await expect.poll(() => screen(page), { timeout: 10_000 }).toMatchObject({ state: 'hud' });
+  await page.evaluate(() => { document.querySelector('#first')!.textContent = 'Играть'; });
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  await page.evaluate(() => { document.querySelector<HTMLElement>('#first')!.style.cssText = 'display:block;width:60px;height:30px'; });
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'hud' });
   expect(await errors(page)).toEqual([]);
 });
 

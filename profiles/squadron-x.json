@@ -1,6 +1,7 @@
 {
   "id": "squadron-x",
   "match": ["https://x.danielfarina.com/*"],
+  "autoPicture": true,
   "settings": { "levelHorizon": false, "hud": true },
   "menus": ".overlay:not(.hidden)",
   "pictures": "#radar-canvas",

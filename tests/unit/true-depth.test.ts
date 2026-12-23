@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { comesTo, SPOTS, strengthOf, asScreen } from '../../src/core/lens-check';
 import { lensFor, put, SideView, surrounds } from '../../src/core/side-views';
 import { ViewChain, worldOf } from '../../src/core/view-chain';
-import { roundEye } from '../../src/core/eye-frames';
+import { aroundBoth, roundEye } from '../../src/core/eye-frames';
 
 const target = (width = 100, height = 50) => ({ width, height, texture: new Texture() }) as never as { texture: Texture };
 const step = (...reads: Array<{ texture: Texture }>) => new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({ uniforms: Object.fromEntries(reads.map((t, i) => ['m' + i, { value: t.texture }])) }));
@@ -162,4 +162,10 @@ it('a buffer that stands for the screen gets its color space, also where three.j
   const old = { texture: { encoding: 3000 } };
   asScreen(old as never, { texture: { encoding: 3001 } } as never);
   expect(old.texture).toEqual({ encoding: 3001 });
+});
+
+it('aroundBoth: what either eye sees at its edges is in view, and nothing more', () => {
+  const lens = (l: number, r: number, b: number, t: number) => new Matrix4().set(2 / (r - l), 0, (r + l) / (r - l), 0, 0, 2 / (t - b), (t + b) / (t - b), 0, 0, 0, -1, -0.2, 0, 0, -1, 0);
+  const both = aroundBoth([lens(-1.4, 0.8, -1.2, 0.9), lens(-0.8, 1.4, -1.1, 1)]);
+  both.elements.forEach((n, i) => expect(n).toBeCloseTo(lens(-1.4, 1.4, -1.2, 1).elements[i]!, 6));
 });
