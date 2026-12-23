@@ -37,11 +37,12 @@ Click a line to open it: first the list, then a genre.
 </details>
 
 <details>
-<summary><b>Bikes and skateboards (3)</b></summary>
+<summary><b>Bikes and skateboards (4)</b></summary>
 
 - [Ridgeline](https://ridgeline-mtb.vercel.app/): mountain bike runs down rocky trails, against the clock. Tricks, several trails and an online leaderboard<br><br><a href="https://ridgeline-mtb.vercel.app/"><img src="pictures/ridgeline.jpg" width="600" alt="Ridgeline"></a>
 - [Bike NYC](https://bikenyc.netlify.app/): ride a bike through a big New York: streets, parks, tricks and things to find. Pick a place on the map with the left stick and land with A. Then left stick: steer, right trigger: pedal, left trigger: brake, A: jump, B: use (dock or change the bike, go inside), X: wheelie, Y: view over the bars or from behind, right stick: look around, press it: bell, left grip: skid, right grip: stand on the pedals, press the left stick: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). The picture is heavy: if it stutters, lower **Resolution** in the settings or the graphics in the game<br><br><a href="https://bikenyc.netlify.app/"><img src="pictures/bike-nyc.jpg" width="600" alt="Bike NYC"></a>
 - [Golden Hour Skatepark](https://starknightt.github.io/skate-park/): a small skatepark by the sea at sunset, no goals and no clock. You see the skater from behind, and he keeps rolling by himself. Left stick: steer, up and down for faster and slower, A: jump, and a flip in the air, X: flip trick, B: grind a rail or a ledge, right grip: ride on two wheels, Y: he skates by himself, or you take over, left trigger: next time of day, right stick: turn the camera, press it to put the camera back behind him, left grip: menu, hold the left grip: back to the start, right trigger: help. The game lowers its own graphics when it runs slowly: to keep the best picture, set Graphics to High in its menu. The soft glow around bright things is missing in VR<br><br><a href="https://starknightt.github.io/skate-park/"><img src="pictures/skatepark.jpg" width="600" alt="Golden Hour Skatepark"></a>
+- [Shopify BFCM](https://bfcm.shopify.com/): skateboarding through a bright city by the sea, seen from behind the skater. The page opens on a live globe of Black Friday sales: point at **Play the BFCM game** and pull the trigger. Left stick: push and steer, A, B, X or a trigger: jump, right stick: camera, Y: back to the globe. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://bfcm.shopify.com/"><img src="pictures/shopify-bfcm.jpg" width="600" alt="Shopify BFCM"></a>
 
 </details>
 
@@ -82,10 +83,11 @@ Click a line to open it: first the list, then a genre.
 </details>
 
 <details>
-<summary><b>Calm flying (3)</b></summary>
+<summary><b>Calm flying (4)</b></summary>
 
 - [Glider](https://glider.game/): a calm flight on a paper plane over low-poly valleys, canyons and islands. Fly freely, through gates against the clock, or for points close to the ground. Hold the right trigger and let go to launch, then hold it to boost. Left stick: steer, B: pause and back, A: fly, fly again and resume, X in the pause: finish the flight, grips in the main menu: choose a world. Keep the game's loop-the-loop setting off: in VR the view would jump at the top of a loop<br><br><a href="https://glider.game/"><img src="pictures/glider.jpg" width="600" alt="Glider"></a>
 - [Tailfin](https://github.com/felixpy/tailfin): fly over the real Earth, from the Alps to Manhattan, in a small plane, an airliner or on a dragon. It runs on your own PC, see [how to start it](#tailfin). Left stick: climb, dive and turn, right stick: look around, triggers: faster and slower, A: autopilot, B: the game's menu (places, planes, weather), Y: next view, the first one is the cockpit, X: view from outside, left grip: time of day, right grip: what the aircraft can do (drop cargo, launch the shuttle, breathe fire). It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu).<br><br><a href="https://github.com/felixpy/tailfin"><img src="pictures/tailfin.jpg" width="600" alt="Tailfin"></a>
+- [LightCone](https://edge2.uk/lc): a forest lake with birds that lives by itself, day and night: watch it or fly over it. Left stick: fly, right stick: turn and change height, trigger: faster, A: fly by itself, B: follow a bird, X: view from the hill, Y: the site's panel<br><br><a href="https://edge2.uk/lc"><img src="pictures/lightcone.jpg" width="600" alt="LightCone"></a>
 - [Tiny Skies](https://tinyskies.vercel.app/) \*: fly a toy plane around a tiny planet. The right stick goes up and down<br><br><a href="https://tinyskies.vercel.app/"><img src="pictures/tiny-skies.jpg" width="600" alt="Tiny Skies"></a>
 
 </details>
@@ -111,14 +113,6 @@ Click a line to open it: first the list, then a genre.
 <summary><b>Horror (1)</b></summary>
 
 - [Still Here](https://scare-test.vercel.app/) \*: a ghost story in a dark house, about ten minutes<br><br><a href="https://scare-test.vercel.app/"><img src="pictures/still-here.jpg" width="600" alt="Still Here"></a>
-
-</details>
-
-<details>
-<summary><b>Worlds to look at (2)</b></summary>
-
-- [LightCone](https://edge2.uk/lc): a forest lake with birds that lives by itself, day and night: watch it or fly over it. Left stick: fly, right stick: turn and change height, trigger: faster, A: fly by itself, B: follow a bird, X: view from the hill, Y: the site's panel<br><br><a href="https://edge2.uk/lc"><img src="pictures/lightcone.jpg" width="600" alt="LightCone"></a>
-- [Shopify BFCM](https://bfcm.shopify.com/): a live globe of Black Friday sales, with a skateboarding game in a city inside. Left stick: push and steer, A, B, X or a trigger: jump, right stick: camera, Y: back to the globe. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://bfcm.shopify.com/"><img src="pictures/shopify-bfcm.jpg" width="600" alt="Shopify BFCM"></a>
 
 </details>
 
