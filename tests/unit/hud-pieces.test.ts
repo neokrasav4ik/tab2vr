@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { enlarge, hangs, Letters, onSheet, overlap, piecesOf, place } from '../../src/core/hud-pieces';
+import { enlarge, hangs, Letters, onSheet, overlap, piecesOf, place, sumOf } from '../../src/core/hud-pieces';
+import { halves } from '../../src/core/small-copy';
 import { sameness } from '../../src/core/ui-mirror';
 
 const eye = { w: 2150, h: 2304 }, page = { w: 1280, h: 720 }, now = 720 / 2304;
@@ -76,4 +77,17 @@ it('pieces on one sheet do not touch each other, and it is not much larger than 
   placed.forEach((a, i) => placed.forEach((b, k) => { if (k > i) expect(overlap(a, b)).toBe(false); }));
   for (const p of placed) { expect(p.x + p.w).toBeLessThanOrEqual(sheet.w); expect(p.y + p.h).toBeLessThanOrEqual(sheet.h); }
   expect(sheet.w * sheet.h).toBeLessThan(700 * 400);
+});
+
+it('a canvas is made small by half at a time', () => {
+  expect(halves(2150, 2304, 96, 96)).toEqual([[1075, 1152], [538, 576], [269, 288], [135, 144], [96, 96]]);
+  expect(halves(100, 50, 96, 96)).toEqual([[96, 96]]);
+});
+
+it('a changed pixel is a changed picture, but not one next to it', () => {
+  const pixels = new Uint32Array(100), part = { x: 2, y: 2, w: 4, h: 4 }, was = sumOf(pixels, 10, part);
+  pixels[9] = 5;
+  expect(sumOf(pixels, 10, part)).toBe(was);
+  pixels[33] = 5;
+  expect(sumOf(pixels, 10, part)).not.toBe(was);
 });

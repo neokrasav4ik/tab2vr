@@ -4,7 +4,7 @@ import type { Log } from './log';
 import { MenuFitter } from './fit-menus';
 import { MenuPictures } from './menu-pictures';
 import { Hints } from './hints';
-import { HudPieces } from './hud-pieces';
+import { HudPieces, type Placed } from './hud-pieces';
 import { renameKeyCaps } from './key-caps';
 import { anyVisible, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readingPictures, viewOf, withoutShades, withoutUnder, type Content, type Layout, type Picture, type Rect, type ScreenState } from './page-ui';
 import { PageArt } from './page-art';
@@ -36,6 +36,9 @@ export interface ScreenHost<S extends FlatScreen> {
   /** `cursor`: mouse position as fractions of the page. */
   draw(screen: S, cursor: { x: number; y: number } | null): void;
 }
+
+/** Nobody knows what is on it now. */
+const unknown = (p: Picture): boolean => !p.src && p.version === undefined;
 
 export class UiMirror {
   state: ScreenState = 'empty';
@@ -253,10 +256,10 @@ export class UiMirror {
       const pictures = own.length ? yield* readingPictures(this.win.document, own, undefined, undefined, this.art) : [];
       if (pictures.length) content.pictures = [...pictures.map((p) => ({ ...p, behind: this.ofMenus.isBackground(p) })), ...(content.pictures ?? [])];
     }
-    if (!this.page.pictures && content.state === 'hud' && content.pictures?.some((p) => large(p))) {
+    if (!this.page.pictures && content.state === 'hud' && content.pictures) {
       yield;
       const { items } = content; // a laser needs everything in its place, but only a menu is pressed
-      content.pictures = content.pictures.flatMap((p) => (large(p) && 'getContext' in p.canvas ? this.inPieces(p, p.canvas, layout, items) : [p]));
+      content.pictures = this.inPieces(content.pictures, large, layout, items);
     }
     if (this.page.picturesRedrawn) {
       for (const { canvas } of content.pictures ?? []) if ('getContext' in canvas) this.gate.hold(canvas);
@@ -277,7 +280,7 @@ export class UiMirror {
     const { width, height } = layout;
     const view = viewOf(layout, settingsRect, barRoomOf(this.bar));
     const next = visible ? sameness([width, height, view, this.size, content, message, settingsOpen, pointing]) : '';
-    if (next === this.drawn && !content.pictures?.some((p) => !p.src)) return; // what is in a canvas can't be compared
+    if (next === this.drawn && !content.pictures?.some(unknown)) return; // what is in a canvas can't be compared
     this.drawn = next;
     if (!visible) return;
     screen.fit(shapeOf(this.size, { width, height }, view), content.state === 'hud' ? HUD_PIXELS : undefined);
@@ -287,19 +290,25 @@ export class UiMirror {
     screen.show((p) => {
       const here = on(p), middle = MESSAGE_AT * pixels.height, room = pixels.width * 0.03;
       const says = p.y < middle + room && p.y + p.h > middle - room ? message : '';
-      if (here.pictures?.some((q) => !q.src)) return null;
+      if (here.pictures?.some(unknown)) return null;
       return here.items.length || here.boxes.length || here.pictures || says || backdrop !== 'none' ? sameness([view, here, says, backdrop]) : '';
     }, (ctx, p) => drawPageUi(ctx, view, on(p), message, backdrop, pixels, p));
   }
 
-  /** A HUD over the whole window: what hangs at its edges, large enough to read. */
-  private inPieces(p: Picture, canvas: HTMLCanvasElement, { width: w, height: h }: Layout, others: readonly Rect[]): Picture[] {
-    const found = this.pieces.of(canvas, p, { w, h }, others), pieces = found?.pieces ?? [], stays = !found || found.rest;
-    const all = { from: { x: 0, y: 0, w: canvas.width, h: canvas.height }, to: { x: p.x, y: p.y, w: p.w, h: p.h } };
-    const sheet = this.pieces.sheet(canvas, stays ? [...pieces, all] : pieces, HUD_PIXELS / w), last = stays ? sheet.pieces.pop()! : null;
-    const k = p.w / canvas.width, back = p.back ? { back: p.back } : {}, without = pieces.map(({ from: f }) => ({ x: p.x + f.x * k, y: p.y + f.y * k, w: f.w * k, h: f.h * k }));
-    const large = sheet.pieces.map(({ from, to }): Picture => ({ canvas: sheet.canvas, ...to, from, ...back }));
-    return last ? [{ ...p, canvas: sheet.canvas, ...last.to, from: last.from, without }, ...large] : large;
+  /** The page's canvases over its game. One over the whole window is shown by what is on it, and what hangs at its edges is large enough to read. */
+  private inPieces(pictures: Picture[], large: (p: Picture) => boolean, { width: w, height: h }: Layout, others: readonly Rect[]): Picture[] {
+    const out: Picture[] = [], parts: Array<Placed & { canvas: HTMLCanvasElement; p: Picture }> = [];
+    for (const p of pictures) {
+      const { canvas } = p;
+      if (!('getContext' in canvas)) { out.push(p); continue; }
+      const pieces = large(p) ? this.pieces.of(canvas, p, { w, h }, others) : null, a = p.h * (p.hole ?? 0);
+      const back = p.back ? { back: p.back } : {}, without = a ? { without: [{ x: p.x + (p.w - a) / 2, y: p.y + (p.h - a) / 2, w: a, h: a }] } : {};
+      if (pieces) for (const { from, to } of pieces) parts.push({ canvas, from, to, p: { canvas, ...to, ...back, ...without } });
+      else parts.push({ canvas, from: { x: 0, y: 0, w: canvas.width, h: canvas.height }, to: { x: p.x, y: p.y, w: p.w, h: p.h }, p });
+    }
+    if (!parts.length) return out;
+    const sheet = this.pieces.sheet(parts, HUD_PIXELS / w);
+    return sheet ? [...out, ...sheet.pieces.map(({ from, to, version }, i): Picture => ({ ...parts[i]!.p, canvas: sheet.canvas, ...to, from, version }))] : pictures;
   }
 
   /** Our own settings are always shown, or there would be no way to turn the screen back on from VR. */

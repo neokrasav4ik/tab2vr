@@ -63,6 +63,9 @@ export class EyeNumbers {
   private middle: readonly [number, number] = [0, 0];
   private readonly middles = new Set<Vector2>();
   private watching = false;
+  /** the camera's own matrices, in the order of SOURCES */
+  private own: readonly unknown[];
+  private searched = false;
   /** The count has moved on with this frame. */
   private counted = false;
   private readonly restore: Array<() => void> = [];
@@ -74,6 +77,7 @@ export class EyeNumbers {
    * `eyesOwn`: the camera itself has the lens of the eye while the page runs, so the page's own shift can't be told from that.
    */
   constructor(private readonly camera: PerspectiveCamera, private readonly eyesOwn = false) {
+    this.own = this.sources();
     const self = this;
     const matrix = Object.getPrototypeOf(camera.matrixWorld) as Matrix4, vector = Object.getPrototypeOf(camera.position) as Vector3;
     const { clone, copy, multiplyMatrices, invert } = matrix, { setFromMatrixPosition } = vector;
@@ -128,6 +132,8 @@ export class EyeNumbers {
 
   /** The page starts its frame. `drew`: it has drawn its picture in the last one. */
   watch(drew: boolean): void {
+    this.own = this.sources();
+    this.searched = false;
     this.counted = drew;
     if (drew) {
       this.frame++;
@@ -166,8 +172,12 @@ export class EyeNumbers {
 
   /** How the page made what is in there now. Null: without its camera. */
   recipeOf(t: unknown): Recipe | null {
-    const { camera } = this, key = t === camera.matrixWorldInverse || t === camera.projectionMatrix || t === camera.matrixWorld || t === camera.projectionMatrixInverse ? SOURCES.find((k) => camera[k] === t) : undefined;
-    if (key) return { op: 'camera', key, frame: this.frame, shift: key.startsWith('projection') && !this.eyesOwn ? shiftOf(this.camera.projectionMatrix) : [0, 0] };
+    // Asked for every matrix of every object in the scene, and hardly any of them is one of these.
+    const [a, b, c, d] = this.own;
+    if (t === a || t === b || t === c || t === d) {
+      const key = SOURCES[t === a ? 0 : t === b ? 1 : t === c ? 2 : 3]!;
+      return { op: 'camera', key, frame: this.frame, shift: key.startsWith('projection') && !this.eyesOwn ? shiftOf(this.camera.projectionMatrix) : [0, 0] };
+    }
     if (!this.notes.size) return null;
     const n = this.notes.get(t as Target);
     return n && !n.place && same(t as Target, n.value) ? n.recipe : null;
@@ -248,10 +258,14 @@ export class EyeNumbers {
     this.notes.set(target, { recipe, place, value: read(target), seen: this.frame, lasting: this.notes.has(target) });
   }
 
+  private sources(): readonly unknown[] { return SOURCES.map((k) => this.camera[k]); }
+
   private findObjects(scene: Scene): void {
+    if (this.searched) return; // a walk through a large scene takes a while, and there are many draws in a frame
     // Something new every frame is a passing calculation, not worth a walk through the scene.
     const unknown = [...this.notes].filter(([t, n]) => n.lasting && !this.ofObjects.has(t)).map(([t]) => t);
     if (!unknown.length) return;
+    this.searched = true;
     const found = new Set<unknown>();
     scene.traverse((o) => { found.add(o.matrix).add(o.matrixWorld).add(o.modelViewMatrix).add(o.position); });
     for (const t of unknown) this.ofObjects.set(t, found.has(t));

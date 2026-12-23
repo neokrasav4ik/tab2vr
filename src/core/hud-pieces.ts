@@ -13,6 +13,7 @@ const BLIND = 2; // times larger at most, when it is not known how large the let
 const LARGEST = { w: 0.36, h: 0.5, across: 0.92 }; // parts of the screen: a piece at one side, or one in the middle of an edge
 const WORTH = 1.1; // times: less is no difference
 const STEPS = 12;
+const MANY = 24; // pieces: it is something else than a HUD, or all of it is full
 const SMALLER_AFTER = 600, LARGER_AFTER = 3000, LETTERS_FOR = 5000; // ms
 
 interface Size { w: number; h: number }
@@ -145,6 +146,13 @@ export function onSheet(sizes: readonly Size[]): { at: Array<{ x: number; y: num
   return { at, sheet: { w, h: Math.max(1, y + row) } };
 }
 
+/** One number for all the pixels of a part. */
+export function sumOf(pixels: Uint32Array, width: number, r: Rect): number {
+  let sum = 7;
+  for (let y = r.y; y < r.y + r.h; y++) for (let i = y * width + r.x, end = i + r.w; i < end; i++) sum = Math.imul(sum ^ pixels[i]!, 16777619);
+  return sum;
+}
+
 interface Known { w: number; h: number; k: number; other: number; since: number }
 
 /** The pieces of the page's canvases, as they are shown. */
@@ -152,42 +160,46 @@ export class HudPieces {
   private readonly known = new WeakMap<HTMLCanvasElement, Known>();
   private letters = new Map<HTMLCanvasElement, Letters>();
   private readonly copy: SmallCopy;
-  private readonly sheets = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
+  /** on the graphics card, and what has been brought over from there */
+  private sheets: [CanvasRenderingContext2D, CanvasRenderingContext2D] | null = null;
 
   constructor(private readonly win: Window & typeof globalThis) { this.copy = new SmallCopy(win.document, GRID, GRID); }
 
   /** Call before anything else changes how the page draws on it. */
   watch(canvas: HTMLCanvasElement): void { if (!this.letters.has(canvas)) this.letters.set(canvas, new Letters(canvas, () => this.win.performance.now())); }
 
-  /** `shown`: where all of it would be on the page. Null: it is best left as it is. `rest`: there is also something in the middle, which stays there. */
-  of(canvas: HTMLCanvasElement, shown: Rect, page: Size, others: readonly Rect[]): { pieces: Placed[]; rest: boolean } | null {
+  /** `shown`: where all of it would be on the page. Only what is there: the rest of it would be drawn and handed over for nothing. Null: that can't be told. */
+  of(canvas: HTMLCanvasElement, shown: Rect, page: Size, others: readonly Rect[]): Placed[] | null {
     const whole = { w: canvas.width, h: canvas.height }, now = shown.w / whole.w;
     const all = this.read(canvas);
-    if (!all) return null;
-    const pieces = all.filter((p) => hangs(p, whole)), middle = all.filter((p) => !pieces.includes(p)).map((p) => ({ x: shown.x + p.x * now, y: shown.y + p.y * now, w: p.w * now, h: p.h * now }));
-    const k = this.steady(canvas, whole, enlarge(pieces, whole, page, now, this.letters.get(canvas)?.smallest ?? 0, [...middle, ...others]));
-    if (k === 1) return null;
-    return { pieces: pieces.map((from) => ({ from, to: place(from, whole, page, now * k) })), rest: middle.length > 0 };
+    if (!all || all.length > MANY) return null;
+    const pieces = all.filter((p) => hangs(p, whole)), middle = all.filter((p) => !pieces.includes(p)).map((from) => ({ from, to: { x: shown.x + from.x * now, y: shown.y + from.y * now, w: from.w * now, h: from.h * now } }));
+    const k = this.steady(canvas, whole, enlarge(pieces, whole, page, now, this.letters.get(canvas)?.smallest ?? 0, [...middle.map((m) => m.to), ...others]));
+    return [...middle, ...pieces.map((from) => ({ from, to: k === 1 ? { x: shown.x + from.x * now, y: shown.y + from.y * now, w: from.w * now, h: from.h * now } : place(from, whole, page, now * k) }))];
   }
 
   /**
    * The pieces as they are now, each as large as it is shown, on a sheet of our own; `from` is where. Our screen is drawn without the
    * graphics card, and would have to bring all of the page's canvas over for that. `dense`: pixels of our screen for each px of the page.
+   * `version`: another number, another picture. Null: they can't be read.
    */
-  sheet(canvas: HTMLCanvasElement, pieces: readonly Placed[], dense: number): { canvas: HTMLCanvasElement; pieces: Placed[] } {
-    let ctx = this.sheets.get(canvas);
-    if (!ctx) this.sheets.set(canvas, (ctx = this.win.document.createElement('canvas').getContext('2d')!));
-    const boxes = pieces.map(({ to }) => { const x = Math.round(to.x * dense), y = Math.round(to.y * dense); return { x, y, w: Math.max(1, Math.round((to.x + to.w) * dense) - x), h: Math.max(1, Math.round((to.y + to.h) * dense) - y) }; });
-    const { at, sheet } = onSheet(boxes), own = ctx.canvas;
-    // Only ever larger: a new size is a new canvas for the browser.
-    if (own.width < sheet.w || own.height < sheet.h) { own.width = Math.max(own.width, sheet.w); own.height = Math.max(own.height, sheet.h); } else ctx.clearRect(0, 0, own.width, own.height);
-    ctx.imageSmoothingQuality = 'high';
-    const out = pieces.map(({ from: f }, i): Placed => {
-      const b = boxes[i]!, { x, y } = at[i]!;
-      ctx!.drawImage(canvas, f.x, f.y, f.w, f.h, x, y, b.w, b.h);
-      return { from: { x, y, w: b.w, h: b.h }, to: { x: b.x / dense, y: b.y / dense, w: b.w / dense, h: b.h / dense } };
-    });
-    return { canvas: own, pieces: out };
+  sheet(parts: ReadonlyArray<Placed & { canvas: HTMLCanvasElement }>, dense: number): { canvas: HTMLCanvasElement; pieces: Array<Placed & { version: number }> } | null {
+    const boxes = parts.map(({ to }) => { const x = Math.round(to.x * dense), y = Math.round(to.y * dense); return { x, y, w: Math.max(1, Math.round((to.x + to.w) * dense) - x), h: Math.max(1, Math.round((to.y + to.h) * dense) - y) }; });
+    const { at, sheet } = onSheet(boxes), context = (willReadFrequently: boolean) => this.win.document.createElement('canvas').getContext('2d', { willReadFrequently })!;
+    const [there, here] = (this.sheets ??= [context(false), context(true)]);
+    for (const { canvas: c } of [there, here]) if (c.width < sheet.w || c.height < sheet.h) { c.width = Math.max(c.width, sheet.w); c.height = Math.max(c.height, sheet.h); } // only ever larger
+    try {
+      there.clearRect(0, 0, sheet.w, sheet.h);
+      there.imageSmoothingQuality = 'high';
+      parts.forEach(({ canvas, from: f }, i) => there.drawImage(canvas, f.x, f.y, f.w, f.h, at[i]!.x, at[i]!.y, boxes[i]!.w, boxes[i]!.h));
+      here.clearRect(0, 0, sheet.w, sheet.h);
+      here.drawImage(there.canvas, 0, 0, sheet.w, sheet.h, 0, 0, sheet.w, sheet.h);
+      const pixels = new Uint32Array(here.getImageData(0, 0, sheet.w, sheet.h).data.buffer);
+      return { canvas: here.canvas, pieces: boxes.map((b, i) => {
+        const from = { ...at[i]!, w: b.w, h: b.h };
+        return { from, to: { x: b.x / dense, y: b.y / dense, w: b.w / dense, h: b.h / dense }, version: sumOf(pixels, sheet.w, from) };
+      }) };
+    } catch { this.sheets = null; return null; }
   }
 
   release(): void {
