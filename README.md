@@ -2,54 +2,131 @@
 
 Open three.js and webgpu websites and games in PCVR. A browser extension for Chrome and Edge that puts you inside the page's 3D scene through WebXR.
 
-Early development: expect many sites not to work yet.
+Early development: many three.js games already work, but expect rough edges, and some sites will not work yet.
 
 ## Supported sites
 
-These sites have been tried with tab2vr and have their own settings built in.
+Click a line to open it: first the list, then a genre.
 
-**Racing and sports**
+<details>
+<summary><b>Games and sites (37)</b></summary>
 
-- [Ridgeline](https://ridgeline-mtb.vercel.app/): mountain bike runs down rocky trails, against the clock. Tricks, several trails and an online leaderboard<br><br><a href="https://ridgeline-mtb.vercel.app/"><img src="pictures/ridgeline.jpg" width="600" alt="Ridgeline"></a>
+24 of them have their own settings built in. The other 13 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+
+<details>
+<summary><b>Racing and rally (6)</b></summary>
+
 - [Gravel Rally](https://games.deni.io/games/rally/?grade=off): rally against the clock on stages modelled on real roads, gravel and tarmac, with cars from old classics to WRC. Open it by this link: `?grade=off` turns off the game's darkened corners, which make one eye darker in VR. Press **Enter VR** in the menu or on the stage: while a stage loads, you wait in a dark room, and VR goes on when it is ready. Main menu in the pause takes you back for another stage or car, and VR goes on; All games there ends VR. Triggers: gas and brake, left stick: steer, A: handbrake, right stick: look around, Y: next view (the third one is from inside the car), X: pause, B: put the car back on the road (costs 2 seconds), grips: change gear by hand (to go back to automatic: Options in the pause)<br><br><a href="https://games.deni.io/games/rally/?grade=off"><img src="pictures/gravel-rally.jpg" width="600" alt="Gravel Rally"></a>
-- [London Rush](https://www.londonrush.online/): drive and walk around Piccadilly Circus: story missions, side jobs, police chases and a car radio. Triggers: gas and brake, left stick: steer and walk, B: handbrake, Y: get in and out of a car, A: talk and start missions, right stick: look around, right grip: next view, X: horn, hold X: phone, left grip: next radio station, hold the left grip: map (the left stick moves it, A drops a pin in the middle), right trigger on foot: punch, press the right stick: try a failed mission again, press the left stick: pause. The glow around the lights at night is missing in VR. The line of keys at the top of the game's screen is for the keyboard<br><br><a href="https://www.londonrush.online/"><img src="pictures/london-rush.jpg" width="600" alt="London Rush"></a>
-- [Golden Hour Skatepark](https://starknightt.github.io/skate-park/): a small skatepark by the sea at sunset, no goals and no clock. You see the skater from behind, and he keeps rolling by himself. Left stick: steer, up and down for faster and slower, A: jump, and a flip in the air, X: flip trick, B: grind a rail or a ledge, right grip: ride on two wheels, Y: he skates by himself, or you take over, left trigger: next time of day, right stick: turn the camera, press it to put the camera back behind him, left grip: menu, hold the left grip: back to the start, right trigger: help. The game lowers its own graphics when it runs slowly: to keep the best picture, set Graphics to High in its menu. The soft glow around bright things is missing in VR<br><br><a href="https://starknightt.github.io/skate-park/"><img src="pictures/skatepark.jpg" width="600" alt="Golden Hour Skatepark"></a>
 - [Riffshift](https://riffshift.wasd.fly/): combat racing between the planets. Left stick: steer, right trigger: gas, left trigger: brake and reverse, right grip: boost, A: fire, B: drop a mine, left grip: handbrake, X: next camera, Y: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a frame limit in the game, tab2vr turns the limit off; it stays off when you play without a headset<br><br><a href="https://riffshift.wasd.fly/"><img src="pictures/riffshift.jpg" width="600" alt="Riffshift"></a>
 - [Voltane](https://playvoltane.com/play/): racing with radio-controlled cars. It needs a lot of memory: if it crashes, see [White picture or crashes](#white-picture-or-crashes). It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a graphics preset in the game, tab2vr sets one without motion blur and most other flat-screen effects; it stays when you play without a headset<br><br><a href="https://playvoltane.com/play/"><img src="pictures/voltane.jpg" width="600" alt="Voltane"></a>
+- [−34°](https://imperatoranton.github.io/severny-les/minus-34.html) \*: a winter rally at night, from behind the wheel. Choose **ENDLESS RALLY**
+- [Grid Hour](https://gridhour.gg/) \*: night races along the waterfront, and free roaming
+- [SHUTO](https://shuto-edenfall.tokengremlin.chatgpt.site/) \*: fast cars in a rainy neon Tokyo, with a map and a speedometer
 
-**Action**
+</details>
+
+<details>
+<summary><b>Driving around (5)</b></summary>
+
+- [Planet-0 Drive](https://planet0drive.vercel.app/): drive a small rover across an endless alien planet, alone or with others online: find places and resources, race, carry cargo, tow stranded rovers. Right trigger: gas, left trigger: brake and reverse, left stick: steer, A: jump, B: brake, hold the right grip: boost, right stick to the right: cruise control, Y: next view, X: horn, hold X: inventory, left grip: tow line, hold the left grip: back to the start, press the right stick: turrets. In the flying Polaris the right stick goes up and down. Stop the rover to use the game's buttons (Quests, Locations, Settings) with the ray; press the left stick to close a menu or leave a race. In VR the radar in the corner is empty, and the game's own FPS number is twice the real one<br><br><a href="https://planet0drive.vercel.app/"><img src="pictures/planet0-drive.jpg" width="600" alt="Planet-0 Drive"></a>
+- [Sundown Trails](https://sundowntrails.com/): a quiet drive through a valley. Triggers: gas and brake, left stick: steer, press it to pause; left grip: map, B: camera, Y: recover the car, right grip: headlights<br><br><a href="https://sundowntrails.com/"><img src="pictures/sundown-trails.jpg" width="600" alt="Sundown Trails"></a>
+- [Hard Road](https://hardroad.xyz/) \*: 226 km of roads across a snowy island. Press **PLAY** on the page first, the first load takes a few minutes. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)
+- [Threejs-Punk Drive](https://threejspunk.com/) \*: a neon city in the rain. **Y** switches the driving aids there, the pause is only on the keyboard. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)
+- [Vortex Chaser](https://vortex-chaser.waterschie.com/) \*: chase tornadoes in a car, take photos and drop probes
+
+</details>
+
+<details>
+<summary><b>Bikes and skateboards (3)</b></summary>
+
+- [Ridgeline](https://ridgeline-mtb.vercel.app/): mountain bike runs down rocky trails, against the clock. Tricks, several trails and an online leaderboard<br><br><a href="https://ridgeline-mtb.vercel.app/"><img src="pictures/ridgeline.jpg" width="600" alt="Ridgeline"></a>
+- [Bike NYC](https://bikenyc.netlify.app/): ride a bike through a big New York: streets, parks, tricks and things to find. Pick a place on the map with the left stick and land with A. Then left stick: steer, right trigger: pedal, left trigger: brake, A: jump, B: use (dock or change the bike, go inside), X: wheelie, Y: view over the bars or from behind, right stick: look around, press it: bell, left grip: skid, right grip: stand on the pedals, press the left stick: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). The picture is heavy: if it stutters, lower **Resolution** in the settings or the graphics in the game<br><br><a href="https://bikenyc.netlify.app/"><img src="pictures/bike-nyc.jpg" width="600" alt="Bike NYC"></a>
+- [Golden Hour Skatepark](https://starknightt.github.io/skate-park/): a small skatepark by the sea at sunset, no goals and no clock. You see the skater from behind, and he keeps rolling by himself. Left stick: steer, up and down for faster and slower, A: jump, and a flip in the air, X: flip trick, B: grind a rail or a ledge, right grip: ride on two wheels, Y: he skates by himself, or you take over, left trigger: next time of day, right stick: turn the camera, press it to put the camera back behind him, left grip: menu, hold the left grip: back to the start, right trigger: help. The game lowers its own graphics when it runs slowly: to keep the best picture, set Graphics to High in its menu. The soft glow around bright things is missing in VR<br><br><a href="https://starknightt.github.io/skate-park/"><img src="pictures/skatepark.jpg" width="600" alt="Golden Hour Skatepark"></a>
+
+</details>
+
+<details>
+<summary><b>Shooters and fights (4)</b></summary>
+
+- [Dead Headway](https://dead-headway.vercel.app/): first-person shooter in a flooded subway station at night: restore the power, take the recorder off the train and get out alive. Your right hand aims, your head looks around freely. Right trigger: shoot, left trigger: aim down the sights, right grip: reload, B: other gun, left stick: walk (forward is where the gun points), left grip: run, right stick: turn, up to jump, down to crouch, A: use, X: flashlight, press the left stick: grenade, Y: pause. A small white cross shows where the shot goes. Scopes don't magnify in VR<br><br><a href="https://dead-headway.vercel.app/"><img src="pictures/dead-headway.jpg" width="600" alt="Dead Headway"></a>
+- [HELL DEBUG](https://html-classic.itch.zone/html/21740611/index.html): a voxel shooter in the spirit of DOOM: a small crab with a shotgun clears a server hell of bugs, four areas and a boss. In Russian. Open it by this link, not on [its itch.io page](https://srtnk.itch.io/hell-debug): there tab2vr does not reach the game. Your right hand aims, your head looks around freely. Right trigger: shoot, left trigger or right grip: claw, also finishes off weak enemies, left stick: walk, right stick: turn, A: jump, left grip: dash, B: next weapon, Y: pause<br><br><a href="https://html-classic.itch.zone/html/21740611/index.html"><img src="pictures/hell-debug.jpg" width="600" alt="HELL DEBUG"></a>
+- [Hollow Wake](https://hollow-wake.tokengremlin.chatgpt.site/) \*: fight your way through a dark spaceship in heavy armour, seen from behind. Choose **NEW GAME**
+- [RUPTURE](https://rupture.al3d.chatgpt.site/) \*: fist fights and guns against waves of enemies in a dark yard
+
+</details>
+
+<details>
+<summary><b>Zombies and survival (3)</b></summary>
+
+- [Survive The Night](https://survivethenightgame.com/): zombie survival for one player or a team: search for supplies by day, build and hold out at night. Start a game on the PC screen (first time: **Play tutorial**, you play it alone), and press **Enter VR** when you see the 3D world. Your right hand aims, your head looks around freely. Right trigger: shoot or hit, left trigger: aim, right grip: reload, B: next weapon, hold B: heal, A: use and pick up, X: flashlight, hold X: map, Y: inventory, left stick: walk (forward is where your hand points), left grip: run, right stick: turn, up to jump, down to crouch. Press the right stick: hammer, then the right trigger opens the building wheel; press it again to put the hammer away. Press the left stick: pause. In the inventory, a double click uses or equips a thing. The woods are dark on the flat screen, too: the flashlight helps<br><br><a href="https://survivethenightgame.com/"><img src="pictures/survive-the-night.jpg" width="600" alt="Survive The Night"></a>
+- [Unburied](https://unburied.inkwave.workers.dev/) \*: zombies storm your bunker, board up the windows. Choose **SOLO**
+- [Undead Siege](https://itsababseh.github.io/undead-siege-3d/) \*: waves of zombies, buy and find better guns
+
+</details>
+
+<details>
+<summary><b>Open-world adventures (3)</b></summary>
+
+- [London Rush](https://www.londonrush.online/): drive and walk around Piccadilly Circus: story missions, side jobs, police chases and a car radio. Triggers: gas and brake, left stick: steer and walk, B: handbrake, Y: get in and out of a car, A: talk and start missions, right stick: look around, right grip: next view, X: horn, hold X: phone, left grip: next radio station, hold the left grip: map (the left stick moves it, A drops a pin in the middle), right trigger on foot: punch, press the right stick: try a failed mission again, press the left stick: pause. The glow around the lights at night is missing in VR. The line of keys at the top of the game's screen is for the keyboard<br><br><a href="https://www.londonrush.online/"><img src="pictures/london-rush.jpg" width="600" alt="London Rush"></a>
+- [RED SANDS](https://red-sands.vercel.app/?quality=medium): a western in an open desert: ride a horse, hunt with a rifle, visit the town and stay out of trouble with the law. You see your cowboy from behind. Left stick: walk and ride, left grip: run, spur the horse, or hold your breath while you aim, right stick: turn the camera, up and down to raise and lower it, left trigger: aim, right trigger: shoot, right grip: reload, A: get on and off the horse, skin an animal, take the pelt, B: crouch, X: hop, Y: menu. While you aim, a small white cross shows where the shot goes: where you look. If it stutters, open it with `?quality=low` at the end of the address; `high` looks best and is heavy. The quality buttons in the game's menu load the page again, and that ends VR<br><br><a href="https://red-sands.vercel.app/?quality=medium"><img src="pictures/red-sands.jpg" width="600" alt="RED SANDS"></a>
+- [Skybreak](https://skybreak.online/) \*: walk, fly and fight on an alien planet. Heavy: it does not hold a smooth 72 frames a second everywhere yet
+
+</details>
+
+<details>
+<summary><b>Air and space combat (2)</b></summary>
 
 - [SKYFLARE](https://skyflare-game.vercel.app/): jet combat over a coast. Left stick: steer, right trigger: guns, right grip: missile, A: drift, X: boost, left trigger: brake, left grip: special weapon, B: look back, Y: next target, press the left stick to pause<br><br><a href="https://skyflare-game.vercel.app/"><img src="pictures/skyflare.jpg" width="600" alt="SKYFLARE"></a>
 - [Squadron X](https://x.danielfarina.com/): space combat from inside the cockpit of a star fighter, with missions from asteroid fields to canyons. Left stick: steer, right stick: roll, and up / down for more or less throttle, right trigger: guns, right grip: torpedo, left trigger: boost, A: next target, B: shield, X: cockpit or view from behind, Y: pause. The game sometimes turns your view towards an enemy by itself: press the left grip once after the page has loaded to stop that. There is no crosshair in VR yet: aim by your own shots, they fly straight ahead<br><br><a href="https://x.danielfarina.com/"><img src="pictures/squadron-x.jpg" width="600" alt="Squadron X"></a>
-- [Dead Headway](https://dead-headway.vercel.app/): first-person shooter in a flooded subway station at night: restore the power, take the recorder off the train and get out alive. Your right hand aims, your head looks around freely. Right trigger: shoot, left trigger: aim down the sights, right grip: reload, B: other gun, left stick: walk (forward is where the gun points), left grip: run, right stick: turn, up to jump, down to crouch, A: use, X: flashlight, press the left stick: grenade, Y: pause. A small white cross shows where the shot goes. Scopes don't magnify in VR<br><br><a href="https://dead-headway.vercel.app/"><img src="pictures/dead-headway.jpg" width="600" alt="Dead Headway"></a>
-- [HELL DEBUG](https://html-classic.itch.zone/html/21740611/index.html): a voxel shooter in the spirit of DOOM: a small crab with a shotgun clears a server hell of bugs, four areas and a boss. In Russian. Open it by this link, not on [its itch.io page](https://srtnk.itch.io/hell-debug): there tab2vr does not reach the game. Your right hand aims, your head looks around freely. Right trigger: shoot, left trigger or right grip: claw, also finishes off weak enemies, left stick: walk, right stick: turn, A: jump, left grip: dash, B: next weapon, Y: pause<br><br><a href="https://html-classic.itch.zone/html/21740611/index.html"><img src="pictures/hell-debug.jpg" width="600" alt="HELL DEBUG"></a>
-- [Survive The Night](https://survivethenightgame.com/): zombie survival for one player or a team: search for supplies by day, build and hold out at night. Start a game on the PC screen (first time: **Play tutorial**, you play it alone), and press **Enter VR** when you see the 3D world. Your right hand aims, your head looks around freely. Right trigger: shoot or hit, left trigger: aim, right grip: reload, B: next weapon, hold B: heal, A: use and pick up, X: flashlight, hold X: map, Y: inventory, left stick: walk (forward is where your hand points), left grip: run, right stick: turn, up to jump, down to crouch. Press the right stick: hammer, then the right trigger opens the building wheel; press it again to put the hammer away. Press the left stick: pause. In the inventory, a double click uses or equips a thing. The woods are dark on the flat screen, too: the flashlight helps<br><br><a href="https://survivethenightgame.com/"><img src="pictures/survive-the-night.jpg" width="600" alt="Survive The Night"></a>
-- [RED SANDS](https://red-sands.vercel.app/?quality=medium): a western in an open desert: ride a horse, hunt with a rifle, visit the town and stay out of trouble with the law. You see your cowboy from behind. Left stick: walk and ride, left grip: run, spur the horse, or hold your breath while you aim, right stick: turn the camera, up and down to raise and lower it, left trigger: aim, right trigger: shoot, right grip: reload, A: get on and off the horse, skin an animal, take the pelt, B: crouch, X: hop, Y: menu. While you aim, a small white cross shows where the shot goes: where you look. If it stutters, open it with `?quality=low` at the end of the address; `high` looks best and is heavy. The quality buttons in the game's menu load the page again, and that ends VR<br><br><a href="https://red-sands.vercel.app/?quality=medium"><img src="pictures/red-sands.jpg" width="600" alt="RED SANDS"></a>
 
-**Flying**
+</details>
+
+<details>
+<summary><b>Calm flying (3)</b></summary>
 
 - [Glider](https://glider.game/): a calm flight on a paper plane over low-poly valleys, canyons and islands. Fly freely, through gates against the clock, or for points close to the ground. Hold the right trigger and let go to launch, then hold it to boost. Left stick: steer, B: pause and back, A: fly, fly again and resume, X in the pause: finish the flight, grips in the main menu: choose a world. Keep the game's loop-the-loop setting off: in VR the view would jump at the top of a loop<br><br><a href="https://glider.game/"><img src="pictures/glider.jpg" width="600" alt="Glider"></a>
 - [Tailfin](https://github.com/felixpy/tailfin): fly over the real Earth, from the Alps to Manhattan, in a small plane, an airliner or on a dragon. It runs on your own PC, see [how to start it](#tailfin). Left stick: climb, dive and turn, right stick: look around, triggers: faster and slower, A: autopilot, B: the game's menu (places, planes, weather), Y: next view, the first one is the cockpit, X: view from outside, left grip: time of day, right grip: what the aircraft can do (drop cargo, launch the shuttle, breathe fire). It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu).<br><br><a href="https://github.com/felixpy/tailfin"><img src="pictures/tailfin.jpg" width="600" alt="Tailfin"></a>
+- [Tiny Skies](https://tinyskies.vercel.app/) \*: fly a toy plane around a tiny planet. The right stick goes up and down
 
-**Calm rides and walks**
+</details>
 
-- [Planet-0 Drive](https://planet0drive.vercel.app/): drive a small rover across an endless alien planet, alone or with others online: find places and resources, race, carry cargo, tow stranded rovers. Right trigger: gas, left trigger: brake and reverse, left stick: steer, A: jump, B: brake, hold the right grip: boost, right stick to the right: cruise control, Y: next view, X: horn, hold X: inventory, left grip: tow line, hold the left grip: back to the start, press the right stick: turrets. In the flying Polaris the right stick goes up and down. Stop the rover to use the game's buttons (Quests, Locations, Settings) with the ray; press the left stick to close a menu or leave a race. In VR the radar in the corner is empty, and the game's own FPS number is twice the real one<br><br><a href="https://planet0drive.vercel.app/"><img src="pictures/planet0-drive.jpg" width="600" alt="Planet-0 Drive"></a>
-- [Bike NYC](https://bikenyc.netlify.app/): ride a bike through a big New York: streets, parks, tricks and things to find. Pick a place on the map with the left stick and land with A. Then left stick: steer, right trigger: pedal, left trigger: brake, A: jump, B: use (dock or change the bike, go inside), X: wheelie, Y: view over the bars or from behind, right stick: look around, press it: bell, left grip: skid, right grip: stand on the pedals, press the left stick: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). The picture is heavy: if it stutters, lower **Resolution** in the settings or the graphics in the game<br><br><a href="https://bikenyc.netlify.app/"><img src="pictures/bike-nyc.jpg" width="600" alt="Bike NYC"></a>
-- [Sundown Trails](https://sundowntrails.com/): a quiet drive through a valley. Triggers: gas and brake, left stick: steer, press it to pause; left grip: map, B: camera, Y: recover the car, right grip: headlights<br><br><a href="https://sundowntrails.com/"><img src="pictures/sundown-trails.jpg" width="600" alt="Sundown Trails"></a>
-- [What the water keeps](https://what-the-water-keeps.vercel.app/): a slow boat ride by lantern light. Left stick or triggers: steer and paddle, right stick: look around, B: pause and resume<br><br><a href="https://what-the-water-keeps.vercel.app/"><img src="pictures/what-the-water-keeps.jpg" width="600" alt="What the water keeps"></a>
-- [Old London Bridge](https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/): a walk across London Bridge as it was around 1600, with houses and shops on it. Left stick: walk, right stick: turn, trigger: run, A: walk by itself, B: a note about the place, X: view from above, Y: menu<br><br><a href="https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/"><img src="pictures/old-london-bridge.jpg" width="600" alt="Old London Bridge"></a>
-- [The Golden Line](https://starknightt.github.io/golden-line/): an endless steam train ride through the countryside, from golden hour into dusk. Right trigger: faster, left trigger: slower, A: driver's cab and back, B: window seat, X: view of the train, Y: beside the track, left grip: viaduct, right grip: tunnel. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://starknightt.github.io/golden-line/"><img src="pictures/golden-line.jpg" width="600" alt="The Golden Line"></a>
+<details>
+<summary><b>The sea (2)</b></summary>
 
-**Worlds to look at**
-
-- [LightCone](https://edge2.uk/lc): a forest lake with birds that lives by itself, day and night: watch it or fly over it. Left stick: fly, right stick: turn and change height, trigger: faster, A: fly by itself, B: follow a bird, X: view from the hill, Y: the site's panel<br><br><a href="https://edge2.uk/lc"><img src="pictures/lightcone.jpg" width="600" alt="LightCone"></a>
 - [Abyssal Infinite](https://abyssal-infinite.wasd.fly/): an endless living sea. Swim as an eye in the water, or pick a creature from a crab to a whale and eat or be eaten. Left stick: swim, right stick: look around, A: up, B: down, left grip: faster (twice: a burst), right trigger: bite, right grip: gurgle or block, X: sonar range, Y: menu, press a stick: see your creature from nearer (left) or further away (right). It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose them in the game, tab2vr sets the resolution to 100% and turns the frame limit off; they stay so when you play without a headset<br><br><a href="https://abyssal-infinite.wasd.fly/"><img src="pictures/abyssal-infinite.jpg" width="600" alt="Abyssal Infinite"></a>
 - [Pelagos](https://pelagos.wasd.fly/): an endless sea with islands. Sail a yacht, walk its deck, go ashore, ride a motorcycle, fly a seaplane. Left stick: throttle and helm, or walk, right stick: look around, A: take or leave the helm, sit down, get on, hold A: lie down, B: brake, or nose up in the seaplane, left grip: run, more speed, or nose down, right grip: horn, hold it: binoculars, left trigger: sails, hold it: autopilot of the motorcycle, right trigger: parachute, hold it: deck lights, X: lights, hold X: the next harbour or sight, Y: menu, press a stick: see your vessel from nearer (left) or further away (right), hold the right stick: range of the chart. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose them in the game, tab2vr sets the resolution to 100% and turns the frame limit off; they stay so when you play without a headset<br><br><a href="https://pelagos.wasd.fly/"><img src="pictures/pelagos.jpg" width="600" alt="Pelagos"></a>
+
+</details>
+
+<details>
+<summary><b>Calm walks and rides (3)</b></summary>
+
+- [Old London Bridge](https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/): a walk across London Bridge as it was around 1600, with houses and shops on it. Left stick: walk, right stick: turn, trigger: run, A: walk by itself, B: a note about the place, X: view from above, Y: menu<br><br><a href="https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/"><img src="pictures/old-london-bridge.jpg" width="600" alt="Old London Bridge"></a>
+- [The Golden Line](https://starknightt.github.io/golden-line/): an endless steam train ride through the countryside, from golden hour into dusk. Right trigger: faster, left trigger: slower, A: driver's cab and back, B: window seat, X: view of the train, Y: beside the track, left grip: viaduct, right grip: tunnel. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://starknightt.github.io/golden-line/"><img src="pictures/golden-line.jpg" width="600" alt="The Golden Line"></a>
+- [What the water keeps](https://what-the-water-keeps.vercel.app/): a slow boat ride by lantern light. Left stick or triggers: steer and paddle, right stick: look around, B: pause and resume<br><br><a href="https://what-the-water-keeps.vercel.app/"><img src="pictures/what-the-water-keeps.jpg" width="600" alt="What the water keeps"></a>
+
+</details>
+
+<details>
+<summary><b>Horror (1)</b></summary>
+
+- [Still Here](https://scare-test.vercel.app/) \*: a ghost story in a dark house, about ten minutes
+
+</details>
+
+<details>
+<summary><b>Worlds to look at (2)</b></summary>
+
+- [LightCone](https://edge2.uk/lc): a forest lake with birds that lives by itself, day and night: watch it or fly over it. Left stick: fly, right stick: turn and change height, trigger: faster, A: fly by itself, B: follow a bird, X: view from the hill, Y: the site's panel<br><br><a href="https://edge2.uk/lc"><img src="pictures/lightcone.jpg" width="600" alt="LightCone"></a>
 - [Shopify BFCM](https://bfcm.shopify.com/): a live globe of Black Friday sales, with a skateboarding game in a city inside. Left stick: push and steer, A, B, X or a trigger: jump, right stick: camera, Y: back to the globe. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://bfcm.shopify.com/"><img src="pictures/shopify-bfcm.jpg" width="600" alt="Shopify BFCM"></a>
+
+</details>
+
+</details>
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
-Other three.js sites that draw with WebGL may work too, also with the controllers: see [Games that are not on the list](#games-that-are-not-on-the-list). Sites that draw with WebGPU are at an early stage: they need three.js r185 or newer, or no three.js at all, and [a browser flag](#sites-that-draw-with-webgpu).
+Many other three.js games work too, also with the controllers: see [Games that are not on the list](#games-that-are-not-on-the-list). Sites that draw with WebGPU need three.js r185 or newer, or no three.js at all, and [a browser flag](#sites-that-draw-with-webgpu).
 
 ## Install
 
@@ -102,7 +179,8 @@ tab2vr works out by itself how such a game is played: with a gamepad, or with ke
 - In first-person games the right hand aims.
 - If the game says somewhere on its page what its keys do, the buttons follow that, and its hints in VR name the buttons of the controller. Then a button may do something else than in the table.
 - The first seconds of play tell tab2vr more: whether you walk, drive or fly. The controls may change once while it finds out.
-- With a gamepad, Y is always the pause, because some games start the race again with it. The game's own Y is the left grip together with Y.
+- With a gamepad, Y is the pause, because some games start the race again with it. If the game knows no pause button on a gamepad, Y presses its pause key. A few games use that gamepad button for something else, then Y does that. The game's own Y is the left grip together with Y.
+- Maps, speedometers and ammo counters that a game draws on a canvas of its own are on the screen in VR too, larger if they are small. If a gauge is missing, please open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
 ## Sites that draw with WebGPU
 
