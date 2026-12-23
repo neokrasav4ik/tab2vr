@@ -869,7 +869,7 @@ export class Tab2VR {
     return right - x > 100 && bottom - y > 100 ? { x, y, w: right - x, h: bottom - y } : { x: 0, y: 0, w, h };
   }
 
-  private get shown(): Shown { return { menu: this.ui.menu, texts: this.ui.texts }; }
+  private get shown(): Shown { return { menu: this.ui.menu, texts: this.ui.texts, looks: this.ui.looks, caught: !!this.lock?.element }; }
 
   /** The page is played with a gamepad, but its pause is on the keyboard. */
   private pressPause(): void {

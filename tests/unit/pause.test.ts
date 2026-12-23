@@ -27,4 +27,10 @@ it('the key for a pause is pressed only where Start does nothing', () => {
   expect(key.poll(400, play)).toBe(false);
   expect(key.poll(1000, { menu: false, texts: 5 })).toBe(true);
   expect(key.poll(1100, play), 'once').toBe(false);
+  key.ask(0, 'all', { ...play, looks: 5 });
+  expect(key.poll(1500, { ...play, looks: 6 }), 'a slow page: nobody has seen yet whether there is a menu').toBe(false);
+  expect(key.poll(2200, { ...play, looks: 7 })).toBe(true);
+  key.ask(0, 'all', { ...play, caught: true });
+  expect(key.poll(1000, { ...play, caught: false }), 'it has let go of the mouse for its menu').toBe(false);
+  expect(key.poll(5000, play)).toBe(false);
 });

@@ -49,6 +49,8 @@ const unknown = (p: Picture): boolean => !p.src && p.version === undefined;
 export class UiMirror {
   state: ScreenState = 'empty';
   texts = 0;
+  /** How often it has looked at the page to the end. */
+  looks = 0;
   /** cost of one update, ms (smoothed) */
   cost = 0;
   /** The controller works as a mouse for the page: show all of it. */
@@ -241,6 +243,7 @@ export class UiMirror {
     this.spent += this.now() - t0;
     if (!done) { this.step = this.win.setTimeout(() => this.goOn(), NEXT_STEP); return; }
     this.going = null;
+    this.looks++;
     this.cost = this.cost ? this.cost * 0.8 + this.spent * 0.2 : this.spent;
     if (this.again) { this.again = false; this.update(); }
   }
