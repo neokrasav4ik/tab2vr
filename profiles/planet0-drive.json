@@ -5,6 +5,9 @@
   "eyeFrames": true,
   "menus": "dialog[open], .game-shell:not(.modal-open):has(.speedometer--desktop .speed-fill:is([style*=\"width: 0\"],[style*=\"width: 1.\"],[style*=\"width: 2.\"],[style*=\"width: 3.\"]))",
   "menusCover": true,
+  "bars": ".speed-track, .boost-energy-track",
+  "plates": ".battery-pill",
+  "pictures": ".radar-svg, button svg",
   "keys": {
     "right-trigger": "KeyW", "left-trigger": "KeyS", "left-stick-left": "KeyA", "left-stick-right": "KeyD",
     "a": "mouse2", "b": "Space", "right-grip": "KeyE", "x-tap": "KeyH", "x-hold": "KeyI", "y-tap": "KeyC",
