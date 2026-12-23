@@ -17,7 +17,7 @@ import type { Settings } from './settings';
 import { lensFor, put, SideView, surrounds } from './side-views';
 import { asScreen, type LensCheck } from './lens-check';
 import type { Seen } from './view-chain';
-import type { Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
+import type { PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 
 /** Before the page places its camera, it may already look for what the camera sees: a little more than the eye does. */
 const MARGIN = 1.1;
