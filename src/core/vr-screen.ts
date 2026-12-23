@@ -5,6 +5,7 @@ import { placeFar, type FarMark, type Flat, type Sight } from './far-marks';
 import type { CardPicture } from './hand-cards';
 import type { Laser } from './laser';
 import { paintMark } from './page-drawings';
+import { plainTexture } from './old-three';
 import type { Rig } from './rig';
 import { baseCtor, type Object3D, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 import { asGpu, withPlainOutput } from './webgpu';
@@ -29,7 +30,7 @@ export function borrow(renderer: WebGLRenderer, pageScene: Scene, target: WebGLR
   const map = target?.texture ?? meshes.map((m) => (m.material as Partial<MeshBasicMaterial>).map).find((t) => t?.isTexture);
   // Mesh → Object3D → EventDispatcher; Texture → EventDispatcher
   const MeshC = sample && (baseCtor(sample, 3) as (new () => Mesh) | null);
-  const TextureC = map && (baseCtor(map, 2) as (new (image: HTMLCanvasElement) => Texture) | null);
+  const TextureC = map ? (baseCtor(map, 2) as (new (image: HTMLCanvasElement) => Texture) | null) : sample && !asGpu(renderer) ? plainTexture(sample) : null;
   const SceneC = baseCtor(pageScene, 3) as (new () => Scene) | null;
   const GroupC = baseCtor(pageScene, 2) as (new () => Object3D) | null;
   if (!MeshC || !TextureC || !SceneC || !GroupC) throw new Error('no mesh or texture on the page to copy the classes from');

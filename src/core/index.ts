@@ -59,6 +59,7 @@ import { SolidGlass } from './solid-glass';
 import { SolidPicture } from './solid-picture';
 import { threeRevision, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 import { GRAPHICS_BACK, GRAPHICS_LOST, isOutOfMemory, OUT_OF_MEMORY } from './trouble';
+import { HeadsetTarget, modernXr } from './old-three';
 import { NO_WEBXR, OtherEngines, refusal, startAdvice, watchWorkers, type StartState } from './start-advice';
 import { UiMirror } from './ui-mirror';
 import type { Ray } from './flat-screen';
@@ -125,6 +126,8 @@ interface View {
   depth: number;
   scenes: number;
   device: object | null;
+  /** any render target of the page */
+  sample: WebGLRenderTarget | null;
   /** it has shown a scene without depth, see `startAdvice` */
   flat: boolean;
   /** WebGPU: the device is gone, and three.js can't draw until the page is loaded again */
@@ -223,6 +226,15 @@ export class Tab2VR {
   private pipelineLayers = 0;
   private drawingEyes = false;
   private restoreXrLoop: (() => void) | null = null;
+  /** for old versions of three.js, see there */
+  private headsetTarget: HeadsetTarget | null = null;
+  private oldTarget(v: View): WebGLRenderTarget | null {
+    const layer = v.gpu ? null : this.session?.renderState.baseLayer;
+    if (!layer || !v.sample) return null;
+    this.headsetTarget ??= HeadsetTarget.for(v.renderer, v.sample);
+    return this.headsetTarget?.begin(layer) ?? null;
+  }
+  private restoreOldXr: (() => void) | null = null;
   /** VR is being started */
   entering: Entry | null = null;
   readonly limits = { ...ENTRY_LIMITS };
@@ -388,7 +400,7 @@ export class Tab2VR {
     const v: View = {
       renderer, gpu, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), camera: null,
-      canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, chain: gpu || this.own ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, flat: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
+      canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, chain: gpu || this.own ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
     this.log.info('renderer #' + ++this.found + ' found (' + how + '), ' + (gpu ? 'WebGPU, ' : '') + 'three r' + threeRevision(this.win));
@@ -465,6 +477,7 @@ export class Tab2VR {
     const r = v.renderer;
     const target = r.getRenderTarget() as WebGLRenderTarget | null;
     const inVr = this.active === v;
+    if (target && !inVr) v.sample ??= target;
     if (!inVr) { v.canvasWidth = r.domElement.width; v.shape = r.domElement.width / r.domElement.height; }
     this.watchDevice(v);
 
@@ -747,6 +760,7 @@ export class Tab2VR {
       this.autoWatch = new AutoWatch();
       this.log.info(`picture: ${this.auto.mode}, ${this.auto.why}`);
     }
+    if (!v.gpu) this.restoreOldXr = modernXr(v.renderer, v.camera!);
     this.rig = new Rig(v.camera!, this.profile?.followPitch);
     this.orbit.forget();
     if (this.controls) this.rig.stand = (pos, look) => {
@@ -1336,9 +1350,9 @@ export class Tab2VR {
 
   /** Gives the renderer and the page back what was changed for VR. */
   private disconnect(v: View): void {
-    const { film, headCamera, eyeFrames, maps, patches, glass, reads, timer, solid, eyePipeline, frameSteps, copies, restoreXrLoop, threeEnd } = this;
+    const { film, headCamera, eyeFrames, maps, patches, glass, reads, timer, solid, eyePipeline, frameSteps, copies, restoreXrLoop, restoreOldXr, threeEnd } = this;
     this.headsetLayer = this.active = this.xrTarget = this.rig = this.laser = this.film = this.pageTarget = this.solid = this.threeEnd = null;
-    this.headCamera = this.detail = this.eyeFrames = this.maps = this.patches = this.glass = this.reads = this.timer = this.frameSteps = this.eyePipeline = this.copies = this.eyeSize = this.restoreXrLoop = null;
+    this.headCamera = this.detail = this.eyeFrames = this.maps = this.patches = this.glass = this.reads = this.timer = this.frameSteps = this.eyePipeline = this.copies = this.eyeSize = this.restoreXrLoop = this.restoreOldXr = this.headsetTarget = null;
     this.filmFailed = false;
     if (threeEnd && this.session) this.attempt('three.js', () => threeEnd.tell()); // the session goes on without this renderer
     this.attempt('pointer', () => this.pointer.reset());
@@ -1369,6 +1383,7 @@ export class Tab2VR {
     this.attempt('textures', () => { texturesOf(v.renderer.getContext())?.turn(false); });
     this.attempt('xr', () => { v.renderer.xr.enabled = false; });
     this.attempt('xr loop', () => restoreXrLoop?.());
+    this.attempt('old three.js', () => restoreOldXr?.());
     v.xrLoop = null;
     this.attempt('page loop', () => { v.setAnimationLoop.call(v.renderer, v.dropped ? null : v.pageLoop); });
     if (eyeFrames) this.win.setTimeout(() => eyeFrames.leave()); // three.js gives the canvas its size back in its own handler
@@ -1410,7 +1425,7 @@ export class Tab2VR {
       const old = v.gpu ? 0 : takeGlError(v.renderer.getContext());
       if (old) this.log.info('GL error from before VR, of the page itself: ' + old);
     }
-    this.xrTarget = v.renderer.getRenderTarget() as WebGLRenderTarget | null;
+    this.xrTarget = (v.renderer.getRenderTarget() as WebGLRenderTarget | null) ?? this.oldTarget(v);
     this.inXrFrame = true;
     this.mainDrawn = false;
     this.pipelineLayers = 0;

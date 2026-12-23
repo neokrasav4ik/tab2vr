@@ -47,6 +47,8 @@ export class HeadsetLayer {
     return () => { Object.defineProperty(w, 'XRWebGLLayer', own); };
   }
 
+  /** what three.js has made */
+  get layer(): Layer | null { return this.made?.layer ?? null; }
   get now(): Readonly<LayerKind> { return this.kind; }
   get canChange(): boolean { return !!this.made; }
   /** Made without samples although the page has asked for them. */

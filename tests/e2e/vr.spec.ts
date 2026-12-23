@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { enterVr, eyes, frames, xrFrames } from './helpers';
 
-for (const three of ['three', 'three-r150']) {
+for (const three of ['three', 'three-r150', 'three-r128']) {
   for (const mode of ['raf', 'animloop', 'composer', 'normals', 'r3f']) {
     test(`${three}, ${mode}: stereo in, page keeps running, clean exit`, async ({ page }, info) => {
       await page.addInitScript({ path: 'dist/test/emulator.js' });

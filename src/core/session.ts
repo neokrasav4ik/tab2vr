@@ -47,7 +47,7 @@ export async function bindSession(win: Window, renderer: WebGLRenderer, session:
   const restore = !gpu && (s.hideLayers || !hasLayers(win)) ? hideLayers(win, log) : () => {};
   const heard = made?.listen(win);
   try { await xr.setSession(session); } finally { heard?.(); restore(); }
-  const l = xr.getBaseLayer?.() as (XRWebGLLayer & Partial<XRProjectionLayer>) | null | undefined;
+  const l = (xr.getBaseLayer?.() ?? made?.layer) as (XRWebGLLayer & Partial<XRProjectionLayer>) | null | undefined;
   const width = l?.framebufferWidth ?? l?.textureWidth ?? 0;
   const height = l?.framebufferHeight ?? l?.textureHeight ?? 0;
   return { width, height, scale, layer: l?.constructor.name ?? '?', frameRate: session.frameRate ?? null };
