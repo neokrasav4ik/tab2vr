@@ -468,3 +468,14 @@ test('many numbers on a HUD are no menu, also when the mouse goes through the pi
   await enterVr(page);
   await expect.poll(() => page.evaluate(() => { const { state, texts } = (window.__tab2vr.report() as unknown as { menuScreen: { state: string; texts: number } }).menuScreen; return state + (texts > 10); }), { timeout: 10_000 }).toBe('hudtrue');
 });
+
+for (const query of ['mode=game', 'mode=shooter']) {
+  test(`a page that looks itself for what is in view, before it places its camera, does so for both eyes: ${query}`, async ({ page }) => {
+    const errors = await open(page, query + '&culls=early');
+    await enterVr(page);
+    await stereo(page);
+    await page.evaluate(() => window.__xrDevice.quaternion.set(0, 1, 0, 0));
+    await expect.poll(async () => { const e = await eyes(page, 'yellow'); return Math.min(e.left.count, e.right.count); }, 'behind the player').toBeGreaterThan(100);
+    expect(errors).toEqual([]);
+  });
+}

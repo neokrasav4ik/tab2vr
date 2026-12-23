@@ -99,6 +99,8 @@ export class EyeNumbers {
   sides: readonly PerspectiveCamera[] = [];
   /** Another number when an eye sees something else: a page may draw fifty times in a frame, and nearly always for the same view. */
   private sight = 0;
+  /** Pages look for what is in view before they draw, and some before they have placed their camera: what the eyes will see then. Null: the camera is the eye already. */
+  ahead: (() => Matrix4 | null) | null = null;
   /** Near and far of all the page's cameras, in the numbers of their projections: an eye's lens takes them over. */
   private depths: readonly number[] = [];
 
@@ -151,7 +153,8 @@ export class EyeNumbers {
       product: (own, to, a, b) => {
         // Nearly always one of them is an object's, and a large scene has thousands.
         const x = this.knows(a) && this.knows(b) ? this.recipeOf(a) : null, y = x && this.recipeOf(b);
-        own.call(to, a, b);
+        const seen = a === this.camera.projectionMatrix && b === this.camera.matrixWorldInverse ? this.ahead?.() : null;
+        if (seen) to.fromArray(seen.elements); else own.call(to, a, b);
         this.note(to, x && y && { op: 'product', a: x, b: y, size: sizeOf(x) + sizeOf(y) });
         return to;
       },

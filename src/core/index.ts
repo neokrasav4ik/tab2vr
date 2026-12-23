@@ -1027,6 +1027,7 @@ export class Tab2VR {
       this.aimDepth = new AimDepth(v.renderer);
       const numbers = this.eyeFrames.numbers = new EyeNumbers(v.camera!, true);
       const { eyeFrames } = this;
+      numbers.ahead = () => eyeFrames.ahead();
       eyeFrames.last!.live = (value) => numbers.liveOf(value);
       eyeFrames.last!.middle = () => eyeFrames.middle;
       this.eyeFrames.puts = true;

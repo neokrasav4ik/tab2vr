@@ -770,6 +770,16 @@ export class EyeFrames {
     this.setProjection(margin);
   }
 
+  /**
+   * What the page's camera would see from the eyes, while it is still where the page has it: by this product pages find out what to draw.
+   * Only where three.js's Frustum can't be watched instead (see `watchViews`): a page may use the product for its labels, too.
+   * Null: there is no eye yet, or the camera is the eye already.
+   */
+  ahead(): Matrix4 | null {
+    if (!this.eye || this.applied || !this.followed || this.unview) return null;
+    return this.lensOfEye(new (this.mat.constructor as typeof Matrix4)(), MARGIN).multiply(this.outOf.copy(this.eye.matrixWorld).invert());
+  }
+
   private setProjection(margin = 1): void {
     const { camera: c } = this;
     this.lensOfEye(c.projectionMatrix, margin);

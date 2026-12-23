@@ -20,6 +20,7 @@
 //   ?matrices=world                   any: writes where its camera is in the world itself, and switches three.js's own calculation off
 //   ?matrices=late                    any: updates its camera before it places it for the frame
 //   ?matrices=walk                    the same, and it takes a step in each frame
+//   ?culls=early                      game: draws only what its camera would see where it stood in the last frame, and asks for that place before it moves
 //   ?hand=apart                       shooter: the held box is in a scene of its own, around a camera that never moves
 //   ?behind=2                         shooter: seen from behind its hero, so many units away
 //   ?pause=still                      shooter: without the mouse it draws nothing until its window changes
@@ -418,7 +419,13 @@ function move(): void {
   camera.position.z -= Math.cos(car.yaw) * car.speed;
   camera.position.y = 1.6;
 }
+const culls = params.has('culls') ? { frustum: new THREE.Frustum(), view: new THREE.Matrix4() } : null;
 function play(time: number): void {
+  if (culls) {
+    camera.updateWorldMatrix(true, false);
+    culls.frustum.setFromProjectionMatrix(culls.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    scene.traverse((o) => { if (o instanceof THREE.Mesh) o.visible = culls.frustum.intersectsObject(o); });
+  }
   if (own) camera.position.set(0, 1.6, 3);
   if (shooter) {
     camera.rotation.set(look.pitch, look.yaw, 0, 'YXZ');
