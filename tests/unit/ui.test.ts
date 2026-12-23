@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Graphics } from '../../src/core/graphics';
-import { alphaOf, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, type Layout, type TextItem, unstretched, OwnAim, viewOf, withoutShades, fillingOf } from '../../src/core/page-ui';
+import { alphaOf, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, type Layout, type TextItem, unstretched, OwnAim, viewOf, withoutShades, fillingOf, cutOf } from '../../src/core/page-ui';
 import { clearSettings, DEFAULT_SETTINGS, loadSettings, saveSettings } from '../../src/core/settings';
 import { YawFollower } from '../../src/core/flat-screen';
 
@@ -219,4 +219,11 @@ it('an emblem that is cut out has the colour of what covers it, not of its edge'
   expect(of({ ...el, clipPath: 'none' }, over)).toBeNull();
   expect(of(el, { ...over, height: '1px' })).toBeNull();
   expect(of(el, { ...over, backgroundColor: 'rgba(8, 27, 38, 0.2)' })).toBeNull();
+});
+
+it('a shape that is cut out of its box takes only a part of it', () => {
+  expect(cutOf('none', 100, 50)).toBe(1);
+  expect(cutOf('polygon(0px 0px, 100% 0px, 100% 100%)', 100, 50)).toBeCloseTo(0.5);
+  expect(cutOf('polygon(10px 0px, 100% 0px, calc(100% - 10px) 100%, 0px 100%)', 100, 50)).toBeCloseTo(0.9);
+  expect(cutOf('polygon(100% 0px, calc(100% - 95px) 0px, calc(100% - 137px) 18.5px, calc(100% - 143px) 46px, calc(100% - 132px) 70px, calc(100% - 31px) 83px, calc(100% - 8px) 100%, 100% 100%)', 167, 106), 'a corner that is turned over').toBeLessThan(0.7);
 });

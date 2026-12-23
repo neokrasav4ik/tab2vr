@@ -189,9 +189,9 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   const readPlate = (el: HTMLElement) => {
     const cs = win.getComputedStyle(el), filling = fillingOf(el, cs, win), color = filling ?? colorOf(cs);
     const edge = filling ? colorOf(cs) ?? undefined : parseFloat(cs.borderTopWidth) && parseFloat(cs.borderBottomWidth) && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 ? cs.borderTopColor : undefined;
-    if ((!color && !edge) || cs.visibility !== 'visible' || cs.display === 'contents') return;
+    if ((!color && !edge) || cs.visibility !== 'visible' || cs.display === 'contents' || (!edge && isShade(el, cs))) return;
     const b = el.getBoundingClientRect(), { opacity, clip } = inherited(el);
-    if (opacity < MIN_OPACITY || b.width * b.height > width * height * 0.35) return;
+    if (opacity < MIN_OPACITY || b.width * b.height > width * height * 0.35 || cutOf(cs.clipPath, b.width, b.height) < MOST) return;
     const [l, t, r, d] = [Math.max(b.left, clip?.left ?? 0), Math.max(b.top, clip?.top ?? 0), Math.min(b.right, clip?.right ?? width), Math.min(b.bottom, clip?.bottom ?? height)];
     if (r - l < 1 || d - t < 1) return;
     const seen = (c: string) => (opacity < 0.95 ? withAlpha(c, Math.round(opacity * 10) / 10) : c);
@@ -223,7 +223,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     if (selected && r.width * r.height < width * height * 0.5 && tag !== 'canvas') box('selected');
     if (button && !plate) {
       const color = coloured ? colorOf(cs) : cs.backgroundColor; // of a gradient, its average
-      if (color && alphaOf(color) > 0.1) box('button', { color });
+      if (color && alphaOf(color) > 0.1 && cutOf(cs.clipPath, r.width, r.height) >= MOST) box('button', { color });
     }
     if (input) {
       if (input.type === 'checkbox' || input.type === 'radio') box('check', { value: +input.checked });
@@ -357,6 +357,20 @@ export function isAbove(win: Window, a: Element, b: Element): boolean {
 function colorOf(cs: CSSStyleDeclaration): string | null {
   return alphaOf(cs.backgroundColor) > 0.1 ? cs.backgroundColor : gradientColor(cs.backgroundImage);
 }
+
+/** How much of its box a shape that is cut out as a polygon takes, 0–1. A corner of a sheet must not be shown as a whole rectangle. */
+export function cutOf(clipPath: string, w: number, h: number): number {
+  const inner = /^polygon\((?:(?:nonzero|evenodd)\s*,\s*)?(.*)\)$/.exec(clipPath)?.[1];
+  if (!inner || !w || !h) return 1;
+  const px = (v: string, whole: number) => [...v.replace(/^calc\(|\)$/g, '').matchAll(/([+-]?)\s*(-?[\d.]+)(px|%)?/g)].reduce((n, [, sign, x, unit]) => n + (sign === '-' ? -1 : 1) * (unit === '%' ? (+x! / 100) * whole : +x!), 0);
+  const at = inner.split(/,\s*/).map((p) => p.match(/calc\([^)]*\)|[^\s]+/g) ?? []).map(([x = '0', y = '0']) => [px(x, w), px(y, h)] as const);
+  const twice = at.reduce((sum, [x, y], i) => { const [nx, ny] = at[(i + 1) % at.length]!; return sum + x * ny - nx * y; }, 0);
+  return Math.min(1, Math.abs(twice) / 2 / (w * h));
+}
+const MOST = 0.7; // of its box: cut corners and slanted sides are still a button
+
+/** Nothing but a shadow that fades away, in a corner or along an edge: one colour all over would be a pane in front of the game. */
+const isShade = (el: Element, cs: CSSStyleDeclaration): boolean => !el.hasChildNodes() && alphaOf(cs.backgroundColor) <= 0.1 && /gradient\(.*rgba\([^)]*, 0\)/.test(cs.backgroundImage);
 
 /** A shape that is cut out can't have a border: pages lay a slightly smaller one of another colour over it, and what is left to see is an edge. */
 export function fillingOf(el: Element, cs: CSSStyleDeclaration, win: Pick<Window, 'getComputedStyle'>): string | null {

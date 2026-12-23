@@ -265,6 +265,17 @@ test('what a filled panel of the page hides is not on the screen in VR, what sta
   expect(errors).toEqual([]);
 });
 
+test('a shadow that fades away in a corner and a corner that is turned over are no filled rectangles', async ({ page }) => {
+  await open(page, 'mode=composer');
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;left:0;bottom:0;width:600px;height:280px;background:radial-gradient(at 0 100%, rgba(0,0,0,.55), rgba(0,0,0,0) 65%)"></div>'
+    + '<button style="position:fixed;right:0;top:300px;width:167px;height:106px;border:0;background:#000;clip-path:polygon(100% 0, 40% 0, 15% 40%, 90% 100%, 100% 100%)"></button>'
+    + '<button style="position:fixed;left:700px;top:300px;width:170px;height:60px;border:0;background:#123456">Go</button>'));
+  await enterVr(page);
+  const boxes = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { boxes: Array<{ w: number; own: boolean }> } | null } }).ui.last?.boxes.filter((b) => !b.own).map((b) => b.w) ?? []);
+  await expect.poll(boxes, { timeout: 10_000 }).toContain(170);
+  expect((await boxes()).filter((w) => w === 600 || w === 167)).toEqual([]);
+});
+
 test('a button that a page fills with a gradient is filled in VR too: dark letters on a dark panel are not all there is', async ({ page }) => {
   const errors = await open(page, 'mode=composer');
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;left:300px;top:200px;width:600px;height:300px;background:#112"><button style="position:absolute;left:150px;top:100px;width:300px;height:100px;border:0;color:#112;background:linear-gradient(110deg,#0ff,#0ef)">NEW GAME</button></div>'));

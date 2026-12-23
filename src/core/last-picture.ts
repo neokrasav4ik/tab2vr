@@ -39,6 +39,8 @@ interface Call {
   /** One of the worlds that the picture is made of, with a camera of its own. */
   side: boolean;
   uniforms: Kept[];
+  /** Things in front of the player's camera that show a picture of the page's: a wet window with what is behind it. Which picture that was. */
+  shows: Array<{ uniform: Uniform; value: unknown }>;
   /** By how much of a pixel the page has moved its picture, another way in each frame: it finds smooth edges like that. In numbers of its projection. */
   shift: readonly [number, number] | null;
   /** The world from a camera that is not the player's: a reflection, a map, a screen on a wall. */
@@ -60,6 +62,7 @@ const isPlace = (v: unknown): v is Vector3 => !!(v as Vector3 | null)?.isVector3
 const isCopyable = (v: unknown): v is Copyable => typeof v === 'object' && !!v && !(v as { isTexture?: boolean }).isTexture && typeof (v as Copyable).clone === 'function' && typeof (v as Copyable).copy === 'function';
 const near = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => { for (let i = 0; i < a.length; i++) if (Math.abs(a[i]! - b[i]!) > 1e-5 * Math.max(1, Math.abs(b[i]!))) return false; return true; };
 
+const LOOK = 60; // frames: so often it is looked for things in the world that show a picture of the page's
 const LASTING = 5000; // ms: a page that has skipped a frame is likely to do it again
 
 const some = (o: object, keys: readonly string[]): Record<string, unknown> => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, (o as Record<string, unknown>)[k]]));
@@ -167,6 +170,7 @@ export class LastPicture {
   /** Buffers with the picture of the frame before, and one like that for the second eye: smoothed with what the other eye has seen, edges would tear. */
   private readonly twins = new Map<WebGLRenderTarget, { twin: WebGLRenderTarget; drawn: boolean } | null>();
   private apart = false;
+  private readonly windows = new WeakMap<object, { left: number; uniforms: Uniform[] }>();
   private readonly restore: () => void;
 
   /** `drawing`: the renderer is in the middle of a draw, and clears for itself. */
@@ -334,7 +338,7 @@ export class LastPicture {
     this.noted = null;
   }
 
-  private draw({ scene, air, worn, layers, uniforms, hidden, shift }: Call, args: RenderArgs): void {
+  private draw({ scene, air, worn, layers, uniforms, shows, hidden, shift }: Call, args: RenderArgs): void {
     const [object, camera] = args as [Object3D, PerspectiveCamera], own = camera.layers.mask, changed = worn.filter(([m, material]) => m.material !== material).map(([m, material]) => ({ m, material, now: m.material }));
     const was = scene && some(object, WORLD), before = airOf(air?.fog);
     const seen = hidden && hiddenIn(object).filter((o) => !hidden.includes(o)), hide = hidden?.filter((o) => o.visible);
@@ -347,9 +351,12 @@ export class LastPicture {
     for (const { m, material } of changed) m.material = material;
     camera.layers.mask = layers;
     const values = uniforms.map(({ uniform }) => uniform.value), unshift = shift && shifted(camera, shift);
+    const others = shows.map(({ uniform }) => uniform.value);
+    for (const { uniform, value } of shows) uniform.value = this.asSeen(value);
     for (const { uniform, value, live } of uniforms) uniform.value = live ? live(this.camera, this.eye) : this.asSeen(value);
     try { this.renderer.render(...args); } finally {
       uniforms.forEach(({ uniform }, i) => { uniform.value = values[i]; });
+      shows.forEach(({ uniform }, i) => { uniform.value = others[i]; });
       unshift?.();
       for (const o of seen ?? []) o.visible = false;
       for (const o of hide ?? []) o.visible = true;
@@ -380,7 +387,26 @@ export class LastPicture {
       scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,
       hidden: often ? hiddenIn(scene) : null, worn: object && (often || !camera!.isPerspectiveCamera) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,
       uniforms: object && !camera!.isPerspectiveCamera ? this.uniformsOf(object) : [],
+      shows: object && camera!.isPerspectiveCamera && this.twins.size ? this.shownIn(object) : [],
     };
+  }
+
+  /** Only the pictures of which the second eye has its own: all others are drawn anew for it, or are the same for both. */
+  private shownIn(object: Object3D): Call['shows'] {
+    let known = this.windows.get(object);
+    if (!known || !known.left--) {
+      const uniforms = new Set<Uniform>(), seen = new Set<Material>();
+      object.traverse((o) => {
+        const { material } = o as Mesh;
+        for (const m of (material ? [material].flat() : []) as WithUniforms[]) {
+          if (seen.has(m)) continue;
+          seen.add(m);
+          for (const u of m.uniforms ? Object.values(m.uniforms) : picturesOf(m)) if (this.owners.has(u.value as object)) uniforms.add(u);
+        }
+      });
+      this.windows.set(object, (known = { left: LOOK, uniforms: [...uniforms] }));
+    }
+    return known.uniforms.filter(({ value }) => this.twins.has(this.owners.get(value as object)!)).map((uniform) => ({ uniform, value: uniform.value }));
   }
 
   private set({ state, target, face, level, color: { alpha, ...color } }: Call): void {

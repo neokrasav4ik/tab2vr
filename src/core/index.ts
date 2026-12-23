@@ -318,6 +318,7 @@ export class Tab2VR {
     if (this.profile?.picturesNear) keepPicturesNear(win, this.profile.picturesNear);
     if (GpuPage.supported(win)) this.direct = new GpuPage(win, this.log, this.profile?.gpuCamera, this.profile?.eyeHistory);
     installCapture({ win, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how), onScene: (scene) => { if (this.picksPicture) hookMath(scene); } });
+    this.others = new OtherEngines(win);
     this.framed = new GameFrame(win, () => this.views.length > 0 || !!this.direct?.drawing, () => !!this.others.find());
     this.panel = new Panel(win, this);
     this.ui = new UiMirror(win, this.log, this.settings, this.panel, () => this.pointer.adjusting, this.profile ?? undefined);
@@ -333,7 +334,6 @@ export class Tab2VR {
     });
     // The headset would go on waiting for a page that is no longer there, and the next page would not get in.
     win.addEventListener('pagehide', () => this.exit('the page is closed'));
-    this.others = new OtherEngines(win);
     watchWorkers(win);
     this.lookForHeadset();
     win.navigator.xr?.addEventListener?.('devicechange', () => this.lookForHeadset());
