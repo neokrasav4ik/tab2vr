@@ -15,6 +15,8 @@ export interface MouseLook {
   look?: number;
   /** The hand aims, and the stick turns the body evenly, this many radians a second at most: around a hero steps would only confuse. */
   glide?: number;
+  /** Pulled back, the turning stick does something else for the page: no turning about. */
+  keepsBack?: boolean;
   /** With `look`: the stick steers what flies. Up is up, as fast as to the sides. */
   flies?: boolean;
   /**
@@ -165,7 +167,7 @@ export class MouseAim {
   private turn({ x, y }: { x: number; y: number }, now: number, dt: number): void {
     const { glide } = this.options, side = Math.abs(x) >= Math.abs(y);
     if (Math.hypot(x, y) < RELEASE) { this.armed = true; this.again = 0; }
-    if (this.armed && y > BEHIND && Math.abs(x) < RELEASE) {
+    if (this.armed && !this.options.keepsBack && y > BEHIND && Math.abs(x) < RELEASE) {
       this.armed = false;
       this.heading = wrap(this.heading! + Math.PI);
       return this.onAbout?.();

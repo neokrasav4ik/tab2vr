@@ -737,7 +737,7 @@ export class Tab2VR {
       fires: !gate.all && !gate.hides('right', 0) && !!pads.right?.buttons[0]?.pressed,
       drives: !gate.all && [pads.left, pads.right].some((p) => p?.buttons[0]?.pressed),
     });
-    if (this.mouseAim || this.stickLook) Object.assign((this.mouseAim ?? this.stickLook)!.options, { turn: controls.turn });
+    if (this.mouseAim || this.stickLook) Object.assign((this.mouseAim ?? this.stickLook)!.options, { turn: controls.turn, keepsBack: !!(controls.keys['right-stick-up'] || controls.keys['right-stick-down']) });
     if (!changed) return;
     this.gamepad.silent = controls.channel === 'mouse' || controls.channel === 'keys';
     this.gamepad.aimed = controls.channel === 'gamepad' && !!controls.mouse;

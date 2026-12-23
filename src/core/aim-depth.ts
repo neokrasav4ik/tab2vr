@@ -172,9 +172,9 @@ export class AimDepth {
   }
 
   private walk(target: WebGLRenderTarget, camera: PerspectiveCamera, origin: V3, dir: V3, from: number): void {
-    const { gl, renderer: r } = this, kit = this.kit ??= this.make(), { at } = kit;
+    const { gl, renderer: r } = this, back = this.remember(), kit = this.kit ??= this.make(), { at } = kit;
     const inv = camera.matrixWorldInverse, o = camera.position.clone().set(...origin).applyMatrix4(inv), d = camera.position.clone().set(...dir).transformDirection(inv);
-    const { x, y, z, w } = target.viewport, before = r.getRenderTarget();
+    const { x, y, z, w } = target.viewport;
     gl.useProgram(kit.program);
     gl.bindVertexArray(kit.vao);
     gl.activeTexture(gl.TEXTURE0);
@@ -198,9 +198,31 @@ export class AimDepth {
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, 0);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
     this.waits = { sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!, from };
-    // three.js remembers what it has set last: now it starts afresh.
-    r.resetState();
-    r.setRenderTarget(before);
+    back();
+  }
+
+  /** three.js knows what it has set last and must find it like that. Its own `resetState` also drops the page's clear color. */
+  private remember(): () => void {
+    const { gl } = this, get = <T>(what: number) => gl.getParameter(what) as T;
+    const program = get<WebGLProgram | null>(gl.CURRENT_PROGRAM), vao = get<WebGLVertexArrayObject | null>(gl.VERTEX_ARRAY_BINDING), unit = get<number>(gl.ACTIVE_TEXTURE);
+    const draw = get<WebGLFramebuffer | null>(gl.DRAW_FRAMEBUFFER_BINDING), read = get<WebGLFramebuffer | null>(gl.READ_FRAMEBUFFER_BINDING);
+    const view = get<Int32Array>(gl.VIEWPORT), mask = get<[boolean, boolean, boolean, boolean]>(gl.COLOR_WRITEMASK);
+    const on = [gl.DEPTH_TEST, gl.BLEND, gl.CULL_FACE, gl.SCISSOR_TEST, gl.STENCIL_TEST].filter((c) => gl.isEnabled(c));
+    gl.activeTexture(gl.TEXTURE0);
+    const texture = get<WebGLTexture | null>(gl.TEXTURE_BINDING_2D), sampler = get<WebGLSampler | null>(gl.SAMPLER_BINDING);
+    return () => {
+      gl.useProgram(program);
+      gl.bindVertexArray(vao);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.bindSampler(0, sampler);
+      gl.activeTexture(unit);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
+      gl.viewport(view[0]!, view[1]!, view[2]!, view[3]!);
+      gl.colorMask(...mask);
+      for (const c of on) gl.enable(c);
+    };
   }
 
   private make(): Kit {

@@ -65,6 +65,13 @@ describe('MouseAim', () => {
     g.run(40, ray, true, { x: 0, y: 1 });
     expect(Math.abs(wrap(g.aim.heading! - from))).toBeCloseTo(Math.PI);
   });
+  it('does not turn about where the page has something else on that way of the stick', () => {
+    const g = game(), ray = { yaw: 0, pitch: 0 };
+    g.aim.options.keepsBack = true;
+    g.run(10, ray);
+    g.run(40, ray, true, { x: 0, y: 1 });
+    expect(g.aim.heading).toBe(0);
+  });
   it('a pause does not turn the world, a new game does', () => {
     const g = game();
     g.run(60, { yaw: 0.6, pitch: 0 });
