@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>tab2vr test: a page without three.js</title>
+<style>body { margin: 0 } canvas { display: block; width: 100vw; height: 100vh }</style>
+<body>
+<script>
+  // ?engine=unity|babylon|unknown|worker: what draws the page. Without it there is no 3D here at all.
+  const engine = new URLSearchParams(location.search).get('engine');
+  if (!engine) document.body.textContent = 'A usual page';
+  else {
+    const canvas = document.body.appendChild(document.createElement('canvas'));
+    if (engine === 'unity') canvas.id = 'unity-canvas';
+    if (engine === 'babylon') canvas.dataset.engine = 'Babylon.js v9.38.1';
+    if (engine === 'worker') canvas.transferControlToOffscreen();
+    else {
+      const gl = canvas.getContext('webgl2');
+      const draw = () => { gl.clearColor(0.2, 0.3, 0.5, 1); gl.clear(gl.COLOR_BUFFER_BIT); requestAnimationFrame(draw); };
+      draw();
+    }
+  }
+</script>
+</body>
+</html>

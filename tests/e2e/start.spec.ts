@@ -1,0 +1,82 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// What the panel says while there is no VR: why, and what to do.
+const said = (page: Page) => page.locator('.bar > span').first();
+const enter = (page: Page) => page.getByRole('button', { name: 'Enter VR' });
+
+async function open(page: Page, url: string, headset = true): Promise<void> {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  if (!headset) await page.addInitScript(() => { (navigator.xr as unknown as { isSessionSupported(): Promise<boolean> }).isSessionSupported = () => Promise.resolve(false); });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto(url);
+}
+
+for (const [engine, text] of [['unity', 'made with Unity'], ['babylon', 'made with Babylon.js'], ['unknown', 'other than three.js'], ['worker', 'in the background']] as const) {
+  test(`a page of another engine says so: ${engine}`, async ({ page }) => {
+    await open(page, '/other.html?engine=' + engine);
+    await expect(said(page)).toContainText(text, { timeout: 12_000 });
+    await expect(said(page), 'the whole text can be read').toHaveClass(/long/);
+    await expect(enter(page)).toBeDisabled();
+  });
+}
+
+test('a page without 3D says what is needed', async ({ page }) => {
+  await open(page, '/other.html');
+  await expect(said(page)).toContainText('No 3D scene on this page yet');
+  await expect(enter(page)).toBeDisabled();
+});
+
+test('a game that is ready says what to press', async ({ page }) => {
+  await open(page, '/');
+  await expect(said(page)).toHaveText('Ready: press Enter VR and put on the headset');
+  await expect(enter(page)).toBeEnabled();
+});
+
+test('a game that can\'t be drawn in VR: out of the black, with a reason', async ({ page }) => {
+  await open(page, '/');
+  await expect(enter(page)).toBeEnabled();
+  await page.evaluate(() => { (window.__tab2vr as unknown as { recenterIfAsked(): void }).recenterIfAsked = () => { throw new Error('test'); }; });
+  await enter(page).click();
+  await expect(said(page)).toContainText('can\'t draw this game', { timeout: 15_000 });
+  await expect(enter(page)).toBeEnabled();
+});
+
+test('no headset: known before the press, and forgotten when it is connected', async ({ page }) => {
+  await open(page, '/', false);
+  await expect(said(page)).toContainText('No headset found: connect it');
+  await page.evaluate(() => {
+    (navigator.xr as unknown as { isSessionSupported(): Promise<boolean> }).isSessionSupported = () => Promise.resolve(true);
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(said(page)).toContainText('Ready');
+});
+
+for (const [name, message, text] of [['InvalidStateError', 'There is already an active, immersive XRSession.', 'VR is busy'], ['NotAllowedError', 'denied', 'allow VR for this site']] as const) {
+  test(`the browser refuses with ${name}: the reason stays on the panel`, async ({ page }) => {
+    await open(page, '/');
+    await expect(enter(page)).toBeEnabled();
+    await page.evaluate(([n, m]) => { navigator.xr!.requestSession = () => Promise.reject(new DOMException(m, n)); }, [name, message] as const);
+    await enter(page).click();
+    await expect(said(page)).toContainText(text);
+    await page.waitForTimeout(1200); // the panel is written anew twice a second
+    await expect(said(page)).toContainText(text);
+    await expect(enter(page)).toBeEnabled();
+  });
+}
+
+test('the diagnostics tell why, and not who', async ({ page, context, baseURL }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL!).origin }).catch(() => {});
+  await open(page, '/other.html?engine=unity&token=abcdefghijklmnop');
+  await expect(said(page)).toContainText('made with Unity', { timeout: 12_000 });
+  await page.evaluate(() => {
+    window.__tab2vr.log.info('failed: https://a.example/me?mail=den@example.com');
+    (window as unknown as { __copied: string }).__copied = '';
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t: string) => { (window as unknown as { __copied: string }).__copied = t; } } });
+  });
+  await page.getByRole('button', { name: 'Copy diagnostics' }).click();
+  const copied = await page.evaluate(() => (window as unknown as { __copied: string }).__copied);
+  const report = JSON.parse(copied) as { start: { other: { name: string }; says: string } };
+  expect(report.start.other.name).toBe('Unity');
+  expect(report.start.says).toContain('made with Unity');
+  expect(copied).not.toMatch(/abcdefghijklmnop|den@/);
+});

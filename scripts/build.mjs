@@ -68,8 +68,9 @@ await Promise.all([
   cp('src/extension/popup.html', 'dist/extension/popup.html'),
   cp('src/extension/icons', 'dist/extension/icons', { recursive: true, filter: (f) => !f.endsWith('.svg') }),
   writeFile('dist/extension/manifest.json', JSON.stringify(manifest, null, 2)),
-  emulator, scene('three'), scene('three-r150'),
+  emulator, scene('three'), scene('three-r150'), scene('three-r128'),
   cp('fixtures/index.html', 'dist/test/index.html'),
   cp('fixtures/frame.html', 'dist/test/frame.html'),
+  cp('fixtures/other.html', 'dist/test/other.html'),
 ]);
 console.log('built tab2vr ' + version);

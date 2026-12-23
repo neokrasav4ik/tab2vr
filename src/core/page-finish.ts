@@ -285,12 +285,13 @@ export class FinishPass {
   private fit(width: number, height: number): void {
     const { gl } = this, size = width + 'x' + height;
     if (this.size === size) return;
+    const solid = !gl.getParameter(gl.ALPHA_BITS); // an old three.js asks for a picture without alpha, and a smoothed one is only copied to its own kind
     this.size = size;
     gl.deleteTexture(this.texture);
     gl.deleteFramebuffer(this.frame);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.texture = gl.createTexture());
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, solid ? gl.RGB8 : gl.RGBA8, width, height);
     for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.NEAREST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.frame = gl.createFramebuffer());
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.texture, 0);

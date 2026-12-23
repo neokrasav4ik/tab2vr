@@ -1,6 +1,7 @@
 // Small on-page panel. Lives in a shadow root so that the page's styles and ours don't mix.
 import type { Tab2VR } from './index';
 import { PANEL_TAG } from './page-ui';
+import { withoutPrivate } from './start-advice';
 import { SETTINGS_CSS, SettingsView } from './settings-view';
 
 const CSS = `
@@ -118,7 +119,7 @@ export class Panel {
     this.center.hidden = !app.presenting;
     this.host.toggleAttribute('vr', app.presenting);
     if (app.presenting && !this.hint.hidden) this.showHint(false); // there is another one in VR
-    const text = this.win.performance.now() < this.answer.until ? this.answer.text : app.trouble ?? app.framed.advice ?? app.log.last();
+    const text = this.win.performance.now() < this.answer.until ? this.answer.text : app.trouble ?? app.framed.advice ?? app.advice ?? app.log.last();
     this.status.textContent = text;
     this.status.classList.toggle('long', !this.app.presenting && text.length > 60); // why VR can't start must be readable in full
     if (this.settingsOpen) this.settings.refresh();
@@ -158,7 +159,7 @@ export class Panel {
   }
 
   private async copy(): Promise<void> {
-    const text = JSON.stringify(this.app.report(), null, 1);
+    const text = withoutPrivate(JSON.stringify(this.app.report(), null, 1));
     try { await this.win.navigator.clipboard.writeText(text); } catch {
       const doc = this.win.document;
       const area = doc.createElement('textarea');

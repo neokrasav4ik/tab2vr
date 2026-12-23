@@ -54,6 +54,16 @@ describe('GameFrame', () => {
     expect([g.quiet, g.advice]).toEqual([true, null]);
   });
 
+  it('knows of a game in the frame that is not made with three.js', () => {
+    const w = world({ frames: [BIG] }), g = new GameFrame(w.win, () => false);
+    w.answer('foreign');
+    g.update();
+    expect([g.quiet, g.advice]).toEqual([false, expect.stringContaining('not made with three.js')]);
+    const inner = world({ inside: true }), f = new GameFrame(inner.win, () => false, () => true);
+    f.update();
+    expect(inner.told).toEqual(['waiting', 'foreign']);
+  });
+
   it('ignores what other scripts of the page say', () => {
     const w = world({ frames: [BIG] }), g = new GameFrame(w.win, () => false);
     w.wait(1);

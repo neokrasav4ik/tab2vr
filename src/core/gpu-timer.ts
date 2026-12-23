@@ -38,7 +38,7 @@ export class GpuTimer {
 
   dispose(): void {
     this.end();
-    this.gl.deleteQuery(this.query);
+    if (this.query) this.gl.deleteQuery(this.query);
     this.query = null;
   }
 
