@@ -93,3 +93,21 @@ describe('limits of a page', () => {
     expect(Math.min).toBe(min);
   });
 });
+
+describe('smooth edges', () => {
+  const run = (full: number, smoothCost: number, frames = 4000, fixed = false) => {
+    const d = new Detail(() => {});
+    d.canSmooth = true;
+    let changes = 0, was = false, size = fixed ? 0.7 : 1;
+    for (let i = 0; i < frames; i++) {
+      if (i % 8 === 0) d.card(full * size * size * (d.smooth ? smoothCost : 1));
+      if (d.frame(size, 1, PERIOD, i * PERIOD) && !fixed) size = d.told.scale;
+      if (d.smooth !== was) { was = d.smooth; changes++; }
+    }
+    return { d, changes, size };
+  };
+  it('come once there is time for them, before the picture gets larger than the eye', () => { const { d, size } = run(3, 1.3); expect(d.smooth).toBe(true); expect(size).toBeGreaterThan(1.1); });
+  it('do not come on a card with little to spare', () => { expect(run(8, 1.3).d.smooth).toBe(false); });
+  it('go again first if they cost too much, and do not come back at once', () => { const { d, changes, size } = run(6, 2.5, 72 * 25); expect(d.smooth).toBe(false); expect(changes).toBe(2); expect(size).toBeGreaterThanOrEqual(1); });
+  it('come to a page that always draws the same size', () => { expect(run(3, 1.3, 4000, true).d).toMatchObject({ smooth: true, fixed: true }); });
+});

@@ -11,6 +11,8 @@ const SKIP = 2; // samples after a change: buffers are being made
 const STEP = 0.06; // smaller changes aren't worth the hitch
 const REST = 30_000; // ms after running late, twice as long each time
 const LOOK = 6, WAIT = 500; // frames and ms until the page draws at a new size: many wait for the window to come to rest first
+const SMOOTH = 1.4; // times the work, at most, with several samples on every edge
+const SHARP = 0.95; // from here on edges are what is missing most
 const TRIES = 3;
 const OTHER = 0.04;
 const CALM = 90; // frames of the right shape
@@ -23,6 +25,9 @@ export class Detail {
   /** what the page draws by itself at the size of the eye, and what it draws now */
   own = 0;
   now = 0;
+  /** Several samples on the edges of the world. `canSmooth`: the page's own buffer for it can have them, and has none yet. */
+  smooth = false;
+  canSmooth = false;
   /** The page does not care what it is told. */
   fixed = false;
   private want = 0;
@@ -66,24 +71,34 @@ export class Detail {
     const before = this.now;
     this.now = size;
     if (!this.own) { this.own = this.want = size; return false; }
-    if (this.fixed) return false;
-    if (this.want && Math.abs(size / this.want - 1) > STEP) return this.correct(before);
+    if (!this.fixed && this.want && Math.abs(size / this.want - 1) > STEP) return this.correct(before);
     this.tries = 0;
     const last = this.samples.slice(SKIP).sort((a, b) => a - b), ms = last[Math.floor(last.length * 0.8)];
     if (last.length < SAMPLES || !ms || !period) return false;
     const room = period / ms;
+    if (now >= this.restUntil) this.top = FULL;
     if (room * LATE < 1) {
       const next = Math.max(Math.min(LEAST, this.own), size * Math.sqrt(AIM * room));
-      if (next > size * (1 - STEP)) return false;
+      if (!this.smooth && (this.fixed || next > size * (1 - STEP))) return false;
       this.rest = this.rest ? this.rest * 2 : REST;
       this.restUntil = now + this.rest;
+      if (this.smooth) return this.edges(false, ms);
       this.top = next;
       return this.go(next, ms);
     }
     if (room * FREE < 1) return false;
-    if (now >= this.restUntil) this.top = FULL;
+    if (!this.smooth && this.canSmooth && (this.fixed || size >= SHARP) && now >= this.restUntil && room * AIM > SMOOTH) return this.edges(true, ms);
+    if (this.fixed) return false;
     const next = Math.min(this.top, size * Math.sqrt(AIM * room));
     return next > size * (1 + STEP) && this.go(next, ms);
+  }
+
+  /** No news for the page: its buffer changes behind its back. */
+  private edges(smooth: boolean, ms: number): false {
+    this.smooth = smooth;
+    this.note(`sharpness: ${smooth ? 'smooth edges' : 'no smooth edges any more'}, the graphics card needs ${ms.toFixed(1)} ms`);
+    this.begin();
+    return false;
   }
 
   private go(next: number, ms: number): boolean {

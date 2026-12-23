@@ -8,6 +8,7 @@ import type { EyeNumbers } from './eye-numbers';
 import type { FinishPass } from './page-finish';
 import type { LastPicture } from './last-picture';
 import { drawAim, drawMarks, type Mark } from './marks';
+import { SmoothEdges } from './smooth-edges';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
 import { lensFor, put, SideView, surrounds } from './side-views';
@@ -195,6 +196,7 @@ export class EyeFrames {
   bend: LensCheck | null = null;
   /** How sharp the page draws. Null: as it does by itself at the size of the eye. */
   detail: Detail | null = null;
+  readonly edges = new SmoothEdges();
   /** pixels of the largest picture of the world in this frame */
   private world: readonly [number, number] = [0, 0];
   private sides: SideView[] = [];
@@ -313,6 +315,7 @@ export class EyeFrames {
     this.height = eyes[0]!.viewport!.w;
     this.firstLens = eyes[0]!.projectionMatrix;
     this.world = [0, 0];
+    this.edges.turn(!!this.detail?.smooth);
     this.target = target;
     this.placed = false;
     this.raise();
@@ -349,6 +352,7 @@ export class EyeFrames {
               try { n = page(runs); } finally { for (const s of this.sides) s.rest(); }
               if (!runs++) ran = n;
               this.last?.end(this.drawn);
+              if (!i && this.drawn) this.edges.endEye();
             }
             if (!this.drawn && tries > 1) this.rest = this.win.performance.now() + REST;
             if (!this.drawn) this.last?.missed(this.win.performance.now());
@@ -483,6 +487,9 @@ export class EyeFrames {
     }));
   }
 
+  /** Draws for the first eye, into buffers of the page. */
+  noteDraw(target: WebGLRenderTarget, world: boolean): void { if (!this.index && this.drawing) this.edges.note(target, world); }
+
   /** The page itself is drawing, not `last`. */
   private get drawing(): boolean { return !this.last?.isPlaying; }
 
@@ -577,6 +584,7 @@ export class EyeFrames {
   dispose(): void {
     this.restore();
     for (const s of this.sides) s.dispose();
+    this.edges.dispose();
     this.bend?.dispose();
     this.last?.dispose();
     this.finish?.dispose();
@@ -722,11 +730,12 @@ export class EyeFrames {
   }
 
   /** The page has drawn its world into this. */
-  drewWorld({ width, height }: { width: number; height: number }): void { if (width * height > this.world[0] * this.world[1]) this.world = [width, height]; }
+  drewWorld({ width, height }: WebGLRenderTarget): void { if (width * height > this.world[0] * this.world[1]) this.world = [width, height]; }
 
   /** After a frame: the page may have to draw larger or smaller from the next one on. */
   tune(period: number, now: number): void {
     const [w, h] = this.world;
+    if (this.detail) this.detail.canSmooth = this.edges.possible;
     if (this.detail?.frame(Math.sqrt((w * h) / (this.width * this.height)), h && (w / h) * (this.height / this.width), period, now)) this.sized = false;
   }
 

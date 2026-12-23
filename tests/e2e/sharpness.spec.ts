@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { enterVr, eyes, frames } from './helpers';
 
 // How sharp a page draws its picture for each eye, and what the graphics card has to do with it.
-interface Inside { cabin: { outside: { width: number; height: number }; fit(): void } }
+interface Inside { cabin: { outside: { width: number; height: number; samples: number }; fit(): void } }
 interface Vr { detail: { card(ms: number): void } | null; eyeFrames: { width: number; height: number } | null; report(): { sharpness: object | null; log: string[] } }
 
 async function open(page: Page, query: string): Promise<void> {
@@ -34,6 +34,7 @@ test('a page with a limit for a monitor draws as sharp as the eye when the card 
   expect(Math.abs(x / y - 1), 'the shape of the eye').toBeLessThan(0.02);
   const { left, right } = await eyes(page, 'red');
   expect(Math.min(left.count, right.count)).toBeGreaterThan(100);
+  expect(await page.evaluate(() => (window as unknown as { __fixture: Inside }).__fixture.cabin.outside.samples), 'smooth edges').toBe(4);
   const { log } = await page.evaluate(() => (window.__tab2vr as unknown as Vr).report());
   expect(log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
   await page.evaluate(() => window.__tab2vr.exit());
