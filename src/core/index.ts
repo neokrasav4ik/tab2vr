@@ -14,6 +14,7 @@ import { FreshStart } from './fresh-start';
 import { FrameSteps } from './frame-steps';
 import { GameFrame } from './game-frame';
 import { Film, findUniform, needsFilm, type PageQuad } from './film';
+import { GpuClock } from './gpu-clock';
 import { GpuTimer } from './gpu-timer';
 import { usualPlace } from './gpu-camera';
 import { GpuPage, type GpuPageInVr } from './gpu-page';
@@ -45,7 +46,7 @@ import { AimTrace } from './aim-trace';
 import { LensMask } from './lens-mask';
 import { HeadsetLayer, onlyCovers } from './headset-layer';
 import { Panel } from './panel';
-import { CameraSelector, classifyPass, isViewSized, SceneSelector, type PassKind } from './passes';
+import { CameraSelector, classifyPass, isViewSized, isViewSizedIn, SceneSelector, type PassKind } from './passes';
 import { AutoWatch, choosePicture, type Choice } from './auto-mode';
 import { FinishPass, PageFinish, type Finish } from './page-finish';
 import { PauseKey, type Shown } from './pause';
@@ -195,7 +196,7 @@ export class Tab2VR {
   private patches: ShaderPatches | null = null;
   private glass: SolidGlass | null = null;
   private reads: LateReads | null = null;
-  private timer: GpuTimer | null = null;
+  private timer: GpuTimer | GpuClock | null = null;
   private readonly parts = new LayerParts();
   /** WebGPU, when the bare scene goes to the headset */
   private solid: SolidPicture | null = null;
@@ -428,11 +429,12 @@ export class Tab2VR {
     if (!inVr) { v.canvasWidth = r.domElement.width; v.shape = r.domElement.width / r.domElement.height; }
     this.watchDevice(v);
 
+    const small = inVr && this.frameSteps?.width && this.frameSteps.width < v.canvasWidth ? this.frameSteps : null;
     const info = {
       isScene: !!scene?.isScene, isPerspective: !!camera?.isPerspectiveCamera, isMainScene: false,
       // A WebGPU pipeline draws the world from inside its full-screen quad.
       nested: v.gpu && !inVr ? v.scenes > 1 : v.depth > 1, toScreen: target === null || target === this.xrTarget,
-      viewSized: isViewSized(target, v.canvasWidth), afterMain: this.mainDrawn,
+      viewSized: small ? isViewSizedIn(target, small, camera === v.camera) : isViewSized(target, v.canvasWidth), afterMain: this.mainDrawn,
     };
     // What the player holds must not take over from the world, however long the world takes to load.
     const held = !!this.profile?.handCamera && !!v.camera && info.isPerspective && (inVr && this.eyeFrames ? this.eyeFrames.holds(camera) : standsWith(camera, v.camera) && !cutsAway(camera));
@@ -536,11 +538,13 @@ export class Tab2VR {
     if (this.profile?.mirrors && !main) eyeFrames!.mirror(args[1] as PerspectiveCamera);
     if (this.patches && !(args[1] as PerspectiveCamera).isPerspectiveCamera) this.patches.apply(args[0] as Scene); // the page's full-screen shaders
     if (toScreen && this.headsetLayer?.isFlat && ((args[1] as PerspectiveCamera).isPerspectiveCamera || !onlyCovers(args[0] as Scene, args[1] as PerspectiveCamera))) this.needSmooth('the page draws more than its finished picture');
+    const first = !eyeFrames!.drawn;
     if (toScreen) { r.setRenderTarget(eyeFrames!.target); this.mainDrawn = eyeFrames!.drawn = true; }
     const world = () => { v.graphics.draw(this.frameStats.frames, this.settings, drawn); }, line = fire?.(), into = r.getRenderTarget() as WebGLRenderTarget | null;
     try {
       if (main && line && into) this.aimDepth!.watch(into, args[1] as PerspectiveCamera, line.from, line.dir, this.orbit.radius ? this.orbit.radius + 0.5 : 0.7, world);
       else if (main) world();
+      else if (toScreen && v.depth === 1) eyeFrames!.onCanvas(args[0] as Scene, args[1] as PerspectiveCamera, first, drawn);
       else drawn();
     } finally { if (toScreen) r.setRenderTarget(target); }
   }
@@ -714,13 +718,14 @@ export class Tab2VR {
       if (this.mouseAim) pos.set(...this.orbit.place([pos.x, pos.y, pos.z], anglesOf(look), this.rig!.heading!, this.mouseAim.level ?? 0, !!this.controls?.stands, this.win.performance.now()));
     };
     const stats = this.frameStats = new FrameStats();
-    if (!v.gpu) this.timer = new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, (ms, menu) => { stats.card(ms, menu); if (!menu || this.played) this.detail?.card(ms); this.sharpen(v, ms); });
+    const card = (ms: number, menu: boolean) => { stats.card(ms, menu); if (!menu || this.played) this.detail?.card(ms); if (!v.gpu) this.sharpen(v, ms); };
+    this.timer = v.gpu ? new GpuClock(v.gpu.backend.device as unknown as GPUDevice, card) : new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, card);
     this.idleFrames = 0;
     this.active = v;
     v.graphics.apply(v.selector.main!, this.settings);
     if (v.gpu && this.profile?.eyePipeline) {
       this.copies = new CameraCopies(v.camera!);
-      this.eyePipeline = new EyePipeline(v.renderer, v.gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale);
+      this.eyePipeline = new EyePipeline(v.renderer, v.gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale * (this.detail?.told.scale ?? 1));
     }
     if (v.gpu && this.profile?.frameSteps) {
       this.frameSteps = new FrameSteps(this.win, v.renderer, v.gpu, v.render, v.camera!, () => v.selector.main, () => {
@@ -744,7 +749,8 @@ export class Tab2VR {
     v.setAnimationLoop.call(v.renderer, (t, f) => this.onFrame(v, t, f));
     this.restoreXrLoop = takeXrLoop(v.renderer, (cb) => { v.xrLoop = cb; });
     this.headsetLayer = v.gpu ? null : new HeadsetLayer(!!this.eyeFrames && v.buffered);
-    if (!v.gpu && !this.detail) this.detail = this.newDetail();
+    if (!this.detail && (!v.gpu || this.frameSteps || this.eyePipeline)) this.detail = this.newDetail(); // what goes straight into the headset's buffer has its size: with WebGPU that one never changes
+    if (this.frameSteps) this.frameSteps.detail = this.detail;
     let over = false;
     const release = stopLateStart(session, () => over || ended());
     try {
@@ -784,7 +790,7 @@ export class Tab2VR {
   private plain(): void {
     if (!this.detail) return;
     this.detail = this.newDetail();
-    if (this.eyeFrames) this.eyeFrames.retell(this.detail); else this.headsetLayer?.asMade(this.settings.framebufferScale);
+    if (this.eyeFrames) this.eyeFrames.retell(this.detail); else if (this.frameSteps) this.frameSteps.detail = this.detail; else this.headsetLayer?.asMade(this.settings.framebufferScale);
   }
 
   /** The first menu often has a lighter world behind it than the game. Later ones have the game itself, or are a HUD taken for a menu. */
@@ -798,6 +804,8 @@ export class Tab2VR {
     if (!this.played) return;
     const period = this.frameStats.period(this.session?.frameRate) ?? 0;
     if (eyeFrames) return eyeFrames.tune(period, now);
+    if (this.frameSteps) return this.frameSteps.tune(period, now);
+    if (this.eyePipeline) return void detail.frame(detail.told.scale, 1, period, now);
     // The world goes straight into the headset's buffer, so that is what changes.
     if (!layer?.canChange || this.film || settings.filmColors || !this.mainDrawn) return;
     detail.canSmooth = detail.smooth || !layer.now.smooth;
@@ -936,6 +944,7 @@ export class Tab2VR {
       eyeFrames.last!.live = (value) => numbers.liveOf(value);
       eyeFrames.last!.middle = () => eyeFrames.middle;
       this.eyeFrames.puts = true;
+      this.eyeFrames.keepSize();
       this.eyeFrames.bend = new LensCheck(v.renderer, (k) => this.log.note(k ? `picture: the page bends it like a lens, x${k.toFixed(3)}: both eyes get even lenses` : 'picture: the page does not bend it any more'));
       this.eyeFrames.bend.strength = strength; // the same page, with another camera
       if (v.chain) this.eyeFrames.setSides(v.chain.seen, v.chain.world);
@@ -1366,7 +1375,7 @@ export class Tab2VR {
     const now = () => this.win.performance.now();
     this.frameStats.begin(now());
     this.frameStats.menu = this.ui.state === 'menu';
-    this.timer?.begin(this.frameStats.menu);
+    this.timer?.begin(this.frameStats.menu, !!this.detail?.eager && this.settings.autoSharp);
     if (this.frameStats.frames === 1) {
       this.log.info('step 4/4: first headset frame');
       const old = v.gpu ? 0 : takeGlError(v.renderer.getContext());

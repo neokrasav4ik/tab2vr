@@ -9,13 +9,15 @@ import type { FinishPass } from './page-finish';
 import type { LastPicture } from './last-picture';
 import { drawAim, drawMarks, type Mark } from './marks';
 import type { V3 } from './orbit';
+import { onlyCovers } from './headset-layer';
+import { AskedSize, OwnSize } from './own-size';
 import { SmoothEdges } from './smooth-edges';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
 import { lensFor, put, SideView, surrounds } from './side-views';
 import { asScreen, type LensCheck } from './lens-check';
 import type { Seen } from './view-chain';
-import type { PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
+import type { Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 
 /** Before the page places its camera, it may already look for what the camera sees: a little more than the eye does. */
 const MARGIN = 1.1;
@@ -199,6 +201,8 @@ export class EyeFrames {
   height = 0;
   /** The page's picture goes here instead of its canvas. */
   target: WebGLRenderTarget | null = null;
+  /** That, while it is the headset's and not one of ours. */
+  private screen: WebGLRenderTarget | null = null;
   /** The page has drawn its picture for this eye. */
   drawn = false;
   /** Show where the page's camera aims, when the head looks elsewhere, or the middle of what the head sees. */
@@ -232,7 +236,9 @@ export class EyeFrames {
   bend: LensCheck | null = null;
   /** How sharp the page draws. Null: as it does by itself at the size of the eye. */
   detail: Detail | null = null;
-  readonly edges = new SmoothEdges();
+  readonly edges: SmoothEdges;
+  /** The page's last step gets a canvas as large as the page believes. For pages without a profile. */
+  private ownSize: { canvas: OwnSize; asked: AskedSize } | null = null;
   /** pixels of the largest picture of the world in this frame */
   private world: readonly [number, number] = [0, 0];
   private sides: SideView[] = [];
@@ -327,6 +333,8 @@ export class EyeFrames {
       else self.project.call(this);
     };
     if (turns) this.turnToEye();
+    this.edges = new SmoothEdges(win.navigator?.userAgent);
+    this.edges.watch(renderer);
     win.addEventListener('resize', this.onResize);
   }
 
@@ -360,7 +368,7 @@ export class EyeFrames {
     this.wideLens = this.once || this.last?.ready ? aroundBoth(eyes.map((e) => e.projectionMatrix)) : null;
     this.world = [0, 0];
     this.edges.turn(!!this.detail?.smooth);
-    this.target = target;
+    this.target = this.screen = target;
     this.placed = false;
     this.raise();
     this.numbers?.watch(this.saw);
@@ -427,7 +435,7 @@ export class EyeFrames {
       scissor.copy(cut);
       target.scissorTest = scissorTest;
       xr.enabled = enabled;
-      this.target = null;
+      this.target = this.screen = null;
       this.settle();
     }
     return ran;
@@ -661,6 +669,8 @@ export class EyeFrames {
     this.bend?.dispose();
     this.last?.dispose();
     this.finish?.dispose();
+    this.ownSize?.canvas.dispose();
+    this.ownSize?.asked.dispose();
     this.numbers?.dispose();
     this.unturn?.();
     this.unview?.();
@@ -865,6 +875,17 @@ export class EyeFrames {
   private get told(): [number, number] {
     const { scale = 1, free = false } = this.detail?.told ?? {}, size = [this.width * scale, this.height * scale] as const;
     return size.map(free ? unround : Math.round) as [number, number];
+  }
+
+  keepSize(): void { this.ownSize ??= { canvas: new OwnSize(this.renderer), asked: new AskedSize(this.renderer) }; }
+
+  /** `paint` draws `scene` where the picture of this eye belongs, which is set as the target already. `first`: nothing is there yet. */
+  onCanvas(scene: Object3D, camera: PerspectiveCamera, first: boolean, paint: () => void): void {
+    const { ownSize: own, target, eye } = this;
+    if (!own || own.canvas.trouble || !first || !eye || !target || target !== this.screen || !onlyCovers(scene, camera)) return paint();
+    const place = { ...eye.viewport! }, size = OwnSize.needed(scene, own.asked, this.told, place);
+    if (!size) return paint();
+    own.canvas.draw(target, place, ...size, paint);
   }
 
   /** The page has drawn its world into this. */

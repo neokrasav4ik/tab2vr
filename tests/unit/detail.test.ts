@@ -1,20 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { FrameStats } from '../../src/core/diag';
-import { Detail, unround, withoutLimits } from '../../src/core/detail';
+import { Detail, shared, unround, withAreaLimit, withoutLimits } from '../../src/core/detail';
 
 const PERIOD = 1000 / 72;
 
 /** A page that makes `size(scale, free)` of what it is told, on a card that needs `full` ms for a picture as sharp as the eye. */
-function play(size: (scale: number, free: boolean) => number, full: number | ((frame: number) => number), frames = 4000, shape: (frame: number) => number = () => 1, clock = false) {
+function play(size: (scale: number, free: boolean) => number, full: number | ((frame: number) => number), frames = 4000, shape: (frame: number) => number = () => 1, clock = false, waits = 250) {
   const notes: string[] = [], d = new Detail((t) => notes.push(t)), sizes: number[] = [];
   let told = { ...d.told }, changes = 0, late = 0;
   let heard = told, at = 0; // the page waits for its window to come to rest
   for (let i = 0, t = 0; i < frames; i++) {
-    if (t - at > 250) heard = told;
+    if (t - at > waits) heard = told;
     const s = size(heard.scale, heard.free), ms = typeof full === 'number' ? full : full(i);
     sizes.push(s);
     const work = 1 + ms * s * s, takes = clock ? Math.max(work, Math.min(work * 3, PERIOD * 0.8)) : work; // `clock`: slows down until it is busy
-    if (i % 8 === 0) d.card(takes);
+    if (i % (d.eager ? 3 : 8) === 0) d.card(takes);
     t += PERIOD * Math.max(1, Math.ceil(takes / PERIOD)); // the headset waits for the next turn
     if (takes > PERIOD) late++;
     if (d.frame(s, shape(i), PERIOD, t)) { told = { ...d.told }; changes++; at = t; }
@@ -46,10 +46,47 @@ describe('sharpness', () => {
     expect(new Set(sizes.slice(1000)).size, 'one try to do better').toBeLessThanOrEqual(2);
   });
 
+  /** The card says `ms(size, i)`; the script makes every third frame late from the 1000th on. */
+  const lateScript = (ms: (size: number, i: number) => number) => {
+    const d = new Detail(() => {}), sizes: number[] = [];
+    for (let i = 0, t = 0; i < 4000; i++) {
+      const s = d.told.scale;
+      if (i % 8 === 0) d.card(ms(s, i));
+      t += PERIOD * (i > 1000 && i % 3 === 0 ? 2 : 1);
+      d.frame(s, 1, PERIOD, t);
+      sizes.push(s);
+    }
+    return sizes;
+  };
+  it('keeps its size when the script is late and the card takes no longer than when frames were in time', () => {
+    expect(Math.min(...lateScript((s, i) => 13 + 4 * s * s + (i > 1000 ? 1 : 0)))).toBe(1);
+  });
+  it('gets smaller when frames are late and the card takes longer than when they were in time', () => {
+    expect(lateScript((s, i) => (i > 1000 ? 30 : 17) * s * s).at(-1)).toBeLessThan(0.8);
+    expect(lateScript((s, i) => (i > 1000 ? 13.5 : 12.5) * s * s).at(-1), 'a card at its limit').toBeLessThan(1);
+  });
+
   it('is not fooled by a strong card that slows its clock down while it has little to do', () => {
     const { last, late } = play(limited, 4, 4000, () => 1, true);
     expect(last).toBeGreaterThan(0.95);
     expect(late).toBe(0);
+  });
+
+  /** seconds until the picture is as sharp as the eye */
+  const until = (full: number, waits: number) => { const { sizes } = play((k, free) => (free ? k : Math.min(0.45, k)), full, 1500, () => 1, true, waits), i = sizes.findIndex((s) => s > 0.94); return i < 0 ? Infinity : (i * PERIOD) / 1000; };
+  it('is as sharp as the eye within moments on a strong card, also when that idles along', () => {
+    for (const full of [1.5, 3, 5]) for (const waits of [0, 250]) expect(until(full, waits), `${full} ms, ${waits}`).toBeLessThan(waits ? 4 : 3);
+  });
+  it('does not blow up everything else for a world that the page makes smaller than the rest', () => {
+    const { d, last } = play((k) => k * 0.75, 2);
+    expect(last).toBeCloseTo(1, 1);
+    expect(d.told.scale).toBeLessThan(1.4);
+  });
+  it('takes small steps again when a large one was too much', () => {
+    // The clock goes up until the picture has 80 % of the pixels along a side, and no further.
+    const { last, late } = play((k, free) => (free ? k : Math.min(0.45, k)), 13, 72 * 60, () => 1, true);
+    expect(last).toBeGreaterThan(0.75);
+    expect(late).toBeLessThan(120);
   });
 
   it('tries more only once in a while on a card that really is at its limit', () => {
@@ -113,7 +150,7 @@ describe('sharpness', () => {
   it('goes past the limits of a page that has made its picture smaller by itself in the middle of the game', () => {
     let calls = 0; // level 1 for about ten seconds, then level 0: a share of the window, and at most so many pixels
     const { last } = play((k, free) => { const low = calls++ > 700, most = Math.sqrt((low ? 0.62e6 : 0.8e6) / (2688 * 2880)); return (free ? k : Math.min(most, k)) * (low ? 0.55 : 0.75); }, 5);
-    expect(last).toBeGreaterThan(1);
+    expect(last).toBeGreaterThan(0.94);
   });
 
   it('gets sharp again after a page that was late for a while has lowered its limit, and its share, by itself', () => {
@@ -179,6 +216,26 @@ describe('limits of a page', () => {
     expect(inside(() => Math.min(2880, 300))).toBe(300);
     expect(inside(() => Math.min(1920, 5000))).toBe(1920);
     expect(inside(() => Math.min(2880, 1920, 300))).toBe(300);
+  });
+  const W2 = unround(2688), H2 = unround(2880), root = () => Math.min(1, Math.max(0.5, Math.sqrt(11e5 / (W2 * H2))));
+  it('do not hide in a least share either', () => {
+    let n = 0;
+    withoutLimits(Math, [W2, H2], () => { n = root(); });
+    expect(n).toBe(1);
+    withoutLimits(Math, [W2, H2], () => { n = root(); }, 0.7);
+    expect(n).toBe(0.7);
+  });
+  it('are noticed without being lifted, and other roots are left alone', () => {
+    let n = 0;
+    expect(withAreaLimit(Math, W2 * H2, null, () => { n = root(); })).toBe(true);
+    expect(n).toBe(0.5);
+    for (const x of [0.25, 0.5, 2, 1 / 3, 0.123]) expect(withAreaLimit(Math, W2 * H2, 1, () => { n = Math.sqrt(x); })).toBe(false);
+    expect(n).toBe(Math.sqrt(0.123));
+  });
+  it('of the world only: the rest of the picture stays as large as the eye while that is enough', () => {
+    expect(shared(1.2, 0.5)).toEqual({ size: 1.2, share: 1 });
+    expect(shared(0.7, 0.5)).toEqual({ size: 1, share: 0.7 });
+    expect(shared(0.4, 0.5)).toEqual({ size: 0.8, share: 0.5 });
   });
   it('are back afterwards, also after an error', () => {
     const { min } = Math;

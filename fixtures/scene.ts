@@ -7,6 +7,7 @@
 //                                               game: composer, moves by the time of the frame, follows the window's size, HTML mark on the red box)
 //                                               cockpit: the view from a car: the world, and the car around the driver in a scene of its own with a second camera
 //                                               near its zero point; a lamp's view of a heavier world goes into a larger buffer; it follows the window only after a while)
+//   ?later=on                          cockpit: draws a magenta box into the buffer of the world afterwards, behind a pane that shows a copy of what is there so far
 //   ?hands=move                        cockpit: every other second the driver's hands move, and the page draws how fast with the camera of the car
 //   ?bend=<n>                          cockpit: bends its finished picture like a lens
 //   ?finish=canvas                     any: three.js draws a dark picture to a canvas that nobody sees, and the page makes it bright on another one
@@ -295,6 +296,7 @@ const cabin = mode === 'cockpit' ? (() => {
     vertexShader: 'varying vec2 st; void main() { st = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: `uniform sampler2D far, near, flow; uniform float bend; varying vec2 st;
       void main() {
+        ${params.has('exact') ? 'vec2 many = vec2(textureSize(far, 0)); if (max(abs(dFdx(st.x) * many.x - 1.0), abs(st.y * many.y - gl_FragCoord.y)) > 0.02) { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); return; } gl_FragColor = vec4(0.0, 1.0, 1.0, 1.0); return;' : ''}
         vec2 p = st - 0.5;
         p = 0.5 + p * (1.0 - bend + bend * 4.0 * dot(p, p));
         vec4 c = texture2D(near, p);
@@ -304,10 +306,16 @@ const cabin = mode === 'cockpit' ? (() => {
   quad.frustumCulled = false;
   scene.background = new THREE.Color(0x203050);
   let waits = 0, asked = 0;
+  const glass = new THREE.Scene(), far = Object.assign(new THREE.FramebufferTexture(256, 256), { type: THREE.HalfFloatType }), pane = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), new THREE.MeshBasicMaterial({ map: far }));
+  const late = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshBasicMaterial({ color: 0xc000c0 }));
+  late.position.set(-0.5, 1.6, 1.6);
+  pane.position.set(0.6, 1.6, 1.6);
+  glass.add(late, pane);
   // `limit`: as many pixels at most along the longer side, made for a monitor.
   const limit = Number(params.get('limit') ?? 0), fit = () => {
     const long = Math.max(innerWidth, innerHeight), k = (limit ? Math.min(limit, long) : long) / long;
-    renderer.setSize(innerWidth, innerHeight);
+    // `exact`: that limits the canvas, too, and the last step wants to meet each pixel once.
+    if (params.has('exact')) renderer.setSize(Math.round(innerWidth * k), Math.round(innerHeight * k), false); else renderer.setSize(innerWidth, innerHeight);
     asked = innerHeight;
     for (const t of [outside, inside]) t.setSize(Math.round(innerWidth * k), Math.round(innerHeight * k));
     for (const c of [camera, driver]) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }
@@ -324,6 +332,13 @@ const cabin = mode === 'cockpit' ? (() => {
         renderer.setRenderTarget(to);
         renderer.clear();
         renderer.render(world, by);
+        if (to !== outside || !params.has('later')) continue;
+        const at = new THREE.Vector2(0, 0);
+        if (params.get('later') !== 'plain') if (Number(THREE.REVISION) < 165) (renderer.copyFramebufferToTexture as unknown as (p: THREE.Vector2, t: THREE.Texture) => void)(at, far); else renderer.copyFramebufferToTexture(far, at);
+        const { autoClear } = renderer;
+        renderer.autoClear = false;
+        renderer.render(glass, by);
+        renderer.autoClear = autoClear;
       }
       if (params.get('hands') === 'move' && performance.now() % 2000 < 1000) {
         renderer.setRenderTarget(flow);
