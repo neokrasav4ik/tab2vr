@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { FrameStats } from '../../src/core/diag';
 import { Detail, unround, withoutLimits } from '../../src/core/detail';
 
 const PERIOD = 1000 / 72;
@@ -74,6 +75,24 @@ describe('sharpness', () => {
       expect(Math.min(...sizes.slice(0, 300))).toBeLessThan(0.69 * share - 0.02);
       expect(d.fixed).toBe(false);
       expect(last).toBeGreaterThan(0.95);
+    }
+  });
+
+  it('does not get smaller because the headset tells a wrong rate, or none', () => {
+    for (const said of [null, 90, 72]) for (const [full, sharp] of [[5, true], [60, false]] as const) {
+      const f = new FrameStats(), d = new Detail(() => {}), least: number[] = [];
+      let size = 1;
+      for (let i = 0, t = 1000; i < 72 * 40; i++) {
+        const ms = 1 + full * size * size;
+        f.begin(t);
+        f.end(t + 4);
+        if (i % 8 === 0) d.card(ms);
+        if (d.frame(size, 1, f.period(said) ?? 0, t)) size = d.told.scale;
+        least.push(size);
+        t += PERIOD * Math.max(1, Math.ceil(ms / PERIOD)) + [0, 3.5, -1.5, -2][i % 4]!; // 72 Hz, never quite even
+      }
+      if (sharp) expect(Math.min(...least), `says ${said}`).toBeGreaterThanOrEqual(1);
+      else expect(size, `slow, says ${said}`).toBeLessThan(0.75);
     }
   });
 
