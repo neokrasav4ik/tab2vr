@@ -1,7 +1,7 @@
 // WebGL pages that finish their picture themselves (sky, clouds, haze, glow, colours): the page's whole frame runs
 // once for each eye, straight into that eye's half of the headset's picture. The page's own camera stands in for the eye.
 // Both runs get the same time, so the second one moves nothing: the page must count its steps from the time of the frame.
-import type { Matrix4, Quaternion, Vector2, Vector3 } from 'three';
+import type { DirectionalLight, Frustum, Matrix4, Object3D, Quaternion, Vector2, Vector3 } from 'three';
 import { unround, withoutLimits, type Detail, type Told } from './detail';
 import { withSize } from './eye-pipeline';
 import type { EyeNumbers } from './eye-numbers';
@@ -283,6 +283,7 @@ export class EyeFrames {
   private unturn: (() => void) | null = null;
   private readonly scl: Vector3;
   private readonly mat: Matrix4;
+  private readonly outOf: Matrix4;
   /** Where the page itself has put its camera in this run, world. */
   private readonly pageWorld: Matrix4;
   /** The canvas and what holds it: pages take the size of their picture from either, or from the window. */
@@ -304,6 +305,7 @@ export class EyeFrames {
     this.early = { pos: this.pos.clone(), quat: this.quat.clone() };
     this.given = { pos: this.pos.clone(), quat: this.quat.clone() };
     this.mat = camera.matrixWorld.clone();
+    this.outOf = camera.matrixWorld.clone();
     this.kept = camera.matrixWorld.clone();
     this.pageWorld = camera.matrixWorld.clone();
     this.at = camera.matrixWorld.clone();
@@ -661,6 +663,7 @@ export class EyeFrames {
     this.finish?.dispose();
     this.numbers?.dispose();
     this.unturn?.();
+    this.unview?.();
     this.gone = true;
     for (const f of this.later.splice(0)) f();
     for (const c of this.mirrors) delete (c.projectionMatrix as Partial<Matrix4>).copy;
@@ -758,12 +761,39 @@ export class EyeFrames {
 
   private setProjection(margin = 1): void {
     const { camera: c } = this;
-    c.projectionMatrix.copy((margin > 1 && this.wideLens) || this.eye!.projectionMatrix);
-    withDepthRange(c.projectionMatrix, c.near, c.far);
-    const e = c.projectionMatrix.elements;
-    for (const i of [0, 5, 8, 9]) e[i]! /= margin;
+    this.lensOfEye(c.projectionMatrix, margin);
     c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
   }
+
+  private lensOfEye(to: Matrix4, margin: number): Matrix4 {
+    const { camera: c } = this;
+    to.copy((margin > 1 && this.wideLens) || this.eye!.projectionMatrix);
+    withDepthRange(to, c.near, c.far);
+    for (const i of [0, 5, 8, 9]) to.elements[i]! /= margin;
+    return to;
+  }
+
+  /**
+   * Many pages work out themselves which parts of their world are in view, with three.js's Frustum and their camera. Whatever they have done
+   * to the camera by then, they mean what will be seen: that is where the head looks. Their aim and their labels don't go through this.
+   */
+  watchViews(scene: Object3D): void {
+    let some: Frustum | undefined;
+    scene.traverse((o: Object3D) => { some ??= (o as Partial<DirectionalLight>).shadow?.getFrustum?.(); });
+    const proto = some && Object.getPrototypeOf(some) as Frustum, own = proto?.setFromProjectionMatrix;
+    if (!proto || !own || this.unview) return;
+    const self = this, view = this.mat.clone();
+    proto.setFromProjectionMatrix = function (this: Frustum, m: Matrix4, ...rest: never[]) {
+      const { eye, camera: c } = self;
+      if (eye && !self.applied && self.followed && view.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse).equals(m)) {
+        const lens = self.lensOfEye(view, MARGIN);
+        m = lens.multiply(self.outOf.copy(eye.matrixWorld).invert());
+      }
+      return own.call(this, m, ...rest);
+    };
+    this.unview = () => { proto.setFromProjectionMatrix = own; };
+  }
+  private unview: (() => void) | null = null;
 
   private restore(): void {
     if (this.eye && this.seen) { this.unsee(); this.project.call(this.camera); }

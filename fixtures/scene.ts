@@ -26,6 +26,7 @@
 //   ?blur=on                            composer: smears its picture by how far each point has moved since the last frame
 //   ?trail=on                           composer: what has been seen fades out over the next frames
 //   ?drive=walk | steps | car | plane       game: W, A, S and D walk, drive a car, or steer what flies by itself
+//   ?cull=own                           looks up, and leaves out the red box itself when that is not in view
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
 //   ?ui=menu | hud | form | list | column | tools | result | map | canvas | eye-hud | picture               HTML interface over the canvas
 import * as THREE from 'three';
@@ -441,6 +442,8 @@ addEventListener('resize', () => { redraws = 4; });
 
 const rest = Number(params.get('every') ?? 0), copy = params.get('copy');
 let drawnAt = -Infinity;
+const frustum = params.get('cull') === 'own' ? new THREE.Frustum() : null, inView = new THREE.Matrix4();
+if (frustum) scene.add(new THREE.DirectionalLight(0xffffff, 0.1));
 function frame(time = 0): void {
   if (state.loading || time - drawnAt < rest) return;
   drawnAt = time;
@@ -463,6 +466,11 @@ function frame(time = 0): void {
     camera.updateMatrixWorld();
     camera.position.set(params.get('matrices') === 'walk' ? (foot = -foot) : 0, 1.6, 3);
     camera.quaternion.set(0, 0, 0, 1);
+  }
+  if (frustum) {
+    camera.rotation.x = 1.5;
+    camera.updateWorldMatrix(true, false);
+    red.visible = frustum.setFromProjectionMatrix(inView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)).intersectsObject(red);
   }
   spinner.rotation.y += 0.02;
   if (cabin) cabin.render();

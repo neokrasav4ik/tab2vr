@@ -79,3 +79,15 @@ test('a page that writes the matrices of its camera itself: the head turns the v
   const back = await eyes(page, 'red');
   expect(Math.abs(back.left.count - flat.left.count), 'the page is as before').toBeLessThan(flat.left.count * 0.05);
 });
+
+for (const three of ['three', 'three-r150']) for (const every of [0, 250]) test(`${three}, every ${every} ms: a page that leaves out what is not in its view goes by where the head looks`, async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto(`/?three=${three}&mode=composer&cull=own&every=${every}`);
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyeFrames: true, eyeDelay: 0.01, pixelRatio: 1 }; });
+  await expect.poll(() => frames(page)).toBeGreaterThan(3);
+  await enterVr(page);
+  await page.waitForTimeout(1200);
+  const red = await eyes(page, 'red');
+  expect(Math.min(red.left.count, red.right.count), 'the page looks up, the head looks straight ahead').toBeGreaterThan(100);
+});

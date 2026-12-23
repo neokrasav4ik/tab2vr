@@ -922,6 +922,7 @@ export class Tab2VR {
     const { strength = 0 } = this.eyeFrames?.bend ?? {};
     this.eyeFrames?.dispose();
     this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig!, this.settings, p.marks ?? [], p.drawsEvery, p.redraws, p.eyeLens, p.eyeTurn, p.eyeDensity);
+    if (v.selector.main) this.eyeFrames.watchViews(v.selector.main);
     this.eyeFrames.last = new LastPicture(v.renderer, v.camera!, () => v.depth > 0);
     this.eyeFrames.once = !!p.eyeOnce;
     this.eyeFrames.detail = this.detail = this.newDetail(); // what is known is about another way to draw
