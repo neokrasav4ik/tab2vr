@@ -485,8 +485,8 @@ export class EyeFrames {
     if (this.numbers) this.numbers.sides = this.sides.map((s) => s.camera);
   }
 
-  /** What the page takes its picture for, px. */
-  get pictureSize(): { w: number; h: number } { return { w: this.width, h: this.height }; }
+  /** What the page takes its picture for, px: as large as it has been told, which changes with the sharpness. */
+  get pictureSize(): { w: number; h: number } { const [w, h] = this.told; return { w: w / this.density, h: h / this.density }; }
 
   /** The shapes that a camera of the page may have now: of an eye's picture, and of its lens. */
   get shapes(): number[] { return [this.width / this.height, ...(this.eye ? [lensOf(this.eye.projectionMatrix, 1).aspect] : [])]; }
