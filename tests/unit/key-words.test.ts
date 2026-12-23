@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { layoutOf } from '../../src/core/controls';
+import { pairsIn } from '../../src/core/page-source';
 import { KeyWords } from '../../src/core/key-words';
 
 /** As much of a document as is read here. */
@@ -87,6 +89,14 @@ describe('what the keys of a page do, in its own words', () => {
   it('letters that are no keys', () => {
     expect(list('<p>A new game for you. I run a shop.</p><h1>Squadron X</h1><div>RANK <b>S</b></div><p>Plan B: jump later</p>')).toEqual({});
   });
+  it('a key in an element of its own and "or the right mouse button" after it', () => {
+    expect(read('<p>Hold <kbd>Shift</kbd> or the right mouse button to focus and zoom.</p>').labelOf('ShiftLeft')).toBe('Focus and zoom');
+    expect(list('<dl><dt><kbd>R</kbd> or left click</dt><dd>Reload</dd><dt><kbd>F</kbd></dt><dd>Flashlight</dd><dt><kbd>C</kbd></dt><dd>Crouch</dd></dl>')).toEqual({ R: 'reload', F: 'light', C: 'crouch' });
+    expect(list('<p>Take the sword <b>or click</b> to run away</p>')).toEqual({});
+  });
+  it('when to press a key is not what it does', () => {
+    expect(read('<p>Tap <kbd>Space</kbd> when the circle is green. When time slows, hold <kbd>Space</kbd>, then let go to take the salmon.</p>').words).toEqual([]);
+  });
   it('a compass, buttons of a menu', () => {
     const keys = '<p><b>F</b> light</p><p><b>R</b> reload</p><p><b>G</b> grenade</p>';
     expect(list(keys + '<div><span>E</span><span>120</span><span>S</span></div><button>Levels <kbd>L</kbd></button><p>[ CLICK TO FLY ]</p>')).toEqual({ F: 'light', R: 'reload', G: 'throw' });
@@ -97,5 +107,23 @@ describe('what the keys of a page do, in its own words', () => {
     expect(w.read(dom('<p>Press E to use</p>'))).toBe(false);
     expect(w.read(dom('<p>Press R to reload</p>'))).toBe(true);
     expect(w.words.map((x) => x.act)).toEqual(['use', 'reload']);
+  });
+  it('buttons stay where they are, whatever a game shows about its keys while it is played', () => {
+    const w = new KeyWords();
+    w.readList(pairsIn('k=[[`Mouse`,`Look and steer`],[`[W]`,`Flap (hold)`],[`[S]`,`Brake`],[`[A] [D]`,`Bank hard`],[`[Shift] or right mouse`,`Focus`],[`[Space] or left click`,`Tap to dive. Hold, let go to strike`],[`[E]`,`Perch`],[`[Q]`,`Sense`],[`[F]`,`Call`],[`[K]`,`Skills`],[`[V]`,`Camera`],[`[R]`,`Replay`]]'));
+    const layout = () => layoutOf('keys', { flies: true, cursor: true, words: w }), names = () => ['ShiftLeft', 'Button2', 'Space', 'Button0', 'KeyE', 'KeyQ', 'KeyF', 'KeyK', 'KeyV', 'KeyR'].map((c) => [c, w.labelOf(c)].join(' ')), was = layout(), named = names();
+    const k = (n: string) => `<kbd>${n}</kbd>`, row = (keys: string, does: string) => `<dt>${keys}</dt><dd>${does}</dd>`;
+    for (const html of [
+      `<div><i>Flying</i><span>Sense ${k('Q')}</span></div><button>Skills <b>0</b> ${k('K')}</button><button>${k('Esc')}</button>`,
+      `<p>Move the mouse to look and steer. Hold ${k('W')} to flap and climb.</p>`,
+      `<div>${k('E')}<b>Perch</b></div>`, `<div>${k('W')}<b>Take off</b></div>`,
+      `<p>Hold ${k('Shift')} or the right mouse button to focus and zoom.</p>`,
+      `<p>Tap ${k('Space')} when the circle is green. When time slows, hold ${k('Space')}, then let go when the circle is green again to take the salmon.</p>`,
+      `<p>Every catch feeds you. Branch marks show where you can land. Press ${k('E')} when one is green.</p>`,
+      `<p>Press ${k('Q')} to sense what is hidden. Press ${k('F')} to call.</p>`,
+      `<button><i>Clean</i> +1 <small>124 ms early</small>${k('R')}</button>`,
+      `<h3>Controls</h3><dl>${row('Mouse', 'Look and steer')}${row(k('W'), 'Flap (hold)')}${row(k('S'), 'Brake')}${row(`${k('A')} ${k('D')}`, 'Bank hard')}${row(`${k('Shift')} or right mouse`, 'Focus')}${row(`${k('Space')} or left click`, 'Tap to dive. Hold, let go to strike')}${row(k('E'), 'Perch')}${row(k('Q'), 'Sense')}${row(k('F'), 'Call')}${row(k('K'), 'Skills')}${row(k('V'), 'Camera')}${row(k('R'), 'Replay')}</dl>`,
+    ]) { w.read(dom(html)); expect(layout(), html).toEqual(was); }
+    expect(names()).toEqual(named);
   });
 });

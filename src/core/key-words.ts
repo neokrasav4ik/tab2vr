@@ -34,6 +34,10 @@ const [KEYS_FIRST, KEYS_LAST, KEYS_ONLY, KEYS_TOLD] = [
   `\\b(?:[Pp]ress|[Hh]old|[Tt]ap|[Hh]it|PRESS|HOLD|[Нн]ажми(?:те)?)\\s+(?:the\\s+)?(${KEYS})(?:\\s+key)?\\s+(?:to|for|чтобы)\\s+(.+)$`,
 ].map((s) => new RegExp(flags(s), 'u')) as [RegExp, RegExp, RegExp, RegExp];
 const EACH_ONE = new RegExp(flags(ONE), 'u');
+/** Goes on after a key that has an element of its own: "[Shift] or the right mouse button to zoom". */
+const KEYS_MORE = new RegExp(flags(`^\\s*(?:or|или)\\s+(?:(?:the|a)\\s+)?(${KEYS})(?:\\s+(?:key|button))?(?![\\p{L}\\d])\\s*(.*)$`), 'su');
+/** "Tap [Space] when the circle is green": that is when to press it, not what it does. */
+const WHEN = /^\W*(?:when|whenever|while|until|once|if|as soon|then|когда|пока|если)(?!\p{L})/iu;
 /** Keys that are of no use here, but they take their place in a list. */
 const OTHER_KEYS = /^\W*(?:mouse ?\d|mb\d|num(?:pad)? ?[\d+*/-]|f\d{1,2}|alt|del(?:ete)?|insert|caps(?: ?lock)?|backspace|(?:page|pg) ?(?:up|down|dn)|thumb ?\d|\d ?[-–—] ?\d)\W*$/i;
 const HELD = /(?:hold|удерж\p{L}*)(?: down)?(?: the)?\s*$/iu;
@@ -146,9 +150,11 @@ export class KeyWords {
   /** Some keys roll it to the side: [left, right]. */
   roll: [string, string] | null = null;
 
-  /** What the page calls it, for the player to read: "Seal suit". */
+  /** A button of the mouse, and the key that does the same: "[Space] or left click". */
+  readonly either: Record<string, string> = {};
   /** Only the scripts have said so far what these do. */
   private readonly unseen = new Set<string>();
+  /** What the page calls it, for the player to read: "Seal suit". */
   private readonly labels = new Map<string, string>();
   private photos = false;
   labelOf(code: string): string | undefined { return this.labels.get(code); }
@@ -175,7 +181,7 @@ export class KeyWords {
       this.last(el, found);
       for (const p of inOrder(found)) {
         const code = p.keys.find((k) => !/^(?:Key[WASD]|Arrow.*|Mouse|Escape)$/.test(k)), label = labelFrom(p.does);
-        if (code && !p.pressed && !p.unsure && !p.many && label.length > 2 && this.labels.has(code) && this.labels.get(code) !== label && (!p.el || seen(p.el))) this.now.set(code, label);
+        if (code && !WHEN.test(p.does) && !p.pressed && !p.unsure && !p.many && label.length > 2 && this.labels.has(code) && this.labels.get(code) !== label && (!p.el || seen(p.el))) this.now.set(code, label);
       }
     }
     return [...this.now].join() !== before;
@@ -218,8 +224,11 @@ export class KeyWords {
   }
 
   private add({ keys, does: all, held, unsure, pressed, told, many }: Pair, list: boolean): void {
+    if (WHEN.test(all)) return;
     const does = many ? all : all.replace(ALSO_PAUSES, ''), said = actOf(does), act = said === 'none' && this.photos && PHOTO.test(does) ? 'other' : said;
     if (pressed && act === 'none') return; // "Close  E" on a button: in play the key does something else
+    const button = keys.find((k) => /^Button[02]$/.test(k)), key = keys.find((k) => !/^(?:Button|Mouse|Wheel|Escape)/.test(k));
+    if (keys.length === 2 && button && key && !many && !pressed) this.either[button] ??= key;
     if (keys.includes('Escape') && (act === 'pause' || (MENUS.test(all) && !LEAVES.test(all)))) { this.menus = !PAUSES.test(all) && (this.menus || !this.escapes); this.escapes = true; }
     const letters = keys.filter((k) => /^Key[WASDZ]$/.test(k)), arrows = keys.filter((k) => ARROW_KEYS.includes(k)), rolls = ['KeyQ', 'KeyE'].filter((k) => keys.includes(k));
     if (letters.length + arrows.length >= 2 && /^(?:move|gas|brake|roll|sprint|aim|other)$/.test(act)) {
@@ -250,7 +259,9 @@ export class KeyWords {
     }
     for (const code of keys) {
       if (code === 'Mouse' || code === 'Escape' || /^Key[WASD]$/.test(code) || (what === 'other' && /^Button|^Wheel/.test(code))) continue;
-      const old = this.words.find((w) => w.code === code);
+      const old = this.words.find((w) => w.code === code), was = this.labels.get(code)?.toLowerCase();
+      // "Focus" in the list, "Hold Shift to focus and zoom" while he plays: the same, and its button stays the same.
+      if (old && was && (labelFrom(does).toLowerCase() + ' ').startsWith(was + ' ')) { this.unseen.delete(code); if (held) old.held = true; if (told) old.told = true; if (old.act === what && !unsure) delete old.unsure; if (what !== 'other') break; continue; }
       if (old && !pressed && this.unseen.delete(code)) { old.act = what; this.labels.delete(code); }
       if (!pressed && (!old || (old.act === 'other' && what !== 'other') || !this.labels.has(code))) this.labels.set(code, labelFrom(does));
       if (!old) this.words.push({ code, act: what, ...(held && { held }), ...(unsure && { unsure }), ...(told && { told }) });
@@ -276,7 +287,9 @@ export class KeyWords {
     };
     for (const node of el.childNodes) {
       let pieces: Piece[] = [];
-      if (node.nodeType === 3) pieces = this.text((node as Text).data, out, pressed, el);
+      const before = run.at(-1), more = node.nodeType === 3 && before && 'keys' in before && before.keys.length ? KEYS_MORE.exec((node as Text).data) : null;
+      if (more) { (before as { or?: boolean }).or = true; pieces = [{ keys: codesOf(more[1]!) }, ...(more[2] ? this.text(more[2], out, pressed, el) : [])]; }
+      else if (node.nodeType === 3) pieces = this.text((node as Text).data, out, pressed, el);
       else if (node.nodeType === 1) {
         const child = node as Element;
         if (/^(?:script|style|noscript|template|svg|canvas|textarea|select|iframe|video)$/i.test(child.localName) || child.localName === 'tab2vr-panel') continue;

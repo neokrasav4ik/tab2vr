@@ -62,7 +62,9 @@ function shotAtLeft(words: KeyWords): boolean {
 export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, clicks: shoots, cursor, words }: Style = {}): KeyMap {
   if (channel === 'gamepad' && shoots) return { [TRIGGER]: 'Button0' };
   if (!channel || channel === 'gamepad') return {};
-  const mouse = channel === 'mouse', clicks = mouse || !!cursor, map: KeyMap = { ...WALK }, taken = new Set<string>(), acts = new Map<Control, Act>();
+  const mouse = channel === 'mouse', map: KeyMap = { ...WALK }, taken = new Set<string>(), acts = new Map<Control, Act>();
+  // Where the cursor leads, a click is only needed if no key does the same: buttons do not change places once that is found out.
+  const clicks = (button: string) => mouse || (!!cursor && !words?.either[button]);
   const slots = flies ? FLYING : mouse && !wheel ? ON_FOOT : ANY;
   // Two or three words that nobody can place are no list of controls: they do not push out what is usual.
   const sure = !words || !!words.way || words.words.filter((w) => !/^(?:other|none|pause|again|map|items)$/.test(w.act)).length >= 3;
@@ -76,16 +78,16 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   }
   // First what the page names, then what is usual, as far as the page has nothing else on that key.
   for (const [control, wanted] of slots) {
-    const act = wanted.find((a, i) => { const code = words?.codeOf(a); return code && !taken.has(code) && !(code.startsWith('Button') && !clicks) && (!i || sure || words!.told(code)); });
-    if (act === 'fire' && clicks && shotAtLeft(words!)) put(control, 'Button0', act);
+    const act = wanted.find((a, i) => { const code = words?.codeOf(a); return code && !taken.has(code) && !(code.startsWith('Button') && !clicks(code)) && (!i || sure || words!.told(code)); });
+    if (act === 'fire' && clicks('Button0') && shotAtLeft(words!)) put(control, 'Button0', act);
     else if (act) put(control, words!.codeOf(act)!, act);
-    else if (control === TRIGGER && clicks && slots !== ANY) put(control, 'Button0', 'fire'); // whatever else a click may do
+    else if (control === TRIGGER && clicks('Button0') && slots !== ANY) put(control, 'Button0', 'fire'); // whatever else a click may do
   }
   for (const [control, wanted, code] of slots) {
-    if (map[control] || !code || taken.has(code) || (code === 'Button2' && !clicks)) continue;
+    if (map[control] || !code || taken.has(code) || (code === 'Button2' && !clicks(code))) continue;
     if (code === 'KeyE' && slots === ANY && words?.car && !words.actOf(code)) continue; // nobody gets out here: it would do what no player expects
     const said = words?.actOf(code);
-    if (!said || said === 'other' || wanted.includes(said)) put(control, code === 'Button0' && !clicks ? 'Space' : code, wanted[0]!);
+    if (!said || said === 'other' || wanted.includes(said)) put(control, code === 'Button0' && !clicks(code) ? words?.either[code] ?? 'Space' : code, wanted[0]!);
   }
   // Up and down are where everyone looks for them. Who goes down with a key of its own goes up with the one for a jump.
   if (!rolls && !(flies && words?.way === 'fly' && !words.codeOf('up'))) {
