@@ -295,6 +295,7 @@ const cabin = mode === 'cockpit' ? (() => {
     vertexShader: 'varying vec2 st; void main() { st = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: `uniform sampler2D far, near, flow; uniform float bend; varying vec2 st;
       void main() {
+        ${params.has('exact') ? 'vec2 many = vec2(textureSize(far, 0)); if (max(abs(dFdx(st.x) * many.x - 1.0), abs(st.y * many.y - gl_FragCoord.y)) > 0.02) { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); return; } gl_FragColor = vec4(0.0, 1.0, 1.0, 1.0); return;' : ''}
         vec2 p = st - 0.5;
         p = 0.5 + p * (1.0 - bend + bend * 4.0 * dot(p, p));
         vec4 c = texture2D(near, p);
@@ -312,7 +313,8 @@ const cabin = mode === 'cockpit' ? (() => {
   // `limit`: as many pixels at most along the longer side, made for a monitor.
   const limit = Number(params.get('limit') ?? 0), fit = () => {
     const long = Math.max(innerWidth, innerHeight), k = (limit ? Math.min(limit, long) : long) / long;
-    renderer.setSize(innerWidth, innerHeight);
+    // `exact`: that limits the canvas, too, and the last step wants to meet each pixel once.
+    if (params.has('exact')) renderer.setSize(Math.round(innerWidth * k), Math.round(innerHeight * k), false); else renderer.setSize(innerWidth, innerHeight);
     asked = innerHeight;
     for (const t of [outside, inside]) t.setSize(Math.round(innerWidth * k), Math.round(innerHeight * k));
     for (const c of [camera, driver]) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }

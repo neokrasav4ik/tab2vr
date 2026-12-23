@@ -538,11 +538,13 @@ export class Tab2VR {
     if (this.profile?.mirrors && !main) eyeFrames!.mirror(args[1] as PerspectiveCamera);
     if (this.patches && !(args[1] as PerspectiveCamera).isPerspectiveCamera) this.patches.apply(args[0] as Scene); // the page's full-screen shaders
     if (toScreen && this.headsetLayer?.isFlat && ((args[1] as PerspectiveCamera).isPerspectiveCamera || !onlyCovers(args[0] as Scene, args[1] as PerspectiveCamera))) this.needSmooth('the page draws more than its finished picture');
+    const first = !eyeFrames!.drawn;
     if (toScreen) { r.setRenderTarget(eyeFrames!.target); this.mainDrawn = eyeFrames!.drawn = true; }
     const world = () => { v.graphics.draw(this.frameStats.frames, this.settings, drawn); }, line = fire?.(), into = r.getRenderTarget() as WebGLRenderTarget | null;
     try {
       if (main && line && into) this.aimDepth!.watch(into, args[1] as PerspectiveCamera, line.from, line.dir, this.orbit.radius ? this.orbit.radius + 0.5 : 0.7, world);
       else if (main) world();
+      else if (toScreen && v.depth === 1) eyeFrames!.onCanvas(args[0] as Scene, args[1] as PerspectiveCamera, first, drawn);
       else drawn();
     } finally { if (toScreen) r.setRenderTarget(target); }
   }
@@ -941,6 +943,7 @@ export class Tab2VR {
       eyeFrames.last!.live = (value) => numbers.liveOf(value);
       eyeFrames.last!.middle = () => eyeFrames.middle;
       this.eyeFrames.puts = true;
+      this.eyeFrames.keepSize();
       this.eyeFrames.bend = new LensCheck(v.renderer, (k) => this.log.note(k ? `picture: the page bends it like a lens, x${k.toFixed(3)}: both eyes get even lenses` : 'picture: the page does not bend it any more'));
       this.eyeFrames.bend.strength = strength; // the same page, with another camera
       if (v.chain) this.eyeFrames.setSides(v.chain.seen, v.chain.world);
