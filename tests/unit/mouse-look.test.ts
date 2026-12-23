@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { cutsAway, eyeApart, sightAt, smaller, standsWith } from '../../src/core/eye-frames';
 import { aimPoint } from '../../src/core/marks';
 import { withLateClock } from '../../src/core/loop';
-import { anglesOf, anglesOfRay, MouseAim, SteadyHand, StickLook, wrap } from '../../src/core/mouse-look';
+import { anglesOf, anglesOfRay, MouseAim, Probe, SteadyHand, StickLook, wrap } from '../../src/core/mouse-look';
 
 /** A game that turns its view by the mouse, a little late. `gain`: how far its real sensitivity is from the profile's. */
 function game(yaw = 0, gain = 1, sight = false) {
@@ -207,6 +207,21 @@ describe('smaller', () => {
   });
 });
 
+describe('Probe', () => {
+  it('looks to both sides at the height of the page until it is known who is seen, and not for long', () => {
+    const p = new Probe();
+    const seen = Array.from({ length: 30 }, (_, i) => p.poll(false, -0.1, 1000 + i * 14));
+    expect(new Set(seen.map((a) => a!.yaw))).toEqual(new Set([0.15, -0.15]));
+    expect(seen.every((a) => a!.pitch === -0.1)).toBe(true);
+    expect(p.poll(true, 0, 1500)).toBeNull();
+    expect(p.poll(false, 0, 1510), 'once').toBeNull();
+    const slow = new Probe();
+    slow.poll(false, 0, 0);
+    expect(slow.poll(false, 0, 1000)).not.toBeNull();
+    expect(slow.poll(false, 0, 1700)).toBeNull();
+  });
+});
+
 describe('StickLook', () => {
   /** What the page gets from one second of the stick, at so many frames a second. */
   const push = (stick: { x: number; y: number }, hz: number) => {
@@ -217,6 +232,27 @@ describe('StickLook', () => {
   };
   it('turns the camera as fast at any frame rate', () => {
     for (const hz of [45, 72, 144]) expect(Math.abs(push({ x: 1, y: 0 }, hz).x - 1000), `${hz} Hz`).toBeLessThan(3);
+  });
+  it('with a crosshair up looks up', () => {
+    const at = (aims: boolean) => { let sum = 0; const look = new StickLook({ turn: 0.002, look: 2, aims }, (_, y) => { sum += y; }); look.poll({ x: 0, y: -1 }, 0); look.poll({ x: 0, y: -1 }, 40); return sum; };
+    expect(at(true)).toBeLessThan(-10); // the mouse goes up
+    expect(at(false)).toBeGreaterThan(10);
+  });
+  it('gives back a view that a hand has turned, also to a page whose camera follows late, and lets the stick take over', () => {
+    for (const lag of [1, 0.15]) {
+      const mouse = { yaw: 0.2, pitch: -0.8 }, view = { ...mouse };
+      const look = new StickLook({ turn: 0.002, look: 2, aims: true }, (x, y) => { mouse.yaw -= x * 0.002; mouse.pitch -= y * 0.002; });
+      look.back({ yaw: 0, pitch: -0.1 }, 0);
+      for (let t = 0; look.goesBack; t += 14) {
+        look.poll({ x: 0, y: 0 }, t, { ...view });
+        view.yaw += (mouse.yaw - view.yaw) * lag; view.pitch += (mouse.pitch - view.pitch) * lag;
+      }
+      expect(Math.abs(view.yaw), `lag ${lag}`).toBeLessThan(0.02);
+      expect(Math.abs(view.pitch + 0.1), `lag ${lag}`).toBeLessThan(0.02);
+      look.back({ yaw: 1, pitch: 0 }, 5000);
+      look.poll({ x: 1, y: 0 }, 5014, view);
+      expect(look.goesBack).toBe(false);
+    }
   });
   it('rests in the middle, is slow near it, and rises slower than it turns', () => {
     expect(push({ x: 0.1, y: -0.1 }, 90)).toEqual({ x: 0, y: 0 });

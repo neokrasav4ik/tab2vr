@@ -14,7 +14,7 @@ import type { PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from 
 /** Before the page places its camera, it may already look for what the camera sees: a little more than the eye does. */
 const MARGIN = 1.1;
 /** Where the crosshair hangs, scene units: no page tells how far it is to what the player aims at. */
-const AIM_AT = 12;
+export const AIM_AT = 12;
 /** Where the hands with a weapon are, seen from the page's camera, meters. It need not be exact: this point stays in its place when they get smaller. */
 const HANDS = [0.12, -0.12, -0.45] as const;
 /** How fast the sight comes before the eyes, 1/s: about as fast as games raise a weapon. */

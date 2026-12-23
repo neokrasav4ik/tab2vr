@@ -1,7 +1,8 @@
 import { CameraCopies } from './camera-copies';
 import { installCapture } from './capture';
 import { FrameStats, gpuName, hints, takeGlError } from './diag';
-import { cutsAway, EyeFrames, standsWith } from './eye-frames';
+import { AIM_AT, cutsAway, EyeFrames, standsWith } from './eye-frames';
+import { drawAim } from './marks';
 import { EyeNumbers } from './eye-numbers';
 import { EyePipeline } from './eye-pipeline';
 import { FirstPose } from './first-pose';
@@ -28,7 +29,8 @@ import { applyPageSettings } from './page-settings';
 import { PagePointer } from './page-pointer';
 import { guessMenu } from './page-ui';
 import { stayAwake } from './stay-awake';
-import { anglesOf, anglesOfRay, MouseAim, PointerLock, StickLook, type MouseLook } from './mouse-look';
+import { anglesOf, anglesOfRay, MouseAim, PointerLock, Probe, StickLook, type MouseLook } from './mouse-look';
+import { AimTrace } from './aim-trace';
 import { Panel } from './panel';
 import { CameraSelector, classifyPass, isViewSized, SceneSelector, type PassKind } from './passes';
 import { AutoWatch, choosePicture, type Choice } from './auto-mode';
@@ -152,6 +154,10 @@ export class Tab2VR {
   private ui: UiMirror;
   private pointer: LaserPointer;
   private aimRay: Ray | null = null;
+  private readonly aimTrace = new AimTrace();
+  private readonly probe = new Probe();
+  /** Pages without a profile whose world we draw ourselves: our crosshair is over it, where the page aims. */
+  private aims = false;
   private laser: Laser | null = null;
   private rig: Rig | null = null;
   private headCamera: HeadCamera | null = null;
@@ -708,8 +714,11 @@ export class Tab2VR {
     this.ui.setControls({ keys: controls.keys, mouse: controls.mouse, ...(controls.channel === 'gamepad' && { padNames: CAREFUL_NAMES }) });
     if (controls.rolls && !rolls) this.goAlong();
     if (channel === controls.channel && person === controls.person && flies === controls.flies && looks === !!controls.mouse) return;
+    const { mouseAim: aim } = this;
     this.useMouse();
-    if (this.rig) this.rig.heading = null;
+    // It was taken for the first person at first: the hand has turned the page's view, and nothing would bring it up again.
+    if (aim && this.stickLook && aim.heading !== null && lock.element) this.stickLook.back({ yaw: aim.heading, pitch: aim.level ?? 0 }, at);
+    if (this.rig && !this.stickLook?.goesBack) this.rig.heading = null;
     if (this.eyeFrames) { this.eyeFrames.aiming = null; this.eyeFrames.poses = controls.channel === 'mouse' ? 'none' : 'matrices'; }
     this.log.note(`controls: ${controls.channel}${controls.channel === 'mouse' ? ', ' + controls.person + ' person' : ''}, ${controls.why}`);
   }
@@ -1021,27 +1030,45 @@ export class Tab2VR {
 
   private pollMouse(v: View, pad: Gamepad | undefined): void {
     const { mouseAim: aim, stickLook, rig, lock } = this;
+    this.aims = false;
     if (!(aim || stickLook) || !rig || !lock || !v.camera) return;
     const playing = !!lock.element;
     const ray = this.aimRay && anglesOfRay(this.aimRay.dir);
     const free = playing && !this.gamepad.gate.all; // the settings are open: the hand is busy with them
     const stick = this.lookStick(pad);
     if (!aim) {
-      stickLook!.poll(stick, this.win.performance.now());
-      const { sight } = this.mouse ?? {};
-      if (this.eyeFrames) this.eyeFrames.aiming = playing && sight && this.keys.holds(sight) ? 'head' : null;
+      stickLook!.poll(stick, this.win.performance.now(), stickLook!.goesBack ? anglesOfRay(placeOf(v.camera).dir) : undefined);
+      if (!this.own && !stickLook!.goesBack) rig.heading = null;
+      const { sight, aims } = this.mouse ?? {};
+      this.aims = !!aims && playing;
+      if (this.eyeFrames) this.eyeFrames.aiming = aims && playing ? 'page' : playing && sight && this.keys.holds(sight) ? 'head' : null;
       return;
     }
     const { sight } = this.mouse ?? {};
     const sighting = playing && !!sight && this.keys.holds(sight);
+    const view = this.own ? anglesOf(v.camera.quaternion) : anglesOfRay(placeOf(v.camera).dir);
+    const probe = this.controls && playing ? this.probe.poll(this.controls.knowsPerson, aim.level ?? view.pitch, this.win.performance.now()) : null;
     aim.poll(
-      this.own ? anglesOf(v.camera.quaternion) : anglesOfRay(placeOf(v.camera).dir), ray && free ? { yaw: ray.yaw - rig.centerYaw, pitch: ray.pitch } : null, stick, playing,
+      view, probe ?? (ray && free ? { yaw: ray.yaw - rig.centerYaw, pitch: ray.pitch } : null), stick, playing,
       this.win.performance.now(), this.settings.steadyAim, sighting,
     );
     rig.heading = aim.heading;
+    this.aims = !this.own && playing;
     if (!this.eyeFrames) return;
     this.eyeFrames.aiming = playing ? 'page' : null;
     this.eyeFrames.sighting = sighting;
+  }
+
+  private traceAim(v: View, pad: Gamepad | undefined, frame: XRFrame): void {
+    const { rig, lock, aimTrace } = this, space = v.renderer.xr.getReferenceSpace();
+    if (this.own || !lock?.element || !rig || !v.camera || !space) return;
+    const now = this.win.performance.now(), fires = !!pad?.buttons[0]?.pressed;
+    if (!aimTrace.due(fires, now)) return;
+    const pose = frame.getViewerPose(space)?.transform, m = pose?.matrix, dir = placeOf(v.camera).dir;
+    aimTrace.add({
+      hand: this.aimRay, ahead: rig.centerYaw, head: m && pose ? { y: pose.position.y, dir: [-m[8]!, -m[9]!, -m[10]!] } : null,
+      view: dir, body: rig.heading ?? anglesOfRay(dir).yaw, sight: this.eyeFrames ? this.eyeFrames.aiming : this.aims ? 'page' : null,
+    }, now);
   }
 
   get frameRates(): number[] { return [...(this.session?.supportedFrameRates ?? [])]; }
@@ -1161,6 +1188,7 @@ export class Tab2VR {
       this.keys.poll(hands, this.gamepad.gate, now());
       this.gamepad.poll(hands, now());
       this.pollMouse(v, hands.right);
+      try { this.traceAim(v, hands.right, frame); } catch (e) { this.log.error('aim for the diagnostics', e); }
       if (v.selector.main && this.frameStats.frames % PATCH_EVERY === 0) {
         this.patches?.apply(v.selector.main);
         this.glass?.apply(v.selector.main);
@@ -1190,7 +1218,7 @@ export class Tab2VR {
         try { this.drawXr(v, v.selector.main, v.camera, this.pipelineLayers || this.parts.all(v.camera.layers.mask)); } finally { v.renderer.autoClear = autoClear; }
       }
       const drawn = now();
-      if (this.mainDrawn) this.drawScreen(v);
+      if (this.mainDrawn) { this.drawSight(v); this.drawScreen(v); }
       this.frameStats.part('screen', now() - drawn);
       if (this.frameStats.frames === 1) this.log.info('first frame drawn' + (v.gpu ? '' : ', GL error: ' + v.renderer.getContext().getError()));
     } catch (e) {
@@ -1371,6 +1399,16 @@ export class Tab2VR {
     }
   }
 
+  /** With the page's whole picture this is done for each eye as it is drawn. */
+  private drawSight(v: View): void {
+    if (!this.aims || this.eyeFrames || v.gpu || !v.camera || !this.xrTarget) return;
+    const { pos, dir } = placeOf(v.camera), at = v.camera.position.clone();
+    for (const eye of v.renderer.xr.getCamera().cameras) {
+      at.set(pos[0] + dir[0] * AIM_AT, pos[1] + dir[1] * AIM_AT, pos[2] + dir[2] * AIM_AT).applyMatrix4(eye.matrixWorldInverse);
+      if (eye.viewport) drawAim(v.renderer, this.xrTarget, eye.viewport, eye.projectionMatrix, at);
+    }
+  }
+
   /** The page's menus and HUD, over the finished picture. */
   private drawScreen(v: View): void {
     if (!this.rig || !v.selector.main) return;
@@ -1409,7 +1447,7 @@ export class Tab2VR {
       frames: { count: f.frames, intervalMs: +f.interval.toFixed(2), jsMs: +f.js.toFixed(2), headsetHz: hz, ...f.summary(hz) },
       menuScreen: { state: this.ui.state, texts: this.ui.texts, updateMs: +this.ui.cost.toFixed(1) },
       controllers: [...(this.session?.inputSources ?? [])].map((s) => s.handedness + ' ' + (s.profiles[0] ?? '?')),
-      pointer: { mode: this.pointer.mode, clicks: this.pointer.clicks },
+      pointer: { mode: this.pointer.mode, clicks: this.pointer.clicks }, aiming: this.aimTrace.report,
       passes: this.stats, hints: hints(f, hz), log: this.log.lines, previousLog: this.log.previous,
     };
   }

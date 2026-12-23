@@ -3,7 +3,7 @@ import { button, enterVr, eyes, frames } from './helpers';
 
 // Pages without a profile: what plays them is found out from what they listen to and how their camera moves.
 interface Game { look: { yaw: number; pitch: number; shots: number }; keys: Set<string>; car: { speed: number; yaw: number; turns: number }; camera: { position: { toArray(): number[] } } }
-interface Report { controls: { channel: string | null; person: string; wheel: boolean; flies: boolean; turn: number }; menuScreen: { state: string }; log: string[] }
+interface Report { picture: { mode: string } | null; controls: { channel: string | null; person: string; wheel: boolean; flies: boolean; turn: number }; menuScreen: { state: string }; log: string[] }
 const report = (page: Page) => page.evaluate(() => window.__tab2vr.report() as unknown as Report);
 const channel = (page: Page) => report(page).then((r) => r.controls.channel);
 const look = (page: Page) => page.evaluate(() => ({ ...(window.__fixture as unknown as Game).look }));
@@ -46,6 +46,42 @@ test('a shooter: a click catches the mouse, the hand aims and shoots, Y lets go 
   await expect.poll(() => page.evaluate(() => !!document.pointerLockElement), 'and goes on').toBe(true);
   expect(await report(page)).toMatchObject({ controls: { person: 'first' } });
   expect((await report(page)).log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
+});
+
+for (const picture of ['full', 'simple'] as const) test(`a shooter seen from behind, ${picture} picture: a lowered hand leaves the aim alone, the crosshair is there at once, the right stick aims, and up is up`, async ({ page }) => {
+  await open(page, 'mode=shooter&pad=off&behind=2');
+  if (picture === 'simple') await page.evaluate(() => { const t = window.__tab2vr as unknown as { change(s: object): void; restart(): void }; t.change({ fullPicture: false }); t.restart(); });
+  await expect.poll(async () => (await report(page)).picture?.mode).toBe(picture);
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting && window.__tab2vr.frameStats.frames)).toBeGreaterThan(10);
+  const aiming = () => page.evaluate(() => { const t = window.__tab2vr as unknown as { aims: boolean; eyeFrames: { aiming: string | null } | null }; return t.eyeFrames ? t.eyeFrames.aiming : t.aims ? 'page' : null; });
+  const right = (x: number, y: number) => page.evaluate(([a, b]) => window.__xrDevice.controllers.right!.updateAxes('thumbstick', a!, b!), [x, y]);
+  // As people hold it when a game begins: it points at the floor.
+  await page.evaluate(() => window.__xrDevice.controllers.right!.quaternion.set(-Math.sin(0.4), 0, 0, Math.cos(0.4)));
+  await page.evaluate(() => void document.querySelector<HTMLElement>('canvas[data-engine]')!.requestPointerLock());
+  await expect.poll(() => report(page).then((r) => r.controls.person)).toBe('third');
+  await expect.poll(async () => Math.abs((await look(page)).pitch), 'the page looks ahead again').toBeLessThan(0.05);
+  expect(await aiming()).toBe('page');
+  await page.evaluate(() => window.__xrDevice.controllers.right!.quaternion.set(-Math.sin(0.1), 0, 0, Math.cos(0.1)));
+  await page.waitForTimeout(300);
+  expect(Math.abs((await look(page)).pitch), 'the hand does not aim').toBeLessThan(0.05);
+
+  await page.evaluate(() => window.__tab2vr.change({ menuScreen: false })); // its texts are white as well
+  await page.waitForTimeout(300);
+  const white = await eyes(page, 'white');
+  expect(white.left.count, 'the crosshair').toBeGreaterThan(3);
+  await right(0, -1);
+  await expect.poll(async () => (await look(page)).pitch).toBeGreaterThan(0.15);
+  await right(0, 0);
+  await page.waitForTimeout(200);
+  const up = await eyes(page, 'white');
+  expect(up.left.count).toBeGreaterThan(3);
+  expect(white.left.y - up.left.y, 'it is where shots go').toBeGreaterThan(0.05);
+  await button(page, 'trigger', 1);
+  await expect.poll(async () => (await look(page)).shots).toBe(1);
+  await button(page, 'trigger', 0);
+  const { aiming: told } = await page.evaluate(() => window.__tab2vr.report() as unknown as { aiming: { shots: number; last: string[] } });
+  expect(told.shots).toBe(1);
+  expect(told.last[0]).toContain('sight page');
 });
 
 test('a shooter that keeps the player in its camera: nobody slides, and it walks where the hand aims', async ({ page }) => {

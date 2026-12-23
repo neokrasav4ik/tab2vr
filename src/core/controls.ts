@@ -113,6 +113,7 @@ export const distance = (a: Vec, b: Vec): number => Math.hypot(...sub(a, b));
 export class PersonWatch {
   private from: { pos: Vec; dir: Vec } | null = null;
   private votes = 0;
+  get sure(): boolean { return Math.abs(this.votes) >= 3; }
 
   /** `still`: the player has not asked to move for a while. Returns an answer once there is one. */
   poll(pos: Vec, dir: Vec, still: boolean): Person | null {
@@ -314,12 +315,14 @@ export class ControlChoice {
   begin(): void { this.began = this.yaw = null; this.reads = this.listened = 0; this.counted = false; this.walkedAt = -Infinity; }
 
   get turn(): number { return this.gain.turn; }
+  /** It has been seen how the page's camera turns. */
+  get knowsPerson(): boolean { return this.persons.sure; }
   sent(x: number): void { this.gain.sent(x); this.lookedAt = this.last; }
   get mouse(): MouseLook | undefined {
     if (this.channel !== 'mouse') return undefined;
     // A ship that followed the hand would fly out of the player's sight. The stick turns it, unless that has to roll it.
     if (this.flies) return this.words.roll && this.keysFly ? undefined : { turn: this.turn, look: LOOK, flies: true };
-    return this.person === 'third' ? { turn: this.turn, look: LOOK, sight: this.keys['left-trigger'] ?? 'Button2' } : { turn: this.turn };
+    return this.person === 'third' ? { turn: this.turn, look: LOOK, aims: true, sight: this.keys['left-trigger'] ?? 'Button2' } : { turn: this.turn };
   }
   /** The left stick turns wheels. */
   get wheel(): boolean { return !this.flies && this.wheels.wheel && (this.channel === 'keys' || (this.channel === 'mouse' && this.person === 'third')); }

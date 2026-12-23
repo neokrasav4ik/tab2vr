@@ -12,6 +12,7 @@
 //   ?matrices=late                    any: updates its camera before it places it for the frame
 //   ?matrices=walk                    the same, and it takes a step in each frame
 //   ?hand=apart                       shooter: the held box is in a scene of its own, around a camera that never moves
+//   ?behind=2                         shooter: seen from behind its hero, so many units away
 //   ?pause=still                      shooter: without the mouse it draws nothing until its window changes
 //   ?size=container                   game: takes its size from the element around its canvas, and once more from the renderer before it draws;
 //                                               draws the world into a buffer with a depth texture, which its own shader reads before that
@@ -72,7 +73,7 @@ badge.position.set(-0.85, -0.85, 0);
 hud.add(badge);
 
 let composer: EffectComposer | null = null;
-const shooter = mode === 'shooter';
+const shooter = mode === 'shooter', behind = Number(params.get('behind') ?? 0);
 const handScene = new THREE.Scene(), handCamera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.01, 5);
 const held = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial({ color: 0xff00ff }));
 handScene.add(held);
@@ -293,6 +294,7 @@ function play(time: number): void {
   look.clock += time - game.last || 1000;
   if (time > game.last) { game.last = time; game.steps++; }
   if (drive !== 'steps') camera.position.x = 0; // y and z stay as they are
+  if (behind) camera.position.set(0, 1.6, 0).add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(-behind));
   const eye = { position: camera.position.clone(), quaternion: camera.quaternion.clone() };
   if (own) camera.updateMatrix();
   camera.updateMatrixWorld();
