@@ -382,7 +382,7 @@ export class EyeFrames {
     if (!this.applied) c.updateMatrixWorld();
     this.update.call(c, true); // and what hangs on it: the rest of the world stays where it was
     shadowMap.autoUpdate = false;
-    this.withNumbers(null, () => { last.play((camera, draw) => this.from(camera, c.matrixWorld.clone(), draw), this.index); });
+    this.withNumbers(null, () => { last.play((camera, draw) => this.from(camera, c.matrixWorld.clone(), draw), this.index, this.once && this.index > 0); });
   }
 
   /** While `draw` runs, everything the page has made of its camera's matrices is about this eye. `scene`: where its objects are. */

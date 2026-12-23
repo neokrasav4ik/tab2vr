@@ -246,3 +246,21 @@ test('a page that smears its picture by its own movement: while the head turns, 
   expect(Math.max(...smears.map((s) => s.moved)), 'the head turns').toBeGreaterThan(0.02);
   expect(Math.max(...smears.map((s) => s.off))).toBeLessThan(0.001);
 });
+
+for (const three of ['three', 'three-r150']) test(`${three}: a page that keeps some of its last picture: neither eye sees what the other one has seen`, async ({ page }) => {
+  test.setTimeout(90_000); // two pages, and many frames of each
+  const seen: Array<Awaited<ReturnType<typeof eyes>>> = [];
+  for (const trail of ['off', 'on']) {
+    const query = `three=${three}&mode=composer&trail=${trail}`;
+    if (trail === 'off') await open(page, query); else { await page.goto('/?' + query); await expect.poll(() => frames(page)).toBeGreaterThan(5); }
+    await enterVr(page);
+    const from = await xrFrames(page); // what was seen before VR has to fade first
+    await expect.poll(() => xrFrames(page), { timeout: 30_000 }).toBeGreaterThan(from + 45);
+    seen.push(await eyes(page, 'red'));
+  }
+  const [plain, kept] = seen as [typeof seen[0], typeof seen[0]];
+  for (const eye of ['left', 'right'] as const) {
+    expect(plain[eye].count).toBeGreaterThan(100);
+    expect(kept[eye].x, eye).toBeCloseTo(plain[eye].x, 2);
+  }
+});

@@ -1,7 +1,7 @@
 // Pages that draw less often than the headset: some keep to 60 frames a second or fewer, some draw a menu now and then. Asked for the
 // second eye right after the first one, they do nothing, and that eye would stay black. So what the page has drawn last is noted, call
 // by call, and drawn again for an eye that got nothing: the same moment of the game, seen from where that eye is now.
-import type { Matrix4, Vector3 } from 'three';
+import type { Matrix4, Texture, Vector3 } from 'three';
 import type { Material, Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 
 type RenderArgs = Parameters<WebGLRenderer['render']>;
@@ -70,6 +70,16 @@ function setAir({ fog, color: [r, g, b], ...rest }: Air): void {
   for (const [k, v] of Object.entries(rest)) if (v !== undefined) (fog as unknown as Record<string, unknown>)[k] = v;
 }
 
+/** The pictures of a material without a shader of the page's own, as if they were its uniforms. */
+function picturesOf(m: Material): Uniform[] {
+  const own = m as unknown as Record<string, unknown>;
+  return Object.keys(own).filter((k) => (own[k] as Texture | null)?.isTexture).map((k) => ({ get value() { return own[k]; }, set value(v) { own[k] = v; } }));
+}
+
+/** One texture, or several that are drawn at once: older versions of three.js have a list there. */
+function texturesOf({ texture, textures }: WebGLRenderTarget): Texture[] { return textures ?? [texture].flat(); }
+const isFlat = (t: WebGLRenderTarget): boolean => !(t as { isWebGLCubeRenderTarget?: boolean }).isWebGLCubeRenderTarget && !(t.depth > 1);
+
 function rootOf(object: Object3D): Object3D { let o = object; while (o.parent) o = o.parent; return o; }
 
 function hiddenIn(object: Object3D, found: Object3D[] = []): Object3D[] {
@@ -96,6 +106,21 @@ export function lasting<T extends Step>(calls: readonly T[]): Set<T> {
   return found;
 }
 
+type Reads = Pick<Call, 'target' | 'uniforms'>;
+const FEW = 16; // pixels: that only says how bright the whole view is, and has to be the same for both eyes
+/**
+ * What the page smooths its picture with: it reads these before it has drawn them in this frame, so they hold the picture of the frame before.
+ * `of`: the buffer that a texture belongs to.
+ */
+export function memories<T extends Reads>(calls: readonly T[], of: (texture: unknown) => WebGLRenderTarget | undefined): Set<WebGLRenderTarget> {
+  const found = new Set<WebGLRenderTarget>(), drawn = new Set<unknown>();
+  for (const { target, uniforms } of calls) {
+    for (const { value } of uniforms) { const t = of(value); if (t && !drawn.has(t) && t.width * t.height > FEW) found.add(t); }
+    drawn.add(target);
+  }
+  return found;
+}
+
 /** Which of the camera's numbers this is. */
 export function viewIn(value: unknown, camera: PerspectiveCamera): View | null {
   if (isMatrix(value)) return VIEWS.find((v) => near(value.elements, (v(camera) as Matrix4).elements)) ?? null;
@@ -114,6 +139,11 @@ export class LastPicture {
   private readonly known = new WeakSet<object>();
   /** Worlds that the page has drawn more than once in one of its frames. Not in each of them: a reflection may be new only now and then. */
   private readonly shared = new WeakSet<object>();
+  /** Which buffer of the page a texture belongs to. */
+  private readonly owners = new WeakMap<object, WebGLRenderTarget>();
+  /** Buffers with the picture of the frame before, and one like that for the second eye: smoothed with what the other eye has seen, edges would tear. */
+  private readonly twins = new Map<WebGLRenderTarget, { twin: WebGLRenderTarget; drawn: boolean } | null>();
+  private apart = false;
   private readonly restore: () => void;
 
   /** `drawing`: the renderer is in the middle of a draw, and clears for itself. */
@@ -160,13 +190,16 @@ export class LastPicture {
     this.noted = null;
   }
 
-  /** The same picture from where the page's camera is now. `stand`: draws with a camera put where that one is. `eye`: which one that is. */
-  play(stand: (camera: PerspectiveCamera, draw: () => void) => void, eye = 0): void {
+  /** The same picture from where the page's camera is now. `stand`: draws with a camera put where that one is. `eye`: which one that is.
+   * `apart`: this eye is always drawn like this, and the page itself draws the other one. */
+  play(stand: (camera: PerspectiveCamera, draw: () => void) => void, eye = 0, apart = false): void {
     this.eye = eye;
     const r = this.renderer, now = this.call(null, [], false);
     this.playing = true;
     try {
       const done = lasting(this.calls);
+      if (apart) for (const t of memories(this.calls, (v) => this.owners.get(v as object))) if (!this.twins.has(t)) this.twins.set(t, null);
+      this.apart = apart && this.twins.size > 0;
       for (const c of this.calls) {
         if (done.has(c)) continue;
         this.set(c);
@@ -174,9 +207,30 @@ export class LastPicture {
         if (c.follows) stand(c.args![1] as PerspectiveCamera, draw); else draw();
       }
     } finally {
-      this.playing = false;
+      this.playing = this.apart = false;
       this.set(now);
     }
+  }
+
+  /** The second eye's own buffer instead of one that keeps a picture for the next frame. */
+  private twinOf(target: WebGLRenderTarget | null): WebGLRenderTarget | null {
+    if (!this.apart || !target || !this.twins.has(target)) return target;
+    let own = this.twins.get(target);
+    if (!own) this.twins.set(target, (own = { twin: target.clone() as WebGLRenderTarget, drawn: false }));
+    own.drawn = true;
+    return own.twin;
+  }
+
+  /** Until the second eye has drawn there itself, what it needs is still in the page's. */
+  private asSeen(value: unknown): unknown {
+    const target = this.apart && value && typeof value === 'object' ? this.owners.get(value) : undefined, own = target && this.twins.get(target);
+    if (!own?.drawn) return value;
+    return value === target!.depthTexture ? own.twin.depthTexture : texturesOf(own.twin)[texturesOf(target!).indexOf(value as Texture)] ?? value;
+  }
+
+  private forget(target: WebGLRenderTarget): void {
+    this.twins.get(target)?.twin.dispose();
+    this.twins.delete(target);
   }
 
   /**
@@ -204,6 +258,7 @@ export class LastPicture {
 
   dispose(): void {
     this.restore();
+    for (const t of [...this.twins.keys()]) this.forget(t);
     this.calls = [];
     this.noted = null;
   }
@@ -221,7 +276,7 @@ export class LastPicture {
     for (const { m, material } of changed) m.material = material;
     camera.layers.mask = layers;
     const values = uniforms.map(({ uniform }) => uniform.value);
-    for (const { uniform, value, live } of uniforms) uniform.value = live ? live(this.camera, this.eye) : value;
+    for (const { uniform, value, live } of uniforms) uniform.value = live ? live(this.camera, this.eye) : this.asSeen(value);
     try { this.renderer.render(...args); } finally {
       uniforms.forEach(({ uniform }, i) => { uniform.value = values[i]; });
       for (const o of seen ?? []) o.visible = false;
@@ -238,7 +293,8 @@ export class LastPicture {
     const r = this.renderer, target = r.getRenderTarget() as WebGLRenderTarget | null, own = r as unknown as Record<string, unknown>;
     if (target && !this.known.has(target)) { // the page has thrown this picture away, with all that was made for it
       this.known.add(target);
-      target.addEventListener('dispose', () => { this.known.delete(target); if (this.calls.some((c) => c.target === target)) this.calls = []; });
+      if (isFlat(target)) for (const t of [...texturesOf(target), target.depthTexture]) if (t) this.owners.set(t, target);
+      target.addEventListener('dispose', () => { this.known.delete(target); this.forget(target); if (this.calls.some((c) => c.target === target)) this.calls = []; });
     }
     const [object, camera] = (args ?? []) as [Object3D?, PerspectiveCamera?], scene = object as Scene | undefined;
     const often = scene?.isScene && (!this.ready || this.shared.has(rootOf(scene)));
@@ -257,7 +313,7 @@ export class LastPicture {
   private set({ state, target, face, level, color: { alpha, ...color } }: Call): void {
     Object.assign(this.renderer, state);
     this.renderer.setClearColor({ isColor: true, ...color } as never, alpha);
-    this.renderer.setRenderTarget(target, face, level);
+    this.renderer.setRenderTarget(this.twinOf(target), face, level);
   }
 
   /** Pages use one shader for several steps, with other numbers for each. */
@@ -265,7 +321,7 @@ export class LastPicture {
     const kept: Kept[] = [];
     object.traverseVisible((o) => {
       const { material } = o as Mesh;
-      for (const m of (material ? [material].flat() : []) as WithUniforms[]) for (const uniform of Object.values(m.uniforms ?? {})) {
+      for (const m of (material ? [material].flat() : []) as WithUniforms[]) for (const uniform of m.uniforms ? Object.values(m.uniforms) : picturesOf(m)) {
         const { value } = uniform;
         const made = this.live?.(value), live = made ? (_: PerspectiveCamera, eye: number) => made(eye) : viewIn(value, this.camera);
         kept.push({ uniform, live, value: live ? null : isCopyable(value) ? value.clone() : Array.isArray(value) ? value.map((v: unknown) => (isCopyable(v) ? v.clone() : v)) : value });

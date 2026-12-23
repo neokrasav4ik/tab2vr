@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { Color, Fog, FogExp2, Matrix4, Mesh, OrthographicCamera, PerspectiveCamera, Plane, PlaneGeometry, ShaderMaterial, Scene, Texture, Vector3, WebGLRenderTarget } from 'three';
+import { Color, Fog, FogExp2, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, Plane, PlaneGeometry, ShaderMaterial, Scene, Texture, Vector3, WebGLRenderTarget } from 'three';
 import type { WebGLRenderer } from 'three';
-import { lasting, LastPicture, viewIn } from '../../src/core/last-picture';
+import { lasting, LastPicture, memories, viewIn } from '../../src/core/last-picture';
 
 describe('what a full-screen step has copied from the camera', () => {
   const at = (x: number) => { const c = new PerspectiveCamera(70, 1, 0.1, 100); c.position.set(x, 1.6, 3); c.updateMatrixWorld(); return c; };
@@ -188,5 +188,61 @@ describe('a step drawn again', () => {
       water.visible = true;
       last.note([world, camera] as never, true);
     }, () => water.visible)).toEqual([false, true]);
+  });
+});
+
+describe('a page that smooths its picture with the one of the frame before', () => {
+  const eye = new OrthographicCamera();
+  /** What each draw reads and where it goes, by eye: the page's own frame, then the same for the second eye. */
+  function run(frames: number, size = 64) {
+    const [first, second, world] = [0, 1, 2].map(() => new WebGLRenderTarget(size, size)) as [WebGLRenderTarget, WebGLRenderTarget, WebGLRenderTarget];
+    const now = { value: null as Texture | null }, past = { value: null as Texture | null }, blend = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { now, past } }));
+    const shown = { value: null as Texture | null }, show = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { shown } }));
+    const holds = new Map<Texture, string>(), log: string[] = [];
+    let who = '', smooth = true;
+    const { last, renderer, on } = noting(() => {});
+    const draw = () => {
+      const to = renderer.getRenderTarget();
+      log.push(smooth ? `${who} ${holds.get(past.value!) ?? 'nothing'}` : `${who} shows ${holds.get(shown.value!)}`);
+      if (to) holds.set(to.texture, who);
+    };
+    renderer.render = ((o: Mesh) => { smooth = o === blend; draw(); }) as never;
+    let [a, b] = [first, second];
+    for (let frame = 0; frame < frames; frame++) {
+      who = 'left'; log.length = 0;
+      last.begin(frame, true);
+      on(b); now.value = world.texture; past.value = a.texture;
+      last.note([blend, eye] as never, false); renderer.render(blend, eye);
+      on(null as never); shown.value = b.texture;
+      last.note([show, eye] as never, false); renderer.render(show, eye);
+      [a, b] = [b, a];
+      last.end(true);
+      who = 'right';
+      last.play((_, d) => d(), 1, true);
+    }
+    return { log: [...log], last, targets: [first, second] };
+  }
+
+  it('each eye reads what it has seen itself, and sees its own', () => {
+    expect(run(6).log).toEqual(['left left', 'left shows left', 'right right', 'right shows right']);
+  });
+  it('one pixel says how bright the view is: that stays the same for both', () => {
+    expect(run(6, 1).log[0]).toBe('left right');
+  });
+  it('the buffers for the second eye go with the page\'s own', () => {
+    const { last, targets } = run(6), twins = (last as unknown as { twins: Map<unknown, unknown> }).twins;
+    expect(twins.size).toBe(2);
+    targets[0]!.dispose();
+    expect(twins.size).toBe(1);
+    last.dispose();
+    expect(twins.size).toBe(0);
+  });
+  it('also when a material of three.js shows it', () => {
+    const t = new WebGLRenderTarget(64, 64), quad = new Mesh(new PlaneGeometry(), new MeshBasicMaterial({ map: t.texture })), { last, on } = noting(() => {});
+    on(t);
+    last.begin(0, true);
+    last.note([quad, eye] as never, false);
+    last.end(true);
+    expect([...memories((last as unknown as { calls: never[] }).calls, (v) => (v === t.texture ? t : undefined))]).toEqual([t]);
   });
 });
