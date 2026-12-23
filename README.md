@@ -19,9 +19,9 @@ Click a line to open it: first the list, then a genre.
 - [Gravel Rally](https://games.deni.io/games/rally/?grade=off): rally against the clock on stages modelled on real roads, gravel and tarmac, with cars from old classics to WRC. Open it by this link: `?grade=off` turns off the game's darkened corners, which make one eye darker in VR. Press **Enter VR** in the menu or on the stage: while a stage loads, you wait in a dark room, and VR goes on when it is ready. Main menu in the pause takes you back for another stage or car, and VR goes on; All games there ends VR. Triggers: gas and brake, left stick: steer, A: handbrake, right stick: look around, Y: next view (the third one is from inside the car), X: pause, B: put the car back on the road (costs 2 seconds), grips: change gear by hand (to go back to automatic: Options in the pause)<br><br><a href="https://games.deni.io/games/rally/?grade=off"><img src="pictures/gravel-rally.jpg" width="600" alt="Gravel Rally"></a>
 - [Riffshift](https://riffshift.wasd.fly/): combat racing between the planets. Left stick: steer, right trigger: gas, left trigger: brake and reverse, right grip: boost, A: fire, B: drop a mine, left grip: handbrake, X: next camera, Y: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a frame limit in the game, tab2vr turns the limit off; it stays off when you play without a headset<br><br><a href="https://riffshift.wasd.fly/"><img src="pictures/riffshift.jpg" width="600" alt="Riffshift"></a>
 - [Voltane](https://playvoltane.com/play/): racing with radio-controlled cars. It needs a lot of memory: if it crashes, see [White picture or crashes](#white-picture-or-crashes). It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a graphics preset in the game, tab2vr sets one without motion blur and most other flat-screen effects; it stays when you play without a headset<br><br><a href="https://playvoltane.com/play/"><img src="pictures/voltane.jpg" width="600" alt="Voltane"></a>
-- [−34°](https://imperatoranton.github.io/severny-les/minus-34.html) \*: a winter rally at night, from behind the wheel. Choose **ENDLESS RALLY**
-- [Grid Hour](https://gridhour.gg/) \*: night races along the waterfront, and free roaming
-- [SHUTO](https://shuto-edenfall.tokengremlin.chatgpt.site/) \*: fast cars in a rainy neon Tokyo, with a map and a speedometer
+- [−34°](https://imperatoranton.github.io/severny-les/minus-34.html) \*: a winter rally at night, from behind the wheel. Choose **ENDLESS RALLY**<br><br><a href="https://imperatoranton.github.io/severny-les/minus-34.html"><img src="pictures/minus-34.jpg" width="600" alt="−34°"></a>
+- [Grid Hour](https://gridhour.gg/) \*: night races along the waterfront, and free roaming<br><br><a href="https://gridhour.gg/"><img src="pictures/grid-hour.jpg" width="600" alt="Grid Hour"></a>
+- [SHUTO](https://shuto-edenfall.tokengremlin.chatgpt.site/) \*: fast cars in a rainy neon Tokyo, with a map and a speedometer<br><br><a href="https://shuto-edenfall.tokengremlin.chatgpt.site/"><img src="pictures/shuto.jpg" width="600" alt="SHUTO"></a>
 
 </details>
 
@@ -30,9 +30,9 @@ Click a line to open it: first the list, then a genre.
 
 - [Planet-0 Drive](https://planet0drive.vercel.app/): drive a small rover across an endless alien planet, alone or with others online: find places and resources, race, carry cargo, tow stranded rovers. Right trigger: gas, left trigger: brake and reverse, left stick: steer, A: jump, B: brake, hold the right grip: boost, right stick to the right: cruise control, Y: next view, X: horn, hold X: inventory, left grip: tow line, hold the left grip: back to the start, press the right stick: turrets. In the flying Polaris the right stick goes up and down. Stop the rover to use the game's buttons (Quests, Locations, Settings) with the ray; press the left stick to close a menu or leave a race. In VR the radar in the corner is empty, and the game's own FPS number is twice the real one<br><br><a href="https://planet0drive.vercel.app/"><img src="pictures/planet0-drive.jpg" width="600" alt="Planet-0 Drive"></a>
 - [Sundown Trails](https://sundowntrails.com/): a quiet drive through a valley. Triggers: gas and brake, left stick: steer, press it to pause; left grip: map, B: camera, Y: recover the car, right grip: headlights<br><br><a href="https://sundowntrails.com/"><img src="pictures/sundown-trails.jpg" width="600" alt="Sundown Trails"></a>
-- [Hard Road](https://hardroad.xyz/) \*: 226 km of roads across a snowy island. Press **PLAY** on the page first, the first load takes a few minutes. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)
-- [Threejs-Punk Drive](https://threejspunk.com/) \*: a neon city in the rain. **Y** switches the driving aids there, the pause is only on the keyboard. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)
-- [Vortex Chaser](https://vortex-chaser.waterschie.com/) \*: chase tornadoes in a car, take photos and drop probes
+- [Hard Road](https://hardroad.xyz/) \*: 226 km of roads across a snowy island. Press **PLAY** on the page first, the first load takes a few minutes. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://hardroad.xyz/"><img src="pictures/hard-road.jpg" width="600" alt="Hard Road"></a>
+- [Threejs-Punk Drive](https://threejspunk.com/) \*: a neon city in the rain. **Y** switches the driving aids there, the pause is only on the keyboard. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://threejspunk.com/"><img src="pictures/punk-drive.jpg" width="600" alt="Threejs-Punk Drive"></a>
+- [Vortex Chaser](https://vortex-chaser.waterschie.com/) \*: chase tornadoes in a car, take photos and drop probes<br><br><a href="https://vortex-chaser.waterschie.com/"><img src="pictures/vortex-chaser.jpg" width="600" alt="Vortex Chaser"></a>
 
 </details>
 
@@ -50,8 +50,8 @@ Click a line to open it: first the list, then a genre.
 
 - [Dead Headway](https://dead-headway.vercel.app/): first-person shooter in a flooded subway station at night: restore the power, take the recorder off the train and get out alive. Your right hand aims, your head looks around freely. Right trigger: shoot, left trigger: aim down the sights, right grip: reload, B: other gun, left stick: walk (forward is where the gun points), left grip: run, right stick: turn, up to jump, down to crouch, A: use, X: flashlight, press the left stick: grenade, Y: pause. A small white cross shows where the shot goes. Scopes don't magnify in VR<br><br><a href="https://dead-headway.vercel.app/"><img src="pictures/dead-headway.jpg" width="600" alt="Dead Headway"></a>
 - [HELL DEBUG](https://html-classic.itch.zone/html/21740611/index.html): a voxel shooter in the spirit of DOOM: a small crab with a shotgun clears a server hell of bugs, four areas and a boss. In Russian. Open it by this link, not on [its itch.io page](https://srtnk.itch.io/hell-debug): there tab2vr does not reach the game. Your right hand aims, your head looks around freely. Right trigger: shoot, left trigger or right grip: claw, also finishes off weak enemies, left stick: walk, right stick: turn, A: jump, left grip: dash, B: next weapon, Y: pause<br><br><a href="https://html-classic.itch.zone/html/21740611/index.html"><img src="pictures/hell-debug.jpg" width="600" alt="HELL DEBUG"></a>
-- [Hollow Wake](https://hollow-wake.tokengremlin.chatgpt.site/) \*: fight your way through a dark spaceship in heavy armour, seen from behind. Choose **NEW GAME**
-- [RUPTURE](https://rupture.al3d.chatgpt.site/) \*: fist fights and guns against waves of enemies in a dark yard
+- [Hollow Wake](https://hollow-wake.tokengremlin.chatgpt.site/) \*: fight your way through a dark spaceship in heavy armour, seen from behind. Choose **NEW GAME**<br><br><a href="https://hollow-wake.tokengremlin.chatgpt.site/"><img src="pictures/hollow-wake.jpg" width="600" alt="Hollow Wake"></a>
+- [RUPTURE](https://rupture.al3d.chatgpt.site/) \*: fist fights and guns against waves of enemies in a dark yard<br><br><a href="https://rupture.al3d.chatgpt.site/"><img src="pictures/rupture.jpg" width="600" alt="RUPTURE"></a>
 
 </details>
 
@@ -59,8 +59,8 @@ Click a line to open it: first the list, then a genre.
 <summary><b>Zombies and survival (3)</b></summary>
 
 - [Survive The Night](https://survivethenightgame.com/): zombie survival for one player or a team: search for supplies by day, build and hold out at night. Start a game on the PC screen (first time: **Play tutorial**, you play it alone), and press **Enter VR** when you see the 3D world. Your right hand aims, your head looks around freely. Right trigger: shoot or hit, left trigger: aim, right grip: reload, B: next weapon, hold B: heal, A: use and pick up, X: flashlight, hold X: map, Y: inventory, left stick: walk (forward is where your hand points), left grip: run, right stick: turn, up to jump, down to crouch. Press the right stick: hammer, then the right trigger opens the building wheel; press it again to put the hammer away. Press the left stick: pause. In the inventory, a double click uses or equips a thing. The woods are dark on the flat screen, too: the flashlight helps<br><br><a href="https://survivethenightgame.com/"><img src="pictures/survive-the-night.jpg" width="600" alt="Survive The Night"></a>
-- [Unburied](https://unburied.inkwave.workers.dev/) \*: zombies storm your bunker, board up the windows. Choose **SOLO**
-- [Undead Siege](https://itsababseh.github.io/undead-siege-3d/) \*: waves of zombies, buy and find better guns
+- [Unburied](https://unburied.inkwave.workers.dev/) \*: zombies storm your bunker, board up the windows. Choose **SOLO**<br><br><a href="https://unburied.inkwave.workers.dev/"><img src="pictures/unburied.jpg" width="600" alt="Unburied"></a>
+- [Undead Siege](https://itsababseh.github.io/undead-siege-3d/) \*: waves of zombies, buy and find better guns<br><br><a href="https://itsababseh.github.io/undead-siege-3d/"><img src="pictures/undead-siege.jpg" width="600" alt="Undead Siege"></a>
 
 </details>
 
@@ -69,7 +69,7 @@ Click a line to open it: first the list, then a genre.
 
 - [London Rush](https://www.londonrush.online/): drive and walk around Piccadilly Circus: story missions, side jobs, police chases and a car radio. Triggers: gas and brake, left stick: steer and walk, B: handbrake, Y: get in and out of a car, A: talk and start missions, right stick: look around, right grip: next view, X: horn, hold X: phone, left grip: next radio station, hold the left grip: map (the left stick moves it, A drops a pin in the middle), right trigger on foot: punch, press the right stick: try a failed mission again, press the left stick: pause. The glow around the lights at night is missing in VR. The line of keys at the top of the game's screen is for the keyboard<br><br><a href="https://www.londonrush.online/"><img src="pictures/london-rush.jpg" width="600" alt="London Rush"></a>
 - [RED SANDS](https://red-sands.vercel.app/?quality=medium): a western in an open desert: ride a horse, hunt with a rifle, visit the town and stay out of trouble with the law. You see your cowboy from behind. Left stick: walk and ride, left grip: run, spur the horse, or hold your breath while you aim, right stick: turn the camera, up and down to raise and lower it, left trigger: aim, right trigger: shoot, right grip: reload, A: get on and off the horse, skin an animal, take the pelt, B: crouch, X: hop, Y: menu. While you aim, a small white cross shows where the shot goes: where you look. If it stutters, open it with `?quality=low` at the end of the address; `high` looks best and is heavy. The quality buttons in the game's menu load the page again, and that ends VR<br><br><a href="https://red-sands.vercel.app/?quality=medium"><img src="pictures/red-sands.jpg" width="600" alt="RED SANDS"></a>
-- [Skybreak](https://skybreak.online/) \*: walk, fly and fight on an alien planet. Heavy: it does not hold a smooth 72 frames a second everywhere yet
+- [Skybreak](https://skybreak.online/) \*: walk, fly and fight on an alien planet. Heavy: it does not hold a smooth 72 frames a second everywhere yet<br><br><a href="https://skybreak.online/"><img src="pictures/skybreak.jpg" width="600" alt="Skybreak"></a>
 
 </details>
 
@@ -86,7 +86,7 @@ Click a line to open it: first the list, then a genre.
 
 - [Glider](https://glider.game/): a calm flight on a paper plane over low-poly valleys, canyons and islands. Fly freely, through gates against the clock, or for points close to the ground. Hold the right trigger and let go to launch, then hold it to boost. Left stick: steer, B: pause and back, A: fly, fly again and resume, X in the pause: finish the flight, grips in the main menu: choose a world. Keep the game's loop-the-loop setting off: in VR the view would jump at the top of a loop<br><br><a href="https://glider.game/"><img src="pictures/glider.jpg" width="600" alt="Glider"></a>
 - [Tailfin](https://github.com/felixpy/tailfin): fly over the real Earth, from the Alps to Manhattan, in a small plane, an airliner or on a dragon. It runs on your own PC, see [how to start it](#tailfin). Left stick: climb, dive and turn, right stick: look around, triggers: faster and slower, A: autopilot, B: the game's menu (places, planes, weather), Y: next view, the first one is the cockpit, X: view from outside, left grip: time of day, right grip: what the aircraft can do (drop cargo, launch the shuttle, breathe fire). It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu).<br><br><a href="https://github.com/felixpy/tailfin"><img src="pictures/tailfin.jpg" width="600" alt="Tailfin"></a>
-- [Tiny Skies](https://tinyskies.vercel.app/) \*: fly a toy plane around a tiny planet. The right stick goes up and down
+- [Tiny Skies](https://tinyskies.vercel.app/) \*: fly a toy plane around a tiny planet. The right stick goes up and down<br><br><a href="https://tinyskies.vercel.app/"><img src="pictures/tiny-skies.jpg" width="600" alt="Tiny Skies"></a>
 
 </details>
 
@@ -110,7 +110,7 @@ Click a line to open it: first the list, then a genre.
 <details>
 <summary><b>Horror (1)</b></summary>
 
-- [Still Here](https://scare-test.vercel.app/) \*: a ghost story in a dark house, about ten minutes
+- [Still Here](https://scare-test.vercel.app/) \*: a ghost story in a dark house, about ten minutes<br><br><a href="https://scare-test.vercel.app/"><img src="pictures/still-here.jpg" width="600" alt="Still Here"></a>
 
 </details>
 
