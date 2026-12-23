@@ -87,12 +87,13 @@ export class FrameStats {
 
   /** The smoothed numbers above only tell about the last moments. These are about all of the session. */
   summary(hz: number | null): { play: object | null; menu: object | null } {
-    const period = hz ? 1000 / hz : this.period();
+    const period = this.period(hz);
     return { play: this.play.summary(period), menu: this.menus.summary(period) };
   }
 
   /** Not every browser tells the frame rate of the headset. The quickest frames do: none comes before the headset asks for it. */
-  private period(): number | null {
+  period(hz?: number | null): number | null {
+    if (hz) return 1000 / hz;
     const all = this.play.intervals.map((n, ms) => n + this.menus.intervals[ms]!), n = this.play.frames + this.menus.frames;
     if (n < 100) return null;
     const quick = share(all, n, 0.1);
