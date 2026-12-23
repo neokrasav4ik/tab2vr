@@ -10,6 +10,8 @@ export class Rig {
   meter = 1;
   /** Where the body faces, radians, when the page's camera turns by itself (it follows the player's hand). */
   heading: number | null = null;
+  /** Where the player stands instead of the page's camera, which goes round its hero as the hand aims. */
+  stand: ((pos: Vector3, look: Quaternion) => void) | null = null;
   private readonly body: PerspectiveCamera;
   private readonly pos: Vector3;
   private readonly scl: Vector3;
@@ -48,6 +50,7 @@ export class Rig {
   follow(cam: PerspectiveCamera, s: Settings): void {
     cam.updateWorldMatrix(true, false);
     cam.matrixWorld.decompose(this.pos, this.quat, this.scl);
+    if (this.heading !== null) this.stand?.(this.pos, this.quat);
     if (this.heading !== null) this.quat.setFromEuler(this.eul.set(0, this.heading, 0, 'YXZ'));
     else if (s.levelHorizon) this.keepYaw(this.pitch);
     this.mat.compose(this.pos, this.quat, this.one);

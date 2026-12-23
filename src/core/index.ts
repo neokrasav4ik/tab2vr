@@ -18,6 +18,8 @@ import { Graphics } from './graphics';
 import { HeadCamera } from './head-camera';
 import { CAREFUL_NAMES, HoldButton, readHands, VirtualGamepad, type Hand } from './input';
 import { ControlChoice, type Vec } from './controls';
+import { AimDepth } from './aim-depth';
+import { Orbit } from './orbit';
 import { isWheel, KeySender } from './keys';
 import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
 import { LateReads } from './late-reads';
@@ -162,6 +164,9 @@ export class Tab2VR {
   private ui: UiMirror;
   private pointer: LaserPointer;
   private aimRay: Ray | null = null;
+  /** pages without a profile: what their camera goes round, and how far away is what it aims at */
+  private readonly orbit = new Orbit();
+  private aimDepth: AimDepth | null = null;
   private readonly aimTrace = new AimTrace();
   private readonly probe = new Probe();
   /** Pages without a profile whose world we draw ourselves: our crosshair is over it, where the page aims. */
@@ -489,12 +494,18 @@ export class Tab2VR {
       if (this.profile?.handCamera && !main) eyeFrames!.asEye(args[1] as PerspectiveCamera, run, apart, this.own ? null : args[0] as Scene); else run();
     }, drawn = () => { if (v.depth === 1) eyeFrames!.withNumbers(v.selector.main, draw, args[1] as PerspectiveCamera); else draw(); };
     this.stats[main ? 'main' : toScreen ? 'post' : 'aux']++;
+    const fire = main && this.aimDepth && v.depth === 1 ? () => eyeFrames!.fire : null;
     eyeFrames!.numbers?.leave(args[1] as PerspectiveCamera);
     eyeFrames!.draws(args[1] as PerspectiveCamera);
     if (this.profile?.mirrors && !main) eyeFrames!.mirror(args[1] as PerspectiveCamera);
     if (this.patches && !(args[1] as PerspectiveCamera).isPerspectiveCamera) this.patches.apply(args[0] as Scene); // the page's full-screen shaders
     if (toScreen) { r.setRenderTarget(eyeFrames!.target); this.mainDrawn = eyeFrames!.drawn = true; }
-    try { if (main) v.graphics.draw(this.frameStats.frames, this.settings, drawn); else drawn(); } finally { if (toScreen) r.setRenderTarget(target); }
+    const world = () => { v.graphics.draw(this.frameStats.frames, this.settings, drawn); }, line = fire?.(), into = r.getRenderTarget() as WebGLRenderTarget | null;
+    try {
+      if (main && line && into) this.aimDepth!.watch(into, args[1] as PerspectiveCamera, line.from, line.dir, this.orbit.radius ? this.orbit.radius + 0.5 : 0.7, world);
+      else if (main) world();
+      else drawn();
+    } finally { if (toScreen) r.setRenderTarget(target); }
   }
 
   /** The world from above, or from the sun. */
@@ -653,6 +664,10 @@ export class Tab2VR {
       this.log.info(`picture: ${this.auto.mode}, ${this.auto.why}`);
     }
     this.rig = new Rig(v.camera!, this.profile?.followPitch);
+    this.orbit.forget();
+    if (this.controls) this.rig.stand = (pos, look) => {
+      if (this.mouseAim) pos.set(...this.orbit.place([pos.x, pos.y, pos.z], anglesOf(look), this.rig!.heading!, this.mouseAim.level ?? 0, !!this.controls?.stands, this.win.performance.now()));
+    };
     const stats = this.frameStats = new FrameStats();
     if (!v.gpu) this.timer = new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, (ms, menu) => stats.card(ms, menu));
     this.idleFrames = 0;
@@ -704,7 +719,7 @@ export class Tab2VR {
       for (let i = 0; i < n; i++) lock.move(x / n, y / n);
     };
     if (mouse.look) this.stickLook = new StickLook(mouse, move);
-    else if (!this.directVr) this.mouseAim = new MouseAim(mouse, move);
+    else if (!this.directVr) (this.mouseAim = new MouseAim(mouse, move)).onAbout = () => this.orbit.snap();
   }
 
   /** Pages without a profile: what they have shown so far may ask for other controls. */
@@ -779,6 +794,8 @@ export class Tab2VR {
     if (!this.own && this.finish) this.eyeFrames.finish = new FinishPass(v.renderer, this.finish);
     if (this.controls) this.eyeFrames.poses = this.controls.channel === 'mouse' ? 'none' : 'matrices';
     if (!this.own) {
+      this.aimDepth?.dispose();
+      this.aimDepth = new AimDepth(v.renderer);
       const numbers = this.eyeFrames.numbers = new EyeNumbers(v.camera!, true);
       this.eyeFrames.last.live = (value) => numbers.liveOf(value);
       this.eyeFrames.puts = true;
@@ -1071,16 +1088,21 @@ export class Tab2VR {
     }
     const { sight } = this.mouse ?? {};
     const sighting = playing && !!sight && this.keys.holds(sight);
+    if (!this.own) this.orbit.takeAim(sighting, this.win.performance.now());
+    this.aimDepth?.read(this.win.performance.now());
     const view = this.own ? anglesOf(v.camera.quaternion) : anglesOfRay(placeOf(v.camera).dir);
     const probe = this.controls && playing ? this.probe.poll(this.controls.knowsPerson, aim.level ?? view.pitch, this.win.performance.now()) : null;
     aim.poll(
       view, probe ?? (ray && free ? { yaw: ray.yaw - rig.centerYaw, pitch: ray.pitch } : null), stick, playing,
       this.win.performance.now(), this.settings.steadyAim, sighting,
+      this.own || probe ? undefined : (to, heading, level) => this.orbit.through(to, heading, level, this.aimDepth?.calm ?? AIM_AT),
     );
+    if (rig.heading === null && aim.heading !== null) this.orbit.forget();
     rig.heading = aim.heading;
     this.aims = !this.own && playing;
     if (!this.eyeFrames) return;
     this.eyeFrames.aiming = playing ? 'page' : null;
+    this.eyeFrames.aimAt = this.aimDepth?.distance ?? AIM_AT;
     this.eyeFrames.sighting = sighting;
   }
 
@@ -1146,6 +1168,7 @@ export class Tab2VR {
     this.attempt('head camera', () => headCamera?.dispose());
     this.attempt('maps', () => maps?.dispose());
     this.attempt('eye frames', () => eyeFrames?.dispose());
+    this.attempt('aim', () => { this.aimDepth?.dispose(); this.aimDepth = null; });
     this.attempt('shaders', () => patches?.restore());
     this.attempt('glass', () => glass?.restore());
     this.attempt('late reads', () => reads?.dispose());

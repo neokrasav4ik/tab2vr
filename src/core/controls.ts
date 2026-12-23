@@ -102,7 +102,7 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
 }
 
 const TURN = 0.0022; // radians for a pixel of the mouse: what most pages take
-const LOOK = 1.8; // radians a second
+const LOOK = 1.8, GLIDE = 2.6; // radians a second
 
 const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a: Vec, b: Vec): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -315,6 +315,8 @@ export class ControlChoice {
   begin(): void { this.began = this.yaw = null; this.reads = this.listened = 0; this.counted = false; this.walkedAt = -Infinity; }
 
   get turn(): number { return this.gain.turn; }
+  /** The player has not walked for a while: only the hand moves the page's camera. */
+  get stands(): boolean { return this.last - this.walkedAt > STILL; }
   /** It has been seen how the page's camera turns. */
   get knowsPerson(): boolean { return this.persons.sure; }
   sent(x: number): void { this.gain.sent(x); this.lookedAt = this.last; }
@@ -322,7 +324,10 @@ export class ControlChoice {
     if (this.channel !== 'mouse') return undefined;
     // A ship that followed the hand would fly out of the player's sight. The stick turns it, unless that has to roll it.
     if (this.flies) return this.words.roll && this.keysFly ? undefined : { turn: this.turn, look: LOOK, flies: true };
-    return this.person === 'third' ? { turn: this.turn, look: LOOK, aims: true, sight: this.keys['left-trigger'] ?? 'Button2' } : { turn: this.turn };
+    if (this.person === 'first') return { turn: this.turn };
+    const sight = this.keys['left-trigger'] ?? 'Button2';
+    // The camera behind a car goes where the car goes.
+    return this.wheel ? { turn: this.turn, look: LOOK, aims: true, sight } : { turn: this.turn, glide: GLIDE, sight };
   }
   /** The left stick turns wheels. */
   get wheel(): boolean { return !this.flies && this.wheels.wheel && (this.channel === 'keys' || (this.channel === 'mouse' && this.person === 'third')); }

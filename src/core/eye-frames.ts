@@ -7,6 +7,7 @@ import type { EyeNumbers } from './eye-numbers';
 import type { FinishPass } from './page-finish';
 import type { LastPicture } from './last-picture';
 import { drawAim, drawMarks, type Mark } from './marks';
+import type { V3 } from './orbit';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
 import { lensFor, put, SideView, surrounds } from './side-views';
@@ -173,6 +174,8 @@ export class EyeFrames {
    * where shots go. So each eye gets the weapon right before itself: the sight is on the same far point for both.
    */
   sighting = false;
+  /** How far along the page's line of fire the crosshair is, scene units. */
+  aimAt = AIM_AT;
   /** What the page has drawn last, for the frames that it skips. */
   last: LastPicture | null = null;
   /**
@@ -557,8 +560,15 @@ export class EyeFrames {
     }
   }
 
+  /** The page's line of fire, while the world is drawn for the first eye. */
+  get fire(): { from: V3; dir: V3 } | null {
+    if (!this.applied || this.index || this.aiming !== 'page') return null;
+    const e = this.pageWorld.elements as number[], long = Math.hypot(e[8]!, e[9]!, e[10]!) || 1;
+    return { from: [e[12]!, e[13]!, e[14]!], dir: [-e[8]! / long, -e[9]! / long, -e[10]! / long] };
+  }
+
   private aim(eye: EyeCamera): Vector3 {
-    const p = this.pos.clone().set(0, 0, -AIM_AT).applyQuaternion(this.quat).add(this.pos);
+    const p = this.pos.clone().set(0, 0, -this.aimAt).applyQuaternion(this.quat).add(this.pos);
     if (this.camera.parent) p.applyMatrix4(this.camera.parent.matrixWorld);
     return p.applyMatrix4(this.mat.copy(eye.matrixWorld).invert());
   }

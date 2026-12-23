@@ -48,12 +48,22 @@ describe('MouseAim', () => {
     const g = game();
     const ray = { yaw: 0, pitch: 0 };
     g.run(10, ray);
-    g.run(30, ray, true, { x: 1, y: 0 });
+    g.run(20, ray, true, { x: 1, y: 0 });
     expect(g.aim.heading).toBeCloseTo(-Math.PI / 6);
     expect(g.view.yaw).toBeCloseTo(-Math.PI / 6, 1);
     g.run(2, ray);
     g.run(30, ray, true, { x: 0.65, y: -0.9 });
     expect(g.aim.heading, 'up is not a turn').toBeCloseTo(-Math.PI / 6);
+  });
+  it('held, the stick goes on turning; pulled back, it turns the body about, once', () => {
+    const g = game(), ray = { yaw: 0, pitch: 0 };
+    g.run(10, ray);
+    g.run(72, ray, true, { x: 1, y: 0 });
+    expect(Math.abs(g.aim.heading!)).toBeGreaterThan(Math.PI / 2 - 0.01);
+    const from = g.aim.heading!;
+    g.run(2, ray);
+    g.run(40, ray, true, { x: 0, y: 1 });
+    expect(Math.abs(wrap(g.aim.heading! - from))).toBeCloseTo(Math.PI);
   });
   it('a pause does not turn the world, a new game does', () => {
     const g = game();

@@ -95,10 +95,12 @@ describe('the person', () => {
     const yaw = i * 0.02, d = ahead(yaw);
     return { yaw, dir: d, pos: [-d[0] * radius, 1.6, -d[2] * radius] };
   };
-  it('a camera that goes around the hero: the stick turns it', () => {
+  it('a camera that goes around the hero: the hand aims, and the stick turns the body evenly', () => {
     const { c, run } = game();
     run(120, { locked: true }, turning(5));
-    expect(c.mouse?.look).toBeGreaterThan(0);
+    expect(c.person).toBe('third');
+    expect(c.mouse?.look).toBeUndefined();
+    expect(c.mouse?.glide).toBeGreaterThan(0);
   });
   it('from behind a hero a gamepad that the page reads is better than the mouse', () => {
     const { c, run } = game();
