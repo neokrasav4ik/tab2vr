@@ -66,7 +66,7 @@ export interface State {
 export function rowsOf(s: State): Row[] {
   const { keys, words } = s, rows: Row[] = [], turns = { icon: '🔃', text: s.looks && !s.aims ? 'Look' : 'Turn' };
   const wheels = s.drives || (s.channel === 'gamepad' && drivesPad(s)), inAir = { icon: '✈️', text: 'Fly', now: true };
-  const steers = s.flies ? { icon: '✈️', text: 'Steer' } : wheels ? { icon: '🚗', text: 'Steer' } : { icon: '🚶', text: 'Move' };
+  const steers = s.flies || (s.channel === 'gamepad' && s.pad.flies) ? { icon: '✈️', text: 'Steer' } : wheels ? { icon: '🚗', text: 'Steer' } : { icon: '🚶', text: 'Move' };
   if (s.channel) rows.push({ hand: 'left', part: 'stick', how: '', ...steers });
   if (s.channel === 'gamepad' || s.aims || s.looks) rows.push({ hand: 'right', part: 'stick', how: '←→', ...turns });
   if (s.leaves && !s.aloft) rows.push({ hand: 'right', part: 'stick', how: '↑', icon: '✈️', text: 'Take off', now: true });
@@ -149,6 +149,9 @@ export class PadNames {
   get known(): boolean { return this.shown.size > 0 || Object.keys(this.table).length > 0; }
   /** Keys that some button of the gamepad stands for. */
   get codes(): string[] { return Object.values(this.table).flatMap((p) => p.code ?? []); }
+
+  /** What only a plane has. */
+  get flies(): boolean { return Object.values(this.table).some((p) => /\b(?:flaps|yaw|autopilot|rudder)\b/.test(p.name ?? '')); }
 
   take(pad: Said['pad']): void { this.table = pad; }
 

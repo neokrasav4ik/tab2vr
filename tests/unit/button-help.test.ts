@@ -148,6 +148,14 @@ describe('flight and names of the buttons', () => {
     w.now.set('ShiftLeft', 'Fly'); w.now.set('Space', 'Drop');
     expect(airKeys(s)).toEqual({ fly: 10, jump: 0, hangs: true });
   });
+  it('a plane on a gamepad: a table that has a name and a number for each button', () => {
+    const w = new KeyWords(), pad = new PadNames();
+    pad.take(padIn('a={flight:{name:"LS",x:0,y:1},autopilot:{name:`A`,button:0},flaps:{name:`B`,button:1},views:{name:`Y`,button:3},yawLeft:{name:`LB`,button:4},yawRight:{name:`RB`,button:5},decrease:{name:`LT`,button:6},increase:{name:`RT`,button:7},dpadLeft:{name:`←`,button:14}},b={x:{button:9}}'));
+    const rows = rowsOf(state({ channel: 'gamepad', words: w, pad })), text = (hand: string, part: string) => rows.find((r) => r.hand === hand && r.part === part)?.text;
+    expect(['trigger', 'grip', 'lower', 'upper'].map((p) => text('right', p))).toEqual(['Throttle up', 'Yaw right', 'Autopilot', 'Flaps']);
+    expect(['stick', 'trigger', 'grip'].map((p) => text('left', p))).toEqual(['Steer', 'Throttle down', 'Yaw left']);
+    expect(pad.of(14, false, w)).toBeNull();
+  });
   it('a car on a gamepad: gas, brake and what the settings say; the other keys are on the ring', () => {
     const w = new KeyWords(), pad = new PadNames();
     pad.take(padIn('d={mode:"auto",device:"",sensitivity:100,stick:9,trigger:5,hand:5,wipe:1,pause:9,restart:3};'));

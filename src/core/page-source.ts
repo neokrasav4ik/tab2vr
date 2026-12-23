@@ -98,7 +98,23 @@ export function padIn(text: string): Said['pad'] {
     }
     if (!twice && all >= 6 && known >= 4) return pad;
   }
-  return settingsIn(text);
+  const each = eachIn(text);
+  return Object.keys(each).length ? each : settingsIn(text);
+}
+
+/** `{flaps:{name:"B",button:1},gear:{name:"X",button:2}}`: each with what the page calls the button. */
+const EACH = /[{,]\s*["']?([A-Za-z_]\w{2,24})["']?\s*:\s*\{[^{}]{0,60}?\bbutton["']?\s*:\s*(\d{1,2})\b[^{}]{0,60}\}(?=\s*[,}])/g;
+function eachIn(text: string): Said['pad'] {
+  let pad: Said['pad'] = {}, end = 0;
+  const enough = () => Object.keys(pad).length >= 5;
+  for (const m of text.matchAll(EACH)) {
+    if (m.index - end > 60) { if (enough()) break; pad = {}; } // another table
+    end = m.index + m[0].length;
+    const button = Number(m[2]), name = spoken(m[1]!);
+    if (button > 17 || pad[button] || /^d ?-?pad\b/.test(name)) continue;
+    pad[button] = { name: button === 6 || button === 7 ? ({ increase: 'throttle up', decrease: 'throttle down' }[name] ?? name) : name };
+  }
+  return enough() ? pad : {};
 }
 
 /** {mode:'auto',stick:9,hand:5,wipe:1,pause:9,restart:3}: the buttons that a player may choose, among other settings. The pause is where every gamepad has it. */
