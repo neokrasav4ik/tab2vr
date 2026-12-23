@@ -36,3 +36,17 @@ it('a dark icon gets a light backing, unless it is on a plate', () => {
   expect(backings('rgb(216, 208, 191)')).toBe(0);
   expect(backings('rgb(27, 22, 16)', [{ kind: 'plate', x: 0, y: 0, w: 90, h: 90, color: '#fc3' } as Box])).toBe(0);
 });
+
+it('faint grey words get no light strip, black ones do', () => {
+  const fills = (color: string) => {
+    const at: string[] = [], ctx = new Proxy({ fillStyle: '' } as Record<string, unknown>, {
+      get: (o, k: string) => k === 'fill' || k === 'fillText' ? () => { at.push(String(o.fillStyle)); } : o[k] ?? (() => {}),
+    }) as unknown as CanvasRenderingContext2D;
+    const item = { x: 5, y: 5, w: 50, h: 9, text: 'WASD drive', color, style: 'normal', weight: '400', size: 9, family: 'mono', spacing: 0, opacity: 1, own: false };
+    drawPageUi(ctx, { x: 0, y: 0, w: 100, h: 100 }, { state: 'hud', items: [item], boxes: [], pictures: [] }, '', 'none', { width: 100, height: 100 });
+    return at;
+  };
+  expect(fills('rgb(75, 85, 99)')).toEqual(['rgba(0,0,0,0.55)', 'rgb(121,138,160)']);
+  expect(fills('rgb(20, 20, 20)')).toEqual(['rgba(255,255,255,0.75)', 'rgb(20, 20, 20)']);
+  expect(fills('rgb(240, 240, 240)')).toEqual(['rgba(0,0,0,0.55)', 'rgb(240, 240, 240)']);
+});
