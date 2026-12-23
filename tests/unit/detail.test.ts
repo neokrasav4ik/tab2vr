@@ -61,6 +61,12 @@ describe('sharpness', () => {
     expect(half.last).toBeCloseTo(0.6, 1);
   });
 
+  it('gets sharp again soon after another program has kept the card busy, also when that happens often', () => {
+    const busy = (i: number) => i > 1500 && i % 3000 < 700; // about ten seconds, again and again
+    const { sizes } = play(usual, (i) => (busy(i) ? 20 : 5), 72 * 300, () => 1, true);
+    for (const n of [1, 2, 3, 4, 5]) expect(sizes[n * 3000 - 1], `before the ${n}. time`).toBeGreaterThan(0.95);
+  });
+
   it('does not wait long on a card that is much too slow', () => {
     expect(play(usual, 60, 60).last).toBeLessThan(0.9);
     expect(play(usual, 11, 60).changes).toBe(0);
@@ -72,7 +78,7 @@ describe('sharpness', () => {
   });
 
   it('does not go up and down all the time in a heavy place that comes again and again', () => {
-    expect(play(usual, (i) => (i % 2000 < 600 ? 14 : 4), 72 * 600).changes).toBeLessThan(20);
+    expect(play(usual, (i) => (i % 2000 < 600 ? 14 : 4), 72 * 600).changes, 'in ten minutes').toBeLessThan(40);
   });
 
   it('goes past the limits of a page that has made its picture smaller by itself in the middle of the game', () => {

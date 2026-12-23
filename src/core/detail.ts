@@ -13,7 +13,7 @@ const FEW = 3, HOPELESS = 1.4; // so many samples do when all of them take so ma
 const SKIP = 2; // samples after a change: buffers are being made
 const STEP = 0.06; // smaller changes aren't worth the hitch
 const REST = 30_000; // ms after more was too much, twice as long each time
-const BRIEF = 12_000; // ms after running late for the first time: that may have been a hitch
+const BRIEF = 12_000; // ms after running late with nothing new: another program, or a heavy place, and that passes
 const LOOK = 6, WAIT = 500; // frames and ms until the page draws at a new size: many wait for the window to come to rest first
 const SMOOTH = 1.4; // times the work, at most, with several samples on every edge
 const SHARP = 0.95; // from here on edges are what is missing most
@@ -52,6 +52,7 @@ export class Detail {
   private known = false;
   private top = FULL;
   private rest = 0;
+  private brief = 0;
   private restUntil = -Infinity;
   /** share of late frames lately */
   private late = 0;
@@ -140,18 +141,18 @@ export class Detail {
   private fall(now: number, next: number, ms: number): boolean {
     const { rise } = this, size = this.now;
     this.rise = null;
-    if (this.smooth && (!rise || !rise.smooth)) { this.wait(now, BRIEF); return this.edges(false, ms); }
+    if (this.smooth && (!rise || !rise.smooth)) { this.wait(now, true); return this.edges(false, ms); }
     next = Math.max(Math.min(LEAST, this.own), next);
     if (this.fixed || next > size * (1 - STEP)) return false;
-    this.wait(now, rise ? REST : BRIEF);
+    this.wait(now, !rise);
     this.top = next;
     return this.go(next, ms);
   }
 
-  /** No larger picture for a while, longer each time. */
-  private wait(now: number, least = REST): void {
-    this.rest = Math.max(this.rest * 2, least);
-    this.restUntil = now + this.rest;
+  /** No larger picture for a while, longer each time. `brief`: never very long. */
+  private wait(now: number, brief = false): void {
+    if (brief) this.brief = Math.min(REST, Math.max(this.brief * 2, BRIEF)); else this.rest = Math.max(this.rest * 2, REST);
+    this.restUntil = now + (brief ? this.brief : this.rest);
   }
 
   /** No news for the page: its buffer changes behind its back. */
