@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Depth } from './depth-probe';
-import { enterVr, frames } from './helpers';
+import { enterVr, frames, sameSharpness } from './helpers';
 
 /** The lenses of a real headset look outwards and down. With even ones, two equal pictures look like a faraway scene, not like two pictures. */
 const unevenLenses = (): void => {
@@ -16,6 +16,7 @@ async function open(page: Page, address: string): Promise<string[]> {
   for (const f of ['emulator', 'depth-probe']) await page.addInitScript({ path: `dist/test/${f}.js` });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
   await page.addInitScript(unevenLenses);
+  await sameSharpness(page); // on a slow card a dot would get too small to be found
   await page.addInitScript(() => { window.__xrDevice.ipd = 0.0651; });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
