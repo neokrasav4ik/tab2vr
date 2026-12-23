@@ -84,13 +84,16 @@ export function rowsOf(s: State): Row[] {
     const way = /-stick-(up|down|left|right)$/.exec(control)?.[1];
     if (way && hand === 'left') continue;
     const code = codes.split(/[ +]/)[0]!, act = words.actOf(code) ?? usualOf(words, code), drives = code === 'Button0' && /Key|Arrow/.test(codes);
-    const label = words.labelOf(code), shot = drives || label ? null : code === 'Button0' && !act ? NAMES.fire! : code === 'Button2' && !act ? NAMES.aim! : null;
+    const label = words.labelOf(code), shot = drives || label || !armed(words) ? null : code === 'Button0' && !act ? NAMES.fire! : code === 'Button2' && !act ? NAMES.aim! : null;
     if (s.aloft && s.fly === code && !words.now.has(code)) { rows.push({ hand, part: at[2], how: /press/.test(control) ? 'press' : control.endsWith('-hold') ? 'hold' : '', ...inAir }); continue; }
     const usual = shot ?? (drives ? NAMES.gas! : code === 'Pause' || /^y/.test(control) ? NAMES.pause! : control === 'left-trigger' && code === 'KeyS' ? NAMES.brake! : null), { icon, text, now } = usual ? { icon: usual[0], text: usual[1], now: undefined } : nameOf(words, code, act);
     if (text) rows.push({ hand, part: at[2], how: way ? ARROW[way]! : /press/.test(control) ? 'press' : control.endsWith('-hold') ? 'hold' : '', icon, text, ...(now && { now }) });
   }
   return rows;
 }
+
+/** A page that lists its keys, and none of them for a weapon, has nothing to shoot with: a walk, a dive. */
+const armed = (words: KeyWords) => words.words.length < 4 || words.words.some((w) => /^(?:fire|aim|reload|melee|throw|swap|heal|missile|target|shield|items)$/.test(w.act) || /weapon|gun|ammo|grenade|bomb/i.test(words.labelOf(w.code) ?? ''));
 
 /** Cars: the triggers are the gas and the brake in all of them, also where the page does not say so. */
 function drivesPad({ words, pad }: State): boolean {

@@ -51,6 +51,13 @@ describe('flight and names of the buttons', () => {
     for (const code of ['Space', 'KeyE', 'KeyQ', 'KeyF', 'KeyK', 'KeyV', 'ShiftLeft']) expect(there).toContain(code);
     expect(keys['right-trigger']).toBe('Space');
   });
+  it('where the page lists its keys and none is for a weapon, the triggers are not called Shoot and Aim', () => {
+    const texts = (list: string) => { const w = new KeyWords(); w.readList(pairsIn(list)); return rowsOf(state({ words: w, keys: layoutOf('mouse', { words: w }) })).map((r) => r.text); };
+    const dive = "['Move','W A S D'],['Jump','SPACE'],['Sprint','SHIFT'],['Interact','E'],['Torch','T'],['Stats','H'],['Pause','P']";
+    expect(texts(`k=[${dive}]`)).toEqual(expect.not.arrayContaining(['Shoot', 'Aim']));
+    expect(texts(`k=[${dive}]`)).toContain('Torch');
+    expect(texts(`k=[${dive},['Reload','R']]`)).toEqual(expect.arrayContaining(['Shoot', 'Aim']));
+  });
   it('hints that a page writes on a canvas, in the language that the page speaks', () => {
     const text = `{"E   Lancer":"E   Throw","Clic gauche   Frapper     ·     Clic droit   Saisir":"Left click   Strike     ·     Right click   Grab","F   Sortir":"F   Draw staff     ·     R   Cyclone","x":"X   Uppercut     /     Shift   Dodge","a":"Space   Wall jump","b":"Scroll   Zoom"}`;
     const w = new KeyWords(); w.readList(hintsIn(text, true));
