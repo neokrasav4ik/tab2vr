@@ -67,6 +67,16 @@ describe('sharpness', () => {
     for (const n of [1, 2, 3, 4, 5]) expect(sizes[n * 3000 - 1], `before the ${n}. time`).toBeGreaterThan(0.95);
   });
 
+  it('gets smaller below the limit of a page too, and sharp again later', () => {
+    for (const share of [1, 0.95]) {
+      const page = (k: number, free: boolean) => (free ? k : Math.min(0.69, k)) * share, busy = (i: number) => i < 300;
+      const { d, sizes, last } = play(page, (i) => (busy(i) ? 60 : 5), 72 * 60);
+      expect(Math.min(...sizes.slice(0, 300))).toBeLessThan(0.69 * share - 0.02);
+      expect(d.fixed).toBe(false);
+      expect(last).toBeGreaterThan(0.95);
+    }
+  });
+
   it('does not wait long on a card that is much too slow', () => {
     expect(play(usual, 60, 60).last).toBeLessThan(0.9);
     expect(play(usual, 11, 60).changes).toBe(0);
