@@ -38,6 +38,8 @@ const EACH_ONE = new RegExp(flags(ONE), 'u');
 const KEYS_MORE = new RegExp(flags(`^\\s*(?:or|или)\\s+(?:(?:the|a)\\s+)?(${KEYS})(?:\\s+(?:key|button))?(?![\\p{L}\\d])\\s*(.*)$`), 'su');
 /** "Tap [Space] when the circle is green": that is when to press it, not what it does. */
 const WHEN = /^\W*(?:when|whenever|while|until|once|if|as soon|then|когда|пока|если)(?!\p{L})/iu;
+/** "111 ms early", "+1": what has just happened, not what a key is called. */
+const COUNTS = /^\W*\d+(?:[.,]\d+)?(?:\s|$)/;
 /** Keys that are of no use here, but they take their place in a list. */
 const OTHER_KEYS = /^\W*(?:mouse ?\d|mb\d|num(?:pad)? ?[\d+*/-]|f\d{1,2}|alt|del(?:ete)?|insert|caps(?: ?lock)?|backspace|(?:page|pg) ?(?:up|down|dn)|thumb ?\d|\d ?[-–—] ?\d)\W*$/i;
 const HELD = /(?:hold|удерж\p{L}*)(?: down)?(?: the)?\s*$/iu;
@@ -181,7 +183,7 @@ export class KeyWords {
       this.last(el, found);
       for (const p of inOrder(found)) {
         const code = p.keys.find((k) => !/^(?:Key[WASD]|Arrow.*|Mouse|Escape)$/.test(k)), label = labelFrom(p.does);
-        if (code && !WHEN.test(p.does) && !p.pressed && !p.unsure && !p.many && label.length > 2 && this.labels.has(code) && this.labels.get(code) !== label && (!p.el || seen(p.el))) this.now.set(code, label);
+        if (code && !WHEN.test(p.does) && !COUNTS.test(label) && !p.pressed && !p.unsure && !p.many && label.length > 2 && this.labels.has(code) && this.labels.get(code) !== label && (!p.el || seen(p.el))) this.now.set(code, label);
       }
     }
     return [...this.now].join() !== before;

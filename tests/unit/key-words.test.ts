@@ -108,6 +108,13 @@ describe('what the keys of a page do, in its own words', () => {
     expect(w.read(dom('<p>Press R to reload</p>'))).toBe(true);
     expect(w.words.map((x) => x.act)).toEqual(['use', 'reload']);
   });
+  it('a score beside a key is not its name for the moment', () => {
+    const w = new KeyWords(), root = dom('<p><b>R</b> replay</p><p><b>F</b> light</p><p><b>G</b> grenade</p><p><b>C</b> crouch</p>');
+    const says = (text: string) => { for (const el of root.children as unknown as Array<Record<string, unknown>>) Object.assign(el, { isConnected: true, textContent: text }); (root.childNodes[0]!.childNodes[1] as Text).data = text; w.readNow(); return w.now.get('KeyR'); };
+    Object.assign(root, { children: root.childNodes });
+    w.read(root);
+    expect(['Watch it', '111 ms early', '+1 clean', 'Fly'].map(says)).toEqual(['Watch it', undefined, undefined, 'Fly']);
+  });
   it('buttons stay where they are, whatever a game shows about its keys while it is played', () => {
     const w = new KeyWords();
     w.readList(pairsIn('k=[[`Mouse`,`Look and steer`],[`[W]`,`Flap (hold)`],[`[S]`,`Brake`],[`[A] [D]`,`Bank hard`],[`[Shift] or right mouse`,`Focus`],[`[Space] or left click`,`Tap to dive. Hold, let go to strike`],[`[E]`,`Perch`],[`[Q]`,`Sense`],[`[F]`,`Call`],[`[K]`,`Skills`],[`[V]`,`Camera`],[`[R]`,`Replay`]]'));
