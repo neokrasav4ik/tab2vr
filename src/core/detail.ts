@@ -192,7 +192,9 @@ export class Detail {
       this.tries = 0;
       return false;
     }
-    const scale = Math.min(4, Math.max(0.25, (told.scale * want) / now)), free = told.free || now < want; // a lower limit of its own, maybe
+    let scale = Math.min(4, Math.max(0.25, (told.scale * want) / now));
+    if (now > want && now < told.scale) scale = Math.min(scale, want); // less was not less than its limit yet
+    const free = told.free || now < want; // a lower limit of its own, maybe
     this.told = { scale: free && !told.free ? Math.min(scale, Math.max(want, told.scale)) : scale, free };
     this.begin();
     return true;

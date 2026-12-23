@@ -18,6 +18,7 @@ const card = (page: Page, full: number) => page.evaluate((full) => {
   const vr = window.__tab2vr as unknown as Vr, all = Object.getPrototypeOf(vr.detail) as Card, { card, frame } = all;
   const { cabin } = (window as unknown as { __fixture: Inside }).__fixture;
   const ms = () => (full * cabin.outside.width * cabin.outside.height) / (vr.eyeFrames!.width * vr.eyeFrames!.height);
+  (vr as unknown as { plain(): void }).plain(); // what the real card has done so far doesn't count
   let t = performance.now();
   all.card = () => {};
   all.frame = function (size, shape) { return frame.call(this, size, shape, 14, t += 14 * Math.max(1, Math.ceil(ms() / 14))); }; // late frames for a slow card
