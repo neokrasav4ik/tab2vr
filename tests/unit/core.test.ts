@@ -44,6 +44,16 @@ describe('FrameQueue', () => {
     expect(cancelled).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledOnce();
   });
+  it('gives a callback another go when the page is not to blame, but not a second loop', () => {
+    const { win, q, onError } = setup();
+    q.redirect = true;
+    onError.mockReturnValue(true);
+    let late = 0, early = 0;
+    win.requestAnimationFrame(function loop() { if (++late === 1) throw new Error('size'); win.requestAnimationFrame(loop); });
+    win.requestAnimationFrame(function loop() { win.requestAnimationFrame(loop); if (++early === 1) throw new Error('size'); });
+    for (let i = 0; i < 4; i++) q.flush(i);
+    expect([late, early]).toEqual([4, 4]);
+  });
   it('hands the loop back to the browser after VR', () => {
     const { win, q, native } = setup();
     q.redirect = true;

@@ -26,7 +26,8 @@ export class FrameQueue {
   private nextId = FAKE_BASE;
   readonly nativeRAF: typeof requestAnimationFrame;
 
-  constructor(win: Window, private readonly onError: (e: unknown) => void) {
+  /** `onError`: true when the page isn't to blame, and its callback gets another go in the next frame. */
+  constructor(win: Window, private readonly onError: (e: unknown) => boolean | void) {
     this.nativeRAF = win.requestAnimationFrame.bind(win);
     const nativeCAF = win.cancelAnimationFrame.bind(win);
     win.requestAnimationFrame = (cb) => {
@@ -46,7 +47,11 @@ export class FrameQueue {
       if (!cb) continue; // cancelled by an earlier callback of the same frame
       this.queue.delete(id);
       ran++;
-      try { cb(time); } catch (e) { this.onError(e); }
+      const last = this.nextId;
+      try { cb(time); } catch (e) {
+        // Most pages ask for the next frame at the end of this one: after an error they would stand still for good.
+        if (this.onError(e) && this.nextId === last) this.queue.set(++this.nextId, cb);
+      }
     }
     return ran;
   }

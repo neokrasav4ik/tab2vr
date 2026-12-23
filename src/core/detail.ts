@@ -70,6 +70,13 @@ export class Detail {
   /** The page has been told a size, or has begun anew. */
   begin(): void { this.frames = 0; this.samples = []; this.late = 0; }
 
+  /** The page does not get over another size: it keeps this one. */
+  stay(told: Told = this.told): void {
+    this.told = told;
+    this.fixed = true;
+    this.begin();
+  }
+
   /** Frames have been in time for a while. */
   get calm(): boolean { return this.frames > 40 && this.late < CALM_SHARE; }
 

@@ -10,6 +10,8 @@
 //   ?hands=move                        cockpit: every other second the driver's hands move, and the page draws how fast with the camera of the car
 //   ?bend=<n>                          cockpit: bends its finished picture like a lens
 //   ?finish=canvas                     any: three.js draws a dark picture to a canvas that nobody sees, and the page makes it bright on another one
+//   ?copy=canvas | <n>                 cockpit: copies as many pixels from the canvas of three.js as it has asked for, and like WebGPU fails when there are fewer;
+//                                               <n>: when they are more than n high. It asks for its next frame at the end of each
 //   ?matrices=own                     shooter: composes the cameras' matrices itself, places the held box's camera from its own numbers,
 //                                               and takes a frame without any time for a whole step
 //   ?matrices=world                   any: writes where its camera is in the world itself, and switches three.js's own calculation off
@@ -272,11 +274,12 @@ const cabin = mode === 'cockpit' ? (() => {
   }));
   quad.frustumCulled = false;
   scene.background = new THREE.Color(0x203050);
-  let waits = 0;
+  let waits = 0, asked = 0;
   // `limit`: as many pixels at most along the longer side, made for a monitor.
   const limit = Number(params.get('limit') ?? 0), fit = () => {
     const long = Math.max(innerWidth, innerHeight), k = (limit ? Math.min(limit, long) : long) / long;
     renderer.setSize(innerWidth, innerHeight);
+    asked = innerHeight;
     for (const t of [outside, inside]) t.setSize(Math.round(innerWidth * k), Math.round(innerHeight * k));
     for (const c of [camera, driver]) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }
   };
@@ -284,6 +287,7 @@ const cabin = mode === 'cockpit' ? (() => {
     fit();
   }, 100); });
   return {
+    asked: () => asked,
     outside, fit, bend: quad.material.uniforms['bend']!,
     render() {
       renderer.setClearColor(0, 0);
@@ -407,7 +411,7 @@ const still = params.get('pause') === 'still';
 let redraws = 0;
 addEventListener('resize', () => { redraws = 4; });
 
-const rest = Number(params.get('every') ?? 0);
+const rest = Number(params.get('every') ?? 0), copy = params.get('copy');
 let drawnAt = -Infinity;
 function frame(time = 0): void {
   if (state.loading || time - drawnAt < rest) return;
@@ -466,7 +470,8 @@ function frame(time = 0): void {
   renderer.autoClear = false;
   renderer.render(hud, hudCamera);
   renderer.autoClear = true;
-  finish?.drawImage(renderer.domElement, 0, 0);
+  if (!copy || !renderer.xr.isPresenting) finish?.drawImage(renderer.domElement, 0, 0); // slow without a graphics card
+  if (copy && cabin!.asked() > (Number(copy) || renderer.domElement.height)) throw new Error('Copy rect is out of bounds of external image');
 }
 
 // Like a game that makes a new renderer for each of its worlds: this one is over.
@@ -479,7 +484,8 @@ state.close = () => {
   renderer.domElement.remove();
 };
 
-if (mode === 'animloop') renderer.setAnimationLoop(frame);
+if (copy) { const tick = (time?: number) => { frame(time); requestAnimationFrame(tick); }; tick(); }
+else if (mode === 'animloop') renderer.setAnimationLoop(frame);
 else {
   // r3f: like React Three Fiber, which hands its loop to renderer.xr for the time of a session.
   const tick = (time?: number) => { if (closed) return; requestAnimationFrame(tick); if (mode !== 'r3f' || !renderer.xr.isPresenting) frame(time); };

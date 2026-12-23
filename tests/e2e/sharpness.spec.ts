@@ -6,8 +6,22 @@ interface Inside { cabin: { outside: { width: number; height: number; samples: n
 interface Card { card(ms: number): void; frame(size: number, shape: number, period: number, now: number): boolean }
 interface Vr { detail: Card | null; eyeFrames: { width: number; height: number } | null; report(): { sharpness: object | null; log: string[] } }
 
+/** The buffer of a real headset has a size of its own. That of the emulator is the canvas, whatever size that gets. */
+const ownBuffer = (page: Page) => page.addInitScript(() => {
+  const all = XRWebGLLayer.prototype, sizes = new WeakMap<XRWebGLLayer, [number, number]>();
+  const size = (i: 0 | 1) => function (this: XRWebGLLayer) {
+    if (!sizes.has(this)) sizes.set(this, [width.call(this), height.call(this)]);
+    return sizes.get(this)![i];
+  };
+  const width = Object.getOwnPropertyDescriptor(all, 'framebufferWidth')!.get!, height = Object.getOwnPropertyDescriptor(all, 'framebufferHeight')!.get!;
+  Object.defineProperty(all, 'framebufferWidth', { get: size(0) });
+  Object.defineProperty(all, 'framebufferHeight', { get: size(1) });
+  all.getViewport = function (view) { const w = this.framebufferWidth / 2; return { x: view.eye === 'right' ? w : 0, y: 0, width: w, height: this.framebufferHeight } as XRViewport; };
+});
+
 async function open(page: Page, query: string, mode = 'cockpit'): Promise<void> {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
+  if (query.includes('copy=')) await ownBuffer(page);
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
   await page.goto(`/?three=three&mode=${mode}&${query}`);
   await expect.poll(() => frames(page)).toBeGreaterThan(5);
@@ -61,6 +75,29 @@ test('what looks like a menu in the middle of the game does not keep the picture
   await card(page, 2);
   await expect.poll(async () => (await sharp(page)).y, { timeout: 12_000 }).toBeGreaterThan(1.1);
   expect(await menu()).toBe(true);
+});
+
+const log = (page: Page) => page.evaluate(() => (window.__tab2vr as unknown as Vr).report().log);
+const goesOn = async (page: Page) => { const n = await frames(page); await expect.poll(() => frames(page), { message: 'the page goes on drawing', timeout: 15_000 }).toBeGreaterThan(n + 15); };
+
+test('a page that copies as many pixels from its canvas as it has asked for gets sharper without a hitch', async ({ page }) => {
+  await open(page, 'limit=500&finish=canvas&copy=canvas');
+  await card(page, 2);
+  await expect.poll(async () => (await sharp(page)).y, { timeout: 12_000 }).toBeGreaterThan(1.1);
+  await goesOn(page);
+  expect((await log(page)).filter((l) => /page frame error|stopped drawing|does not get over/.test(l))).toEqual([]);
+});
+
+test('a page whose frame fails at another size gets the old one back, keeps it, and goes on', async ({ page }) => {
+  await open(page, 'limit=500&finish=canvas&copy=725');
+  const before = await sharp(page);
+  await card(page, 2);
+  await expect.poll(async () => (await log(page)).some((l) => l.includes('the page does not get over another size')), { timeout: 12_000 }).toBe(true);
+  await goesOn(page);
+  await page.waitForTimeout(3000);
+  await goesOn(page);
+  expect((await sharp(page)).y).toBeCloseTo(before.y, 1);
+  expect((await log(page)).filter((l) => l.includes('page frame error')).length, 'it is not tried again').toBeLessThan(2);
 });
 
 test('a slow card gets a smaller picture', async ({ page }) => {
