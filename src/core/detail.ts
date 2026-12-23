@@ -70,6 +70,13 @@ export class Detail {
   /** The page has been told a size, or has begun anew. */
   begin(): void { this.frames = 0; this.samples = []; this.late = 0; }
 
+  /** The page does not get over another size: it keeps this one. */
+  stay(told: Told = this.told): void {
+    this.told = told;
+    this.fixed = true;
+    this.begin();
+  }
+
   /** Frames have been in time for a while. */
   get calm(): boolean { return this.frames > 40 && this.late < CALM_SHARE; }
 
@@ -192,7 +199,9 @@ export class Detail {
       this.tries = 0;
       return false;
     }
-    const scale = Math.min(4, Math.max(0.25, (told.scale * want) / now)), free = told.free || now < want; // a lower limit of its own, maybe
+    let scale = Math.min(4, Math.max(0.25, (told.scale * want) / now));
+    if (now > want && now < told.scale) scale = Math.min(scale, want); // less was not less than its limit yet
+    const free = told.free || now < want; // a lower limit of its own, maybe
     this.told = { scale: free && !told.free ? Math.min(scale, Math.max(want, told.scale)) : scale, free };
     this.begin();
     return true;

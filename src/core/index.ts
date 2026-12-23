@@ -257,7 +257,7 @@ export class Tab2VR {
     this.settings = loadSettings(this.firstSettings);
     this.log.info('tab2vr ' + version + ', profile: ' + (this.own?.id ?? 'auto') + ', page state: ' + win.document.readyState);
     if (this.profile?.pageSettings) applyPageSettings(win.localStorage, this.profile.pageSettings, this.log);
-    this.frames = new FrameQueue(win, (e) => this.log.error('page frame error', e));
+    this.frames = new FrameQueue(win, (e) => { const again = this.keepsSize && !!this.eyeFrames?.failed(); if (!again) this.log.error('page frame error', e); return again || this.sizeFailed(); });
     if (this.profile?.startsAgain) new FreshStart(win, this.profile.startsAgain, this.log, () => this.presenting, () => this.discardViews());
     this.gamepad = new VirtualGamepad(win, () => this.session, this.profile?.buttons);
     this.keys = new KeySender(win, this.profile?.keys);
@@ -744,7 +744,7 @@ export class Tab2VR {
     v.setAnimationLoop.call(v.renderer, (t, f) => this.onFrame(v, t, f));
     this.restoreXrLoop = takeXrLoop(v.renderer, (cb) => { v.xrLoop = cb; });
     this.headsetLayer = v.gpu ? null : new HeadsetLayer(!!this.eyeFrames && v.buffered);
-    if (!v.gpu && !this.detail) this.detail = new Detail((text) => this.log.note(text));
+    if (!v.gpu && !this.detail) this.detail = this.newDetail();
     let over = false;
     const release = stopLateStart(session, () => over || ended());
     try {
@@ -766,10 +766,24 @@ export class Tab2VR {
     if (this.quick === QUICK) this.log.note(`sharpness: ${textures.turn(true)} textures are clear at a slant`);
   }
 
+  /** A frame of the page has failed after it was told another size: from now on it always gets the one it can live with. */
+  private keepsSize = false;
+  private sizeFailed(): boolean {
+    if (!this.eyeFrames?.failed()) return false;
+    this.log.note('sharpness: the page does not get over another size, it keeps the one it had');
+    return this.keepsSize = true;
+  }
+
+  private newDetail(): Detail {
+    const detail = new Detail((text) => this.log.note(text));
+    if (this.keepsSize) detail.stay();
+    return detail;
+  }
+
   /** As sharp as the page draws by itself. */
   private plain(): void {
     if (!this.detail) return;
-    this.detail = new Detail((text) => this.log.note(text));
+    this.detail = this.newDetail();
     if (this.eyeFrames) this.eyeFrames.retell(this.detail); else this.headsetLayer?.asMade(this.settings.framebufferScale);
   }
 
@@ -910,7 +924,7 @@ export class Tab2VR {
     this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig!, this.settings, p.marks ?? [], p.drawsEvery, p.redraws, p.eyeLens, p.eyeTurn, p.eyeDensity);
     this.eyeFrames.last = new LastPicture(v.renderer, v.camera!, () => v.depth > 0);
     this.eyeFrames.once = !!p.eyeOnce;
-    this.eyeFrames.detail = this.detail = new Detail((text) => this.log.note(text)); // what is known is about another way to draw
+    this.eyeFrames.detail = this.detail = this.newDetail(); // what is known is about another way to draw
     if (!this.own && this.finish) this.eyeFrames.finish = new FinishPass(v.renderer, this.finish);
     if (this.controls) this.eyeFrames.poses = this.controls.channel === 'mouse' ? 'none' : 'matrices';
     if (!this.own) {

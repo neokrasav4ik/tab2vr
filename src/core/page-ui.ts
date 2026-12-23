@@ -179,7 +179,8 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
 
   /** What it has of its own: a colour, an edge. Over most of the window it would only darken the game. */
   const readPlate = (el: HTMLElement) => {
-    const cs = win.getComputedStyle(el), color = colorOf(cs), edge = parseFloat(cs.borderTopWidth) && parseFloat(cs.borderBottomWidth) && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 ? cs.borderTopColor : undefined;
+    const cs = win.getComputedStyle(el), filling = fillingOf(el, cs, win), color = filling ?? colorOf(cs);
+    const edge = filling ? colorOf(cs) ?? undefined : parseFloat(cs.borderTopWidth) && parseFloat(cs.borderBottomWidth) && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 ? cs.borderTopColor : undefined;
     if ((!color && !edge) || cs.visibility !== 'visible' || cs.display === 'contents') return;
     const b = el.getBoundingClientRect(), { opacity, clip } = inherited(el);
     if (opacity < MIN_OPACITY || b.width * b.height > width * height * 0.35) return;
@@ -307,6 +308,19 @@ export function alphaOf(color: string): number {
 /** The colour of what is behind the contents of an element. */
 function colorOf(cs: CSSStyleDeclaration): string | null {
   return alphaOf(cs.backgroundColor) > 0.1 ? cs.backgroundColor : gradientColor(cs.backgroundImage);
+}
+
+/** A shape that is cut out can't have a border: pages lay a slightly smaller one of another colour over it, and what is left to see is an edge. */
+export function fillingOf(el: Element, cs: CSSStyleDeclaration, win: Pick<Window, 'getComputedStyle'>): string | null {
+  if (!cs.clipPath || cs.clipPath === 'none') return null;
+  for (const which of ['::before', '::after']) {
+    const over = win.getComputedStyle(el, which);
+    if (over.content === 'none' || over.position !== 'absolute' || parseFloat(over.opacity) < 0.9) continue;
+    if (parseFloat(over.width) < parseFloat(cs.width) * 0.8 || parseFloat(over.height) < parseFloat(cs.height) * 0.8) continue;
+    const color = colorOf(over);
+    if (color && alphaOf(color) > 0.5) return color;
+  }
+  return null;
 }
 
 /** Its corners, px of the page: the element may be shown larger or smaller than it is. */

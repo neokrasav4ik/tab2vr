@@ -52,10 +52,9 @@ export function strengthOf(lit: ArrayLike<number>, dark: ArrayLike<number>, side
  */
 export function asScreen(to: WebGLRenderTarget, screen: WebGLRenderTarget): void {
   (to as { isXRRenderTarget?: boolean }).isXRRenderTarget = (screen as { isXRRenderTarget?: boolean }).isXRRenderTarget === true;
-  for (const key of ['colorSpace', 'encoding'] as const) { // the second one before r152
-    const from = screen.texture as unknown as Record<string, unknown>;
-    if (key in from) (to.texture as unknown as Record<string, unknown>)[key] = from[key];
-  }
+  // The second one before r152. Until r162 both are there, and to set it turns a linear color space into none, which no shader can be made for.
+  const from = screen.texture as unknown as Record<string, unknown>, key = 'colorSpace' in from ? 'colorSpace' : 'encoding';
+  (to.texture as unknown as Record<string, unknown>)[key] = from[key];
 }
 
 export class LensCheck {

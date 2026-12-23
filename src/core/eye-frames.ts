@@ -2,7 +2,7 @@
 // once for each eye, straight into that eye's half of the headset's picture. The page's own camera stands in for the eye.
 // Both runs get the same time, so the second one moves nothing: the page must count its steps from the time of the frame.
 import type { Matrix4, Quaternion, Vector2, Vector3 } from 'three';
-import { unround, withoutLimits, type Detail } from './detail';
+import { unround, withoutLimits, type Detail, type Told } from './detail';
 import { withSize } from './eye-pipeline';
 import type { EyeNumbers } from './eye-numbers';
 import type { FinishPass } from './page-finish';
@@ -26,6 +26,7 @@ const HANDS = [0.12, -0.12, -0.45] as const;
 /** How fast the sight comes before the eyes, 1/s: about as fast as games raise a weapon. */
 const RAISE = 14;
 /** The page has not drawn even after a change of its window: how long to leave it alone, ms. */
+const TRIAL = 90; // frames until a page is known to get over its new size: many take it only once their window has come to rest
 const REST = 2000;
 
 const WHOLE = { weaponParallax: 1, weaponSize: 1 } as const;
@@ -241,6 +242,9 @@ export class EyeFrames {
   private placed = false;
   /** The page has been told the size of an eye. */
   private sized = false;
+  /** What the page was told before, until it has drawn for a while at its new size. */
+  private trial: { before: Told; frames: number; fails: number; back: boolean } | null = null;
+  private heard: Told | null = null;
   private resizing = false;
   private rest = -Infinity;
   private readonly update: PerspectiveCamera['updateMatrixWorld'];
@@ -408,6 +412,7 @@ export class EyeFrames {
       target.scissorTest = scissorTest;
       xr.enabled = enabled;
       this.target = null;
+      this.settle();
     }
     return ran;
   }
@@ -500,8 +505,8 @@ export class EyeFrames {
     if (this.numbers) this.numbers.sides = this.sides.map((s) => s.camera);
   }
 
-  /** What the page takes its picture for, px. */
-  get pictureSize(): { w: number; h: number } { return { w: this.width, h: this.height }; }
+  /** What the page takes its picture for, px: as large as it has been told, which changes with the sharpness. */
+  get pictureSize(): { w: number; h: number } { const [w, h] = this.told; return { w: w / this.density, h: h / this.density }; }
 
   /** The shapes that a camera of the page may have now: of an eye's picture, and of its lens. */
   get shapes(): number[] { return [this.width / this.height, ...(this.eye ? [lensOf(this.eye.projectionMatrix, 1).aspect] : [])]; }
@@ -772,8 +777,44 @@ export class EyeFrames {
    * Told two sizes one after another, it may keep a buffer of the first one, and then nothing at all is drawn into the rest.
    */
   private resize(): void {
+    const told = this.detail?.told ?? null;
+    if (!this.trial?.back && told && this.heard && told !== this.heard) this.trial = { before: this.heard, frames: 0, fails: 0, back: false };
+    this.heard = told;
+    this.makeRoom();
     this.asEyeSized(() => this.dispatch(true));
     this.sized = true;
+  }
+
+  /**
+   * three.js leaves its canvas alone during a session, whatever size the page asks for. A page that copies its picture from there asks for
+   * as many pixels as it has been told, and WebGPU refuses to copy more than there are.
+   */
+  private makeRoom(): void {
+    if (!this.finish) return;
+    const canvas = this.renderer.domElement, [width, height] = this.told;
+    if (canvas.width < width) canvas.width = width;
+    if (canvas.height < height) canvas.height = height;
+  }
+
+  /** A frame of the page has failed. True: because of its new size; it gets the old one back, and keeps it. */
+  failed(): boolean {
+    const { trial, detail } = this;
+    if (!trial || !detail) return false;
+    trial.fails++;
+    if (trial.back) return true; // it may take a while until it takes its old size
+    trial.back = true;
+    trial.frames = 0;
+    detail.stay(trial.before);
+    this.sized = false;
+    return true;
+  }
+
+  /** After each frame: the page is over its new size, or has its old one again, or something else is wrong with it. */
+  private settle(): void {
+    const { trial } = this;
+    if (!trial) return;
+    if (++trial.frames > TRIAL || (trial.back && trial.frames > 1 && !trial.fails)) this.trial = null;
+    trial.fails = 0;
   }
 
   /** Pixels that the page is to draw for an eye. */

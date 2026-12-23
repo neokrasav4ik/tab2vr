@@ -2,6 +2,7 @@
 
 const LONGEST = 250; // ms: longer than that is a pause (the headset was taken off), not a slow frame
 const RATES = [60, 72, 80, 90, 120, 144];
+const USUAL = 72, SLOWEST = (1000 / RATES[0]!) * 1.08; // no headset is slower than that
 
 /** All frames of one kind, from the start of the session. */
 class Tally {
@@ -94,14 +95,27 @@ export class FrameStats {
     return { play: this.play.summary(period), menu: this.menus.summary(period) };
   }
 
-  /** Not every browser tells the frame rate of the headset. The quickest frames do: none comes before the headset asks for it. */
+  /**
+   * ms between two frames of the headset, null: not known yet. Not every browser tells its rate, and what it tells may be wrong. The quickest frames show it:
+   * none comes before the headset asks for it. But when all of them are late they come at a half or a third of the rate.
+   */
   period(hz?: number | null): number | null {
-    if (hz) return 1000 / hz;
-    const all = this.play.intervals.map((n, ms) => n + this.menus.intervals[ms]!), n = this.play.frames + this.menus.frames;
+    const n = this.play.frames + this.menus.frames;
+    if (n < this.seenAt || n >= this.seenAt * 1.2 + 20) { this.seen = this.quickest(n); this.seenAt = n; }
+    const { seen } = this, told = hz ? 1000 / hz : 0, slow = !!seen && seen > SLOWEST;
+    if (!told) return slow ? 1000 / USUAL : seen;
+    if (!seen || slow || seen < told * 1.08) return told;
+    const times = seen / told;
+    return Math.abs(times - Math.round(times)) > 0.1 ? seen : told; // 72 instead of 90 Hz is another rate, 45 is every second frame
+  }
+  private seen: number | null = null;
+  private seenAt = 0;
+
+  private quickest(n: number): number | null {
     if (n < 100) return null;
-    const quick = share(all, n, 0.1);
+    const all = this.play.intervals.map((k, ms) => k + this.menus.intervals[ms]!), quick = share(all, n, 0.1);
     let sum = 0, count = 0;
-    for (let ms = quick; ms < quick * 1.4; ms++) { sum += ms * all[ms]!; count += all[ms]!; }
+    for (let ms = quick; ms < quick * 1.6; ms++) { sum += ms * all[ms]!; count += all[ms]!; }
     const mean = sum / count, near = RATES.map((r) => 1000 / r).sort((a, b) => Math.abs(a - mean) - Math.abs(b - mean))[0]!;
     return Math.abs(near - mean) < near * 0.08 ? near : mean;
   }

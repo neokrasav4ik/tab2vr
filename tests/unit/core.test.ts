@@ -44,6 +44,16 @@ describe('FrameQueue', () => {
     expect(cancelled).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledOnce();
   });
+  it('gives a callback another go when the page is not to blame, but not a second loop', () => {
+    const { win, q, onError } = setup();
+    q.redirect = true;
+    onError.mockReturnValue(true);
+    let late = 0, early = 0;
+    win.requestAnimationFrame(function loop() { if (++late === 1) throw new Error('size'); win.requestAnimationFrame(loop); });
+    win.requestAnimationFrame(function loop() { win.requestAnimationFrame(loop); if (++early === 1) throw new Error('size'); });
+    for (let i = 0; i < 4; i++) q.flush(i);
+    expect([late, early]).toEqual([4, 4]);
+  });
   it('hands the loop back to the browser after VR', () => {
     const { win, q, native } = setup();
     q.redirect = true;
@@ -127,6 +137,24 @@ describe('diagnostics', () => {
     expect(menu).toMatchObject({ latePercent: 0, worstMs: 11, jsMs: 5 });
     expect(Math.round(menu.fps)).toBe(90);
     expect(new FrameStats().summary(90)).toEqual({ play: null, menu: null });
+  });
+  it('knows how often the headset asks for a frame, whatever the headset says', () => {
+    const period = (hz: number | null, ms: (i: number) => number) => {
+      const f = new FrameStats();
+      let t = 1000, got: number | null = null;
+      for (let i = 0; i < 400; i++) { f.begin(t); f.end(t + 4); t += ms(i); got = f.period(hz); }
+      return 1000 / got!;
+    };
+    const jitter = (ms: number) => (i: number) => ms + [0, 3, -1, -2][i % 4]!;
+    for (const said of [null, undefined, 0, 72, 90]) {
+      expect(period(said as null, () => 13.88), `72 Hz, says ${said}`).toBeCloseTo(72, 0);
+      expect(period(said as null, jitter(13.88)), `72 Hz, uneven, says ${said}`).toBeCloseTo(72, 0);
+    }
+    expect(period(null, () => 11.11)).toBeCloseTo(90, 0);
+    expect(period(null, () => 27.8), 'always late').toBeCloseTo(72, 0);
+    expect(period(null, () => 100), 'much too slow').toBeCloseTo(72, 0);
+    expect(period(90, () => 22.2), 'every second frame').toBeCloseTo(90, 0);
+    expect(period(120, () => 25), 'every third frame').toBeCloseTo(120, 0);
   });
   it('takes all the errors of WebGL, and tells the oldest', () => {
     const errors = [1282, 1281];

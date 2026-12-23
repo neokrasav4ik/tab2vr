@@ -1,6 +1,6 @@
 import { Matrix4, Mesh, BoxGeometry, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Scene, ShaderMaterial, Texture, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { comesTo, SPOTS, strengthOf } from '../../src/core/lens-check';
+import { comesTo, SPOTS, strengthOf, asScreen } from '../../src/core/lens-check';
 import { lensFor, put, SideView, surrounds } from '../../src/core/side-views';
 import { ViewChain, worldOf } from '../../src/core/view-chain';
 import { roundEye } from '../../src/core/eye-frames';
@@ -132,4 +132,16 @@ describe('the lens of the page', () => {
     expect(at(q[9]!, 0, v.y, v.w)).toBeCloseTo(at(-0.193, 0, 0, 2880), -0.5);
     expect((q[0]! * v.z) / 2688, 'as large').toBeCloseTo(0.903, 2);
   });
+});
+
+it('a buffer that stands for the screen gets its color space, also where three.js still has the old name for it next to the new one', () => {
+  const texture = (colorSpace: string) => ({ colorSpace, get encoding() { return this.colorSpace === 'srgb' ? 3001 : 3000; }, set encoding(e: number) { this.colorSpace = e === 3001 ? 'srgb' : ''; } });
+  for (const space of ['srgb', 'srgb-linear']) {
+    const to = { texture: texture('') }, screen = { isXRRenderTarget: true, texture: texture(space) };
+    asScreen(to as never, screen as never);
+    expect(to).toMatchObject({ isXRRenderTarget: true, texture: { colorSpace: space } });
+  }
+  const old = { texture: { encoding: 3000 } };
+  asScreen(old as never, { texture: { encoding: 3001 } } as never);
+  expect(old.texture).toEqual({ encoding: 3001 });
 });

@@ -478,6 +478,8 @@ test('a menu that covers the HUD: only it is shown, with its pictures, and a dou
 
   await page.evaluate(() => { document.querySelector<HTMLElement>('#bag')!.style.display = 'block'; });
   await expect.poll(async () => (await eyes(page, 'cyan')).left.count).toBeGreaterThan(200);
+  await expect.poll(texts).toMatchObject({ state: 'menu' });
+  await page.waitForTimeout(500); // the buttons of the panel come a moment after the menu
   const { texts: shown } = await texts();
   await page.evaluate(() => document.querySelector('#health')!.remove());
   await page.waitForTimeout(500);
