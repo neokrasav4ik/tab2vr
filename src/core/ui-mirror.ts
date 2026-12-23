@@ -6,7 +6,7 @@ import { MenuPictures } from './menu-pictures';
 import { Hints } from './hints';
 import { HudPieces, type Placed } from './hud-pieces';
 import { renameKeyCaps } from './key-caps';
-import { anyVisible, applyEdits, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readingPictures, viewOf, withoutAim, withoutShades, withoutUnder, type Content, type Layout, type Picture, type Rect, type ScreenState } from './page-ui';
+import { anyVisible, applyEdits, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readingPictures, OwnAim, viewOf, withoutShades, withoutUnder, type Content, type Layout, type Picture, type Rect, type ScreenState } from './page-ui';
 import { PageArt } from './page-art';
 import { PageCanvases } from './page-canvases';
 import { PageDrawings } from './page-drawings';
@@ -93,6 +93,7 @@ export class UiMirror {
   game: ((c: HTMLCanvasElement) => boolean) | null = null;
   /** … a part of the middle of a large one that is left out: our own crosshair is in the world. */
   hole = 0;
+  readonly aim = new OwnAim();
   /** What was on the screen at the last update. */
   last: Content | null = null;
   /** The page shows a menu, and not only because the mouse on the desk has moved. */
@@ -298,7 +299,7 @@ export class UiMirror {
       if (pictures.length) content.pictures = [...(content.pictures ?? []), ...pictures];
       if (content.state === 'empty' && (drawings.length || pictures.length)) Object.assign(content, { state: 'hud', boxes: layout.boxes.filter((b) => !b.own) });
     }
-    if (this.hole && !this.page.pictures && content.state === 'hud') content = withoutAim(content, layout, this.hole);
+    if (this.hole && !this.page.pictures && content.state === 'hud') content = this.aim.without(content, layout, this.hole, this.now());
     this.far = world.length && content.state !== 'menu' && !settingsOpen && settings.hud ? yield* this.drawings.marks(world) : [];
     if (this.page.picturesRedrawn) {
       for (const { canvas } of content.pictures ?? []) if ('getContext' in canvas) this.gate.hold(canvas);

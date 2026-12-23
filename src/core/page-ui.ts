@@ -354,17 +354,41 @@ export function withoutUnder(c: Content, bar: { left: number; right: number; top
   return { ...c, items: clear(c.items), boxes: clear(c.boxes) };
 }
 
-/** What the page has in its middle to aim with, out of small pieces of the page: ours is in the world, where the hand aims. `hole`: a square, a fraction of the height. */
-export function withoutAim(c: Content, page: { width: number; height: number }, hole: number): Content {
-  const a = (page.height * hole) / 2, [x, y] = [page.width / 2, page.height / 2];
-  const inside = (r: Rect) => r.x >= x - a && r.x + r.w <= x + a && r.y >= y - a && r.y + r.h <= y + a;
-  return {
-    ...c,
-    items: c.items.filter((i) => i.own || !inside(i) || !/^[^\p{L}\p{N}]{1,2}$/u.test(i.text)),
-    boxes: c.boxes.filter((b) => b.own || b.kind !== 'plate' || !inside(b)),
-    ...(c.pictures && { pictures: c.pictures.filter((p) => !inside(p)) }),
-    ...(c.drawings && { drawings: c.drawings.filter((d) => !inside(d)) }),
-  };
+const STANDS = 600, AFTER_SHOT = 500; // ms
+
+/**
+ * What the page has in its middle to aim with, out of small pieces of the page: ours is in the world, where the hand aims. It is there also
+ * when nobody shoots. What comes for a moment after a shot tells of a hit, and stays.
+ */
+export class OwnAim {
+  /** ms: the last time a trigger was pulled. */
+  shotAt = -Infinity;
+  private since = new Map<string, number>();
+  private readonly known = new Set<string>();
+
+  /** `hole`: a square in the middle, a fraction of the height. */
+  without(c: Content, page: { width: number; height: number }, hole: number, now: number): Content {
+    const a = (page.height * hole) / 2, [x, y] = [page.width / 2, page.height / 2], seen = new Map<string, number>();
+    const aims = (r: Rect, kind: string) => {
+      if (r.x < x - a || r.x + r.w > x + a || r.y < y - a || r.y + r.h > y + a) return false;
+      // A crosshair opens and closes, and changes its colour: its pieces keep their size and their side.
+      const dx = r.x + r.w / 2 - x, dy = r.y + r.h / 2 - y, side = Math.hypot(dx, dy) < 2 ? 'middle' : (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8;
+      const key = [kind, side, Math.round(r.w / 2), Math.round(r.h / 2)].join();
+      const from = Math.max(this.since.get(key) ?? now, this.shotAt + AFTER_SHOT);
+      seen.set(key, this.since.get(key) ?? now);
+      if (now - from >= STANDS) this.known.add(key);
+      return this.known.has(key);
+    };
+    const without: Content = {
+      ...c,
+      items: c.items.filter((i) => i.own || !/^[^\p{L}\p{N}]{1,2}$/u.test(i.text) || !aims(i, i.text)),
+      boxes: c.boxes.filter((b) => b.own || b.kind !== 'plate' || !aims(b, 'plate')),
+      ...(c.pictures && { pictures: c.pictures.filter((p) => !aims(p, 'picture')) }),
+      ...(c.drawings && { drawings: c.drawings.filter((d) => !aims(d, 'drawing')) }),
+    };
+    this.since = seen;
+    return without;
+  }
 }
 
 /** The part of the page to show, px: the settings fill the whole screen, however large the window is. `strip`: room above the page. */
