@@ -77,7 +77,6 @@ const CONTROLS_KEY = 'tab2vr.controls';
 const AIM_HOLE = 0.1;
 const WORDS_MS = 5000;
 const LOOK = 1.8; // radians a second: the stick, where it turns the page's view
-const AUTO_SETTINGS: Partial<Settings> = { hud: true };
 const ADVICE = 'advice: '; // marks our own words in the log
 const RECENT = 1000; // ms: a page that has drawn its scene this lately is still showing it
 const WARM_AFTER = 1500; // ms: the first scene a page draws isn't always the one it stays with
@@ -323,7 +322,7 @@ export class Tab2VR {
     this.auto = auto;
     this.both = this.own && auto.profile ? { ...auto.profile, ...this.own } : null;
   }
-  private get firstSettings(): Partial<Settings> | undefined { return this.own ? this.own.settings : AUTO_SETTINGS; }
+  private get firstSettings(): Partial<Settings> | undefined { return this.own?.settings; }
   private get mouse(): MouseLook | undefined { return this.own ? this.own.mouse : this.controls?.mouse; }
   get profile(): Profile | null { return this.both ?? this.own ?? this.auto?.profile ?? null; }
   set profile(p) { this.own = p; this.both = null; }

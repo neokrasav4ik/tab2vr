@@ -113,6 +113,9 @@ describe('profiles and settings', () => {
     const s = loadSettings({ up: 1, forward: 2 }, memory({ 'tab2vr.settings': '{"up":3,"antialias":"yes","other":1}' }));
     expect(s).toEqual({ ...DEFAULT_SETTINGS, up: 3, forward: 2 });
     expect(loadSettings({}, memory({ 'tab2vr.settings': '{broken' }))).toEqual(DEFAULT_SETTINGS);
+    // The timer and the speed of a game are seen in VR, too, with a profile that says nothing about them.
+    expect(loadSettings({ levelHorizon: true }, memory({})).hud).toBe(true);
+    expect(loadSettings({}, memory({ 'tab2vr.settings': '{"hud":false}' })).hud, 'as the player has set it').toBe(false);
   });
   it('sitePattern', () => {
     expect(sitePattern('https://a.com:8080/x')).toBe('https://a.com:8080/*');
