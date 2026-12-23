@@ -11,7 +11,7 @@ import type { V3 } from './orbit';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
 import { lensFor, put, SideView, surrounds } from './side-views';
-import type { LensCheck } from './lens-check';
+import { asScreen, type LensCheck } from './lens-check';
 import type { Seen } from './view-chain';
 import type { PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 
@@ -357,6 +357,7 @@ export class EyeFrames {
             if (this.drawn || skipped) this.finish?.draw(target, real[i]!.viewport!);
             if (i === eyes.length - 1 && this.last?.ready && this.applied) this.bend?.poll(this.last, (to, draw) => {
               const { target: own } = this;
+              asScreen(to, target);
               this.target = to;
               try { draw(); } finally { this.target = own; }
             });
