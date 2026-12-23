@@ -9,15 +9,15 @@ const FAR = 250, LIMIT = 150; // scene units
 const QUICK = 0.05, SLOW = 0.5; // seconds
 const SHADER = `#version 300 es
 precision highp float; precision highp sampler2D;
-uniform sampler2D depth; uniform mat4 P; uniform vec3 o, d; uniform vec4 view; uniform vec2 corner, reach; uniform float flipped;
+uniform sampler2D depth; uniform mat4 P; uniform vec3 o, d; uniform vec4 view; uniform vec4 part; uniform vec2 corner, reach; uniform float flipped;
 out vec4 color;
 // x: how far the ray is behind what is seen there, y: is it in the part that was copied, z: how far away is what is seen
 vec3 behind(float t) {
   vec3 p = o + d * t; vec4 c = P * vec4(p, 1.0);
   if (c.w <= 0.0) return vec3(0.0);
-  vec2 at = view.xy + (c.xy / c.w * 0.5 + 0.5) * view.zw - corner;
-  if (min(at.x, at.y) < 0.0 || max(at.x, at.y) >= ${SIDE}.0) return vec3(0.0);
-  float z = texelFetch(depth, ivec2(at), 0).r, n = flipped > 0.5 ? z : z * 2.0 - 1.0;
+  vec2 at = view.xy + (c.xy / c.w * 0.5 + 0.5) * view.zw;
+  if (any(lessThan(at, part.xy)) || any(greaterThanEqual(at, part.zw))) return vec3(0.0);
+  float z = texelFetch(depth, ivec2(at - corner), 0).r, n = flipped > 0.5 ? z : z * 2.0 - 1.0;
   float seen = -P[3][2] / (n + P[2][2]);
   return vec3(seen - p.z, 1.0, -seen);
 }
@@ -43,7 +43,7 @@ void main() {
 }`;
 
 interface Kit { program: WebGLProgram; vao: WebGLVertexArrayObject; out: WebGLFramebuffer; color: WebGLTexture; pack: WebGLBuffer; at: Record<string, WebGLUniformLocation | null> }
-interface Copy { frame: WebGLFramebuffer; texture: WebGLTexture }
+interface Copy { frame: WebGLFramebuffer; texture: WebGLTexture; width: number; height: number }
 
 export class AimDepth {
   /** Scene units along the line of fire. Null: not known yet. */
@@ -56,6 +56,7 @@ export class AimDepth {
   private readonly kinds = new WeakMap<WebGLFramebuffer, number>();
   private copied: Copy | null = null;
   private corner: [number, number] = [0, 0];
+  private shift: [number, number] = [0, 0];
   private waits: { sync: WebGLSync; from: number } | null = null;
   private frame = 0;
   private at = 0;
@@ -94,14 +95,15 @@ export class AimDepth {
     this.copied = null;
     // Smoothed pictures are merged at the end, and their depth is thrown away then: that is the last moment to look at it.
     const own = Object.getOwnPropertyDescriptor(gl, 'invalidateFramebuffer'), native = gl.invalidateFramebuffer;
-    const grab = () => { if (!this.copied) this.copy(target, camera, origin, dir, from); };
-    gl.invalidateFramebuffer = (...args) => { try { grab(); } catch { this.failed = true; } native.apply(gl, args); };
+    const grab = (many: boolean) => { if (!this.copied) this.copy(target, camera, origin, dir, from, many); };
+    const many = target.samples > 0 && !target.depthTexture; // else three.js keeps the depth itself
+    gl.invalidateFramebuffer = (...args) => { try { if (many && r.getRenderTarget() === target) grab(true); } catch { this.failed = true; } native.apply(gl, args); };
     try { draw(); } finally { if (own) Object.defineProperty(gl, 'invalidateFramebuffer', own); else delete (gl as Partial<WebGL2RenderingContext>).invalidateFramebuffer; }
     try {
       const before = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
       if (!this.copied && gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)) {
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer);
-        grab();
+        grab(false);
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, before);
       }
       if (this.copied) this.walk(target, camera, origin, dir, from);
@@ -109,14 +111,12 @@ export class AimDepth {
   }
 
   /** From the framebuffer that is bound for reading. */
-  private copy(target: WebGLRenderTarget, camera: PerspectiveCamera, origin: V3, dir: V3, from: number): void {
+  private copy(target: WebGLRenderTarget, camera: PerspectiveCamera, origin: V3, dir: V3, from: number, many: boolean): void {
     const { gl } = this, source = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
     if (!source) return;
     let kind = this.kinds.get(source);
     if (kind === undefined) this.kinds.set(source, kind = this.kindOf());
-    const to = kind ? this.copyOf(kind) : null;
-    if (!to) return;
-    // The far end is what matters: near ones are further off to the side.
+        // The far end is what matters: near ones are further off to the side.
     const ends = [FAR, from * 2].map((t) => this.pixel(target, camera, origin, dir, t)), [a, b] = [ends[0], ends[1] ?? ends[0]];
     if (!a || !b) return;
     const { x, y, z, w } = target.viewport, pick = (i: 0 | 1, low: number, size: number) => {
@@ -124,11 +124,14 @@ export class AimDepth {
       return Math.round(Math.max(low, Math.min(low + size - SIDE, a[i] + half - SIDE / 2)));
     };
     if (z < SIDE || w < SIDE) return;
+    // A picture with several samples to a pixel can only be copied to the same place.
+    const to = kind ? this.copyOf(kind, many ? x + z : SIDE, many ? y + w : SIDE) : null;
+    if (!to) return;
     this.corner = [pick(0, x, z), pick(1, y, w)];
-    const draw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null, cut = gl.isEnabled(gl.SCISSOR_TEST), [l, t] = this.corner;
+    const draw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null, cut = gl.isEnabled(gl.SCISSOR_TEST), [l, t] = this.corner, [sx, sy] = this.shift = many ? [0, 0] : this.corner;
     if (cut) gl.disable(gl.SCISSOR_TEST);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to.frame);
-    gl.blitFramebuffer(l, t, l + SIDE, t + SIDE, 0, 0, SIDE, SIDE, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    gl.blitFramebuffer(l, t, l + SIDE, t + SIDE, l - sx, t - sy, l - sx + SIDE, t - sy + SIDE, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw);
     if (cut) gl.enable(gl.SCISSOR_TEST);
     this.copied = to;
@@ -149,20 +152,21 @@ export class AimDepth {
     return bits === 16 ? gl.DEPTH_COMPONENT16 : bits === 24 ? (stencil ? gl.DEPTH24_STENCIL8 : gl.DEPTH_COMPONENT24) : bits === 32 ? (stencil ? gl.DEPTH32F_STENCIL8 : gl.DEPTH_COMPONENT32F) : 0;
   }
 
-  private copyOf(kind: number): Copy | null {
-    const { gl, copies } = this;
-    if (copies.has(kind)) return copies.get(kind)!;
+  private copyOf(kind: number, width: number, height: number): Copy | null {
+    const { gl, copies } = this, old = copies.get(kind);
+    if (old === null || (old && old.width === width && old.height === height)) return old;
+    if (old) { gl.deleteFramebuffer(old.frame); gl.deleteTexture(old.texture); }
     const bound = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null, draw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
     const texture = gl.createTexture()!, frame = gl.createFramebuffer()!, stencil = kind === gl.DEPTH24_STENCIL8 || kind === gl.DEPTH32F_STENCIL8;
     gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, kind, SIDE, SIDE);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, kind, width, height);
     for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, frame);
     gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, stencil ? gl.DEPTH_STENCIL_ATTACHMENT : gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texture, 0);
     const good = gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw);
     gl.bindTexture(gl.TEXTURE_2D, bound);
-    const copy = good ? { frame, texture } : null;
+    const copy = good ? { frame, texture, width, height } : null;
     copies.set(kind, copy);
     return copy;
   }
@@ -180,7 +184,8 @@ export class AimDepth {
     gl.uniform3f(at.o!, o.x, o.y, o.z);
     gl.uniform3f(at.d!, d.x, d.y, d.z);
     gl.uniform4f(at.view!, x, y, z, w);
-    gl.uniform2f(at.corner!, ...this.corner);
+    gl.uniform2f(at.corner!, ...this.shift);
+    gl.uniform4f(at.part!, this.corner[0], this.corner[1], this.corner[0] + SIDE, this.corner[1] + SIDE);
     gl.uniform2f(at.reach!, from, FAR);
     gl.uniform1f(at.flipped!, (r.capabilities as { reversedDepthBuffer?: boolean; reverseDepthBuffer?: boolean }).reversedDepthBuffer || (r.capabilities as { reverseDepthBuffer?: boolean }).reverseDepthBuffer ? 1 : 0);
     for (const c of [gl.DEPTH_TEST, gl.BLEND, gl.CULL_FACE, gl.SCISSOR_TEST, gl.STENCIL_TEST]) gl.disable(c);
@@ -218,7 +223,7 @@ export class AimDepth {
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
     gl.bufferData(gl.PIXEL_PACK_BUFFER, 4, gl.STREAM_READ);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    const at = Object.fromEntries(['depth', 'P', 'o', 'd', 'view', 'corner', 'reach', 'flipped'].map((n) => [n, gl.getUniformLocation(program, n)]));
+    const at = Object.fromEntries(['depth', 'P', 'o', 'd', 'view', 'part', 'corner', 'reach', 'flipped'].map((n) => [n, gl.getUniformLocation(program, n)]));
     return { program, vao, out, color, pack, at };
   }
 

@@ -83,6 +83,8 @@ export class VirtualGamepad {
   readonly gate = new InputGate();
   /** The page is played with something else: it must not see two at once. */
   silent = false;
+  /** The hand aims with the mouse, and the right stick turns the player: the page must not turn with it, too. */
+  aimed = false;
   /** Nothing that may start the game again goes with a single button. */
   careful = false;
   /** Y was pressed for a pause. */
@@ -131,6 +133,7 @@ export class VirtualGamepad {
   }
   read(): Gamepad {
     const hands = readHands(this.session()?.inputSources), pad = buildGamepad(hands, this.map, this.win.performance.now(), this.gate);
+    if (this.aimed) (pad.axes as number[]).fill(0, 2);
     if (!this.careful) return pad;
     const set = (i: number, on: boolean) => { (pad.buttons as GamepadButton[])[i] = { pressed: on, touched: on, value: +on }; };
     set(3, pad.buttons[3]!.pressed && !!hands.left?.buttons[Y.grip]?.pressed && this.ySince === null);

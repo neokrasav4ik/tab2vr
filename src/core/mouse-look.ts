@@ -238,12 +238,20 @@ export class PointerLock {
   /** The page has asked for it at some time, also before the session. */
   wanted = false;
 
+  /** The page listens to whether it has it: it will take it at a click. */
+  cares = false;
+
   /** `pointer`: the page is told about its moves as a browser does it, with events of the pointer, too. */
   constructor(private readonly win: Window & typeof globalThis, private readonly pointer = false) {
     const { document: doc, Element, Document } = win;
     const getter = Object.getOwnPropertyDescriptor(Document.prototype, 'pointerLockElement')?.get;
     this.native = () => (getter?.call(doc) as Element | null | undefined) ?? null;
     const self = this;
+    const listen = doc.addEventListener;
+    doc.addEventListener = function (this: Document, type: string, ...rest: [never, never]) {
+      if (type === 'pointerlockchange') self.cares = true;
+      return listen.call(this, type, ...rest);
+    } as typeof listen;
     const request = Element.prototype.requestPointerLock, exit = doc.exitPointerLock;
     Element.prototype.requestPointerLock = function (this: Element, ...args: []) {
       self.wanted = true;

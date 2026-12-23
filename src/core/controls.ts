@@ -45,6 +45,8 @@ export interface Style {
   /** the left stick turns wheels */
   wheel?: boolean;
   flies?: boolean;
+  /** the page is played with a gamepad, and has not caught the mouse yet: a shot is a click on it as well */
+  clicks?: boolean;
   words?: KeyWords;
 }
 
@@ -54,10 +56,13 @@ function shotAtLeft(words: KeyWords): boolean {
   return !shot || (!!shot.unsure && !words.actOf('Button0'));
 }
 
-export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, words }: Style = {}): KeyMap {
+export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, clicks, words }: Style = {}): KeyMap {
+  if (channel === 'gamepad' && clicks) return { [TRIGGER]: 'Button0' };
   if (!channel || channel === 'gamepad') return {};
   const mouse = channel === 'mouse', map: KeyMap = { ...WALK }, taken = new Set<string>(), acts = new Map<Control, Act>();
   const slots = flies ? FLYING : mouse && !wheel ? ON_FOOT : ANY;
+  // Two or three words that nobody can place are no list of controls: they do not push out what is usual.
+  const sure = !words || !!words.way || words.words.filter((w) => !/^(?:other|none|pause|again|map|items)$/.test(w.act)).length >= 3;
   const put = (control: Control, code: string, act: Act) => { map[control] = code; acts.set(control, act); taken.add(code); };
   const rolls = flies && words?.roll;
   if (rolls) { map['right-stick-left'] = rolls[0]; map['right-stick-right'] = rolls[1]; for (const r of rolls) taken.add(r); }
@@ -68,7 +73,7 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   }
   // First what the page names, then what is usual, as far as the page has nothing else on that key.
   for (const [control, wanted] of slots) {
-    const act = wanted.find((a) => { const code = words?.codeOf(a); return code && !taken.has(code) && !(code.startsWith('Button') && !mouse); });
+    const act = wanted.find((a, i) => { const code = words?.codeOf(a); return code && !taken.has(code) && !(code.startsWith('Button') && !mouse) && (!i || sure || words!.told(code)); });
     if (act === 'fire' && mouse && shotAtLeft(words!)) put(control, 'Button0', act);
     else if (act) put(control, words!.codeOf(act)!, act);
     else if (control === TRIGGER && mouse && slots !== ANY) put(control, 'Button0', 'fire'); // whatever else a click may do
@@ -247,6 +252,8 @@ export interface InputFacts {
   now: number;
   /** the page has the mouse now */
   locked: boolean;
+  /** it would catch the mouse at a click */
+  cares: boolean;
   /** it has asked for the mouse at some time: a click on it will catch it again */
   wanted: boolean;
   /** how often the page has read the gamepad since the last time */
@@ -264,12 +271,15 @@ export interface InputFacts {
   /** the left stick to the side, -1..1 */
   side: number;
   drives: boolean;
+  /** the right trigger */
+  fires: boolean;
   /** the left stick forward, -1..1 */
   ahead: number;
   /** how far the page's camera leans to a side, radians */
   roll: number;
 }
 
+const TRIES = 4, DEAF_PX = 600;
 const LISTEN = 1000; // ms: before that nobody can say whether the page reads the gamepad
 const STILL = 600; // ms without walking: the page's camera has caught up
 
@@ -319,8 +329,19 @@ export class ControlChoice {
   get stands(): boolean { return this.last - this.walkedAt > STILL; }
   /** It has been seen how the page's camera turns. */
   get knowsPerson(): boolean { return this.persons.sure; }
-  sent(x: number): void { this.gain.sent(x); this.lookedAt = this.last; }
+  sent(x: number): void { this.gain.sent(x); this.lookedAt = this.last; this.pushed += Math.abs(x); }
+  /** The page has the mouse, also beside a gamepad. */
+  private locked = false;
+  /** It has caught the mouse and takes no notice of it while there is a gamepad. */
+  private deafMouse = false;
+  private pushed = 0;
+  private went = 0;
+  /** clicks that might have caught the mouse, but have not */
+  private tries = 0;
+  private pulls = false;
+  private cares = false;
   get mouse(): MouseLook | undefined {
+    if (this.channel === 'gamepad' && this.locked && !this.deafMouse) return { turn: this.turn, glide: GLIDE };
     if (this.channel !== 'mouse') return undefined;
     // A ship that followed the hand would fly out of the player's sight. The stick turns it, unless that has to roll it.
     if (this.flies) return this.words.roll && this.keysFly ? undefined : { turn: this.turn, look: LOOK, flies: true };
@@ -333,7 +354,7 @@ export class ControlChoice {
   get wheel(): boolean { return !this.flies && this.wheels.wheel && (this.channel === 'keys' || (this.channel === 'mouse' && this.person === 'third')); }
   /** Which ways of the left stick may be pressed for a part of the time: half of its way is half of a turn. */
   get smooth(): Smooth { return this.flies && this.keysFly ? 'both' : this.wheel ? 'sides' : 'none'; }
-  get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, words: this.words }); }
+  get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, clicks: this.cares && !this.menu && !this.locked && !this.deafMouse && this.tries < TRIES, words: this.words }); }
 
   /** The page's words have changed. */
   learn(): void {
@@ -362,15 +383,23 @@ export class ControlChoice {
     const dt = Math.min(100, f.now - this.last);
     this.last = f.now;
     this.began ??= f.now;
-    const state = () => [this.channel, this.person, this.arrows, this.menu, this.wheel, this.flies, this.rolls, this.keysFly].join(), before = state(), news = this.news;
+    const state = () => [this.channel, this.person, this.arrows, this.menu, this.wheel, this.flies, this.rolls, this.keysFly, this.locked, this.cares, this.deafMouse, this.tries < TRIES].join(), before = state(), news = this.news;
     this.news = false;
     this.menu = f.menu;
+    this.locked = f.locked;
+    this.cares = f.cares;
+    if (f.fires && !this.pulls && this.channel === 'gamepad' && !f.menu && !f.locked) this.tries++;
+    this.pulls = f.fires;
     if (f.walks) this.walkedAt = f.now;
     this.countReads(f.padReads);
     this.chooseChannel(f, dt);
     this.watchFlight(f, dt);
     if (f.locked) {
-      if (this.yaw !== null) this.gain.poll(wrap(f.yaw - this.yaw));
+      if (this.yaw !== null) {
+        this.gain.poll(wrap(f.yaw - this.yaw));
+        this.went += Math.abs(wrap(f.yaw - this.yaw));
+        if (this.channel === 'gamepad' && this.pushed > DEAF_PX) { this.deafMouse ||= this.went < this.pushed * 0.0001; this.pushed = this.went = 0; }
+      }
       this.yaw = f.yaw;
       if (!this.flies) this.person = this.persons.poll(f.pos, f.dir, f.now - this.walkedAt > STILL) ?? this.person;
     } else this.yaw = null;

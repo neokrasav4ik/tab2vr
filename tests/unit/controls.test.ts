@@ -6,7 +6,7 @@ const ahead = (yaw: number): Vec => [-Math.sin(yaw), 0, -Math.cos(yaw)];
 function game(saved = {}) {
   const c = new ControlChoice(saved);
   let now = 0;
-  const f: InputFacts = { now, locked: false, wanted: false, padReads: 0, padSticks: false, menu: false, pos: [0, 1.6, 0], dir: ahead(0), yaw: 0, walks: false, forward: false, side: 0, drives: false, ahead: 0, roll: 0 };
+  const f: InputFacts = { now, locked: false, wanted: false, cares: false, padReads: 0, padSticks: false, menu: false, pos: [0, 1.6, 0], dir: ahead(0), yaw: 0, walks: false, forward: false, side: 0, drives: false, fires: false, ahead: 0, roll: 0 };
   const run = (frames: number, more: Partial<InputFacts> = {}, each?: (i: number) => Partial<InputFacts>) => {
     Object.assign(f, more);
     for (let i = 0; i < frames; i++) c.poll(Object.assign(f, { now: (now += 1000 / 72) }, each?.(i)));
@@ -110,6 +110,14 @@ describe('the person', () => {
     expect(c.channel).toBe('gamepad');
     run(60, { locked: false, menu: true, padReads: 0 });
     expect(c.channel).toBe('gamepad');
+  });
+  it('a page behind its hero that would catch the mouse gets a click with a shot, and then the hand aims', () => {
+    const { c, run } = game();
+    run(120, { padReads: 1, cares: true });
+    expect([c.channel, c.keys['right-trigger'], c.mouse]).toEqual(['gamepad', 'Button0', undefined]);
+    run(120, { padReads: 1, cares: true, locked: true }, turning(5));
+    expect(c.keys['right-trigger']).toBeUndefined();
+    expect(c.mouse?.glide).toBeGreaterThan(0);
   });
   it('one that turns where it stands, also when it was taken for the other before', () => {
     const { c, run } = game({ person: 'third' });

@@ -8,7 +8,7 @@ export type Act =
   | 'pause' | 'again' | 'other' | 'none';
 /** How a page is moved about in: with the keys that its own words name for that. */
 export type Way = 'walk' | 'drive' | 'fly';
-export interface Word { code: string; act: Act; /** the page wants it held down for a while */ held?: boolean; /** it stands between two texts, and either could be meant */ unsure?: boolean }
+export interface Word { code: string; act: Act; /** the page wants it held down for a while */ held?: boolean; /** it stands between two texts, and either could be meant */ unsure?: boolean; /** "press E to …" */ told?: boolean }
 
 function mouse(code: string, names: string[], side: string): Record<string, string> {
   return Object.fromEntries([...names, `${side} click`, `${side}-click`, `${side} mouse`, `${side} mouse button`, `mouse ${side}`].map((n) => [n, code]));
@@ -95,7 +95,7 @@ export function codesOf(text: string): string[] {
 
 /** A piece of the page: a key, a text, or the end of what belongs together. */
 type Piece = { keys: string[] } | { text: string } | null;
-interface Pair { keys: string[]; does: string; /** on a button of a menu, where the mouse does the same */ pressed?: boolean; held?: boolean; unsure?: boolean }
+interface Pair { keys: string[]; does: string; /** on a button of a menu, where the mouse does the same */ pressed?: boolean; held?: boolean; unsure?: boolean; told?: boolean }
 /** Keys and texts that take turns: what a key does stands after it or before it. `sure`: there is only one way to read them. */
 interface Turns { after: Pair[]; before: Pair[]; sure: 'after' | 'before' | null; pressed: boolean }
 
@@ -115,6 +115,9 @@ export class KeyWords {
   actOf(code: string): Act | undefined { return this.words.find((w) => w.code === code)?.act; }
   codeOf(act: Act): string | undefined { return this.words.find((w) => w.act === act && (!w.code.startsWith('Arrow') || this.spareArrows.includes(w)))?.code; }
 
+  /** The page has said so in a sentence, not only side by side. */
+  told(code: string): boolean { return !!this.words.find((w) => w.code === code)?.told; }
+
   toString(): string { return `${this.way ?? '?'}${this.arrows ? ' (arrows)' : ''}${this.roll ? ', roll ' + this.roll.join('/') : ''}: ${this.words.map((w) => w.code + ' ' + w.act).join(', ')}`; }
 
   /** What the page says now; what it has said before stays. True: there is something new. */
@@ -128,8 +131,9 @@ export class KeyWords {
     return JSON.stringify(this) !== before;
   }
 
-  private add({ keys, does, held, unsure }: Pair, list: boolean): void {
+  private add({ keys, does, held, unsure, pressed, told }: Pair, list: boolean): void {
     const act = actOf(does);
+    if (pressed && act === 'none') return; // "Close  E" on a button: in play the key does something else
     if (act === 'pause' && keys.includes('Escape')) this.escapes = true;
     const letters = keys.filter((k) => /^Key[WASDZ]$/.test(k)), arrows = keys.filter((k) => ARROW_KEYS.includes(k)), rolls = ['KeyQ', 'KeyE'].filter((k) => keys.includes(k));
     if (letters.length + arrows.length >= 2 && /^(?:move|gas|brake|roll|sprint|aim|other)$/.test(act)) {
@@ -146,9 +150,10 @@ export class KeyWords {
     for (const code of keys) {
       if (code === 'Mouse' || code === 'Escape' || /^Key[WASD]$/.test(code) || (what === 'other' && /^Button|^Wheel/.test(code))) continue;
       const old = this.words.find((w) => w.code === code);
-      if (!old) this.words.push({ code, act: what, ...(held && { held }), ...(unsure && { unsure }) });
+      if (!old) this.words.push({ code, act: what, ...(held && { held }), ...(unsure && { unsure }), ...(told && { told }) });
       else {
         if (held) old.held = true;
+        if (told) old.told = true;
         if (old.act === what && !unsure) delete old.unsure;
         if (old.act === 'other') old.act = what;
       }
@@ -198,7 +203,7 @@ export class KeyWords {
       const bare = !told && /^[A-Z] [^—–:=-]/.test(part) && !/^[A-Z] (?:to|for) /.test(part);
       if (bare && parts.length < 3) continue;
       if (!told && actOf(pair.does) === 'other' && parts.length < 3) continue;
-      out.push({ ...pair, pressed, held: HELD.test(part.slice(0, part.search(EACH_ONE))) });
+      out.push({ ...pair, pressed, ...(told && { told: true }), held: HELD.test(part.slice(0, part.search(EACH_ONE))) });
       found++;
     }
     return found ? [null] : [{ text }];
