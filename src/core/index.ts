@@ -1,4 +1,5 @@
-import { Detail } from './detail';
+import { Detail, FREE } from './detail';
+import { texturesOf } from './slanted';
 import { CameraCopies } from './camera-copies';
 import { installCapture } from './capture';
 import { FrameStats, gpuName, hints, takeGlError } from './diag';
@@ -58,6 +59,7 @@ import { WorldMaps, type MapCamera } from './world-maps';
 import { asGpu, deviceDescription, gpuDescription, GpuDevices, gpuProblem, hasGpuBinding, keepPicture, ScenePasses, withOnePicture, withoutHeadset, type GpuRenderer } from './webgpu';
 
 // By now the page and the browser are known to be fine: whatever is missing is on the headset's side.
+const QUICK = 9; // measured frames
 const NO_SESSION = 'the headset did not let the page in: check that it is on and connected to the PC, wait a few seconds and press Enter VR again. If it keeps failing, restart the browser and the headset\'s link';
 const STUCK = 'The headset does not let go of the page: press Exit VR again, or reload the page';
 const CONTROLS_KEY = 'tab2vr.controls';
@@ -658,7 +660,7 @@ export class Tab2VR {
     }
     this.rig = new Rig(v.camera!, this.profile?.followPitch);
     const stats = this.frameStats = new FrameStats();
-    if (!v.gpu) this.timer = new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, (ms, menu) => { stats.card(ms, menu); if (!menu) this.detail?.card(ms); });
+    if (!v.gpu) this.timer = new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, (ms, menu) => { stats.card(ms, menu); if (!menu) this.detail?.card(ms); this.sharpen(v, ms); });
     this.idleFrames = 0;
     this.active = v;
     v.graphics.apply(v.selector.main!, this.settings);
@@ -694,6 +696,16 @@ export class Tab2VR {
     release();
     const { layer, width, height } = this.xrInfo;
     this.log.info('step 3/4: connected, ' + (v.gpu ? 'WebGPU ' : '') + layer + ' ' + width + 'x' + height);
+  }
+
+  /** in a row that the graphics card was quick enough for */
+  private quick = 0;
+  /** Once there is some time to spare, textures get clear at a slant as well. */
+  private sharpen(v: View, ms: number): void {
+    const textures = texturesOf(v.renderer.getContext()), period = this.frameStats.period(this.session?.frameRate);
+    if (!textures || textures.isOn || !period) return;
+    this.quick = ms < period * FREE ? this.quick + 1 : 0;
+    if (this.quick === QUICK) this.log.note(`sharpness: ${textures.turn(true)} textures are clear at a slant`);
   }
 
   /** What turns the page's view, if it plays with the mouse. */
@@ -1163,6 +1175,8 @@ export class Tab2VR {
     this.attempt('layers', () => this.parts.reset());
     this.attempt('menu screen', () => this.ui.stop());
     this.attempt('graphics', () => v.graphics.restore());
+    this.quick = 0;
+    this.attempt('textures', () => { texturesOf(v.renderer.getContext())?.turn(false); });
     this.attempt('xr', () => { v.renderer.xr.enabled = false; });
     this.attempt('xr loop', () => restoreXrLoop?.());
     v.xrLoop = null;

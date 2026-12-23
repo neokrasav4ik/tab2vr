@@ -3,7 +3,7 @@
 // the picture gets as sharp as the eye can see, and a little more, which smooths its edges; when it runs late, the picture gets smaller.
 const FULL = 1.2; // times the pixels of the eye, along a side: more shows no more
 const LEAST = 0.6;
-const FREE = 0.6; // of the time of a frame: below that there is room for more
+export const FREE = 0.6; // of the time of a frame: below that there is room for more
 const AIM = 0.72; // what a change aims at
 const LATE = 0.88; // above that frames are about to be late
 const SAMPLES = 9; // about a second of the game
