@@ -26,6 +26,10 @@ describe('what the keys of a page do, in its own words', () => {
     expect(list('<small>WASD drive · Space handbrake · V camera · F car · E interact · X punch · H horn · O photo · Esc pause</small>'))
       .toEqual({ Space: 'handbrake', V: 'camera', F: 'car', E: 'use', X: 'melee', H: 'horn', O: 'none' });
   });
+  it('two keys with "or" between them do the same', () => {
+    const w = read('<p><b>W A S D</b> walk &nbsp;·&nbsp; <b>Mouse</b> look · <b>E</b> or <b>click</b> use · <b>Shift</b> hurry · <b>Esc</b> pause</p>'.replaceAll('&nbsp;', ' '));
+    expect(w.words.find((x) => x.code === 'KeyE')?.act).toBe('use');
+  });
   it('a photo that the game waits for is a part of it, wherever else the page names it', () => {
     const line = '<p>WASD drive | SPACE boost | SHIFT drift | F probe | C photo | V cam</p>';
     expect(list(line)).toMatchObject({ C: 'none', V: 'camera' });

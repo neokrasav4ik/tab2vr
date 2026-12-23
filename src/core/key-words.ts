@@ -301,6 +301,7 @@ export class KeyWords {
   private text(raw: string, out: Array<Pair | Turns>, pressed: boolean, el: Element): Piece[] {
     const text = raw.replace(/\s+/g, ' ').trim();
     if (!text) return [];
+    if (/^(?:or|или)$/i.test(text)) return []; // between two keys
     const only = KEYS_ONLY.exec(text);
     if (only) return [{ keys: codesOf(only[1]!), ...(/^\W*hold\s/i.test(text) && { held: true }) }];
     if (OTHER_KEYS.test(text)) return [{ keys: [] }];
