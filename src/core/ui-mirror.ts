@@ -9,6 +9,7 @@ import { renameKeyCaps } from './key-caps';
 import { anyVisible, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readingPictures, viewOf, withoutShades, withoutUnder, type Content, type Layout, type Picture, type Rect, type ScreenState } from './page-ui';
 import { PageArt } from './page-art';
 import { PageCanvases } from './page-canvases';
+import { PageDrawings } from './page-drawings';
 import { CanvasReader } from './small-copy';
 import { PictureGate } from './picture-gate';
 import type { Profile } from './profile';
@@ -95,6 +96,7 @@ export class UiMirror {
   private readonly gate = new PictureGate();
   private readonly art: PageArt;
   private readonly canvases: PageCanvases;
+  private readonly drawings: PageDrawings;
   private readonly reader: CanvasReader;
   private readonly pieces: HudPieces;
   private readonly ofMenus: MenuPictures;
@@ -107,6 +109,7 @@ export class UiMirror {
     this.hints = new Hints(page);
     this.art = new PageArt(win);
     this.reader = new CanvasReader(win);
+    this.drawings = new PageDrawings(win, this.art);
     this.canvases = new PageCanvases(win, this.reader);
     this.pieces = new HudPieces(win, this.reader);
     this.ofMenus = new MenuPictures(win);
@@ -239,7 +242,7 @@ export class UiMirror {
     if (!this.enabled()) { this.state = 'empty'; this.barShift = 0; this.fitter.restore(); return; }
     if (this.page.fitMenus) this.fitter.update(this.page.fitMenus);
     yield;
-    const layout = yield* readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates);
+    const layout = yield* readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates, !!this.game);
     yield;
     const menu = this.page.menus ? anyVisible(this.win.document, this.page.menus) : this.guess?.(layout);
     yield;
@@ -276,6 +279,12 @@ export class UiMirror {
       // A menu that is drawn on a canvas itself shows at once what the laser points at.
       content.pictures = yield* this.inMenu(content.pictures, layout, content.items.some((i) => !i.own) ? BEHIND_MS : 0);
     } else this.behind = null;
+    if (this.game && !settingsOpen && settings.hud) {
+      const { drawings, pictures } = yield* this.drawings.reading();
+      if (drawings.length) content.drawings = drawings;
+      if (pictures.length) content.pictures = [...(content.pictures ?? []), ...pictures];
+      if (content.state === 'empty' && (drawings.length || pictures.length)) content.state = 'hud';
+    }
     if (this.page.picturesRedrawn) {
       for (const { canvas } of content.pictures ?? []) if ('getContext' in canvas) this.gate.hold(canvas);
       while (!this.gate.ready && this.now() - began < PICTURE_MS) yield true;
@@ -291,7 +300,7 @@ export class UiMirror {
     else if (this.bar) content = withoutUnder(content, this.bar);
     const message = this.now() < this.message.until ? this.message.text : '';
     const pointing = this.pointing && !settingsOpen;
-    const visible = content.items.length > 0 || !!content.pictures?.length || !!message || pointing;
+    const visible = content.items.length > 0 || !!content.pictures?.length || !!content.drawings?.length || !!message || pointing;
     const { width, height } = layout;
     const view = viewOf(layout, settingsRect, barRoomOf(this.bar));
     const next = visible ? sameness([width, height, view, this.size, content, message, settingsOpen, pointing]) : '';
@@ -306,7 +315,7 @@ export class UiMirror {
       const here = on(p), middle = MESSAGE_AT * pixels.height, room = pixels.width * 0.03;
       const says = p.y < middle + room && p.y + p.h > middle - room ? message : '';
       if (here.pictures?.some(unknown)) return null;
-      return here.items.length || here.boxes.length || here.pictures || says || backdrop !== 'none' ? sameness([view, here, says, backdrop]) : '';
+      return here.items.length || here.boxes.length || here.pictures || here.drawings || says || backdrop !== 'none' ? sameness([view, here, says, backdrop]) : '';
     }, (ctx, p) => drawPageUi(ctx, view, on(p), message, backdrop, pixels, p));
   }
 
