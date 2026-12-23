@@ -5,6 +5,7 @@ const STEP = 200; // ms
 const FAST = 3; // units a second: slower than that nobody flies
 const STEEP = 0.14; // radians: a flight is told from a walk only while the page looks up or down
 const ALIKE = 0.16; // radians between where it looks and where it goes
+const AHEAD = 0.9; // cosine: how straight ahead it goes when nobody asks for it
 const ENOUGH = 3; // steps
 
 /** Goes where the page's camera looks, up and down as well: it flies. Goes on level, or stands: it does not. */
@@ -18,8 +19,8 @@ export class AloftWatch {
   begin(): void { this.aloft = true; this.votes = 1; this.stood = -1.5; }
   forget(): void { this.aloft = false; this.from = null; this.votes = this.stood = 0; }
 
-  /** `asks`: the player pushes a stick or a button that may move the hero. `hangs`: the page says that he is in the air. Returns whether it has changed. */
-  poll(asks: boolean, pos: Vec, pitch: number, now: number, hangs = false): boolean {
+  /** `asks`: the player pushes a stick or a button that may move the hero. `hangs`: the page says that he is in the air. `yaw`: where the page's camera looks. Returns whether it has changed. */
+  poll(asks: boolean, pos: Vec, pitch: number, now: number, hangs: boolean, yaw: number): boolean {
     const { from, aloft } = this;
     if (!from) { this.from = { pos, pitch, at: now }; return false; }
     const s = (now - from.at) / 1000;
@@ -38,8 +39,8 @@ export class AloftWatch {
     if (turned) return false; // a camera behind a hero swings as it turns
     if (Math.abs(looks) > STEEP && Math.abs(goes) > STEEP * 0.7 && Math.abs(goes - looks) < ALIKE) this.votes = Math.max(1, this.votes + 1);
     else if (Math.abs(looks) > STEEP && Math.abs(goes) < STEEP * 0.4) this.votes = Math.min(-1, this.votes - 1);
-    // Nobody asks for it, and it goes on by itself.
-    else if (!asks && Math.abs(goes - looks) < ALIKE) this.votes = Math.max(1, this.votes + 0.5);
+    // Nobody asks for it, and it goes on by itself, to where the camera looks. A camera behind a hero swings to the side as he is turned.
+    else if (!asks && (-x * Math.sin(yaw) - z * Math.cos(yaw)) > Math.hypot(x, z) * AHEAD && Math.abs(goes - looks) < ALIKE) this.votes = Math.max(1, this.votes + 0.5);
     if (this.votes >= ENOUGH) this.aloft = true;
     if (this.votes <= -ENOUGH - 1) this.aloft = false;
     return aloft !== this.aloft;

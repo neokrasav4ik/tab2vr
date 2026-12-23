@@ -15,12 +15,24 @@ const state = (s: Partial<State>): State => ({ channel: 'mouse', keys: {}, words
 
 describe('flight and names of the buttons', () => {
   it('a hero who goes where he looks, up and down too, flies; on level ground he does not', () => {
-    const go = (climbs: boolean) => { const w = new AloftWatch(); let p: Vec = [0, 0, 0]; for (let t = 0; t < 2000; t += 14) { p = [p[0], p[1] + (climbs ? 0.14 * Math.sin(0.4) : 0), p[2] - 0.14 * Math.cos(0.4)]; w.poll(true, p, 0.4, t); } return w; };
+    const go = (climbs: boolean) => { const w = new AloftWatch(); let p: Vec = [0, 0, 0]; for (let t = 0; t < 2000; t += 14) { p = [p[0], p[1] + (climbs ? 0.14 * Math.sin(0.4) : 0), p[2] - 0.14 * Math.cos(0.4)]; w.poll(true, p, 0.4, t, false, 0); } return w; };
     expect(go(false).aloft).toBe(false);
     const w = go(true);
     expect(w.aloft).toBe(true);
-    for (let t = 2000; t < 4000; t += 14) w.poll(false, [0, 60, 0], 0, t);
+    for (let t = 2000; t < 4000; t += 14) w.poll(false, [0, 60, 0], 0, t, false, 0);
     expect(w.aloft).toBe(false);
+  });
+  it('the camera behind a hero swings as he is turned on the spot: that is no flight, but going on by itself where it looks is', () => {
+    for (const pitch of [0, -0.1]) for (const speed of [1, 2.5]) for (const back of [3, 6]) {
+      const w = new AloftWatch(); let flew = false;
+      for (let t = 0; t < 6000; t += 14) { const yaw = (speed * t) / 1000; w.poll(false, [Math.sin(yaw) * back, 1.6, Math.cos(yaw) * back], pitch, t, false, yaw); flew ||= w.aloft; }
+      expect(flew, `${pitch} ${speed} ${back}`).toBe(false);
+    }
+    const w = new AloftWatch();
+    for (let t = 0; t < 2000; t += 14) w.poll(false, [Math.sin(-1) * -t * 0.01, 20, -Math.cos(-1) * t * 0.01], 0, t, false, 1);
+    expect(w.aloft).toBe(false);
+    for (let t = 2000; t < 4000; t += 14) w.poll(false, [-Math.sin(1) * t * 0.01, 20, -Math.cos(1) * t * 0.01], 0, t, false, 1);
+    expect(w.aloft).toBe(true);
   });
   it('the stick takes the view up from wherever the hand points, and gives it back', () => {
     const c = new Climb(); let p = 0;
