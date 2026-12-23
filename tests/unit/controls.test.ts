@@ -133,6 +133,19 @@ describe('keys that the page names', () => {
     expect(layoutOf('mouse', { words })).toMatchObject({ 'right-trigger': 'Button0', 'left-trigger': 'KeyQ', 'left-grip': 'ShiftLeft', a: 'KeyE', b: 'KeyC', x: 'Space', 'right-grip-tap': 'KeyR', 'right-grip-hold': 'KeyF', 'left-stick-press-tap': 'KeyG' });
     expect(Object.values(layoutOf('mouse', { words }))).not.toContain('KeyM');
   });
+  it('a caught mouse shoots with its left button, unless the page clearly names another key', () => {
+    const fire = (words: KeyWords) => layoutOf('mouse', { words })['right-trigger'];
+    const unsure = named([['KeyR', 'fire']]);
+    unsure.words[0]!.unsure = true;
+    expect(fire(unsure)).toBe('Button0');
+    expect(fire(named([['Button0', 'use']])), 'a click does something else, too').toBe('Button0');
+    expect(fire(named([['KeyF', 'fire']]))).toBe('KeyF');
+  });
+  it('an arrow with work of its own is on the other stick', () => {
+    const words = named([['ArrowUp', 'other'], ['ArrowDown', 'other']], { way: 'fly' });
+    expect(layoutOf('keys', { flies: true, words })).toMatchObject({ 'left-stick-up': 'KeyW', 'right-stick-up': 'ArrowUp', 'right-stick-down': 'ArrowDown' });
+    expect(Object.values(layoutOf('mouse', { flies: true, words })), 'or on a button').toContain('ArrowUp');
+  });
   it('what is only usual gives way, what has to be held stays whole', () => {
     const words = named([['Button0', 'fire'], ['KeyR', 'reload'], ['ShiftLeft', 'sprint'], ['KeyE', 'use', true], ['KeyF', 'melee'], ['KeyG', 'throw'], ['KeyV', 'camera'], ['KeyB', 'items']]);
     const map = layoutOf('mouse', { words });
