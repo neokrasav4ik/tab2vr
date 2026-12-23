@@ -2,6 +2,22 @@
 // has done all that it was given before, the game's last frame included: up to 10 ms, and a frame of the headset is late. So the card is
 // asked to put them aside, and they are fetched when it has. To bring all of a large canvas over takes long, too: it is made small there first.
 
+/** What the page draws with a graphics context is gone from its canvas once the frame is over: this is what was on it then. */
+const kept = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+/** Where the picture of this canvas can be read. */
+export const pictureOf = (canvas: HTMLCanvasElement): HTMLCanvasElement => kept.get(canvas) ?? canvas;
+export const isKept = (canvas: HTMLCanvasElement): boolean => kept.has(canvas);
+export function forget(canvas: HTMLCanvasElement): void { kept.delete(canvas); }
+
+/** Call in the task that has drawn it. */
+export function keep(canvas: HTMLCanvasElement): void {
+  const { width, height } = canvas, copy = kept.get(canvas) ?? canvas.ownerDocument.createElement('canvas'), ctx = copy.getContext('2d');
+  if (!ctx || !width || !height) return;
+  if (copy.width !== width || copy.height !== height) { copy.width = width; copy.height = height; } else ctx.clearRect(0, 0, width, height);
+  ctx.drawImage(canvas, 0, 0);
+  kept.set(canvas, copy);
+}
+
 type Bytes = Uint8ClampedArray<ArrayBuffer>;
 /** True: not there yet. */
 export type Reading = Generator<true, Bytes | null>;
@@ -18,7 +34,10 @@ export class CanvasReader {
   constructor(private readonly win: Window & typeof globalThis) { this.usual = new SmallCopy(win.document); }
 
   /** All of it, made this small. RGBA bytes. Null: they can't be read, the canvas has pictures of another site. */
-  small(canvas: HTMLCanvasElement, width: number, height: number): Reading { return this.read(canvas, halves(canvas.width, canvas.height, width, height)); }
+  small(canvas: HTMLCanvasElement, width: number, height: number): Reading {
+    const from = pictureOf(canvas);
+    return this.read(from, halves(from.width, from.height, width, height));
+  }
 
   /** The top left part of it as it is. */
   part(canvas: HTMLCanvasElement, width: number, height: number): Reading { return this.read(canvas, [[width, height]], false); }

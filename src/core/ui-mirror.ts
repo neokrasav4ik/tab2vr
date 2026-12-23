@@ -93,6 +93,8 @@ export class UiMirror {
   guess: ((l: Layout) => boolean | undefined) | null = null;
   /** Pages without a profile: is the game itself drawn on this canvas? With this, the page's other canvases are looked for. */
   game: ((c: HTMLCanvasElement) => boolean) | null = null;
+  /** … and on this one something else, by another renderer of the page? */
+  other: ((c: HTMLCanvasElement) => boolean) | null = null;
   /** … a part of the middle of a large one that is left out: our own crosshair is in the world. */
   hole = 0;
   readonly aim = new OwnAim();
@@ -122,7 +124,7 @@ export class UiMirror {
     this.art = new PageArt(win);
     this.reader = new CanvasReader(win);
     this.drawings = new PageDrawings(win, this.art, (text) => applyEdits(text, this.hints.edits(text)));
-    this.canvases = new PageCanvases(win, this.reader);
+    this.canvases = new PageCanvases(win, this.reader, (c) => !!this.other?.(c));
     this.pieces = new HudPieces(win, this.reader);
     this.ofMenus = new MenuPictures(win);
     this.fitter = new MenuFitter(win);
@@ -175,6 +177,7 @@ export class UiMirror {
     for (const changed of [this.renamed, this.bare]) { for (const undo of changed.values()) undo(); changed.clear(); }
     this.behind = null;
     this.pieces.release();
+    this.canvases.release();
     this.reader.release();
   }
 
@@ -198,7 +201,9 @@ export class UiMirror {
 
   /** The page's frame begins and ends: its canvases are drawn only if they are about to be shown. */
   pageBegins(): void { this.gate.begin(); }
-  pageEnds(): void { this.gate.end(); }
+  pageEnds(): void { this.gate.end(); this.canvases.frameEnds(); }
+  /** Another renderer of the page than the game's has drawn on its canvas. */
+  drewBeside(c: HTMLCanvasElement): void { this.canvases.drew(c); }
 
   /** Call once per headset frame, after the scene has been drawn. */
   draw<S extends FlatScreen>(host: ScreenHost<S>): void {

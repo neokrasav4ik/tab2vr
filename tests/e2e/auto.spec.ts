@@ -104,6 +104,17 @@ test('a HUD that the page draws on a canvas is on the screen in VR, its backgrou
   expect(errors).toEqual([]);
 });
 
+test('what a second renderer of the page draws on a canvas over the game is on the screen in VR', async ({ page }) => {
+  test.setTimeout(60_000);
+  const errors = await open(page, 'mode=composer&ui=beside');
+  await enterVr(page);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, { message: 'both eyes', timeout: SLOW }).toBeGreaterThan(100);
+  await page.waitForTimeout(3000);
+  expect((await eyes(page, 'cyan')).left.count, 'it stays').toBeGreaterThan(100);
+  await stereo(page);
+  expect(errors).toEqual([]);
+});
+
 test('a ring that the page draws with SVG and a bar that is only a colour are on the screen in VR, a shade over the window is not', async ({ page }) => {
   const errors = await open(page, 'mode=composer&ui=drawings');
   await enterVr(page);

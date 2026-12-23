@@ -325,7 +325,9 @@ export class Tab2VR {
     if (!this.own) {
       this.ui.guess = (l) => (this.lock?.element ? false : this.lock?.had || guessMenu(win, l));
       this.ui.worldSeen = true;
-      this.ui.game = (c) => this.views.some((v) => v.renderer.domElement === c);
+      const by = (c: HTMLCanvasElement) => this.views.find((v) => v.renderer.domElement === c);
+      this.ui.other = (c) => { const v = by(c); return !!v && !!this.active && v !== this.active; };
+      this.ui.game = (c) => { const v = by(c); return !!v && (!this.active || v === this.active); };
     }
     this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => this.ui.refreshSoon(), barShift: () => this.ui.barShift, onBar: (x, y) => this.ui.onBar(x, y), sheet: (el) => this.ui.isSheet(el) });
     this.log.onLine((line) => {
@@ -454,6 +456,7 @@ export class Tab2VR {
       v.depth++;
       v.scenes += scenes;
       try { if (self.quiet && self.active === v) self.quiet.draw(() => self.onRender(v, args)); else self.onRender(v, args); } finally { v.depth--; v.scenes -= scenes; }
+      if (self.active && self.active !== v && !v.depth) self.ui.drewBeside(renderer.domElement);
     };
     renderer.setAnimationLoop = (cb) => {
       v.pageLoop = cb;
@@ -704,7 +707,7 @@ export class Tab2VR {
   private pickView(lostToo = false): View | null {
     let best: View | null = null;
     for (const v of this.views) {
-      if ((lostToo || !isLost(v)) && v.selector.main && v.camera && (!best || v.canvasWidth > best.canvasWidth)) best = v;
+      if ((lostToo || !isLost(v)) && v.selector.main && v.camera && (!best || goesBefore(v, best))) best = v;
     }
     return best;
   }
@@ -1785,6 +1788,14 @@ function endOf(session: XRSession): () => boolean {
   return () => ended;
 }
 /** three.js can't draw with it until the browser gives its context back. A WebGPU page says itself what is wrong. */
+/** Is the world here rather than there? A canvas that can be seen through lies over a game: the cards of a menu, a map. It may well have more
+ * pixels, when the game has made its own picture smaller to be quicker. */
+function goesBefore(v: View, best: View): boolean {
+  const over = (x: View) => !x.selector.main?.background && (x.renderer.getClearAlpha?.() ?? 1) < 1, area = ({ renderer: { domElement: c } }: View) => (c.clientWidth ?? 0) * (c.clientHeight ?? 0);
+  const [a, b] = [over(v), over(best)];
+  if (a !== b && area(a ? best : v) > area(a ? v : best) / 2) return b;
+  return v.canvasWidth > best.canvasWidth;
+}
 function isLost(v: View): boolean { return !v.gpu && v.renderer.getContext().isContextLost(); }
 
 /** Starts once per page, however many copies are injected. */
