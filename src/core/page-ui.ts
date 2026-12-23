@@ -391,9 +391,17 @@ function roundOf(cs: CSSStyleDeclaration, el: Element, r: { width: number; heigh
   return Math.round(v.includes('%') ? (Math.min(r.width, r.height) * n) / 100 : n * (r.width / ((el as HTMLElement).offsetWidth || r.width)));
 }
 
-function isDark(color: string): boolean {
+function lightOf(color: string): number {
   const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(color);
-  return !!m && 0.3 * +m[1]! + 0.6 * +m[2]! + 0.1 * +m[3]! < 90;
+  return m ? 0.3 * +m[1]! + 0.6 * +m[2]! + 0.1 * +m[3]! : 255;
+}
+const isDark = (color: string): boolean => lightOf(color) < 90;
+/** Grey words straight on the game are meant to be hardly noticed. A light strip behind them would be the brightest thing in a night: they get a dark one like the others, and are a bit lighter. */
+function quiet(color: string): string | null {
+  const light = lightOf(color), [r = 0, g = 0, b = 0] = color.match(/\d+/g)?.map(Number) ?? [];
+  if (light < 60 || light >= 90 || Math.max(r, g, b) - Math.min(r, g, b) > 40) return null;
+  const k = 135 / light;
+  return `rgb(${[r, g, b].map((c) => Math.min(255, Math.round(c * k))).join(',')})`;
 }
 
 export type ScreenState = 'menu' | 'hud' | 'empty';
@@ -753,6 +761,7 @@ export function drawPageUi(
       ctx.restore();
     }
   };
+  const lighter = new Map<Rect, string>();
   const plates = content.boxes.filter((b) => b.kind === 'plate'), front = content.pictures?.filter((p) => !p.behind);
   toPicture();
   ctx.globalAlpha = 1;
@@ -783,7 +792,9 @@ export function drawPageUi(
     // A backing behind each text, like subtitles. One big backing would turn a HUD in the corners into a grey window.
     for (const i of [...content.boxes.filter((b) => b.kind === 'text'), ...content.items.filter((t) => !t.backed)]) {
       if (onPlate(i)) continue;
-      ctx.fillStyle = isDark(i.color ?? '') ? LIGHT : 'rgba(0,0,0,0.55)';
+      const grey = quiet(i.color ?? '');
+      if (grey) for (const t of 'text' in i ? [i] : content.items) if (t === i || (t.backed && inside(t, i))) lighter.set(t, grey);
+      ctx.fillStyle = !grey && isDark(i.color ?? '') ? LIGHT : 'rgba(0,0,0,0.55)';
       shape(i.x * s - pad, i.y * s - pad / 2, i.w * s + pad * 2, i.h * s + pad, 12);
       ctx.fill();
     }
@@ -816,7 +827,7 @@ export function drawPageUi(
   ctx.textBaseline = 'middle';
   for (const i of content.items) {
     ctx.globalAlpha = Math.min(1, i.opacity);
-    ctx.fillStyle = i.color;
+    ctx.fillStyle = lighter.get(i) ?? i.color;
     ctx.font = `${i.style} ${i.weight} ${i.size * s}px ${i.family}`;
     ctx.letterSpacing = i.spacing * s + 'px';
     ctx.fillText(i.text, i.x * s, (i.y + i.h / 2) * s, i.w * s * 1.08 + 4);

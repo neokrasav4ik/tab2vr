@@ -83,6 +83,8 @@ const FLIES = /(?<!\p{L})(?:fly|flying|flight|pitch|yaw|roll|nose|(?:steer|turn|
 const BANKS = /^\W*bank(?:ing)?(?!\p{L})/iu;
 const DRIVES = /(?<!\p{L})(?:drive|driving|steer|accelerate|gas|рул\p{L}*)(?!\p{L})/iu;
 /** "Radio · pause": the game stands still meanwhile, but that is not what the key is for. */
+/** A photo of the page itself is of no use in VR. One that is counted, or has to be ready first, is a part of the game. */
+const PHOTO = /\bphotos?\b/i, PLAYS_PHOTO = /\bphotos? (?:ready|\(?\d+)|\b(?:snap|take|shoot) (?:an? |the |your )?(?:\p{L}+ )?photos?\b/iu;
 const ALSO_PAUSES = /(?<=\p{L})\s*[·•|]\s*(?:pauses?|пауза)\s*$/iu;
 const PAUSES = /pause|пауза/i, MENUS = /(?<!\p{L})(?:pause|menu|пауза|меню)(?!\p{L})/iu, LEAVES = /quit|exit|leave|main menu|title/i;
 /** "N KM/H" beside a speed: the gear, not a key. */
@@ -148,6 +150,7 @@ export class KeyWords {
   /** Only the scripts have said so far what these do. */
   private readonly unseen = new Set<string>();
   private readonly labels = new Map<string, string>();
+  private photos = false;
   labelOf(code: string): string | undefined { return this.labels.get(code); }
   /** "Enter  Select" is about the menu: the ray does that, and on the road the key opens what nobody asked for. */
   ofMenu(code: string): boolean { return code === 'Enter' && this.car && /^(?:select|choose|confirm|ok)$/i.test(this.labels.get(code) ?? ''); }
@@ -200,6 +203,10 @@ export class KeyWords {
     this.last(root, found);
     const pairs = inOrder(found);
     // A key alone with a word that nobody knows is only believed among others that are known.
+    if (!this.photos && pairs.some((p) => !p.pressed && PLAYS_PHOTO.test(p.does))) {
+      this.photos = true;
+      for (const w of this.words) if (w.act === 'none' && PHOTO.test(this.labels.get(w.code) ?? '')) w.act = 'other';
+    }
     const known = pairs.filter((p) => !/^(?:other|none)$/.test(actOf(p.does))).length;
     for (const p of pairs) this.add(p, known >= 3 && !p.pressed);
     for (const { el, pressed, does } of pairs) {
@@ -211,7 +218,7 @@ export class KeyWords {
   }
 
   private add({ keys, does: all, held, unsure, pressed, told, many }: Pair, list: boolean): void {
-    const does = many ? all : all.replace(ALSO_PAUSES, ''), act = actOf(does);
+    const does = many ? all : all.replace(ALSO_PAUSES, ''), said = actOf(does), act = said === 'none' && this.photos && PHOTO.test(does) ? 'other' : said;
     if (pressed && act === 'none') return; // "Close  E" on a button: in play the key does something else
     if (keys.includes('Escape') && (act === 'pause' || (MENUS.test(all) && !LEAVES.test(all)))) { this.menus = !PAUSES.test(all) && (this.menus || !this.escapes); this.escapes = true; }
     const letters = keys.filter((k) => /^Key[WASDZ]$/.test(k)), arrows = keys.filter((k) => ARROW_KEYS.includes(k)), rolls = ['KeyQ', 'KeyE'].filter((k) => keys.includes(k));

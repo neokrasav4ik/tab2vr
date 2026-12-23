@@ -26,6 +26,12 @@ describe('what the keys of a page do, in its own words', () => {
     expect(list('<small>WASD drive · Space handbrake · V camera · F car · E interact · X punch · H horn · O photo · Esc pause</small>'))
       .toEqual({ Space: 'handbrake', V: 'camera', F: 'car', E: 'use', X: 'melee', H: 'horn', O: 'none' });
   });
+  it('a photo that the game waits for is a part of it, wherever else the page names it', () => {
+    const line = '<p>WASD drive | SPACE boost | SHIFT drift | F probe | C photo | V cam</p>';
+    expect(list(line)).toMatchObject({ C: 'none', F: 'other' });
+    expect(list('<div>C: Photo READY</div>' + line)).toMatchObject({ C: 'other', F: 'other' });
+    expect(list(line + '<div>C: Photo (12s)</div>')).toMatchObject({ C: 'other' });
+  });
   it('"hold" beside a key says how to press it, not what it does', () => {
     const w = read('<div><div>Sprint</div><div><span>Shift</span></div><div>Crouch</div><div><span>C</span><span>/</span><span>Ctrl</span></div><div>Fire</div><div><span>LMB</span></div><div>Interact / Buy</div><div><span>F</span><span>hold</span></div><div>Knife</div><div><span>V</span></div><div>Build</div><div><span>hold</span><span>B</span></div><div>Reload</div><div><span>R</span></div><div>Pause</div><div><span>Esc</span></div></div>');
     expect(w.labelOf('KeyF')).toBe('Interact');
