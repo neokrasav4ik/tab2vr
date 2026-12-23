@@ -9,7 +9,7 @@ export const SOURCES = ['matrixWorld', 'matrixWorldInverse', 'projectionMatrix',
 type Source = (typeof SOURCES)[number];
 /** One of the camera's matrices in some frame (with the page's shift by a part of a pixel, for smoother edges), or something made of those. */
 export type Recipe =
-  | { op: 'camera'; key: Source; frame: number; shift: readonly [number, number]; /** which of the page's cameras; without: the first */ side?: number }
+  | { op: 'camera'; key: Source; frame: number; shift: readonly [number, number]; /** another camera of the page; without: the first */ side?: PerspectiveCamera }
   | { op: 'turn'; a: Recipe; size: number }
   | { op: 'product'; a: Recipe; b: Recipe; size: number }
   | { op: 'inverse'; a: Recipe; size: number };
@@ -17,6 +17,8 @@ export type Recipe =
 interface Middle { op: 'middle'; shift: readonly [number, number] }
 /** What an eye sees. `sides`: through the page's other cameras. */
 export interface EyeView { world: Matrix4; projection: Matrix4; sides?: readonly EyeView[] }
+/** `cameras`: whose views the `sides` are. A recipe is asked again later on, and by then the page's picture may have other parts. */
+interface Known extends EyeView { cameras: readonly PerspectiveCamera[] }
 export type Target = Matrix4 | Vector3 | Vector2;
 /** How the page made a matrix. `place`: only where that matrix puts things. */
 export interface Made { recipe: Recipe | Middle; place: boolean }
@@ -40,6 +42,7 @@ const same = (t: Target, v: readonly number[]): boolean => {
   return true;
 };
 const sees = (v: EyeView, world: Matrix4, projection: Matrix4): boolean => same(world, v.world.elements) && same(projection, v.projection.elements);
+const through = (v: Known | undefined, camera: PerspectiveCamera): EyeView | undefined => v?.sides?.[v.cameras.indexOf(camera)];
 const sizeOf = (r: Recipe): number => (r.op === 'camera' ? 1 : r.size);
 
 /** By how much the page has shifted its picture, in the numbers of its projection. */
@@ -91,7 +94,7 @@ export class EyeNumbers {
   private readonly hooks: MathHooks;
   private readonly watcher: MathWatcher;
   /** For each eye: what it saw when it was last drawn, and before that. */
-  private readonly views: Array<{ now: EyeView; before: EyeView }> = [];
+  private readonly views: Array<{ now: Known; before: Known }> = [];
   /** The page's other cameras, for other parts of its picture. */
   sides: readonly PerspectiveCamera[] = [];
   /** Another number when an eye sees something else: a page may draw fifty times in a frame, and nearly always for the same view. */
@@ -210,10 +213,10 @@ export class EyeNumbers {
     const known = this.views[i]?.now;
     if (this.otherDepths()) this.sight++;
     // Without a view through each of the other cameras, what those are at the moment counts, and that may be anything.
-    if (known && sides.length === this.sides.length && sees(known, world, projection) && sides.length === (known.sides?.length ?? 0)
+    if (known && known.cameras === this.sides && sides.length === this.sides.length && sees(known, world, projection) && sides.length === (known.sides?.length ?? 0)
       && sides.every((v, k) => sees(known.sides![k]!, v.world, v.projection))) return;
     this.sight++;
-    const now = { world: world.clone(), projection: projection.clone(), ...(sides.length && { sides: sides.map((v) => ({ world: v.world.clone(), projection: v.projection.clone() })) }) };
+    const now = { world: world.clone(), projection: projection.clone(), cameras: this.sides, ...(sides.length && { sides: sides.map((v) => ({ world: v.world.clone(), projection: v.projection.clone() })) }) };
     if (this.views[i]) this.views[i]!.now = now; else this.views[i] = { now, before: now };
   }
 
@@ -243,7 +246,7 @@ export class EyeNumbers {
       return { op: 'camera', key, frame: this.frame, shift: key.startsWith('projection') && !this.eyesOwn ? shiftOf(this.camera.projectionMatrix) : [0, 0] };
     }
     const at = this.own.length > 4 ? this.own.indexOf(t, 4) : -1;
-    if (at >= 0) return { op: 'camera', key: SOURCES[at % 4]!, frame: this.frame, shift: [0, 0], side: (at >> 2) - 1 };
+    if (at >= 0) return { op: 'camera', key: SOURCES[at % 4]!, frame: this.frame, shift: [0, 0], side: this.sides[(at >> 2) - 1] };
     if (!this.notes.size) return null;
     const n = this.notes.get(t as Target);
     return n && !n.place && same(t as Target, n.value) ? n.recipe : null;
@@ -254,8 +257,8 @@ export class EyeNumbers {
     if (r.op === 'inverse') return this.forEye(r.a, i).invert();
     if (r.op === 'turn') { const a = this.forEye(r.a, i); return a.clone().identity().extractRotation(a); }
     if (r.op === 'product') { const a = this.forEye(r.a, i); return a.multiplyMatrices(a, this.forEye(r.b, i)); }
-    const { now, before } = this.views[i]!, whole = r.frame >= this.from ? now : before, other = r.side === undefined ? undefined : this.sides[r.side];
-    const v = other ? whole.sides?.[r.side!] ?? now.sides?.[r.side!] ?? { world: other.matrixWorld, projection: other.projectionMatrix } : whole;
+    const { now, before } = this.views[i]!, whole = r.frame >= this.from ? now : before, other = r.side;
+    const v = other ? through(whole, other) ?? through(now, other) ?? { world: other.matrixWorld, projection: other.projectionMatrix } : whole;
     if (r.key === 'matrixWorld') return v.world.clone();
     if (r.key === 'matrixWorldInverse') return v.world.clone().invert();
     const lens = eyeLens(v.projection.clone(), v.projection, (other ?? this.camera).projectionMatrix, r.shift);
@@ -268,8 +271,8 @@ export class EyeNumbers {
     if (recipe) return (i) => this.forEye(recipe, i);
     const n = this.notes.get(t as Target);
     if (!n?.place && (t as Vector3 | null)?.isVector3) { // or just the place of a camera, as the page has set it
-      const k = this.sides.findIndex((c) => !c.parent && c.position.equals(t as Vector3) && c.position.lengthSq() > 0);
-      if (k >= 0) return (i) => (t as Vector3).clone().setFromMatrixPosition((this.views[i]?.now.sides?.[k]?.world ?? this.sides[k]!.matrixWorld));
+      const c = this.sides.find((c) => !c.parent && c.position.equals(t as Vector3) && c.position.lengthSq() > 0);
+      if (c) return (i) => (t as Vector3).clone().setFromMatrixPosition((through(this.views[i]?.now, c) ?? { world: c.matrixWorld }).world);
     }
     if (!n?.place || !same(t as Target, n.value)) return null;
     return (i) => (t as Vector3).clone().fromArray(this.valueFor(n, i) as number[]);
