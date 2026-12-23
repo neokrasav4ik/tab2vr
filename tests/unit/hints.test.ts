@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CAREFUL_NAMES } from '../../src/core/input';
 import { Hints, isLikelyKey, makeRoom } from '../../src/core/hints';
 import { renameKeyCaps } from '../../src/core/key-caps';
 import { applyEdits, joinSticks, type TextItem } from '../../src/core/page-ui';
@@ -195,4 +196,9 @@ it('a shooter in Russian: hints name the buttons of the controllers', () => {
   expect(['F', 'Shift', 'Space', 'P', 'LMB'].map((k) => hints.cap(k))).toEqual(['Left trigger', 'Left grip', 'A', 'Y', 'Right trigger']);
   expect(hints.edits('F — добить клешнями')).toEqual([{ start: 0, end: 1, text: 'Left trigger' }]);
   expect(hints.stick(['W', 'A', 'S', 'D'])).toBe('Left stick');
+});
+
+it('a gamepad where Y is a pause: the names of its buttons are those that press them', () => {
+  const h = new Hints({ padNames: CAREFUL_NAMES });
+  expect([h.cap('Y'), h.cap('START'), h.cap('A')]).toEqual(['Left grip + Y', 'Y', 'A']);
 });

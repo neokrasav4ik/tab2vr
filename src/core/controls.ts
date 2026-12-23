@@ -18,7 +18,7 @@ const ON_FOOT: KeyMap = {
 /** Good for walking and for driving, as long as nobody knows which of them it is. */
 const ANY: KeyMap = {
   ...WALK, 'right-trigger': 'Button0+KeyW', 'left-trigger': 'KeyS', 'left-grip': 'ShiftLeft', 'right-grip': 'Space',
-  a: 'KeyE', b: 'KeyC', x: 'KeyR', 'y-tap': 'Pause',
+  a: 'KeyE', b: 'KeyC', 'x-hold': 'KeyR', 'y-tap': 'Pause', // R puts a car back on the road, or starts the race again: not by accident
 };
 
 /** `menu`: the page shows one, and the trigger is a click there, also beside the buttons. */

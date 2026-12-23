@@ -88,6 +88,20 @@ test('a page that reads a gamepad gets no keys', async ({ page }) => {
   expect(await page.evaluate(() => window.__fixture!.axes[1])).toBe(-1);
 });
 
+test('a page that reads a gamepad: Y is a pause, the page gets its own Y only with the left grip', async ({ page }) => {
+  await open(page, 'mode=game&drive=walk');
+  await expect.poll(() => channel(page)).toBe('gamepad');
+  const seen = (press: () => Promise<void>) => page.evaluate(() => {
+    const all = new Set<number>(), look = () => { for (const i of (window.__fixture as unknown as { pressed: number[] }).pressed) all.add(i); (window as unknown as { __watch: number }).__watch = requestAnimationFrame(look); };
+    look();
+    (window as unknown as { __all: Set<number> }).__all = all;
+  }).then(press).then(() => page.waitForTimeout(400)).then(() => page.evaluate(() => { cancelAnimationFrame((window as unknown as { __watch: number }).__watch); return [...(window as unknown as { __all: Set<number> }).__all].sort(); }));
+  const tapY = async () => { await button(page, 'y-button', 1, 'left'); await page.waitForTimeout(100); await button(page, 'y-button', 0, 'left'); };
+  expect(await seen(tapY)).toEqual([9]);
+  await button(page, 'squeeze', 1, 'left');
+  expect(await seen(tapY)).toEqual([3, 4]);
+});
+
 test('a car: the trigger is the gas, half of the stick turns less than all of it', async ({ page }) => {
   await open(page, 'mode=game&pad=off&drive=car');
   await expect.poll(() => channel(page)).toBe('keys');

@@ -41,7 +41,7 @@ export class Hints {
   private readonly controls = new Map<string, Control>();
   private readonly keyboard: boolean;
 
-  constructor(private readonly page: Pick<Profile, 'keys' | 'buttons' | 'mouse' | 'sameKeys' | 'keyCaps'> = {}) {
+  constructor(private readonly page: Pick<Profile, 'keys' | 'buttons' | 'mouse' | 'sameKeys' | 'keyCaps'> & { /** a gamepad's button → what presses it */ padNames?: Record<string, string> } = {}) {
     // A key may have several controls: the plainest one is named.
     const rank = (c: string) => (c.endsWith('-hold') ? 2 : c.endsWith('-tap') ? 1 : 0);
     const map = Object.entries(page.keys ?? {}).sort(([a], [b]) => rank(a) - rank(b)) as Array<[Control, string]>;
@@ -131,6 +131,8 @@ export class Hints {
   private padButton(name: string): Label | null {
     const index = PAD[name];
     if (index === undefined) return null;
+    const other = this.page.padNames?.[index];
+    if (other) return { text: other };
     const from = { ...DEFAULT_BUTTONS, ...this.page.buttons }[index];
     const text = from && XR_BUTTONS[from[0] + from[1]];
     return text ? { text, ...(from[1] === 3 && { how: 'press' as const }) } : null;
