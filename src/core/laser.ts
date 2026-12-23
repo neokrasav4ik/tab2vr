@@ -56,8 +56,8 @@ export class LaserPointer {
   private readonly steps = new Repeater();
   private nudgedAt = -Infinity;
 
-  constructor(private readonly win: Window & typeof globalThis, private readonly gate: InputGate, private readonly on: { close(): void; changed(): void; barShift(): number; onBar(x: number, y: number): boolean }) {
-    this.page = new PagePointer(win);
+  constructor(private readonly win: Window & typeof globalThis, private readonly gate: InputGate, private readonly on: { close(): void; changed(): void; barShift(): number; onBar(x: number, y: number): boolean; sheet?(el: Element): boolean }) {
+    this.page = new PagePointer(win, (el) => !!on.sheet?.(el));
   }
 
   /** Something is being pressed or moved: the screen must keep its size and the world its scale, or the slider would slip from under the ray. */

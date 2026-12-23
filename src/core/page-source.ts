@@ -15,10 +15,12 @@ export interface Said {
   pause?: string;
   /** Escape opens a menu */
   menu?: boolean;
+  /** which of the keys that mean the same in every car are used at all; the wheel, where it changes the weapon */
+  uses?: string[];
 }
 
 const PIECE = 1 << 18, OVERLAP = 2000; // letters
-const LARGEST = 24e6, MOST = 24;
+const LARGEST = 24e6, MOST = 24, WRITTEN = 400; // files to fetch; scripts in the page itself, where games in one file have dozens
 const CODE = /^(?:Key[A-Z]|Digit\d|Arrow(?:Up|Down|Left|Right)|Space|Tab|Enter|Escape|(?:Shift|Control)(?:Left|Right))$/;
 /** ['Seal suit','H'] or ['[H]','Seal suit'] */
 const PAIR = /\[\s*(["'`])([^"'`<>{}\\\n]{1,48})\1\s*,\s*(["'`])([^"'`<>{}\\\n]{1,48})\3\s*\]/g;
@@ -33,6 +35,10 @@ export const flyKeyIn = (text: string): string | undefined => { const k = FLY_KE
 const PAUSES = /\b(KeyP)["'`]?\s*:\s*(?:(?:\(\w*\)|\w+)\s*=>\s*|function\s*\(\w*\)\s*)?\{?\s*(?!\w*(?:music|audio|sound|video|track|radio|song))(?:[\w$]+\.)*(?:toggle_?)?pause(?:d|Game)?(?:\(|\s*=|\s*[,;}])/i;
 export const pauseKeyIn = (text: string): string | undefined => PAUSES.exec(text)?.[1];
 const MENU = /\bEscape["'`]?\s*:\s*(?:\(\w*\)\s*=>\s*)?\{?\s*(?:[\w$]+\.)*(?:open|show|toggle)_?Menu\b/i;
+const IN_CARS = /["'`](Key[CR])["'`]/g;
+/** The wheel goes through the weapons, and is not only there to zoom. */
+const WHEEL = /["'`]wheel["'`]\s*,(?:(?!addEventListener)[^]){0,400}?weapon/i;
+export const wheelIn = (text: string): boolean => WHEEL.test(text);
 export const menuIn = (text: string): boolean => MENU.test(text);
 /** What the numbers in a table of settings are about, where they are no buttons. */
 const NO_BUTTON = /^(?:mode|device|index|id|stick|triggers?|dead ?zone|sensitivity|volume|version)$/;
@@ -56,14 +62,20 @@ export function pairsIn(text: string): Said['keys'] {
 
 /** 'E   Throw     ·     X   Uppercut': hints that a page writes on a canvas. */
 const LINE = /(["'`])([^"'`\\\n<>{};=]{1,50} {2,}[^"'`\\\n<>{};=]{2,90})\1(?:\s*:\s*(["'`])([^"'`\\\n<>{};=]{3,140})\3)?/g;
+/** 'T   RING     B   GROUP TACKLE': several with nothing but gaps between. */
+const inPairs = (text: string): string[] => {
+  const parts = text.trim().split(/\s{3,}/);
+  return parts.length > 3 && parts.length % 2 === 0 ? parts.flatMap((p, i) => (i % 2 ? [] : [p + '  ' + parts[i + 1]!])) : [text];
+};
 /** `translated`: the page speaks the language that its own words are translated into. */
 export function hintsIn(text: string, translated: boolean): Said['keys'] {
   const out = new Map<string, Map<string, { keys: string; does: string; sure: boolean; times: number }>>();
-  for (const m of text.matchAll(LINE)) for (const part of (translated && m[4] ? m[4] : m[2]!).split(/\s+[·|/]\s+/)) {
+  const found = [...text.matchAll(LINE)], other = new Map(translated ? found.flatMap((m) => (m[4] ? [[m[2]!, m[4]] as const] : [])) : []);
+  for (const [, , line] of found) for (const [part, whole] of (other.get(line!) ?? line!).split(/\s+[·|/]\s+/).flatMap(inPairs).map((p, _, all) => [p, all.join('·')] as const)) {
     const [, keys, does] = /^\s*(.{1,16}?) {2,}(\p{L}.{1,40}?)\s*$/u.exec(part) ?? [];
     if (!keys || !does || / {2}/.test(does) || !onlyKeys(keys)) continue;
     const id = keys.toLowerCase(), all = out.get(id) ?? new Map(), it = all.get(does.toLowerCase()) ?? { keys, does, sure: !/^(?:other|none)$/.test(actOf(does)), times: 0 };
-    it.times++;
+    if (!/(?:^|·)\s*Esc(?:ape)? {2,}Menu\b/i.test(whole)) it.times++; // a look around before the game: there a key may do something else
     out.set(id, all.set(does.toLowerCase(), it));
   }
   // One key may do several things, each at its time: what it does the most, and of two the plainer one: "Strike", not "Dragon kick".
@@ -86,12 +98,29 @@ export function padIn(text: string): Said['pad'] {
     }
     if (!twice && all >= 6 && known >= 4) return pad;
   }
-  return settingsIn(text);
+  const each = eachIn(text);
+  return Object.keys(each).length ? each : settingsIn(text);
+}
+
+/** `{flaps:{name:"B",button:1},gear:{name:"X",button:2}}`: each with what the page calls the button. */
+const EACH = /[{,]\s*["']?([A-Za-z_]\w{2,24})["']?\s*:\s*\{[^{}]{0,60}?\bbutton["']?\s*:\s*(\d{1,2})\b[^{}]{0,60}\}(?=\s*[,}])/g;
+function eachIn(text: string): Said['pad'] {
+  let pad: Said['pad'] = {}, end = 0;
+  const enough = () => Object.keys(pad).length >= 5;
+  for (const m of text.matchAll(EACH)) {
+    if (m.index - end > 60) { if (enough()) break; pad = {}; } // another table
+    end = m.index + m[0].length;
+    const button = Number(m[2]), name = spoken(m[1]!);
+    if (button > 17 || pad[button] || /^d ?-?pad\b/.test(name)) continue;
+    pad[button] = { name: button === 6 || button === 7 ? ({ increase: 'throttle up', decrease: 'throttle down' }[name] ?? name) : name };
+  }
+  return enough() ? pad : {};
 }
 
 /** {mode:'auto',stick:9,hand:5,wipe:1,pause:9,restart:3}: the buttons that a player may choose, among other settings. The pause is where every gamepad has it. */
 function settingsIn(text: string): Said['pad'] {
-  for (const [table] of text.matchAll(/\{[^{}()]{30,400}\}/g)) {
+  for (const [found] of text.matchAll(/\{[^{}()]{30,400}\}/g)) {
+    const table = found.replace(/:\s*\[\s*(\d{1,2})\s*\]/g, ':$1'); // {gas:[0],pause:[9]}: there may be several for each
     if (!/[{,]\s*(?:pause|menu|start)\s*:\s*9\s*[,}]/.test(table)) continue;
     const pad: Said['pad'] = {};
     let twice = false;
@@ -107,10 +136,38 @@ function settingsIn(text: string): Said['pad'] {
   return {};
 }
 
+const PAD_BUTTONS: Record<string, number> = { A: 0, B: 1, X: 2, Y: 3, LB: 4, L1: 4, RB: 5, R1: 5, LT: 6, L2: 6, RT: 7, R2: 7 };
+/** "Press A to pedal. Use LT for the front brake, RT for the rear or B for both." */
+const TOLD = /(?:\b(?:press|hold|use|tap|pull|squeeze)\s+(?:the\s+)?|[,;]\s+|\b(?:or|and)\s+)(A|B|X|Y|LB|RB|LT|RT|L1|R1|L2|R2)\s+(?:to|for)\s+(?:the\s+|your\s+)?([a-z][a-z' ]{1,40}?)(?=[.,;!<]|\s+(?:or|and)\s+(?:A|B|X|Y|[LR][BT12])\s|\s*$)/g;
+const SIDE = /^(?:front|rear|left|right)$/;
+/** What the page says of the buttons in the sentences of its help: the surest of all, if it speaks of several. */
+export function toldIn(source: string): Said['pad'] {
+  for (const [text] of source.matchAll(/[^<>`{}\\\n]{60,900}/g)) {
+    if (!/\b(?:[Pp]ress|[Hh]old|[Uu]se|[Tt]ap|[Pp]ull) (?:the )?(?:A|B|X|Y|[LR][BT12]) (?:to|for)\b/.test(text)) continue;
+    const pad: Said['pad'] = {};
+    let what = '';
+    for (const [, button, does] of text.matchAll(new RegExp(TOLD, 'gi'))) {
+      const b = PAD_BUTTONS[button!];
+      if (b === undefined || pad[b]) continue; // "a" is a word
+      // "LT for the front brake, RT for the rear or B for both"
+      const noun = what.split(' ').at(-1)!;
+      what = SIDE.test(does!) && noun ? `${does} ${noun}` : does === 'both' && noun ? noun : does!;
+      pad[b] = { name: what };
+    }
+    const all = Object.values(pad);
+    if (all.length >= 4 && all.filter((p) => !/^(?:other|none)$/.test(actOf(p.name!))).length >= 3) return pad;
+  }
+  return {};
+}
+
 const CALLS = /(?:\b\w{1,12}\(\s*(?:\w+\s*,\s*)?|buttons\[)(\d{1,2})[)\]](?:\??\.(?:pressed|value))?[^;{}\d]{0,24}?\)\s*(?:\w+\.)*([A-Za-z]\w{2,24})\s*(?:\(\s*(-?1)?\s*\)|=(?!=))/g;
-const GIVES = /(?:^|[;,{(\s.])([A-Za-z]\w{1,24})\s*=\s*(?:[\w.]+\()?[^;{}=]{0,24}?(?:\b\w{1,8}\(|buttons\[)(\d{1,2})[)\]]/g;
+const GIVES = /(?:^|[;,{(\s.])([A-Za-z]\w{1,24})\s*=\s*(?:[\w.]+\()?[^;{}=]{0,32}?(?:\b\w{1,8}\(|buttons\[)(\d{1,2})[)\]]/g;
+/** `{ handbrake: b(0) ? 1 : 0, horn: b(11) }` */
+const HOLDS = /[{,]\s*([A-Za-z]\w{2,24})\s*:\s*!{0,2}(?:\w{1,12}\(|(?:\w+\.)?buttons\[)(\d{1,2})[)\]](?:\??\.(?:pressed|value))?(?:\s*\?[^,{}:]{1,8}:[^,{}]{1,8})?\s*(?=[,}])/g;
 /** `on(9, "toggleAssists")` */
 const NAMED = /\(\s*(\d{1,2})\s*,\s*(["'`])([A-Za-z]\w{2,24})\2\s*\)/g;
+/** `[[0,'hand'],[1,'reset'],[2,'cam'],[9,'pause']]` */
+const ROW = /\[\s*(?:\[\s*\d{1,2}\s*,\s*["'`]\w{2,24}["'`]\s*\]\s*,?\s*){4,}\]/;
 const NUMBERS = /\b([\w$]{1,24})\s*=\s*(?:Object\.freeze\(\s*)?\{([^{}()]{30,700})\}/g;
 /** `B={A:0,…,START:9}; on(B.START, …)`: the same with the numbers in their places. */
 function numbered(text: string): string {
@@ -130,15 +187,17 @@ export function readsIn(source: string): Said['pad'] {
     const near = text.slice(at, at + 1500), pad: Said['pad'] = {};
     const put = (button: number, name: string, way?: string) => {
       const step = /^(?:shift|gear)_?(up|down)$/i.exec(name)?.[1];
-      const said = step ? 'gear ' + step.toLowerCase() : /shift|gear/i.test(name) && way ? (way === '1' ? 'gear up' : 'gear down') : spoken(name).split(' ').map((w) => SHORT[w] ?? w).join(' ');
+      const said = step ? 'gear ' + step.toLowerCase() : /shift|gear/i.test(name) && way ? (way === '1' ? 'gear up' : 'gear down') : spoken(name).split(' ').map((w) => SHORT[w] ?? w).join(' ').replace(/^(?:pad|btn|button) (?=\w)/, '').replace(/^back$/, 'look back');
       if (button < 16 && !pad[button]) pad[button] = { name: { up: 'gas', down: 'brake' }[said] && button > 5 && button < 8 ? (said === 'up' ? 'gas' : 'brake') : said };
     };
+    const listed = new Set<string>(); // on purpose, and not only what is called there
+    for (const [, button, name] of (ROW.exec(near)?.[0] ?? '').matchAll(/(\d{1,2})\s*,\s*["'`](\w+)/g)) if (!/^(?:up|down|left|right)$/i.test(name!)) { listed.add(button!); put(Number(button), name!); }
     for (const [, button, , name] of near.matchAll(NAMED)) put(Number(button), name!);
     for (const [, button, name, way] of near.matchAll(CALLS)) put(Number(button), name!, way);
-    for (const [, name, button] of near.matchAll(GIVES)) put(Number(button), name!);
+    for (const give of [GIVES, HOLDS]) for (const [, name, button] of near.matchAll(give)) put(Number(button), name!);
     const all = Object.entries(pad), sure = all.filter(([, p]) => !/^(?:other|none|move)$/.test(actOf(p.name!)));
     // Names that nobody can read are left out: of short ones there are too many.
-    if (sure.length >= 4) return Object.fromEntries(sure.concat(all.filter((p) => !sure.includes(p) && p[1].name!.includes(' '))));
+    if (sure.length >= 4) return Object.fromEntries(sure.concat(all.filter((p) => !sure.includes(p) && (listed.has(p[0]) || p[1].name!.includes(' ')))));
   }
   return {};
 }
@@ -147,20 +206,22 @@ export function readsIn(source: string): Said['pad'] {
 export function readSources(win: Window & typeof globalThis, done: (said: Said) => void): void {
   const { document: doc, location } = win, said: Said = { keys: [], pad: {} };
   const waits: Array<string | URL> = [];
-  for (const s of [...doc.scripts].slice(0, MOST)) {
+  let files = 0;
+  for (const s of [...doc.scripts].slice(0, WRITTEN)) {
     if (/json|importmap|shader/i.test(s.type)) continue;
     if (!s.src) { waits.push(s.textContent ?? ''); continue; }
     const url = new URL(s.src, location.href);
-    if (url.origin === location.origin) waits.push(url);
+    if (url.origin === location.origin && files++ < MOST) waits.push(url);
   }
   // What the scripts of the page have brought in themselves.
   const known = new Set(waits.map(String));
   for (const { name } of win.performance.getEntriesByType('resource')) {
-    if (known.has(name) || !name.startsWith(location.origin + '/') || !/\.m?js(?:$|\?)/.test(name) || known.size > MOST) continue;
+    if (known.has(name) || !name.startsWith(location.origin + '/') || !/\.m?js(?:$|\?)/.test(name) || files++ >= MOST) continue;
     known.add(name);
     waits.push(new URL(name));
   }
-  let reads: Said['pad'] = {};
+  let reads: Said['pad'] = {}, told: Said['pad'] | null = null;
+  const found = (p: Said['pad']) => (Object.keys(p).length ? p : null);
   const lines: string[] = [], translated = /^en/i.test(doc.documentElement.lang);
   const read = (text: string, at: number) => {
     if (at >= text.length || text.length > LARGEST) return void next();
@@ -169,10 +230,13 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
     said.flyKey ??= flyKeyIn(piece);
     said.pause ??= pauseKeyIn(piece);
     said.menu ||= menuIn(piece);
+    for (const [, code] of piece.matchAll(IN_CARS)) if (!said.uses?.includes(code!)) (said.uses ??= []).push(code!);
+    if (!said.uses?.includes('Wheel') && wheelIn(piece)) (said.uses ??= []).push('Wheel');
     said.flies ||= !!said.flyKey || TAKES_OFF.test(piece);
     if (lines.length < 400) for (const m of piece.matchAll(LINE)) lines.push(m[0]);
     if (!Object.keys(said.pad).length) said.pad = padIn(piece);
-    if (!Object.keys(reads).length) reads = readsIn(piece);
+    if (!told && (told = found(toldIn(piece)))) reads = told;
+    if (!told && !Object.keys(reads).length) reads = readsIn(piece);
     win.setTimeout(() => read(text, at + PIECE), 15);
   };
   const next = async (): Promise<void> => {

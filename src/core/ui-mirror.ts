@@ -6,7 +6,7 @@ import { MenuPictures } from './menu-pictures';
 import { Hints } from './hints';
 import { HudPieces, type Placed } from './hud-pieces';
 import { renameKeyCaps } from './key-caps';
-import { anyVisible, applyEdits, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readingPictures, viewOf, withoutShades, withoutUnder, type Content, type Layout, type Picture, type Rect, type ScreenState } from './page-ui';
+import { anyVisible, applyEdits, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readingPictures, OwnAim, viewOf, withoutShades, withoutUnder, type Content, type Layout, type Picture, type Rect, type ScreenState } from './page-ui';
 import { PageArt } from './page-art';
 import { PageCanvases } from './page-canvases';
 import { PageDrawings } from './page-drawings';
@@ -17,6 +17,8 @@ import type { Profile } from './profile';
 import type { Settings } from './settings';
 
 const UPDATE_MS = 200;
+/** ms: a page says for a tenth of a second that a shot has hit. While he shoots, a page that is quick to read is read twice as often. */
+const SHOOTS = 400, QUICK = 8;
 const STEP_MS = 1; // how long an update may hold up the page at a time
 const NEXT_STEP = 4;
 const PICTURE_MS = 150; // how long to wait for the page to draw its HUD
@@ -49,6 +51,8 @@ const unknown = (p: Picture): boolean => !p.src && p.version === undefined;
 export class UiMirror {
   state: ScreenState = 'empty';
   texts = 0;
+  /** How often it has looked at the page to the end. */
+  looks = 0;
   /** cost of one update, ms (smoothed) */
   cost = 0;
   /** The controller works as a mouse for the page: show all of it. */
@@ -91,6 +95,7 @@ export class UiMirror {
   game: ((c: HTMLCanvasElement) => boolean) | null = null;
   /** … a part of the middle of a large one that is left out: our own crosshair is in the world. */
   hole = 0;
+  readonly aim = new OwnAim();
   /** What was on the screen at the last update. */
   last: Content | null = null;
   /** The page shows a menu, and not only because the mouse on the desk has moved. */
@@ -142,7 +147,11 @@ export class UiMirror {
     this.drawn = '';
     this.resting = { x: this.mouse.x, y: this.mouse.y };
     // Reading the page is slow, so it runs between headset frames, not inside them.
-    this.timer = this.win.setInterval(() => this.update(), UPDATE_MS);
+    let half = false;
+    this.timer = this.win.setInterval(() => {
+      half = !half;
+      if (!half || (this.hole && this.now() - this.aim.shotAt < SHOOTS && this.cost < QUICK)) this.update();
+    }, UPDATE_MS / 2);
   }
 
   stop(): void {
@@ -168,6 +177,9 @@ export class UiMirror {
     this.pieces.release();
     this.reader.release();
   }
+
+  /** All of it can be pressed: what is on it only the page knows. */
+  isSheet(el: Element): boolean { return !!this.game && el === this.canvases.sheet; }
 
   /** Short message in front of the eyes. */
   say(text: string, ms = MESSAGE_MS): void { this.message = { text, until: this.now() + ms }; }
@@ -241,6 +253,7 @@ export class UiMirror {
     this.spent += this.now() - t0;
     if (!done) { this.step = this.win.setTimeout(() => this.goOn(), NEXT_STEP); return; }
     this.going = null;
+    this.looks++;
     this.cost = this.cost ? this.cost * 0.8 + this.spent * 0.2 : this.spent;
     if (this.again) { this.again = false; this.update(); }
   }
@@ -254,9 +267,9 @@ export class UiMirror {
     const world = this.game && this.worldSeen ? this.drawings.overWorld() : [];
     const layout = yield* readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates, !!this.game, world);
     yield;
-    const menu = this.page.menus ? anyVisible(this.win.document, this.page.menus) : this.guess?.(layout);
+    const found = this.game ? yield* this.canvases.finding(this.game) : [], sheet = this.game ? this.canvases.sheet : null;
     yield;
-    const found = this.game ? yield* this.canvases.finding(this.game) : [];
+    const menu = this.page.menus ? anyVisible(this.win.document, this.page.menus) : !!sheet || this.guess?.(layout);
     const pictures = this.page.pictures ? anyVisible(this.win.document, this.page.pictures) : found.length > 0;
     yield;
     const { settingsRect } = this.panel;
@@ -267,10 +280,11 @@ export class UiMirror {
     if (content.state === 'menu' && this.state !== 'menu') screen.snap = true;
     if (pictures && content.state !== 'empty' && !settingsOpen) {
       content.pictures = yield* readingPictures(this.win.document, this.page.pictures ?? found, content.state === 'menu' && this.page.menusCover ? this.page.menus : undefined, this.page.picturesHole, this.art);
-      if (!this.page.pictures) for (const p of content.pictures) if (large(p) && 'getContext' in p.canvas) this.pieces.watch(p.canvas);
-      for (const { canvas } of content.pictures) if ('getContext' in canvas && !this.renamed.has(canvas)) this.renamed.set(canvas, renameKeyCaps(canvas, { cap: (text) => this.hints.cap(text) }));
-      if (!this.page.pictures && this.hole) for (const p of content.pictures) if (large(p)) p.hole = this.hole;
-      if (this.page.picturesBare || !this.page.pictures) {
+      if (sheet) for (const p of content.pictures) p.back = this.win.getComputedStyle(sheet).backgroundColor;
+      else if (!this.page.pictures) for (const p of content.pictures) if (large(p) && 'getContext' in p.canvas) this.pieces.watch(p.canvas);
+      for (const { canvas } of content.pictures) if ('getContext' in canvas && !this.renamed.has(canvas)) this.renamed.set(canvas, renameKeyCaps(canvas, () => this.hints));
+      if (!this.page.pictures && this.hole && !sheet) for (const p of content.pictures) if (large(p)) p.hole = this.hole;
+      if (this.page.picturesBare || (!this.page.pictures && !sheet)) {
         for (const p of content.pictures) { const { canvas } = p; if ((this.page.picturesBare || large(p)) && 'getContext' in canvas && !this.bare.has(canvas)) this.bare.set(canvas, withoutShades(canvas, !this.page.pictures)); }
       }
     }
@@ -295,6 +309,7 @@ export class UiMirror {
       if (pictures.length) content.pictures = [...(content.pictures ?? []), ...pictures];
       if (content.state === 'empty' && (drawings.length || pictures.length)) Object.assign(content, { state: 'hud', boxes: layout.boxes.filter((b) => !b.own) });
     }
+    if (this.hole && !this.page.pictures && content.state === 'hud') content = this.aim.without(content, layout, this.hole, this.now());
     this.far = world.length && content.state !== 'menu' && !settingsOpen && settings.hud ? yield* this.drawings.marks(world) : [];
     if (this.page.picturesRedrawn) {
       for (const { canvas } of content.pictures ?? []) if ('getContext' in canvas) this.gate.hold(canvas);

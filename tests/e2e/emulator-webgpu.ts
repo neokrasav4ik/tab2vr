@@ -117,6 +117,14 @@ xr.requestSession = async (sessionMode, options) => {
   });
   const features = [...(session.enabledFeatures ?? []), 'webgpu', 'layers'];
   Object.defineProperty(session, 'enabledFeatures', { value: features });
+  // For WebGPU the lenses count the depth from 0 to 1, not from -1 to 1. Whoever replaces them later starts from these.
+  const lens = Object.getOwnPropertyDescriptor(XRView.prototype, 'projectionMatrix')!;
+  Object.defineProperty(XRView.prototype, 'projectionMatrix', { configurable: true, get(this: XRView) {
+    const m = new Float32Array(lens.get!.call(this) as Float32Array);
+    for (let i = 2; i < 16; i += 4) m[i] = (m[i]! + m[i + 1]!) / 2;
+    return m;
+  } });
+  session.addEventListener('end', () => Object.defineProperty(XRView.prototype, 'projectionMatrix', lens));
 
   let layer: Layer | null = null, mirror: Mirror | null = null;
   // The emulator runs frames only for a WebGL layer: give it one that nobody draws to.

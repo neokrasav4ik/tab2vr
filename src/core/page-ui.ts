@@ -212,7 +212,10 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     if (full) box('bar', { color: colorOf(win.getComputedStyle(full)) ?? '#fff', value: Math.round((full.getBoundingClientRect().width / r.width) * 100) / 100 });
     // A focused game container is not a selected menu item.
     if (selected && r.width * r.height < width * height * 0.5 && tag !== 'canvas') box('selected');
-    if (button && !plate && alphaOf(cs.backgroundColor) > 0.1) box('button', { color: cs.backgroundColor });
+    if (button && !plate) {
+      const color = coloured ? colorOf(cs) : cs.backgroundColor; // of a gradient, its average
+      if (color && alphaOf(color) > 0.1) box('button', { color });
+    }
     if (input) {
       if (input.type === 'checkbox' || input.type === 'radio') box('check', { value: +input.checked });
       else if (input.type === 'range') {
@@ -366,6 +369,43 @@ export function liftOwn(c: Content, shift: number): Content {
 export function withoutUnder(c: Content, bar: { left: number; right: number; top: number; bottom: number }): Content {
   const clear = <T extends Rect & { own: boolean }>(list: T[]) => list.filter((i) => i.own || i.x >= bar.right || i.x + i.w <= bar.left || i.y >= bar.bottom || i.y + i.h <= bar.top || i.w > bar.right - bar.left);
   return { ...c, items: clear(c.items), boxes: clear(c.boxes) };
+}
+
+const STANDS = 600, AFTER_SHOT = 500; // ms
+
+/**
+ * What the page has in its middle to aim with, out of small pieces of the page: ours is in the world, where the hand aims. It is there also
+ * when nobody shoots. What comes for a moment after a shot tells of a hit, and stays.
+ */
+export class OwnAim {
+  /** ms: the last time a trigger was pulled. */
+  shotAt = -Infinity;
+  private since = new Map<string, number>();
+  private readonly known = new Set<string>();
+
+  /** `hole`: a square in the middle, a fraction of the height. */
+  without(c: Content, page: { width: number; height: number }, hole: number, now: number): Content {
+    const a = (page.height * hole) / 2, [x, y] = [page.width / 2, page.height / 2], seen = new Map<string, number>();
+    const aims = (r: Rect, kind: string) => {
+      if (r.x < x - a || r.x + r.w > x + a || r.y < y - a || r.y + r.h > y + a) return false;
+      // A crosshair opens and closes, and changes its colour: its pieces keep their size and their side.
+      const dx = r.x + r.w / 2 - x, dy = r.y + r.h / 2 - y, side = Math.hypot(dx, dy) < 2 ? 'middle' : (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8;
+      const key = [kind, side, Math.round(r.w / 2), Math.round(r.h / 2)].join();
+      const from = Math.max(this.since.get(key) ?? now, this.shotAt + AFTER_SHOT);
+      seen.set(key, this.since.get(key) ?? now);
+      if (now - from >= STANDS) this.known.add(key);
+      return this.known.has(key);
+    };
+    const without: Content = {
+      ...c,
+      items: c.items.filter((i) => i.own || !/^[^\p{L}\p{N}]{1,2}$/u.test(i.text) || !aims(i, i.text)),
+      boxes: c.boxes.filter((b) => b.own || b.kind !== 'plate' || !aims(b, 'plate')),
+      ...(c.pictures && { pictures: c.pictures.filter((p) => !aims(p, 'picture')) }),
+      ...(c.drawings && { drawings: c.drawings.filter((d) => !aims(d, 'drawing')) }),
+    };
+    this.since = seen;
+    return without;
+  }
 }
 
 /** The part of the page to show, px: the settings fill the whole screen, however large the window is. `strip`: room above the page. */

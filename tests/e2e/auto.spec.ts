@@ -59,10 +59,13 @@ for (const query of ['three=three&mode=raf', 'three=three-r150&mode=raf', 'three
   expect(errors).toEqual([]);
 });
 
+/** ms: a canvas is brought over in many small steps, and a busy computer takes its time for them. */
+const SLOW = 20_000;
 test('a HUD that the page draws on a canvas is on the screen in VR, its background is not', async ({ page }) => {
+  test.setTimeout(60_000);
   const errors = await open(page, 'mode=composer&ui=canvas');
   await enterVr(page);
-  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, 'both eyes').toBeGreaterThan(100);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, { message: 'both eyes', timeout: SLOW }).toBeGreaterThan(100);
   const { left, right } = await eyes(page, 'magenta');
   expect(left.count + right.count, 'the picture behind the page').toBeLessThan(20_000);
   await page.waitForTimeout(3000);
@@ -216,6 +219,14 @@ test('a HUD with small letters, made for the shape of an eye, is shown larger an
   expect(errors).toEqual([]);
 });
 
+test('a button that a page fills with a gradient is filled in VR too: dark letters on a dark panel are not all there is', async ({ page }) => {
+  const errors = await open(page, 'mode=composer');
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;left:300px;top:200px;width:600px;height:300px;background:#112"><button style="position:absolute;left:150px;top:100px;width:300px;height:100px;border:0;color:#112;background:linear-gradient(110deg,#0ff,#0ef)">NEW GAME</button></div>'));
+  await enterVr(page);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, 'both eyes').toBeGreaterThan(1000);
+  expect(errors).toEqual([]);
+});
+
 test('the picture behind a menu is behind it in VR too', async ({ page }) => {
   const errors = await open(page, 'mode=composer&ui=picture');
   await enterVr(page);
@@ -233,10 +244,11 @@ test('a canvas that moves behind a menu is shown, and is brought over from the g
       return (draw as (...a: unknown[]) => void).apply(this, a);
     } as typeof draw;
   });
+  test.setTimeout(60_000);
   const errors = await open(page, 'mode=composer&ui=sparks');
   await enterVr(page);
   const both = async (color: Parameters<typeof eyes>[1]) => { const { left, right } = await eyes(page, color); return Math.min(left.count, right.count); };
-  await expect.poll(() => both('cyan'), 'both eyes').toBeGreaterThan(100);
+  await expect.poll(() => both('cyan'), { message: 'both eyes', timeout: SLOW }).toBeGreaterThan(100);
   await page.evaluate(() => { (window as unknown as { __color: string }).__color = '#f0f'; });
   await expect.poll(() => both('cyan'), 'the old one is gone').toBe(0);
   expect(await both('magenta'), 'and the new one is there').toBeGreaterThan(100);

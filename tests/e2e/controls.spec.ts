@@ -193,6 +193,18 @@ test('a page that has something else on Start, and its pause on the keyboard: Y 
   expect(await page.evaluate(() => [...(window as unknown as { __seen: Set<string> }).__seen])).toEqual(['Escape']);
 });
 
+test('the gear beside the speed is no key', async ({ page }) => {
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+    const hud = document.createElement('div');
+    hud.innerHTML = '<div><small>Drift to score</small><strong>0</strong><div><b>N</b><small>KM/H</small></div></div><div><span><kbd>WASD</kbd> Drive</span><span><kbd>Space</kbd> Drift</span><span><kbd>Shift</kbd> Boost</span></div>';
+    document.body.append(hud);
+  }));
+  await open(page, 'mode=game&pad=off&drive=car');
+  await expect.poll(() => channel(page)).toBe('keys');
+  await expect.poll(() => report(page).then((r) => Object.values((r.controls as unknown as { keys: Record<string, string> }).keys))).toContain('Space');
+  expect(await report(page).then((r) => Object.values((r.controls as unknown as { keys: Record<string, string> }).keys).filter((k) => /Key[NE]$/.test(k)))).toEqual([]);
+});
+
 test('a car: the trigger is the gas, half of the stick turns less than all of it', async ({ page }) => {
   await open(page, 'mode=game&pad=off&drive=car');
   await expect.poll(() => channel(page)).toBe('keys');

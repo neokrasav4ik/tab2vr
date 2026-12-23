@@ -75,8 +75,8 @@ const ACTS: Array<[Act, RegExp]> = ([
   ['aim', 'aim|zoom|scope|sights?|прицел\\p{L}*'],
   ['use', 'use|interact|pick ?up|open|grab|take|loot|buy|act(?:ion)?|enter|talk to|revive|board|действ\\p{L}*|взаимод\\p{L}*|использ\\p{L}*'],
   ['brake', 'brakes?|reverse|тормоз'],
-  ['gas', 'accelerate|gas|throttle|thrust|газ'],
-  ['move', 'move(?:ment)?|walk|drive|steer(?:ing)?|fly|flight|pitch|yaw|turn|climb|dive|strafe|glide|ход\\p{L}*|движ\\p{L}*|рул\\p{L}*|пол[её]т|лет\\p{L}*'],
+  ['gas', 'accelerate|gas|throttle|thrust|pedal|газ'],
+  ['move', 'move(?:ment)?|walk|drive|steer(?:ing)?|fly|flight|pitch|yaw|turn|climb|dive|swim(?:ming)?|strafe|glide|ход\\p{L}*|движ\\p{L}*|рул\\p{L}*|пол[её]т|лет\\p{L}*'],
 ] as Array<[Act, string]>).map(([act, words]) => [act, new RegExp(`(?<![\\p{L}])(?:${words})(?![\\p{L}])`, 'iu')]);
 const FLIES = /(?<!\p{L})(?:fly|flying|flight|pitch|yaw|roll|nose|(?:steer|turn|bank|control) (?:the |your )?(?:glider|plane|jet|ship|aircraft|spaceship)|пол[её]т|лет\p{L}*)(?!\p{L})/iu;
 /** A bird or a glider leans into its turns: it does not roll over. */
@@ -85,6 +85,12 @@ const DRIVES = /(?<!\p{L})(?:drive|driving|steer|accelerate|gas|рул\p{L}*)(?!
 /** "Radio · pause": the game stands still meanwhile, but that is not what the key is for. */
 const ALSO_PAUSES = /(?<=\p{L})\s*[·•|]\s*(?:pauses?|пауза)\s*$/iu;
 const PAUSES = /pause|пауза/i, MENUS = /(?<!\p{L})(?:pause|menu|пауза|меню)(?!\p{L})/iu, LEAVES = /quit|exit|leave|main menu|title/i;
+/** "N KM/H" beside a speed: the gear, not a key. */
+export const UNIT = /^\W*(?:km\/?h|kph|kmph|mph|m\/s|kts?|knots|rpm|fps|hp|км\/ч|об\/мин)(?!\p{L})\W*$/iu;
+/** "Down / up" beside two keys: one for each, in this order. */
+const UP = '(?:up|rise|ascend|surface|вверх)', DOWN = '(?:down|sink|descend|вниз)', AND = '\\s*(?:[/·•|,&+]|or|and|или|и)\\s*';
+const UP_DOWN = new RegExp(`^\\W*${UP}${AND}${DOWN}\\W*$`, 'iu'), DOWN_UP = new RegExp(`^\\W*${DOWN}${AND}${UP}\\W*$`, 'iu');
+const QUICKER = /^\W*(?:(?:go|move|swim|walk|fly) )?faster\W*$/i;
 const NEAR = 24; // letters: what stands further on belongs to something else
 
 export function actOf(text: string): Act {
@@ -122,7 +128,9 @@ export class KeyWords {
   /** … and only a menu. */
   menus = false;
   /** What the scripts of the page say of that, where no text does. */
-  scripted: { pause?: string; menu?: boolean } = {};
+  scripted: { pause?: string; menu?: boolean; uses?: readonly string[] } = {};
+  /** A car whose page says what its keys do, and not only how to steer. */
+  get car(): boolean { return this.way === 'drive' && this.words.filter((w) => /^(?:handbrake|boost|gear|horn|respawn|camera|car|gas|brake)$/.test(w.act)).length > 1; }
   /** What a player gets who wants a pause; null: Escape, as everywhere. */
   get pauseKey(): string | null { return this.escapes ? null : this.codeOf('pause') ?? this.scripted.pause ?? null; }
   /** The other one of the two: a menu that Escape opens beside a key for the pause, or a pause beside that menu. */
@@ -141,6 +149,8 @@ export class KeyWords {
   private readonly unseen = new Set<string>();
   private readonly labels = new Map<string, string>();
   labelOf(code: string): string | undefined { return this.labels.get(code); }
+  /** "Enter  Select" is about the menu: the ray does that, and on the road the key opens what nobody asked for. */
+  ofMenu(code: string): boolean { return code === 'Enter' && this.car && /^(?:select|choose|confirm|ok)$/i.test(this.labels.get(code) ?? ''); }
   /** What the page says beside a key at this moment, where that is not what the key is called: "Shift: Fly" while he is in the air. */
   readonly now = new Map<string, string>();
   /** the parts of the page that have said something about keys, with their last text */
@@ -215,9 +225,13 @@ export class KeyWords {
     }
     if (act === 'roll' && keys.length === 2) { this.roll = rolls.length === 2 ? ['KeyQ', 'KeyE'] : [keys[0]!, keys[1]!]; return; }
     // "Wipers · hide interface  E H"
+    if (keys.length === 2 && (UP_DOWN.test(does) || DOWN_UP.test(does)) && !keys.some((k) => /^(?:Key[WASD]|Arrow.*|Mouse|Escape)$/.test(k))) {
+      for (const [i, code] of keys.entries()) this.words.some((w) => w.code === code) || this.words.push({ code, act: (i === 0) === UP_DOWN.test(does) ? 'up' : 'down', held: true });
+      return;
+    }
     const each = many ? does.split(/\s+[·•|]\s+/) : [];
     if (each.length === keys.length && each.length > 1 && !keys.some((k) => /^Key[WASD]$|^Arrow/.test(k))) { keys.forEach((k, i) => this.add({ keys: [k], does: each[i]!, held, unsure, pressed, told }, list)); return; }
-    const what = act === 'move' ? 'other' : act; // "Shift to fly" is one more thing to press, no way to move about
+    const what = act === 'move' ? 'other' : act === 'other' && keys.includes('ShiftLeft') && QUICKER.test(does) ? 'sprint' : act; // "Shift to fly" is one more thing to press, no way to move about
     if (what === 'other' && list && keys.length === 1 && /^Button[02]$/.test(keys[0]!) && !pressed && does.length < 19 && !/mouse|start|continue|select|play|resume|lock|click/i.test(does) && !this.labels.has(keys[0]!)) this.labels.set(keys[0]!, labelFrom(does));
     // The wheel zooms a map or a camera, it does not aim; and the right button is on the left trigger, whatever a game does with it.
     if (what === 'aim' && keys.every((k) => k === 'Wheel')) return;
@@ -264,6 +278,7 @@ export class KeyWords {
       }
       const last = run.at(-1);
       if (!pieces.length && last && 'keys' in last && /^\s*(?:[/,&+]|or|или)\s*$/.test(node.textContent ?? '')) last.or = true;
+      if (last && 'keys' in last && UNIT.test(node.textContent ?? '')) run.pop(); // the gear, and no part of what stands before the speed
       for (const p of pieces) if (p) run.push(p); else end();
     }
     end();
@@ -276,6 +291,7 @@ export class KeyWords {
     const only = KEYS_ONLY.exec(text);
     if (only) return [{ keys: codesOf(only[1]!), ...(/^\W*hold\s/i.test(text) && { held: true }) }];
     if (OTHER_KEYS.test(text)) return [{ keys: [] }];
+    if (UNIT.test(text)) return [null];
     if (!/[\p{L}]/u.test(text)) return /^[/+,&-]$/.test(text) ? [] : [null]; // a number: a compass, a score
     const parts = text.split(/\s*[·•|;]\s*|[.]\s+|\s{2,}/u).flatMap(byCommas);
     let found = 0;
@@ -297,12 +313,15 @@ export class KeyWords {
 const SPOT = 160; // letters: more is a list or a whole screen
 export const seen = (el: Element): boolean => el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true;
 
+/** "Buy/interact/revive" ends with a whole word. */
+const cut = (w: string): string => w.slice(0, 19).replace(/\/[^/]*$/, '').slice(0, 18);
+
 /** Short enough for a small sign: "Jump / double jump / drop" → "Jump". */
 export function labelFrom(does: string): string {
   const s = does.replace(/\([^)]*\)/g, '').trim().replace(/^(?:to|for)\s+(?=\p{L}{2})/iu, '').split(/\s*(?:[·•|;:,.]|\s\/\s|\s[—–-]\s)\s*/).find((p) => /\p{L}{2}/u.test(p)) ?? '';
   const words = s.split(/\s+/);
   let out = '';
-  for (const w of words) { if (out && (out + ' ' + w).length > 18) break; out = out ? out + ' ' + w : w.slice(0, 18); }
+  for (const w of words) { if (out && (out + ' ' + w).length > 18) break; out = out ? out + ' ' + w : w.length > 18 ? cut(w) : w; }
   return out && out[0]!.toUpperCase() + out.slice(1).replace(/\s(?:the|a|to|on|in|of|and|or|your)$/i, '');
 }
 

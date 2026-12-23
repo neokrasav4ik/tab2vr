@@ -122,6 +122,26 @@ function recompose(c: PerspectiveCamera): void { if (!c.matrixAutoUpdate) c.upda
 /** What a page may read to learn how big its picture has to be. */
 const BOX = { clientWidth: 0, offsetWidth: 0, clientHeight: 1, offsetHeight: 1 } as const;
 
+/**
+ * `run` tells the page a size that only its picture is to have. What it has put in place around the canvas for that size (a menu that
+ * is scaled to fit the window) goes back: people see that on the screen in VR, which is as large as the window really is.
+ */
+function keepsHtml(canvas: HTMLElement, run: () => void): void {
+  const Observer = canvas.ownerDocument?.defaultView?.MutationObserver, { body } = canvas.ownerDocument ?? {};
+  if (!Observer || !body) return run();
+  const watch = new Observer(() => {});
+  watch.observe(body, { attributes: true, attributeFilter: ['style'], attributeOldValue: true, subtree: true });
+  try { run(); } finally {
+    const before = new Map<Element, string | null>();
+    for (const { target, oldValue } of watch.takeRecords()) if (!before.has(target as Element)) before.set(target as Element, oldValue);
+    watch.disconnect();
+    for (const [el, style] of before) {
+      if (el.contains(canvas) || el.localName === 'canvas') continue;
+      if (style === null) el.removeAttribute('style'); else el.setAttribute('style', style);
+    }
+  }
+}
+
 /** While `run` runs, these elements say that they are `width` x `height`. Nothing moves on the page. */
 export function withBox(elements: readonly HTMLElement[], width: number, height: number, run: () => void): void {
   const undo: Array<() => void> = [];
@@ -137,7 +157,7 @@ export function withBox(elements: readonly HTMLElement[], width: number, height:
       const rect = { x, y, left: x, top: y, width, height, right: x + width, bottom: y + height };
       fake(el, 'getBoundingClientRect', { value: () => ({ ...rect, toJSON: () => rect }), writable: true });
     }
-    run();
+    keepsHtml(elements[0]!, run);
   } finally { for (const back of undo.reverse()) back(); }
 }
 

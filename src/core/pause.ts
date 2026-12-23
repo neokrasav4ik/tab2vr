@@ -3,11 +3,12 @@
 
 /** never: it has not looked at Start; all: it reads every button there is, and nobody knows what for; own: it looks for this one. */
 export type Looks = 'never' | 'all' | 'own';
-/** What the page shows: a menu, and how many texts. */
-export interface Shown { menu: boolean; texts: number }
+/** What the page shows: a menu, and how many texts. `caught`: it has the mouse. `looks`: how often we have looked at it. */
+export interface Shown { menu: boolean; texts: number; caught?: boolean; looks?: number }
 
 const START = 9, NOBODYS = 16; // the last one is hardly ever used by itself
 const WAIT = 900; // ms: our own look at the page's menus comes a few times a second
+const LOOKS = 2; // the first may have begun before the button was pressed. A page that is slow gets the time it needs: a second key would close its menu again
 const FEW = 2; // texts: a clock and a counter may come and go
 
 /** Notes which buttons of a gamepad the page looks at. */
@@ -50,7 +51,8 @@ export class PauseKey {
     const { asked } = this;
     if (!asked) return false;
     if (shown.menu !== asked.shown.menu || Math.abs(shown.texts - asked.shown.texts) > FEW) { this.asked = null; return false; }
-    if (now - asked.at < WAIT) return false;
+    if (asked.shown.caught && !shown.caught) { this.asked = null; return false; } // it lets go of the mouse for its menu
+    if (now - asked.at < WAIT || (shown.looks ?? LOOKS) - (asked.shown.looks ?? 0) < LOOKS) return false;
     this.asked = null;
     return true;
   }

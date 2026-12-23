@@ -15,8 +15,9 @@ import { FrameSteps } from './frame-steps';
 import { GameFrame } from './game-frame';
 import { Film, findUniform, needsFilm, type PageQuad } from './film';
 import { GpuTimer } from './gpu-timer';
+import { usualPlace } from './gpu-camera';
 import { GpuPage, type GpuPageInVr } from './gpu-page';
-import { GpuScreen } from './gpu-screen';
+import { type GpuOver, GpuScreen } from './gpu-screen';
 import { Graphics } from './graphics';
 import { HeadCamera } from './head-camera';
 import { CAREFUL_NAMES, HoldButton, readHands, VirtualGamepad, type Hand } from './input';
@@ -74,6 +75,7 @@ const CONTROLS_KEY = 'tab2vr.controls';
 /** The middle of a HUD on a canvas, a fraction of its height: what the page has there to aim with. */
 const AIM_HOLE = 0.1;
 const WORDS_MS = 5000;
+const LOOK = 1.8; // radians a second: the stick, where it turns the page's view
 const AUTO_SETTINGS: Partial<Settings> = { hud: true };
 const ADVICE = 'advice: '; // marks our own words in the log
 const RECENT = 1000; // ms: a page that has drawn its scene this lately is still showing it
@@ -271,6 +273,7 @@ export class Tab2VR {
         if (other || this.pauseKey.ask(win.performance.now(), this.gamepad.start.settle(), this.shown)) this.pressPause();
         return other;
       };
+      this.gamepad.onUnseen = () => { if (this.controls?.channel === 'gamepad' && this.gamepad.start.looks === 'own') this.pressPause(); };
       stayAwake(win, () => this.presenting);
       const page = new PagePointer(win), { lock, keys } = this;
       keys.unlock = () => !!lock?.letGo();
@@ -300,7 +303,7 @@ export class Tab2VR {
       this.ui.worldSeen = true;
       this.ui.game = (c) => this.views.some((v) => v.renderer.domElement === c);
     }
-    this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => this.ui.refreshSoon(), barShift: () => this.ui.barShift, onBar: (x, y) => this.ui.onBar(x, y) });
+    this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => this.ui.refreshSoon(), barShift: () => this.ui.barShift, onBar: (x, y) => this.ui.onBar(x, y), sheet: (el) => this.ui.isSheet(el) });
     this.log.onLine((line) => {
       if (!line.startsWith(ADVICE) && isOutOfMemory(line)) this.setTrouble(OUT_OF_MEMORY);
       this.panel.refresh();
@@ -814,7 +817,8 @@ export class Tab2VR {
       for (let i = 0; i < n; i++) lock.move(x / n, y / n);
     };
     if (mouse.look) this.stickLook = new StickLook(mouse, move);
-    else if (!this.directVr) (this.mouseAim = new MouseAim(mouse, move)).onAbout = () => this.orbit.snap();
+    else if (this.directVr) this.stickLook = new StickLook({ ...mouse, look: LOOK, aims: true }, move); // nothing of ours turns its view to the hand
+    else (this.mouseAim = new MouseAim(mouse, move)).onAbout = () => this.orbit.snap();
   }
 
   /** Pages without a profile: what they have shown so far may ask for other controls. */
@@ -834,6 +838,7 @@ export class Tab2VR {
       drives: !gate.all && [pads.left, pads.right].some((p) => p?.buttons[0]?.pressed),
     });
     if (this.mouseAim || this.stickLook) Object.assign((this.mouseAim ?? this.stickLook)!.options, { turn: controls.turn, keepsBack: !!(controls.keys['right-stick-up'] || controls.keys['right-stick-down']) });
+    if (pads.left?.buttons[0]?.pressed || pads.right?.buttons[0]?.pressed) this.ui.aim.shotAt = at;
     if (!changed) return;
     this.help?.changed();
     this.gamepad.silent = controls.channel === 'mouse' || controls.channel === 'keys';
@@ -883,7 +888,7 @@ export class Tab2VR {
     return right - x > 100 && bottom - y > 100 ? { x, y, w: right - x, h: bottom - y } : { x: 0, y: 0, w, h };
   }
 
-  private get shown(): Shown { return { menu: this.ui.menu, texts: this.ui.texts }; }
+  private get shown(): Shown { return { menu: this.ui.menu, texts: this.ui.texts, looks: this.ui.looks, caught: !!this.lock?.element }; }
 
   /** The page is played with a gamepad, but its pause is on the keyboard. */
   private pressPause(): void {
@@ -975,6 +980,7 @@ export class Tab2VR {
     const vr = this.directVr = page.enter(session, space, this.settings, this.profile?.followPitch);
     const { width, height, layerName } = vr.eyes;
     this.controls?.begin();
+    this.help?.readScripts();
     this.useMouse();
     this.xrInfo = { width, height, scale: 1, layer: layerName, frameRate: session.frameRate ?? null };
     const loop: XRFrameRequestCallback = (time, frame) => {
@@ -1450,16 +1456,22 @@ export class Tab2VR {
         this.recenterPending = false;
       }
       try { this.pollLaser(vr.space, frame); } catch (e) { this.log.error('controller pointer', e); }
+      const camera = this.controls && this.direct?.camera;
+      if (camera) this.watchControls(usualPlace(camera, this.direct!.up.axis), hands);
       this.keys.poll(hands, this.gamepad.gate, now());
       this.gamepad.poll(hands, now());
-      this.stickLook?.poll(this.lookStick(hands.right), now());
+      const look = this.lookStick(hands.right);
+      if (this.stickLook?.options.keepsBack && !this.own) look.y = 0; // that way it goes up and down
+      this.stickLook?.poll(look, now());
       const shown = vr.frame(pose, () => this.frames.flush(time), () => {
-        let screen: GpuScreen | null = null;
+        const over: GpuOver[] = [];
         if (pose) this.ui.draw<GpuScreen>({
           owner: vr.device, from: vr.device, make: () => new GpuScreen(win.document, vr.device),
-          draw: (s, cursor) => { s.place(pose.transform, cursor, this.laser); screen = s; },
+          draw: (s, cursor) => { s.place(pose.transform, cursor, this.laser); over.push(s); },
         });
-        return screen;
+        const cards = pose && this.help?.drawDirect(vr.device, pose.transform, this.playing, this.rays, now());
+        if (cards) over.push(cards);
+        return over;
       });
       if (shown !== 'nothing') this.stats[shown]++;
       this.idleFrames = vr.ran ? 0 : this.idleFrames + 1;

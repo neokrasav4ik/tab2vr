@@ -154,7 +154,10 @@ export class KeySender {
   private key(type: 'keydown' | 'keyup', code: string): void {
     const { document: doc, KeyboardEvent } = this.win;
     const shiftKey = this.down.has('ShiftLeft') || this.down.has('ShiftRight');
-    (doc.activeElement ?? doc.body).dispatchEvent(new KeyboardEvent(type, { ...describeKey(code), shiftKey, bubbles: true, cancelable: true, composed: true }));
+    // Escape closes a <dialog> of the page by itself, but the browser does that only for a real key.
+    const dialog = type === 'keydown' && code === 'Escape' ? [...doc.querySelectorAll<HTMLDialogElement>('dialog[open]')].filter((d) => d.matches(':modal')).at(-1) : undefined;
+    const goes = (doc.activeElement ?? doc.body).dispatchEvent(new KeyboardEvent(type, { ...describeKey(code), shiftKey, bubbles: true, cancelable: true, composed: true }));
+    if (dialog?.open && goes && dialog.dispatchEvent(new this.win.Event('cancel', { cancelable: true })) && dialog.open) dialog.close();
   }
 
   private button(down: boolean, code: string): void {

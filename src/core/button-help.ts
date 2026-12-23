@@ -3,12 +3,14 @@ import { AloftWatch, Climb, TakeOff, type AirKeys, type Press } from './aloft';
 import { airKeys, choicesOf, PadNames, rowsOf, type State } from './button-labels';
 import type { ControlChoice, Vec } from './controls';
 import type { Ray } from './flat-screen';
-import { HandCards, Ring } from './hand-cards';
+import { GpuPictures } from './gpu-screen';
+import { type CardPicture, HandCards, type Head, Ring } from './hand-cards';
 import type { Hand, Pads, VirtualGamepad } from './input';
 import type { KeySender } from './keys';
 import { readSources, type Said } from './page-source';
 import type { Rig } from './rig';
 import type { Scene, WebGLRenderer, WebGLRenderTarget } from './three';
+import { OverPictures } from './vr-screen';
 
 const CHOSEN_MS = 140; // how long the page sees what was chosen from the ring
 const NOW_MS = 300; // the page's hints for the moment are looked at so often
@@ -39,6 +41,8 @@ export class ButtonHelp {
   private newKeys = false;
   private asked = false;
   private cards: HandCards | null = null;
+  private over: OverPictures | null = null;
+  private direct: GpuPictures | null = null;
   private failed: Scene | null = null;
   private told = 0;
   private nowAt = 0;
@@ -66,8 +70,8 @@ export class ButtonHelp {
     const { said } = this, { words } = this.on.controls;
     if (!said || !this.newKeys) return false;
     this.newKeys = false;
-    words.scripted = { ...(said.pause && { pause: said.pause }), ...(said.menu && { menu: true }) };
-    return [words.readList(said.keys), !!said.pause].some(Boolean);
+    words.scripted = { ...(said.pause && { pause: said.pause }), ...(said.menu && { menu: true }), ...(said.uses && { uses: said.uses }) };
+    return [words.readList(said.keys), !!said.pause, !!said.uses].some(Boolean);
   }
 
   /** The controls are others now, or their words. */
@@ -161,14 +165,32 @@ export class ButtonHelp {
   /** The stick forward and back has a meaning of its own: pulled back it does not turn the player about. */
   get takesStick(): boolean { return this.aloft.aloft || !!this.on.controls.keys['right-stick-down']; }
 
+  /** Over the picture of three.js. */
   draw(renderer: WebGLRenderer, main: Scene, target: WebGLRenderTarget | null, render: WebGLRenderer['render'], rig: Rig, plays: boolean, rays: Partial<Record<Hand, Ray>>, now: number): void {
-    if (this.cards?.renderer !== renderer) {
+    if (this.over?.renderer !== renderer) {
       if (this.failed === main) return;
-      try { this.cards = new HandCards(this.on.win.document, renderer, main, target, this.ring); } catch (e) { this.failed = main; this.on.error('no pictures of the controllers', e); return; }
+      try { const over = new OverPictures(renderer, main, target); this.cards = this.cardsOf(over.make); this.over = over; } catch (e) { this.failed = main; this.on.error('no pictures of the controllers', e); return; }
     }
-    this.cards!.rows = this.rows;
-    this.cards!.choices = this.choices;
-    this.shown = this.cards!.draw(render, rig, plays, rays, now);
+    this.over!.begin(rig);
+    if (this.place({ matrix: rig.eye.matrix.elements, meter: rig.meter, near: rig.eye.near }, plays, rays, now)) this.over!.draw(render);
+  }
+
+  /** The same without three.js. Null: nothing to draw. */
+  drawDirect(device: GPUDevice, head: XRRigidTransform, plays: boolean, rays: Partial<Record<Hand, Ray>>, now: number): GpuPictures | null {
+    if (this.direct?.device !== device) {
+      const direct = this.direct = new GpuPictures(device);
+      this.cards = this.cardsOf((canvas) => direct.make(canvas));
+    }
+    return this.place({ matrix: head.matrix, meter: 1, near: 0 }, plays, rays, now) ? this.direct : null;
+  }
+
+  private cardsOf(make: (canvas: HTMLCanvasElement) => CardPicture): HandCards { return new HandCards(make, this.on.win.document, this.ring); }
+  private place(head: Head, plays: boolean, rays: Partial<Record<Hand, Ray>>, now: number): boolean {
+    const cards = this.cards!;
+    cards.rows = this.rows;
+    cards.choices = this.choices;
+    this.shown = cards.place(head, plays, rays, now);
+    return !!this.shown;
   }
 
   get report(): object { return { rows: this.rows.map((r) => `${r.hand} ${r.part} ${r.how} ${r.text}`.replace(/ +/g, ' ')), ring: this.choices.map((c) => `${c.code ?? 'pad' + c.button} ${c.text}`), aloft: this.aloft.aloft, shown: this.shown }; }

@@ -4,7 +4,7 @@ import { withBox, withWindow } from './eye-frames';
 import { add, CameraFinder, lensOfEye, MATRICES, matricesOf, middleOf, raysOf, reaches, rowsOf, scale, sidesOf, UpAxis, vectorOf, type CameraPlaces, type Matrices, type MatrixKind, type PageCamera, type Side, type Spot, type VectorKind } from './gpu-camera';
 import { GpuEyes } from './gpu-eyes';
 import { GpuRig } from './gpu-rig';
-import type { GpuScreen } from './gpu-screen';
+import type { GpuOver } from './gpu-screen';
 import { Recorder, type Tape, type Write } from './gpu-tape';
 import type { Log } from './log';
 import type { Settings } from './settings';
@@ -222,7 +222,7 @@ export class GpuPageInVr {
   }
 
   /** `run`: the page's own frame. `place`: puts the screen with the menus before the player, once the page's frame is over. */
-  frame(pose: XRViewerPose | null | undefined, run: () => number, place: () => GpuScreen | null): Shown {
+  frame(pose: XRViewerPose | null | undefined, run: () => number, place: () => readonly GpuOver[]): Shown {
     const { recorder, picture: { canvas }, look } = this.page;
     this.fit();
     this.lookAhead(pose?.views ?? []);
@@ -231,8 +231,8 @@ export class GpuPageInVr {
     const { tape: shown, seen: { camera, spots, leftovers } } = this;
     const views = pose?.views ?? [];
     if (!shown) {
-      const screen = place();
-      for (const v of views) this.eyes.show(null, v, screen);
+      const over = place();
+      for (const v of views) this.eyes.show(null, v, over);
       return 'nothing';
     }
     if (!views.length) { // the page must not wait for the player to put the headset on
@@ -240,13 +240,13 @@ export class GpuPageInVr {
       return 'nothing';
     }
     if (camera) this.rig.follow(camera, this.settings);
-    const screen = place();
+    const over = place();
     this.eyes.begin(this.settings.exposure);
     views.forEach((view, i) => {
       const eye = camera && this.eyeOf(camera, view);
       if (eye) for (const { write, spots: s } of leftovers) recorder.put(write, patch(write, s, eye));
       recorder.play(shown, (w) => { const s = eye && spots.get(w); return s ? patch(w, s, eye) : null; }, !i, i === views.length - 1, view.eye);
-      this.eyes.show(this.texture, view, screen);
+      this.eyes.show(this.texture, view, over);
     });
     return tape.drawn ? 'main' : 'repeated';
   }
