@@ -226,6 +226,29 @@ describe('a page that smooths its picture with the one of the frame before', () 
   it('each eye reads what it has seen itself, and sees its own', () => {
     expect(run(6).log).toEqual(['left left', 'left shows left', 'right right', 'right shows right']);
   });
+  it('a window in front of the player\'s camera shows each eye what that eye sees behind it', () => {
+    const [a, b, screen] = [0, 1, 2].map(() => new WebGLRenderTarget(64, 64)) as [WebGLRenderTarget, WebGLRenderTarget, WebGLRenderTarget];
+    const past = { value: null as Texture | null }, blend = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { past } }));
+    const behind = { value: null as Texture | null }, glass = new Scene().add(new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { behind } })));
+    let seen: Texture | null = null, [old, next] = [a, b];
+    const { last, renderer, on } = noting(() => {}), camera = new PerspectiveCamera();
+    renderer.render = ((o: unknown) => { if (o === glass) seen = behind.value; }) as never;
+    for (let frame = 0; frame < 6; frame++) {
+      last.begin(frame, true);
+      on(next); past.value = old.texture;
+      last.note([blend, eye] as never, false);
+      on(screen); behind.value = next.texture;
+      last.note([glass, camera] as never, true);
+      last.end(true);
+      last.play((_, d) => d(), 1, true);
+      if (frame > 2) {
+        expect(seen, 'not the picture of the first eye').not.toBe(next.texture);
+        expect(seen).not.toBeNull();
+        expect(behind.value, 'the page keeps its own').toBe(next.texture);
+      }
+      [old, next] = [next, old];
+    }
+  });
   it('one pixel says how bright the view is: that stays the same for both', () => {
     expect(run(6, 1).log[0]).toBe('left right');
   });
