@@ -1,7 +1,7 @@
 // What each button of the controllers does now, for the pictures of the controllers and the ring in VR (hand-cards.ts).
 import type { Channel } from './controls';
 import type { Hand } from './input';
-import { actOf, labelFrom, type Act, type KeyWords } from './key-words';
+import { actOf, labelFrom, seen, type Act, type KeyWords } from './key-words';
 import type { KeyMap, Control } from './keys';
 import type { Said } from './page-source';
 
@@ -13,7 +13,7 @@ export interface Choice { icon: string; text: string; code?: string; button?: nu
 const NAMES: Partial<Record<Act, [icon: string, text: string]>> = {
   fire: ['💥', 'Shoot'], aim: ['🎯', 'Aim'], jump: ['⤴️', 'Jump'], use: ['✋', 'Use'], reload: ['🔄', 'Reload'], sprint: ['🏃', 'Run'], crouch: ['⤵️', 'Crouch'], melee: ['👊', 'Strike'],
   throw: ['💣', 'Throw'], swap: ['🔁', 'Swap'], heal: ['➕', 'Heal'], light: ['🔦', 'Light'], map: ['🗺️', 'Map'], items: ['🎒', 'Items'], gas: ['⏩', 'Gas'], brake: ['🛑', 'Brake'], handbrake: ['🅿️', 'Handbrake'],
-  boost: ['🚀', 'Boost'], respawn: ['↩️', 'Reset'], horn: ['📢', 'Horn'], car: ['🚗', 'Car'], camera: ['📷', 'View'], faster: ['⏫', 'Faster'], slower: ['⏬', 'Slower'], missile: ['🚀', 'Missile'],
+  boost: ['🚀', 'Boost'], respawn: ['↩️', 'Reset'], horn: ['📢', 'Horn'], car: ['🚗', 'Car'], again: ['🔁', 'Again'], camera: ['📷', 'View'], faster: ['⏫', 'Faster'], slower: ['⏬', 'Slower'], missile: ['🚀', 'Missile'],
   target: ['📍', 'Target'], shield: ['🛡️', 'Shield'], gear: ['⚙️', 'Gear'], up: ['⬆️', 'Up'], down: ['⬇️', 'Down'], pause: ['⏸️', 'Pause'], move: ['🕹️', 'Move'],
 };
 /** What pages call things that no act stands for. */
@@ -29,6 +29,12 @@ const ARROW: Record<string, string> = { up: '↑', down: '↓', left: '←', rig
 
 /** Keys that a page without words for them most likely takes so. One that lists its keys would have named these. */
 const USUAL: Record<string, Act> = { Space: 'jump', ShiftLeft: 'sprint', KeyR: 'reload', KeyE: 'use', KeyC: 'crouch', Wheel: 'swap' };
+
+/** The name of a key, and whether that is only so for now. */
+function nameOf(words: KeyWords, code: string, act: Act | undefined, label = words.labelOf(code)): { icon: string; text: string; now?: boolean } {
+  const now = words.now.get(code), [icon, text] = now ? named(actIn(now), now) : named(act, label);
+  return { icon, text, ...(now && { now: true }) };
+}
 
 export interface State {
   channel: Channel | null;
@@ -56,7 +62,7 @@ export function rowsOf(s: State): Row[] {
     const PAD: Record<number, [Hand, Part, string]> = { 0: ['right', 'lower', ''], 1: ['right', 'upper', ''], 2: ['left', 'lower', ''], 3: ['left', 'upper', '+ grip'], 4: ['left', 'grip', ''], 5: ['right', 'grip', ''], 6: ['left', 'trigger', ''], 7: ['right', 'trigger', ''], 10: ['left', 'stick', 'press'], 11: ['right', 'stick', 'press'] };
     for (const [button, [hand, part, how]] of Object.entries(PAD)) for (const held of [false, true]) {
       const said = s.pad.of(Number(button), held, words);
-      if (said) rows.push({ hand, part, how: held ? 'hold' : how, icon: said.icon, text: said.text });
+      if (said) rows.push({ hand, part, how: held ? 'hold' : how, ...said });
     }
     rows.push({ hand: 'left', part: 'upper', how: '', icon: '⏸️', text: 'Pause' });
   } else for (const [control, codes] of Object.entries(keys) as Array<[Control, string]>) {
@@ -64,9 +70,9 @@ export function rowsOf(s: State): Row[] {
     const way = /-stick-(up|down|left|right)$/.exec(control)?.[1];
     if (way && hand === 'left') continue;
     const code = codes.split(/[ +]/)[0]!, act = words.actOf(code) ?? (words.words.length < 4 ? USUAL[code] : undefined), drives = code === 'Button0' && /Key|Arrow/.test(codes);
-    const shot = drives ? null : code === 'Button0' && !act ? NAMES.fire! : code === 'Button2' && !act ? NAMES.aim! : null;
-    const [icon, text] = shot ?? (drives ? NAMES.gas! : code === 'Pause' || /^y/.test(control) ? NAMES.pause! : control === 'left-trigger' && code === 'KeyS' ? NAMES.brake! : named(act, words.labelOf(code)));
-    if (text) rows.push({ hand, part: at[2], how: way ? ARROW[way]! : /press/.test(control) ? 'press' : control.endsWith('-hold') ? 'hold' : '', icon, text });
+    const label = words.labelOf(code), shot = drives || label ? null : code === 'Button0' && !act ? NAMES.fire! : code === 'Button2' && !act ? NAMES.aim! : null;
+    const usual = shot ?? (drives ? NAMES.gas! : code === 'Pause' || /^y/.test(control) ? NAMES.pause! : control === 'left-trigger' && code === 'KeyS' ? NAMES.brake! : null), { icon, text, now } = usual ? { icon: usual[0], text: usual[1], now: undefined } : nameOf(words, code, act);
+    if (text) rows.push({ hand, part: at[2], how: way ? ARROW[way]! : /press/.test(control) ? 'press' : control.endsWith('-hold') ? 'hold' : '', icon, text, ...(now && { now }) });
   }
   return rows;
 }
@@ -85,8 +91,8 @@ export function choicesOf(s: State): Choice[] {
   }
   const names = new Set([...out.map((c) => c.text), ...rowsOf(s).map((r) => r.text)]);
   for (const { code, act } of [...words.words].sort((a, b) => +(a.act === 'other') - +(b.act === 'other'))) {
-    if (there.has(code) || /^(?:none|pause|again)$/.test(act) || /^(?:Button|Wheel)/.test(code)) continue;
-    const [icon, text] = named(act, words.labelOf(code) ?? (act === 'other' ? code.replace(/^Key|^Digit/, '') : undefined));
+    if (there.has(code) || /^(?:none|pause)$/.test(act) || /^(?:Button|Wheel)/.test(code)) continue;
+    const { icon, text } = nameOf(words, code, act, words.labelOf(code) ?? (act === 'other' ? code.replace(/^Key|^Digit/, '') : undefined));
     if (names.has(text)) continue;
     names.add(text);
     out.push({ code, icon, text });
@@ -111,8 +117,11 @@ export class PadNames {
 
   take(pad: Said['pad']): void { this.table = pad; }
 
-  of(button: number, held: boolean, words: KeyWords): { icon: string; text: string } | null {
+  of(button: number, held: boolean, words: KeyWords): { icon: string; text: string; now?: boolean } | null {
     const shown = this.shown.get(button + (held ? 'h' : '')), { code, name } = (held ? undefined : this.table[button]) ?? {};
+    const said = this.now.get(button + (held ? 'h' : ''));
+    if (said) { const [icon, text] = named(actIn(said), said); return { icon, text, now: true }; }
+    if (code && words.now.has(code)) return nameOf(words, code, undefined);
     const label = shown ?? (code ? words.labelOf(code) : name && labelFrom(name));
     if (!label) return null;
     const act = (code && words.actOf(code)) || undefined, probe = shown || !code ? actIn(label) : act;
@@ -120,10 +129,40 @@ export class PadNames {
     return { icon, text };
   }
 
+  /** What the page says beside a button at this moment, where that is not what the button is called. */
+  readonly now = new Map<string, string>();
+  private readonly spots = new Map<Element, string>();
+
   /** Reads lists on the page: the name of a button in one element, what it does beside it. True: there is something new. */
   read(root: Element): boolean {
-    const found = new Map<string, string>(), before = [...this.shown].join();
-    let sure = 0;
+    const all = this.find(root), before = [...this.shown].join();
+    // "A" and "Back" are also a key and a button of a menu: only in a list with others that nothing else is called.
+    const lists = new Set(all.filter((f) => f.sure).flatMap((f) => around(f.own))), found = new Map<string, string>();
+    const mine = all.filter((f) => f.sure || around(f.own).some((e) => lists.has(e)));
+    for (const { id, what } of mine) if (!found.has(id)) found.set(id, what);
+    if (found.size < 5 || mine.filter((f) => f.sure).length < 3) return false;
+    for (const { own } of mine) { const spot = own.parentElement; if (spot && spot !== root && this.spots.size < 12 && spot.childElementCount < 12 && seen(spot)) this.spots.set(spot, ''); }
+    for (const [id, what] of found) if (!this.now.has(id)) this.shown.set(id, what);
+    return [...this.shown].join() !== before;
+  }
+
+  /** Looks again only at the hints that the page shows during play, and only if they have changed: often. True: `now` is another. */
+  readNow(): boolean {
+    let moved = false;
+    for (const [el, was] of this.spots) {
+      if (!el.isConnected) { this.spots.delete(el); moved = true; continue; }
+      const text = (el.textContent ?? '') + seen(el);
+      if (text !== was) { this.spots.set(el, text); moved = true; }
+    }
+    if (!moved) return false;
+    const before = [...this.now].join();
+    this.now.clear();
+    for (const el of this.spots.keys()) if (seen(el)) for (const { id, what, own } of this.find(el)) if (this.shown.has(id) && this.shown.get(id) !== what && seen(own)) this.now.set(id, what);
+    return [...this.now].join() !== before;
+  }
+
+  private find(root: Element): Array<{ id: string; what: string; sure: boolean; own: Element }> {
+    const found: Array<{ id: string; what: string; sure: boolean; own: Element }> = [];
     const walk = (el: Element): void => {
       if (/^(?:script|style|template|svg|canvas|textarea|select|iframe)$/i.test(el.localName) || el.localName === 'tab2vr-panel') return;
       for (const n of el.childNodes) {
@@ -131,27 +170,26 @@ export class PadNames {
         if (n.nodeType !== 3) continue;
         const text = (n as Text).data.trim();
         if (!text || text.length > 40) continue;
-        const keys = text.split(/\s+·\s+/)[0]!.split(/\s*\/\s*|\s+or\s+/).map((k) => ONE.exec(k.trim()));
+        // "LS ↑ + LS CLICK": pushed anyway while he runs
+        const keys = text.replace(/^[LR]S(?: [↑↓←→])? \+ /i, '').split(/\s+·\s+/)[0]!.split(/\s*\/\s*|\s+or\s+/).map((k) => ONE.exec(k.trim()));
         if (keys.some((k) => !k)) continue;
         const own = el.childNodes.length > 1 ? el : el.parentElement;
         const does = (own?.textContent ?? '').replace(/\s+/g, ' ').trim().split(text).join(' ').trim();
         if (!own || does.length < 3 || does.length > 60) continue;
+        // Several buttons in a row with one text: nobody knows which of them it is about.
+        if ([...own.children].some((c) => c !== el && ONE.test((c.textContent ?? '').trim()))) continue;
         const parts = does.split(/\s+\/\s+/), each = parts.length === keys.length;
         keys.forEach((k, i) => {
           const name = k![2]!.toLowerCase().replace('dpad', 'd-pad').replace(/^d-pad (?=[↑↓←→])/, ''), b = BUTTON[name], what = labelFrom(each ? parts[i]! : does.replace(/^hold /i, ''));
-          if (b === undefined || !what) return;
-          if (name.length > 1) sure++;
           // "Jump: tap A" comes before "Hover: hold A".
-          const id = b + (/hold/i.test(k![1] ?? '') ? 'h' : '');
-          if (!found.has(id)) found.set(id, what);
+          if (b !== undefined && what) found.push({ id: b + (/hold/i.test(k![1] ?? '') ? 'h' : ''), what, own, sure: !/^(?:.|view|select|back)$/.test(name) });
         });
       }
     };
     walk(root);
-    if (found.size < 5 || sure < 3) return false;
-    for (const [id, what] of found) this.shown.set(id, what);
-    return [...this.shown].join() !== before;
+    return found;
   }
 }
+const around = (el: Element): Element[] => [el.parentElement, el.parentElement?.parentElement].filter((e): e is HTMLElement => !!e && e.localName !== 'body');
 
 function actIn(label: string): Act | undefined { const a = actOf(label); return a === 'other' || a === 'none' || a === 'move' ? undefined : a; }

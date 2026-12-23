@@ -11,6 +11,7 @@ import type { Rig } from './rig';
 import type { Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 
 const CHOSEN_MS = 140; // how long the page sees what was chosen from the ring
+const NOW_MS = 300; // the page's hints for the moment are looked at so often
 const TIMES = 3; // the news that he flies is told so often, and then only shown
 
 export interface HelpHost {
@@ -32,7 +33,10 @@ export class ButtonHelp {
   private cards: HandCards | null = null;
   private failed: Scene | null = null;
   private told = 0;
+  private nowAt = 0;
+  private readonly news = new Map<string, number>();
   private stale = true;
+  private fresh = false;
   private aims = false;
   private looks = false;
   private choices: ReturnType<typeof choicesOf> = [];
@@ -79,7 +83,16 @@ export class ButtonHelp {
       this.stale = true;
       if (this.aloft.aloft) { this.on.note('controls: he flies, the right stick takes him up and down'); if (this.told++ < TIMES) this.cards?.watch.announce(now); }
     }
-    if (this.stale) { this.stale = false; this.rows = rowsOf(this.state); this.choices = choicesOf(this.state); if (this.choices.length) this.rows.push({ hand: 'right', part: 'stick', how: 'press + tilt', icon: '⭕', text: 'More' }); }
+    if (plays && now - this.nowAt > NOW_MS) {
+      this.nowAt = now;
+      const { words } = this.on.controls;
+      if ([words.readNow(), this.names.readNow()].some(Boolean)) {
+        this.stale = true;
+        // "Fly" on a button that was "Run" a moment ago: nobody would look for it there.
+        for (const said of [...words.now, ...this.names.now]) { const id = said.join(), n = this.news.get(id) ?? 0; this.news.set(id, n + 1); if (n < 2) this.fresh = true; }
+      }
+    }
+    if (this.stale) { this.stale = false; this.rows = rowsOf(this.state); this.choices = choicesOf(this.state); if (this.choices.length) this.rows.push({ hand: 'right', part: 'stick', how: 'press + tilt', icon: '⭕', text: 'More' }); if (this.fresh && this.rows.some((r) => r.now)) this.cards?.watch.announce(now); this.fresh = false; }
     const was = this.ring.open, { took } = this.ring.poll(right, controls.channel ? this.choices.length : 0, now, gate.hides('right', 3));
     if (this.ring.open) {
       if (!was) keys.forget('right-stick-press');

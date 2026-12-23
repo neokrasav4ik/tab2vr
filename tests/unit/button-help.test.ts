@@ -6,7 +6,7 @@ import type { Vec } from '../../src/core/flat-screen';
 import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
 import { KeyWords } from '../../src/core/key-words';
-import { padIn, pairsIn } from '../../src/core/page-source';
+import { hintsIn, padIn, pairsIn } from '../../src/core/page-source';
 
 const LIST = "x=[['Move','W A S D'],['Sprint','SHIFT'],['Aim / discharge','RMB / LMB'],['Evade','SPACE'],['Recharge','R'],['Interact','E'],['Pulse','Q'],['Seal suit','H'],['Headlamp','F'],['Locate target','TAB'],['Free look','ALT'],['Hide HUD','V'],['Pause','ESC / P']]";
 const PAD = 'a={gamepad:{Space:0,evade:1,reloadOrSwap:2,KeyV:3,KeyQ:4,KeyE:5,aim:6,fire:7,ShiftLeft:10,KeyC:11,KeyG:13}}';
@@ -42,6 +42,14 @@ describe('flight and names of the buttons', () => {
     const there = [...Object.values(keys), ...choicesOf(s).map((c) => c.code)];
     for (const code of ['Space', 'KeyE', 'KeyQ', 'KeyF', 'KeyK', 'KeyV', 'ShiftLeft']) expect(there).toContain(code);
     expect(keys['right-trigger']).toBe('Space');
+  });
+  it('hints that a page writes on a canvas, in the language that the page speaks', () => {
+    const text = `{"E   Lancer":"E   Throw","Clic gauche   Frapper     ·     Clic droit   Saisir":"Left click   Strike     ·     Right click   Grab","F   Sortir":"F   Draw staff     ·     R   Cyclone","x":"X   Uppercut     /     Shift   Dodge","a":"Space   Wall jump"}`;
+    const w = new KeyWords(); w.readList(hintsIn(text, true));
+    expect(['KeyE', 'KeyF', 'Space', 'Button0'].map((c) => w.labelOf(c))).toEqual(['Throw', 'Draw staff', 'Wall jump', 'Strike']);
+    const keys = layoutOf('mouse', { words: w }), s = state({ words: w, keys }), there = [...Object.values(keys), ...choicesOf(s).map((c) => c.code)];
+    for (const code of ['KeyE', 'KeyF', 'KeyR', 'Space']) expect(there).toContain(code);
+    expect(rowsOf(s).find((r) => r.part === 'trigger' && r.hand === 'right')?.text).toBe('Strike');
   });
   it('every key of the page is on a button or on the ring', () => {
     const w = words(), keys = layoutOf('mouse', { words: w }), s = state({ words: w, keys });

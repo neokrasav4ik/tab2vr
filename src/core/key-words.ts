@@ -102,10 +102,10 @@ export function codesOf(text: string): string[] {
 }
 
 /** A piece of the page: a key, a text, or the end of what belongs together. */
-type Piece = { keys: string[]; held?: boolean } | { text: string } | null;
-interface Pair { keys: string[]; does: string; /** on a button of a menu, where the mouse does the same */ pressed?: boolean; held?: boolean; unsure?: boolean; told?: boolean }
+type Piece = { keys: string[]; held?: boolean; /** "or" stands after it */ or?: boolean } | { text: string } | null;
+interface Pair { keys: string[]; does: string; /** several keys in a row with one text: nobody knows which of them it is about */ many?: boolean; /** the part of the page that says so */ el?: Element; /** on a button of a menu, where the mouse does the same */ pressed?: boolean; held?: boolean; unsure?: boolean; told?: boolean }
 /** Keys and texts that take turns: what a key does stands after it or before it. `sure`: there is only one way to read them. */
-interface Turns { after: Pair[]; before: Pair[]; sure: 'after' | 'before' | null; pressed: boolean }
+interface Turns { after: Pair[]; before: Pair[]; sure: 'after' | 'before' | null; pressed: boolean; el?: Element }
 
 export class KeyWords {
   /** Each key once, in the order in which the page names them. */
@@ -125,6 +125,32 @@ export class KeyWords {
   private readonly unseen = new Set<string>();
   private readonly labels = new Map<string, string>();
   labelOf(code: string): string | undefined { return this.labels.get(code); }
+  /** What the page says beside a key at this moment, where that is not what the key is called: "Shift: Fly" while he is in the air. */
+  readonly now = new Map<string, string>();
+  /** the parts of the page that have said something about keys, with their last text */
+  private readonly spots = new Map<Element, string>();
+  /** Looks again only at the places where the page has named keys, and only if they have changed: often. True: `now` is another. */
+  readNow(): boolean {
+    let moved = false;
+    for (const [el, was] of this.spots) {
+      if (!el.isConnected) { this.spots.delete(el); moved = true; continue; }
+      const text = (el.textContent ?? '') + seen(el);
+      if (text !== was) { this.spots.set(el, text); moved = true; }
+    }
+    if (!moved) return false;
+    const before = [...this.now].join();
+    this.now.clear();
+    for (const el of this.spots.keys()) {
+      if (!seen(el)) continue;
+      const found: Array<Pair | Turns> = [];
+      this.last(el, found);
+      for (const p of inOrder(found)) {
+        const code = p.keys.find((k) => !/^(?:Key[WASD]|Arrow.*|Mouse|Escape)$/.test(k)), label = labelFrom(p.does);
+        if (code && !p.pressed && !p.unsure && !p.many && label.length > 2 && this.labels.has(code) && this.labels.get(code) !== label && (!p.el || seen(p.el))) this.now.set(code, label);
+      }
+    }
+    return [...this.now].join() !== before;
+  }
   /** The same from a list that the page keeps in its scripts. What it shows itself counts for more. */
   readList(list: ReadonlyArray<{ keys: string; does: string }>): boolean {
     const before = JSON.stringify(this);
@@ -150,10 +176,15 @@ export class KeyWords {
     // A key alone with a word that nobody knows is only believed among others that are known.
     const known = pairs.filter((p) => !/^(?:other|none)$/.test(actOf(p.does))).length;
     for (const p of pairs) this.add(p, known >= 3 && !p.pressed);
+    for (const { el, pressed, does } of pairs) {
+      // The element around it: pages put new elements in the place of the old ones.
+      const all = el?.parentElement, spot = all && all !== root && all.childElementCount < 12 && (all.textContent ?? '').length < SPOT ? all : el;
+      if (spot && !pressed && does.length < 40 && this.spots.size < 24 && !this.spots.has(spot) && seen(spot)) this.spots.set(spot, '');
+    }
     return JSON.stringify(this) !== before;
   }
 
-  private add({ keys, does, held, unsure, pressed, told }: Pair, list: boolean): void {
+  private add({ keys, does, held, unsure, pressed, told, many }: Pair, list: boolean): void {
     const act = actOf(does);
     if (pressed && act === 'none') return; // "Close  E" on a button: in play the key does something else
     if (act === 'pause' && keys.includes('Escape')) this.escapes = true;
@@ -167,8 +198,12 @@ export class KeyWords {
       return;
     }
     if (act === 'roll' && keys.length === 2) { this.roll = rolls.length === 2 ? ['KeyQ', 'KeyE'] : [keys[0]!, keys[1]!]; return; }
+    // "Wipers · hide interface  E H"
+    const each = many ? does.split(/\s+[·•|]\s+/) : [];
+    if (each.length === keys.length && each.length > 1 && !keys.some((k) => /^Key[WASD]$|^Arrow/.test(k))) { keys.forEach((k, i) => this.add({ keys: [k], does: each[i]!, held, unsure, pressed, told }, list)); return; }
     const what = act === 'move' ? 'other' : act; // "Shift to fly" is one more thing to press, no way to move about
-    if ((what === 'other' && !list) || keys.length > 3) return;
+    if (what === 'other' && list && keys.length === 1 && /^Button[02]$/.test(keys[0]!) && !pressed && does.length < 19 && !/mouse|start|continue|select|play|resume|lock|click/i.test(does) && !this.labels.has(keys[0]!)) this.labels.set(keys[0]!, labelFrom(does));
+    if ((what === 'other' && (!list || many)) || keys.length > 3) return;
     if (/^(?:up|down)$/.test(what) && keys.length === 2 && /up.*down|ascend.*descend|вверх.*вниз/i.test(does)) { // "Space / C: up / down"
       for (const [i, code] of keys.entries()) this.words.some((w) => w.code === code) || this.words.push({ code, act: i ? 'down' : 'up', held: true });
       return;
@@ -196,25 +231,27 @@ export class KeyWords {
     const all: Piece[] = [];
     const end = () => {
       const found = pairUp(run);
-      if (found) { out.push({ ...found, pressed }); all.push(null); } else all.push(...run);
+      if (found) { out.push({ ...found, pressed, el }); all.push(null); } else all.push(...run);
       run = [];
     };
     for (const node of el.childNodes) {
       let pieces: Piece[] = [];
-      if (node.nodeType === 3) pieces = this.text((node as Text).data, out, pressed);
+      if (node.nodeType === 3) pieces = this.text((node as Text).data, out, pressed, el);
       else if (node.nodeType === 1) {
         const child = node as Element;
         if (/^(?:script|style|noscript|template|svg|canvas|textarea|select|iframe|video)$/i.test(child.localName) || child.localName === 'tab2vr-panel') continue;
         if (child.localName === 'br') pieces = [null];
         else pieces = this.last(child, out, pressed);
       }
+      const last = run.at(-1);
+      if (!pieces.length && last && 'keys' in last && /^\s*(?:[/,&+]|or|или)\s*$/.test(node.textContent ?? '')) last.or = true;
       for (const p of pieces) if (p) run.push(p); else end();
     }
     end();
     return all.length > 12 ? [null] : all;
   }
 
-  private text(raw: string, out: Array<Pair | Turns>, pressed: boolean): Piece[] {
+  private text(raw: string, out: Array<Pair | Turns>, pressed: boolean, el: Element): Piece[] {
     const text = raw.replace(/\s+/g, ' ').trim();
     if (!text) return [];
     const only = KEYS_ONLY.exec(text);
@@ -229,18 +266,21 @@ export class KeyWords {
       if (!pair?.keys.length) continue;
       // "A new game": a capital letter in a sentence is hardly a key.
       const bare = !told && /^[A-Z] [^—–:=-]/.test(part) && !/^[A-Z] (?:to|for) /.test(part);
-      if (bare && parts.length < 3) continue;
+      if (bare && (parts.length < 3 || /^[AI] \p{Ll}/u.test(part))) continue; // "I haven't …"
       if (!told && actOf(pair.does) === 'other' && parts.length < 3) continue;
-      out.push({ ...pair, pressed, ...(told && { told: true }), held: HELD.test(part.slice(0, part.search(EACH_ONE))) });
+      out.push({ ...pair, pressed, el, ...(told && { told: true }), held: HELD.test(part.slice(0, part.search(EACH_ONE))) });
       found++;
     }
     return found ? [null] : [{ text }];
   }
 }
 
+const SPOT = 160; // letters: more is a list or a whole screen
+export const seen = (el: Element): boolean => el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true;
+
 /** Short enough for a small sign: "Jump / double jump / drop" → "Jump". */
 export function labelFrom(does: string): string {
-  const s = does.replace(/\([^)]*\)/g, '').trim().split(/\s*(?:[·•|;:,.]|\s\/\s|\s[—–-]\s)\s*/).find((p) => /\p{L}{2}/u.test(p)) ?? '';
+  const s = does.replace(/\([^)]*\)/g, '').trim().replace(/^(?:to|for)\s+(?=\p{L}{2})/iu, '').split(/\s*(?:[·•|;:,.]|\s\/\s|\s[—–-]\s)\s*/).find((p) => /\p{L}{2}/u.test(p)) ?? '';
   const words = s.split(/\s+/);
   let out = '';
   for (const w of words) { if (out && (out + ' ' + w).length > 18) break; out = out ? out + ' ' + w : w.slice(0, 18); }
@@ -263,11 +303,11 @@ const known = (pairs: readonly Pair[]) => pairs.filter((p) => actOf(p.does) !== 
 
 /** Null: there are only keys, or only texts. */
 function pairUp(run: Piece[]): Omit<Turns, 'pressed'> | null {
-  const row: Array<{ keys: string[]; held?: boolean } | { texts: string[] }> = [];
+  const row: Array<{ keys: string[]; held?: boolean; or?: boolean; many?: boolean } | { texts: string[] }> = [];
   for (const p of run) {
     const last = row.at(-1);
     if (!p) continue;
-    if ('keys' in p) { if (last && 'keys' in last) last.keys.push(...p.keys); else row.push({ keys: [...p.keys], ...(p.held && { held: true }) }); }
+    if ('keys' in p) { if (last && 'keys' in last) { if (!last.or && last.keys.length && p.keys.length) last.many = true; last.keys.push(...p.keys); last.or = p.or; } else row.push({ keys: [...p.keys], or: p.or, ...(p.held && { held: true }) }); }
     else if (last && 'texts' in last) last.texts.push(p.text);
     else row.push({ texts: [p.text] });
   }
@@ -279,7 +319,7 @@ function pairUp(run: Piece[]): Omit<Turns, 'pressed'> | null {
     // Only the text right beside it: what is further on belongs to something that we don't know as a key.
     const near = way > 0 ? other.texts : [...other.texts].reverse(), long = near.findIndex((t) => t.length > SHORT) + 1 || near.length;
     const does = (way > 0 ? near.slice(0, long) : near.slice(0, long).reverse()).join(' ');
-    return [{ keys: p.keys, does, held: !!p.held || (!!said && 'texts' in said && HELD.test(said.texts.join(' '))) }];
+    return [{ keys: p.keys, does, many: p.many, held: !!p.held || (!!said && 'texts' in said && HELD.test(said.texts.join(' '))) }];
   });
   // Every key has its text in a list that begins with the one and ends with the other.
   const sure = 'keys' in first! === 'keys' in end! ? null : 'keys' in first! ? 'after' : 'before';
@@ -291,8 +331,8 @@ function inOrder(found: ReadonlyArray<Pair | Turns>): Pair[] {
   const lists = found.filter((f) => 'after' in f), votes = lists.reduce((n, l) => n + (l.sure === 'before' ? 1 : l.sure ? -1 : 0), 0);
   return found.flatMap((f) => {
     if (!('after' in f)) return [f];
-    const lead = known(f.before) - known(f.after), { pressed } = f;
+    const lead = known(f.before) - known(f.after), { pressed, el } = f;
     const before = f.sure ? f.sure === 'before' : !f.after.length || (f.before.length > 0 && (lead || votes) > 0);
-    return (before ? f.before : f.after).map((p) => ({ ...p, pressed, ...(!f.sure && known(f.after) && known(f.before) && { unsure: true }) }));
+    return (before ? f.before : f.after).map((p) => ({ ...p, pressed, el, ...(!f.sure && known(f.after) && known(f.before) && { unsure: true }) }));
   });
 }
