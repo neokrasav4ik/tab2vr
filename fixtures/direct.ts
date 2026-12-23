@@ -119,7 +119,7 @@ if (params.has('swim')) {
   const menu = document.createElement('div');
   menu.id = 'menu';
   menu.style.cssText = 'position:fixed;inset:0;z-index:1000;display:grid;place-content:center;background:#0128;color:#fff;font:20px sans-serif';
-  menu.innerHTML = '<style>#menu p{display:grid;grid-template-columns:auto auto;gap:.5em .9em}#menu i{display:flex;font-style:normal}</style><button id="dive" style="font-size:40px">Dive</button><p><i><b>←</b><b>↑</b><b>↓</b><b>→</b></i>Swim <i><b>Q</b><b>E</b></i>Down / up <i><b>Shift</b></i>Faster</p>'
+  menu.innerHTML = '<style>#menu p{display:grid;grid-template-columns:auto auto;gap:.5em .9em}#menu i{display:flex;gap:.25em;font-style:normal}#menu b{min-width:1.1em;padding:.2em .5em;border-radius:.35em;background:#e8fbff;color:#03222d;text-align:center}</style><button id="dive" style="font-size:40px">Dive</button><p><i><b>←</b><b>↑</b><b>↓</b><b>→</b></i>Swim <i><b>Q</b><b>E</b></i>Down / up <i><b>Shift</b></i>Faster</p>'
     + '<p><i><b>T</b></i>Torch <i><b>Esc</b></i>Menu</p>';
   document.body.append(menu);
   const show = (on: boolean) => { menu.style.display = on ? 'grid' : 'none'; };

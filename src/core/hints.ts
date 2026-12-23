@@ -70,7 +70,7 @@ export class Hints {
 
   /** Keys side by side that are one stick together. */
   stick(letters: string[]): string | null {
-    const stick = letters.every((l) => /^[A-Z]$/i.test(l)) ? this.stickOf(letters.map((l) => 'Key' + l.toUpperCase())) : null;
+    const codes = letters.map((l) => (/^[A-Z]$/i.test(l) ? 'Key' + l.toUpperCase() : /^[←↑→↓]$/.test(l) ? NAMES[l]! : '')), stick = codes.every(Boolean) ? this.stickOf(codes) : null;
     return stick && capital(stick);
   }
 
@@ -173,7 +173,11 @@ export function keyCapOf(el: Element): 'yes' | 'maybe' | 'no' {
   return /^(?:b|strong|dt)$/.test(el.localName) && /^\s*[a-z]/i.test(textAfter(el)) && !UNIT.test(textAfter(el)) ? 'maybe' : 'no';
 }
 
-function textAfter(el: Element): string { return el.nextSibling?.textContent ?? ''; }
+function textAfter(el: Element): string {
+  // "<i><b>Q</b><b>E</b></i>Down / up": the text is beside the box with all of the keys.
+  const box = el.parentElement, keys = box && box.childNodes.length < 6 && [...box.childNodes].every((n) => (n.nodeType === 1 ? (n as Element).localName === el.localName && (n.textContent ?? '').trim().length < 9 : !(n.textContent ?? '').trim()));
+  return (keys ? box : el).nextSibling?.textContent ?? '';
+}
 
 /** A single letter in bold may as well be a grade, a digit the number of a slot. */
 export function isLikelyKey(text: string, cap: 'yes' | 'maybe'): boolean { return !(cap === 'yes' ? /^\s*\d\s*$/ : /^\s*[\dWASD]\s*$/).test(text); }

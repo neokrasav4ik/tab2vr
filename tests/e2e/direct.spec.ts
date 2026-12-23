@@ -235,6 +235,8 @@ for (const query of ['swim', 'swim&zup']) {
     await expect.poll(async () => (await swim()).menu, 'Y opens the menu').toBe(true);
     await page.waitForTimeout(2500);
     expect((await swim()).menu, 'and it stays').toBe(true);
+    const words = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { last?: { items: Array<{ text: string; own: boolean }> } } }).ui.last?.items.filter((i) => !i.own).map((i) => i.text));
+    await expect.poll(words, 'the keys in its list are called what the player holds').toEqual(['Dive', 'Left stick', 'Swim', 'Right stick', 'Down / up', 'Left grip', 'Faster', 'A', 'Torch', 'Y', 'Menu']);
     expect(errors).toEqual([]);
   });
 }
