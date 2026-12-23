@@ -55,7 +55,7 @@ const ACTS: Array<[Act, RegExp]> = ([
   ['gear', '(?:landing )?gear|flaps'],
   ['reload', 'reload|recharge|перезаряд\\p{L}*'],
   ['throw', 'grenades?|throw|гранат\\p{L}*'],
-  ['melee', 'melee|knife|punch|kick|claw|удар\\p{L}*'],
+  ['melee', 'melee|knife|punch|kick|strike|claw|удар\\p{L}*'],
   ['swap', '(?:next |switch |swap |change |cycle |other )?weapons?|swap|switch gun|оружие'],
   ['heal', 'heal|med ?kit|bandage|лечи\\p{L}*'],
   ['light', '(?:flash|head) ?lights?|lights?|(?:head ?)?lamp|torch|night.?vision|фонар\\p{L}*|фары'],
