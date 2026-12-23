@@ -813,9 +813,11 @@ export class Tab2VR {
       this.eyePipeline = new EyePipeline(v.renderer, v.gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale * (this.detail?.told.scale ?? 1));
     }
     if (v.gpu && this.profile?.frameSteps) {
-      this.frameSteps = new FrameSteps(this.win, v.renderer, v.gpu, v.render, v.camera!, () => v.selector.main, () => {
+      this.frameSteps = new FrameSteps(this.win, v.renderer, v.gpu, v.render, v.camera!, () => v.selector.main, (what) => {
         this.recenterIfAsked();
-        this.followPage(v.camera!);
+        // Some pages move their camera on in a frame that they skip. What they move with it, a handlebar or a weapon, is still where it was.
+        if (what !== 'again' || !this.rig!.stay()) this.followPage(v.camera!);
+        if (what === 'world') this.rig!.keep();
         v.renderer.xr.updateCamera(this.rig!.eye);
         return v.renderer.xr.getCamera().cameras;
       }, () => this.settings.framebufferScale);

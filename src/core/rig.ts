@@ -25,6 +25,8 @@ export class Rig {
   /** Recentering point, real meters. */
   private readonly center: Vector3;
   private readonly centerQuat: Quaternion;
+  /** Where the body stood when the page drew its world last. */
+  private kept: Matrix4 | null = null;
 
   /** `pitch`: with a level horizon, how much of the page camera's looking up and down to keep, 0..1. */
   constructor(cam: PerspectiveCamera, private readonly pitch = 0) {
@@ -66,6 +68,16 @@ export class Rig {
     this.eye.layers.mask = cam.layers.mask;
   }
 
+  /** The page draws its world from here. */
+  keep(): void { (this.kept ??= this.mat.clone()).copy(this.mat); }
+
+  /** Back to where the page has drawn its world last. False: that is not known, or no longer true. */
+  stay(): boolean {
+    if (!this.kept) return false;
+    for (const m of [this.mat, this.body.matrix, this.body.matrixWorld]) m.copy(this.kept);
+    return true;
+  }
+
   /**
    * Scales positions of the eyes, not the whole view: fog, lights and draw distance stay as the page made them.
    * three.js has just filled the eye cameras for this frame and will put them on the rig when it draws.
@@ -95,6 +107,7 @@ export class Rig {
     this.keepYaw();
     this.center.copy(this.pos).divideScalar(this.meter);
     this.centerQuat.copy(this.quat);
+    this.kept = null;
   }
 
   private keepYaw(pitch = 0): void {

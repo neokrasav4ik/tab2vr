@@ -132,7 +132,7 @@ export class FrameSteps {
   /** `place`: puts the rig where the page's camera is, and tells what the eyes see from there. */
   constructor(
     private readonly win: Window, private readonly renderer: WebGLRenderer, private readonly gpu: GpuRenderer, private readonly render: WebGLRenderer['render'],
-    private readonly camera: PerspectiveCamera, private readonly world: () => Scene | null, private readonly place: () => readonly Eye[], private readonly scale: () => number,
+    private readonly camera: PerspectiveCamera, private readonly world: () => Scene | null, private readonly place: (what?: 'world' | 'again') => readonly Eye[], private readonly scale: () => number,
   ) {
     this.numbers = new EyeNumbers(camera);
     this.memory = new EyeMemory(gpu);
@@ -192,7 +192,9 @@ export class FrameSteps {
     const camera = args[1] as PerspectiveCamera;
     if (camera.isPerspectiveCamera && !this.isPlayers(camera)) return false;
     if (!this.saw && !camera.isPerspectiveCamera && !toScreen) return false; // before the world: simulations, and pictures for its materials
-    this.begin();
+    // A page may show its last picture first and then draw the next one in the same frame, from a place further on.
+    if (camera.isPerspectiveCamera && !this.saw) this.begun = false;
+    this.begin(camera.isPerspectiveCamera ? 'world' : undefined);
     const [object] = args, { renderer: r } = this;
     const target = r.getRenderTarget() as WebGLRenderTarget | null;
     if (toScreen) this.finish(object);
@@ -229,7 +231,7 @@ export class FrameSteps {
     this.begun = false;
     this.memory.again();
     if (this.saw) this.numbers.again();
-    this.begin();
+    this.begin('again');
     this.saw = this.steps.some((s) => s.camera);
     withSize(this.renderer as never, this.width, this.height, () => { this.eyes.forEach((_, i) => this.again(i)); });
     return true;
@@ -303,10 +305,10 @@ export class FrameSteps {
     detail.frame(sharp, h && (w / h) * (height / width), period, now);
   }
 
-  private begin(): void {
+  private begin(what?: 'world' | 'again'): void {
     if (this.begun) return;
     this.begun = true;
-    this.eyes = this.place();
+    this.eyes = this.place(what);
     this.eyes.forEach((e, i) => this.numbers.look(i, e.matrixWorld, e.projectionMatrix));
     this.memory.begin(0);
   }
