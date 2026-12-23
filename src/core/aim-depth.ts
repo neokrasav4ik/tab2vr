@@ -103,7 +103,7 @@ export class AimDepth {
       const before = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
       if (!this.copied && gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)) {
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer);
-        grab(false);
+        grab((gl.getParameter(gl.SAMPLES) as number) > 0);
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, before);
       }
       if (this.copied) this.walk(target, camera, origin, dir, from);
@@ -116,7 +116,7 @@ export class AimDepth {
     if (!source) return;
     let kind = this.kinds.get(source);
     if (kind === undefined) this.kinds.set(source, kind = this.kindOf());
-        // The far end is what matters: near ones are further off to the side.
+    // The far end is what matters: near ones are further off to the side.
     const ends = [FAR, from * 2].map((t) => this.pixel(target, camera, origin, dir, t)), [a, b] = [ends[0], ends[1] ?? ends[0]];
     if (!a || !b) return;
     const { x, y, z, w } = target.viewport, pick = (i: 0 | 1, low: number, size: number) => {
