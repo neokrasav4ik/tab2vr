@@ -17,6 +17,7 @@ const WHOLE = { yaw: 0.49, pitch: 0.38 }; // radians from the middle to the edge
 const SETTLED = 0.2; // radians a second: the hand has come to rest
 const REST = 450, PATIENCE = 2500; // ms: for how long; and by then it need not
 const LOWERED = 0.15, EARLY = 4000; // radians, ms: a hand that has pointed at the menu until now is lowered, and rests there
+const AT_MENU = -0.15; // radians: a hand that is lower than this from the start is at rest already, and further down is a way to go
 const NEAR = 0.1; // radians: flying straight on. A hand that sinks slowly takes the middle along
 const SINKS = 4000; // ms
 const LEANS = 0.02; // radians
@@ -51,7 +52,10 @@ export class CursorHand {
       if (this.quiet < REST && now - this.began < PATIENCE) return { x: 0, y: 0 };
       this.middle = at;
     }
-    else if (!this.lowered && now - this.began < EARLY && this.quiet >= REST && at.pitch < this.middle.pitch - LOWERED) { this.middle = at; this.lowered = true; }
+    else if (!this.lowered && now - this.began < EARLY && this.quiet >= REST && this.middle.pitch > AT_MENU) {
+      const down = this.middle.pitch - at.pitch; // more to the side than down is a turn
+      if (down > LOWERED && Math.abs(wrap(at.yaw - this.middle.yaw)) < down) { this.middle = at; this.lowered = true; }
+    }
     const yaw = wrap(at.yaw - this.middle.yaw), pitch = at.pitch - this.middle.pitch;
     if (Math.hypot(yaw, pitch) < NEAR) { const k = Math.min(1, dt / SINKS); this.middle = { yaw: wrap(this.middle.yaw + yaw * k), pitch: this.middle.pitch + pitch * k }; }
     const cut = (v: number) => Math.max(-1, Math.min(1, v));
@@ -89,7 +93,12 @@ export class CursorStick {
   read(): void { this.reads++; }
 
   /** The game goes on after a menu, or begins: it may listen now, and the cursor is where the menu was pressed last. */
-  begin(): void { this.at = this.hold = null; this.sent = this.reads = 0; this.stick = { x: 0, y: 0 }; }
+  begin(): void {
+    this.at = this.hold = null;
+    this.sent = this.reads = this.rests = 0;
+    this.stick = { x: 0, y: 0 };
+    this.stays = this.leans = false; // the view may only have stood still for a moment, as in slow motion: found out anew
+  }
 
   /** Once per headset frame of the game. `alone`: nothing else that the player does turns the view. Returns where the cursor goes, if it moves. */
   poll(stick: Point, area: Area, view: Angles, alone: boolean, now: number): Point | null {

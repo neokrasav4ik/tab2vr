@@ -102,6 +102,17 @@ describe('the right controller as the cursor', () => {
     run(3000, 0, -0.3);
     expect(run(1500, 0, -0.55).y, 'later that is the way down').toBeGreaterThan(0.5);
   });
+  it('a hand that is low from the start and turns down at once keeps its middle', () => {
+    const { run } = held(0.004);
+    run(1500, -0.1, -0.24);
+    expect(run(1200, 0.35, -0.55).x, 'to the left').toBeLessThan(-0.7);
+    expect(Math.hypot(run(700, -0.1, -0.24).x, run(100, -0.1, -0.24).y)).toBeLessThan(0.1);
+  });
+  it('a hand that has pointed at the menu and turns more than it sinks does not rest there', () => {
+    const { run } = held(0.004);
+    run(1000, 0, 0);
+    expect(run(1200, -0.4, -0.25).x, 'to the right').toBeGreaterThan(0.7);
+  });
   it('trembling and sinking slowly it still flies straight on', () => {
     const { run, most } = held(0.006);
     run(1000, 0, -0.6);
@@ -113,6 +124,8 @@ describe('the right controller as the cursor', () => {
     const p = page(() => 0, (at) => -(at.x - 640) / 6400);
     for (let i = 0; i < 3; i++) { p.run(1000, 1); p.run(200, 0); }
     expect(p.c.leans).toBe(true);
+    p.c.begin();
+    expect(p.c.leans, 'after a pause it is found out anew').toBe(false);
     const still = page(() => 0);
     for (let i = 0; i < 3; i++) { still.run(1000, 1); still.run(200, 0); }
     expect(still.c.leans).toBe(false);
