@@ -53,7 +53,7 @@ test('what looks like a menu in the middle of the game does not keep the picture
     const d = document.createElement('div');
     d.setAttribute('role', 'dialog');
     d.textContent = 'Buy a lamp?';
-    d.style.cssText = 'position:fixed;left:30%;top:30%;width:40%;height:40%;z-index:9;background:#222;color:#fff';
+    d.style.cssText = 'position:fixed;left:30%;top:30%;width:40%;height:40%;z-index:2147483647;background:#222;color:#fff'; // over the emulator too
     document.body.append(d);
   });
   await expect.poll(menu).toBe(true);
