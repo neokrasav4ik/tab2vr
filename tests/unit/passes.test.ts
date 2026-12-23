@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { needsFilm } from '../../src/core/film';
-import { CameraSelector, classifyPass, isViewSized, SceneSelector, type PassInfo } from '../../src/core/passes';
+import { CameraSelector, classifyPass, isViewSized, isViewSizedIn, SceneSelector, type PassInfo } from '../../src/core/passes';
 
 const pass = (p: Partial<PassInfo>): PassInfo => ({
   isScene: true, isPerspective: true, isMainScene: false, nested: false, toScreen: false, viewSized: true, afterMain: false, ...p,
@@ -19,6 +19,16 @@ describe('classifyPass', () => {
     ['a flat HUD scene', { isPerspective: false, toScreen: true, afterMain: true }, 'post'],
     ['another scene in its own buffer', {}, 'aux'],
   ] as const)('%s', (_name, p, kind) => expect(classifyPass(pass(p))).toBe(kind));
+});
+
+it('a picture smaller than its window: the world, not a mirror that is now larger than it', () => {
+  const picture = { width: 384, height: 432 };
+  expect(isViewSizedIn({ width: 384, height: 432 }, picture, false)).toBe(true);
+  expect(isViewSizedIn({ width: 192, height: 216 }, picture, false), 'the world at half the size').toBe(true);
+  expect(isViewSizedIn({ width: 512, height: 512 }, picture, false), 'a mirror').toBe(false);
+  expect(isViewSizedIn({ width: 300, height: 300 }, picture, true), "the player's camera").toBe(true);
+  expect(isViewSizedIn({ width: 100, height: 100 }, picture, true)).toBe(false);
+  expect(isViewSizedIn(null, picture, false)).toBe(true);
 });
 
 it('isViewSized', () => {

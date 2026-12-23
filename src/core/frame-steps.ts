@@ -106,8 +106,9 @@ export class FrameSteps {
   private readonly ofWorlds = new WeakMap<object, Set<ValueNode>>();
   private readonly known = new WeakSet<object>();
   private readonly finished = new WeakSet<object>();
-  private width = 0;
-  private height = 0;
+  /** What the page has been told of its picture. */
+  width = 0;
+  height = 0;
   /** How sharp the page draws its world. Null: as it does by itself at the size of the eye. */
   detail: Detail | null = null;
   /** The size of an eye, that of the largest picture of the world lately, and of the one in this frame. */

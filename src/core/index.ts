@@ -46,7 +46,7 @@ import { AimTrace } from './aim-trace';
 import { LensMask } from './lens-mask';
 import { HeadsetLayer, onlyCovers } from './headset-layer';
 import { Panel } from './panel';
-import { CameraSelector, classifyPass, isViewSized, SceneSelector, type PassKind } from './passes';
+import { CameraSelector, classifyPass, isViewSized, isViewSizedIn, SceneSelector, type PassKind } from './passes';
 import { AutoWatch, choosePicture, type Choice } from './auto-mode';
 import { FinishPass, PageFinish, type Finish } from './page-finish';
 import { PauseKey, type Shown } from './pause';
@@ -429,11 +429,12 @@ export class Tab2VR {
     if (!inVr) { v.canvasWidth = r.domElement.width; v.shape = r.domElement.width / r.domElement.height; }
     this.watchDevice(v);
 
+    const small = inVr && this.frameSteps?.width && this.frameSteps.width < v.canvasWidth ? this.frameSteps : null;
     const info = {
       isScene: !!scene?.isScene, isPerspective: !!camera?.isPerspectiveCamera, isMainScene: false,
       // A WebGPU pipeline draws the world from inside its full-screen quad.
       nested: v.gpu && !inVr ? v.scenes > 1 : v.depth > 1, toScreen: target === null || target === this.xrTarget,
-      viewSized: isViewSized(target, v.canvasWidth), afterMain: this.mainDrawn,
+      viewSized: small ? isViewSizedIn(target, small, camera === v.camera) : isViewSized(target, v.canvasWidth), afterMain: this.mainDrawn,
     };
     // What the player holds must not take over from the world, however long the world takes to load.
     const held = !!this.profile?.handCamera && !!v.camera && info.isPerspective && (inVr && this.eyeFrames ? this.eyeFrames.holds(camera) : standsWith(camera, v.camera) && !cutsAway(camera));

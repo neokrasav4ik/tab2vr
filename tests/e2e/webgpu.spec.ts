@@ -22,6 +22,12 @@ async function open(page: Page, query: string, binding = true): Promise<string[]
   return errors;
 }
 
+/** WebGPU on the processor is slow, and the page's picture gets smaller for it. For tests that measure the picture itself. */
+const keepSize = (page: Page) => page.evaluate(() => {
+  const { detail } = window.__tab2vr as unknown as { detail: { frame(): boolean; told: { scale: number; free: boolean } } | null };
+  if (detail) { detail.frame = () => false; detail.told = { scale: 1, free: false }; }
+});
+
 for (const mode of ['raf', 'animloop', 'pipeline', 'r3f']) {
   test(`${mode}: stereo in, page keeps running, clean exit`, async ({ page }, info) => {
     await page.addInitScript(() => { localStorage.setItem('tab2vr.settings', JSON.stringify({ fullPicture: false })); }); // its glow is not for counting colours
@@ -260,6 +266,7 @@ for (const [mode, picture] of [['raf', 'simple'], ['pipeline', 'full'], ['steps'
 test('a page that copies one camera to another in every frame: both eyes have the lens of the headset', async ({ page }) => {
   const errors = await open(page, 'mode=pipeline&camera=copied');
   await enterVr(page);
+  await keepSize(page);
   await page.waitForTimeout(800);
   const { left, right } = await eyes(page, 'red');
   expect(Math.min(left.count, right.count)).toBeGreaterThan(100);
@@ -378,6 +385,7 @@ test("resolution: the page's own buffers change at once, the headset's buffer ne
   const errors = await open(page, 'mode=closed');
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
   await enterVr(page);
+  await keepSize(page);
   await expect.poll(sizes).toContain('320x360');
   const red = await eyes(page, 'red');
   expect(Math.min(red.left.count, red.right.count)).toBeGreaterThan(100);

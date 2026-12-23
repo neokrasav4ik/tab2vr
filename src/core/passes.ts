@@ -35,6 +35,15 @@ export function isViewSized(target: { width: number; height: number; isWebGLCube
   return target.width >= canvasWidth * 0.4;
 }
 
+/**
+ * The same while the page has been told that its picture is smaller than its window. Its mirrors keep their size, and may be larger
+ * than the world now. But the world has the shape of the picture, or it is what the player's camera draws.
+ */
+export function isViewSizedIn(target: { width: number; height: number; isWebGLCubeRenderTarget?: boolean } | null, picture: { width: number; height: number }, players: boolean): boolean {
+  if (!isViewSized(target, picture.width)) return false;
+  return !target || players || Math.abs((target.width / target.height) * (picture.height / picture.width) - 1) < 0.03;
+}
+
 const STALE_MS = 500;      // the main scene (or its camera) hasn't been drawn for this long → another one takes over
 const TAKEOVER_FRAMES = 30; // a clearly heavier scene takes over after this many draws in a row
 
