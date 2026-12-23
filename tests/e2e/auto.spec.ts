@@ -188,6 +188,26 @@ test('the picture behind a menu is behind it in VR too', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('a canvas that moves behind a menu is shown, and is brought over from the graphics card once, not for each part of our screen', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __pageCanvas?: unknown; __direct: number }, P = CanvasRenderingContext2D.prototype, draw = P.drawImage;
+    w.__direct = 0;
+    P.drawImage = function (this: CanvasRenderingContext2D, ...a: unknown[]) {
+      if (a[0] === w.__pageCanvas && this.getContextAttributes().willReadFrequently) w.__direct++;
+      return (draw as (...a: unknown[]) => void).apply(this, a);
+    } as typeof draw;
+  });
+  const errors = await open(page, 'mode=composer&ui=sparks');
+  await enterVr(page);
+  const both = async (color: Parameters<typeof eyes>[1]) => { const { left, right } = await eyes(page, color); return Math.min(left.count, right.count); };
+  await expect.poll(() => both('cyan'), 'both eyes').toBeGreaterThan(100);
+  await page.evaluate(() => { (window as unknown as { __color: string }).__color = '#f0f'; });
+  await expect.poll(() => both('cyan'), 'the old one is gone').toBe(0);
+  expect(await both('magenta'), 'and the new one is there').toBeGreaterThan(100);
+  expect(await page.evaluate(() => (window as unknown as { __direct: number }).__direct)).toBe(0);
+  expect(errors).toEqual([]);
+});
+
 test('a page that smears its picture by its own movement: while the head turns, each eye is compared with its own last picture', async ({ page }) => {
   await open(page, 'mode=composer&blur=on');
   await enterVr(page);
