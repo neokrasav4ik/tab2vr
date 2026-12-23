@@ -311,6 +311,7 @@ export interface InputFacts {
 }
 
 const TRIES = 4, DEAF_PX = 600;
+const UNREAD = 1000; // ms with the stick pushed
 const LISTEN = 1000; // ms: before that nobody can say whether the page reads the gamepad
 const STILL = 600; // ms without walking: the page's camera has caught up
 
@@ -338,6 +339,8 @@ export class ControlChoice {
   private readonly noWalk = new DeafWatch(1500);
   private readonly noPad = new DeafWatch(6000);
   private padDeaf = false;
+  /** how long the player has pushed the stick without the page looking at the gamepad */
+  private unread = 0;
   private began: number | null = null;
   private last = 0;
   private walkedAt = -Infinity;
@@ -355,7 +358,7 @@ export class ControlChoice {
   }
 
   /** A session begins, or goes on with another picture of the page. */
-  begin(): void { this.began = this.yaw = null; this.reads = this.listened = 0; this.counted = false; this.walkedAt = -Infinity; }
+  begin(): void { this.began = this.yaw = null; this.reads = this.listened = this.unread = 0; this.counted = false; this.walkedAt = -Infinity; }
 
   get turn(): number { return this.gain.turn; }
   /** The player has not walked for a while: only the hand moves the page's camera. */
@@ -468,6 +471,13 @@ export class ControlChoice {
     if (this.channel === 'gamepad' && this.noPad.poll(!f.menu && (f.walks || f.drives), f.pos, dt, f.padSticks)) {
       this.padDeaf = true;
       return set(f.locked ? 'mouse' : 'keys', 'the page reads a gamepad, but nothing moves');
+    }
+    // Some pages know the gamepad only at the wheel: out of the car it is the keys that walk. When the page reads the gamepad again, it gets it back.
+    if (f.padReads) this.unread = 0;
+    else if (this.channel === 'gamepad' && !f.menu && f.walks) this.unread += dt;
+    if (this.unread > UNREAD) {
+      this.unread = 0; this.readsPad = false;
+      return set(f.locked ? 'mouse' : 'keys', 'the page has stopped reading the gamepad');
     }
     const pad = this.readsPad && !this.padDeaf;
     // In the first person the hand has to aim, also on pages that could be played with a gamepad. From behind a hero a gamepad is better.

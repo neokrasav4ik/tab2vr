@@ -30,6 +30,28 @@ describe('what a page is played with', () => {
     seldom.run(120, {}, (i) => ({ padReads: i % 30 ? 0 : 1 }));
     expect(seldom.c.channel).toBe('keys');
   });
+  it('a page that knows the gamepad only in the car: out of it the keys walk, and in it the gamepad is back', () => {
+    const { c, run } = game();
+    c.words.readList([{ keys: 'W S', does: 'Accel / brake' }, { keys: 'A D', does: 'Steer' }, { keys: 'Space', does: 'Drift' }, { keys: 'F', does: 'Exit car' }]);
+    c.learn();
+    run(120, { padReads: 1 });
+    run(300, { padReads: 0 });
+    expect(c.channel, 'nobody pushes the stick').toBe('gamepad');
+    run(300, { walks: true, forward: true, ahead: 1, menu: true });
+    expect(c.channel, 'a menu').toBe('gamepad');
+    run(100, { menu: false });
+    expect(c.channel).toBe('keys');
+    expect(c.keys['left-stick-up']).toContain('KeyW');
+    expect(Object.values(c.keys).flat()).toContain('KeyF');
+    run(90, { padReads: 1, walks: false, forward: false, ahead: 0 });
+    expect([c.channel, c.keys]).toEqual(['gamepad', {}]);
+  });
+  it('a page that draws seldom keeps its gamepad', () => {
+    const { c, run } = game();
+    run(120, { padReads: 1 });
+    run(1200, { walks: true, padSticks: true }, (i) => ({ padReads: i % 24 ? 0 : 1, pos: [0, 1.6, -i / 50] }));
+    expect(c.channel).toBe('gamepad');
+  });
   it('the mouse is caught: the hand aims, also when the page reads a gamepad, and a pause changes nothing', () => {
     const { c, run } = game();
     run(120, { padReads: 1 });
