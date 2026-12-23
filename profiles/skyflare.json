@@ -2,7 +2,7 @@
   "id": "skyflare",
   "match": ["https://skyflare-game.vercel.app/*"],
   "settings": { "hud": true },
-  "eyeFrames": true,
+  "autoPicture": true,
   "followPitch": 0.75,
   "marks": [
     { "at": ".hud:not([hidden]) .hud-tgt:not(.threat, .main)", "shape": "corners", "size": 2.5, "color": [0.9, 0.93, 0.97], "corner": true },
@@ -15,13 +15,6 @@
     { "at": ".hud:not([hidden]) .hud-aim", "shape": "corners", "size": 4, "color": [0.94, 0.97, 1] },
     { "at": ".hud:not([hidden]) .hud-nose", "shape": "plus", "size": 1.2, "color": [0.94, 0.97, 1] },
     { "at": ".hud:not([hidden]) .hud-marker.show", "shape": "plus", "size": 2, "color": [1, 0.23, 0.31] }
-  ],
-  "shaders": [
-    { "later": true, "find": "color*=smoothstep(0.8,e3Offset*0.799,d*(e3Darkness+e3Offset));", "replace": "" },
-    { "later": true, "find": "prevUv.x < 0.004 || prevUv.x > 0.996 ||", "replace": "prevUv.x < 0.02 || prevUv.x > 0.98 ||" },
-    { "later": true, "find": "outputColor = 0.25 * (", "replace": "outputColor = vec4(0.0); for (int i = 0; i < 25; i++) outputColor += 0.04 * texture(colorBuffer, vUv + 0.8 * (vec2(i % 5, i / 5) - 2.0) / vec2(textureSize(colorBuffer, 0))); if (false) outputColor = 0.25 * (" },
-    { "later": true, "find": "if (puNow.x >= 0.0 && puNow.x <= 1.0 && puNow.y >= 0.0 && puNow.y <= 1.0) {", "replace": "if (puNow.x < 0.02 || puNow.x > 0.98 || puNow.y < 0.02 || puNow.y > 0.98) { outputColor = vec4(0.0); for (int i = 0; i < 25; i++) outputColor += 0.04 * texture(colorBuffer, vUv + 0.8 * (vec2(i % 5, i / 5) - 2.0) / vec2(textureSize(colorBuffer, 0))); } else {" },
-    { "later": true, "find": "streak * flick * e4USpeed * 0.08", "replace": "0.0" }
   ],
   "menus": ".screen",
   "pictures": ".hud-radar",
