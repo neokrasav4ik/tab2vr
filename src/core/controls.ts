@@ -83,6 +83,7 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   }
   for (const [control, wanted, code] of slots) {
     if (map[control] || !code || taken.has(code) || (code === 'Button2' && !clicks)) continue;
+    if (code === 'KeyE' && slots === ANY && words?.car && !words.actOf(code)) continue; // nobody gets out here: it would do what no player expects
     const said = words?.actOf(code);
     if (!said || said === 'other' || wanted.includes(said)) put(control, code === 'Button0' && !clicks ? 'Space' : code, wanted[0]!);
   }
@@ -93,7 +94,7 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   }
   // The gas stays on its trigger whatever the page says about other keys.
   if (slots === ANY) { map[TRIGGER] = 'Button0+KeyW'; map['left-trigger'] = 'KeyS'; }
-  const more = (words?.words ?? []).filter((w) => !taken.has(w.code) && !/^(?:none|pause|again)$/.test(w.act) && !/^(?:Button|Wheel)/.test(w.code) && (!w.code.startsWith('Arrow') || words!.spareArrows.includes(w)) && !(w.act !== 'other' && [...acts.values()].includes(w.act)));
+  const more = (words?.words ?? []).filter((w) => !words!.ofMenu(w.code) && !taken.has(w.code) && !/^(?:none|pause|again)$/.test(w.act) && !/^(?:Button|Wheel)/.test(w.code) && (!w.code.startsWith('Arrow') || words!.spareArrows.includes(w)) && !(w.act !== 'other' && [...acts.values()].includes(w.act)));
   more.sort((a, b) => +(a.act === 'other') - +(b.act === 'other'));
   const lot = (words?.words.filter((w) => !/^(?:other|none)$/.test(w.act)).length ?? 0) >= SAYS_A_LOT;
   const timed = (c: Control, kind: 'tap' | 'hold') => `${c}-${kind}` as Control;

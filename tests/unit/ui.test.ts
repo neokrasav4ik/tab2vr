@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Graphics } from '../../src/core/graphics';
-import { alphaOf, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, type Layout, type TextItem, unstretched, viewOf, withoutShades, fillingOf } from '../../src/core/page-ui';
+import { alphaOf, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, type Layout, type TextItem, unstretched, OwnAim, viewOf, withoutShades, fillingOf } from '../../src/core/page-ui';
 import { clearSettings, DEFAULT_SETTINGS, loadSettings, saveSettings } from '../../src/core/settings';
 import { YawFollower } from '../../src/core/flat-screen';
 
@@ -178,6 +178,37 @@ describe('Graphics', () => {
     expect(seen).toEqual([[3, false, true], [3, false, false]]);
     expect(renderer.toneMappingExposure).toBe(1.5);
     expect(shadowMap.autoUpdate).toBe(true);
+  });
+});
+
+describe('the page aims with pieces of its own, and ours is in the world', () => {
+  const box = (x: number, y: number, w: number, h: number, color = '#fff') => ({ x, y, w, h, kind: 'plate' as const, own: false, color });
+  const cross = (open = 0, color = '#fff') => [box(622 - open, 359, 10, 2, color), box(648 + open, 359, 10, 2, color), box(639, 342 - open, 2, 10, color), box(639, 368 + open, 2, 10, color)];
+  const hit = [box(625, 345, 8, 8), box(647, 345, 8, 8), box(625, 367, 8, 8), box(647, 367, 8, 8)];
+  const rest = [box(590, 400, 100, 6), box(20, 650, 120, 40)];
+  const text = (s: string, x: number) => ({ text: s, x, y: 350, w: 12, h: 20, own: false }) as TextItem;
+  const look = (aim: OwnAim, now: number, boxes: Layout['boxes'], items: TextItem[] = []) => aim.without({ state: 'hud', items, boxes }, { width: 1280, height: 720 }, 0.1, now);
+  const still = (aim: OwnAim) => { for (let t = 0; t <= 700; t += 100) look(aim, t, [...cross(), ...rest]); };
+
+  it('its crosshair goes, also when it opens and turns red; the bar and the words beside it stay', () => {
+    const aim = new OwnAim();
+    still(aim);
+    expect(look(aim, 800, [...cross(), ...rest]).boxes).toEqual(rest);
+    aim.shotAt = 900;
+    expect(look(aim, 900, [...cross(6, '#f00'), ...rest]).boxes).toEqual(rest);
+    for (let t = 1500; t <= 2200; t += 100) look(aim, t, [], [text('+', 634), text('8', 640), text('+', 100)]);
+    expect(look(aim, 2300, [], [text('+', 634), text('8', 640), text('+', 100)]).items.map((i) => [i.text, i.x])).toEqual([['8', 640], ['+', 100]]);
+  });
+
+  it('the mark of a hit stays, also when one shot follows the other for long', () => {
+    const aim = new OwnAim();
+    still(aim);
+    for (let t = 800; t <= 4000; t += 100) {
+      aim.shotAt = t;
+      expect(look(aim, t, [...cross(), ...hit, ...rest]).boxes).toEqual([...hit, ...rest]);
+    }
+    expect(look(aim, 4300, [...cross(), ...hit, ...rest]).boxes, 'the last one fades').toEqual([...hit, ...rest]);
+    expect(look(aim, 4400, [...cross(), ...rest]).boxes).toEqual(rest);
   });
 });
 

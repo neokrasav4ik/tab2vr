@@ -1,12 +1,8 @@
 // Pictures of the controllers in VR with what each button does written beside it, and a ring for what has no button of its own.
 // They are there when the game begins, when the buttons change (a hero takes off), and whenever the player looks at a controller.
-import type { Mesh, Texture } from 'three';
 import type { Choice, Part, Row } from './button-labels';
 import type { Ray, Vec } from './flat-screen';
 import type { Hand } from './input';
-import type { Rig } from './rig';
-import type { Scene, WebGLRenderer, WebGLRenderTarget } from './three';
-import { borrow, drawOver } from './vr-screen';
 
 const W = 640, H = 400, RING = 640;
 const FONT = '"Segoe UI", system-ui, sans-serif, "Segoe UI Emoji", "Noto Color Emoji"';
@@ -128,74 +124,75 @@ export class CardWatch {
 
 interface Pose { at: Vec; size: [number, number] }
 
+/** One picture in the headset's space, however it is drawn there. */
+export interface CardPicture {
+  readonly canvas: HTMLCanvasElement;
+  visible: boolean;
+  /** Something else is on the canvas now. */
+  changed(): void;
+  /** A square of 1 x 1 in the middle → its place. */
+  put(matrix: number[]): void;
+}
+/** The player's head: its matrix in the headset's space, and that space's units in a real meter. */
+export interface Head { matrix: ArrayLike<number>; meter: number; near: number }
+
 export class HandCards {
   readonly watch = new CardWatch();
   rows: Row[] = [];
   choices: Choice[] = [];
-  private readonly scene: Scene;
-  private readonly cards: Record<'left' | 'right' | 'ring', { mesh: Mesh; texture: Texture; canvas: HTMLCanvasElement; key: string }>;
+  private readonly cards: Record<'left' | 'right' | 'ring', { picture: CardPicture; key: string }>;
   /** where the cards in front hang: they do not go along with small turns of the head */
   private yaw: number | null = null;
 
-  constructor(doc: Document, readonly renderer: WebGLRenderer, readonly from: Scene, target: WebGLRenderTarget | null, private readonly ring: Ring) {
-    const { quad, SceneC } = borrow(renderer, from, target);
-    this.scene = new SceneC();
-    const make = (w: number, h: number) => {
-      const canvas = doc.createElement('canvas');
-      canvas.width = w; canvas.height = h;
-      const [mesh, texture] = quad(canvas, 5, [[-0.5, 0.5], [0.5, 0.5], [-0.5, -0.5], [0.5, -0.5]]);
-      mesh.matrixAutoUpdate = false;
-      mesh.visible = false;
-      this.scene.add(mesh);
-      return { mesh, texture, canvas, key: '' };
-    };
-    this.cards = { left: make(W, H), right: make(W, H), ring: make(RING, RING) };
+  /** `make`: a hidden picture of this size. */
+  constructor(make: (canvas: HTMLCanvasElement) => CardPicture, doc: Document, private readonly ring: Ring) {
+    const card = (w: number, h: number) => ({ picture: make(Object.assign(doc.createElement('canvas'), { width: w, height: h })), key: '' });
+    this.cards = { left: card(W, H), right: card(W, H), ring: card(RING, RING) };
   }
 
-  /** Once per headset frame, after the picture is finished. Nothing is drawn, and nothing costs, while there is nothing to show. */
-  draw(render: WebGLRenderer['render'], rig: Rig, playing: boolean, rays: Partial<Record<Hand, Ray>>, now: number): 'front' | 'hands' | 'ring' | null {
-    const e = rig.eye.matrix.elements, { meter } = rig;
+  /** Once per headset frame, after the picture is finished. Null: there is nothing to show, and nothing to draw. */
+  place(head: Head, playing: boolean, rays: Partial<Record<Hand, Ray>>, now: number): 'front' | 'hands' | 'ring' | null {
+    const { matrix: e, meter } = head;
     const pos: Vec = [e[12]! / meter, e[13]! / meter, e[14]! / meter], dir: Vec = [-e[8]!, -e[9]!, -e[10]!];
     const where = this.ring.open ? 'ring' : this.watch.poll(playing && this.rows.length > 0, { pos, dir }, rays, now);
     if (!where) { this.yaw = null; return null; }
     const heading = Math.atan2(-dir[0], -dir[2]), off = this.yaw === null ? 0 : Math.atan2(Math.sin(heading - this.yaw), Math.cos(heading - this.yaw));
     this.yaw = this.yaw === null ? heading : this.yaw + (Math.abs(off) > 0.35 ? off * 0.1 : 0);
     const { left, right, ring } = this.cards;
-    ring.mesh.visible = where === 'ring';
-    left.mesh.visible = right.mesh.visible = where !== 'ring';
+    ring.picture.visible = where === 'ring';
+    left.picture.visible = right.picture.visible = where !== 'ring';
     const front = (side: number, down: number, far: number): Vec => {
       const [s, c] = [Math.sin(this.yaw!), Math.cos(this.yaw!)];
       return [pos[0] - s * far + c * side, pos[1] - down, pos[2] - c * far - s * side];
     };
     if (where === 'ring') {
       this.paint(ring, `${this.ring.at}|${this.choices.map((c) => c.icon + c.text).join()}`, (c) => drawRing(c, this.choices, this.ring.at));
-      this.place(ring.mesh, rig, pos, { at: front(0, 0.12, 0.95), size: [0.44, 0.44] });
+      this.put(ring.picture, head, pos, { at: front(0, 0.12, 0.95), size: [0.44, 0.44] });
     } else for (const hand of ['left', 'right'] as const) {
       const card = this.cards[hand], side = hand === 'left' ? -1 : 1, ray = rays[hand], mine = this.rows.filter((r) => r.hand === hand);
-      if (where === 'hands' && !ray) { card.mesh.visible = false; continue; }
+      if (where === 'hands' && !ray) { card.picture.visible = false; continue; }
       this.paint(card, `${this.watch.fresh}|${mine.map((r) => r.part + r.how + r.icon + r.text + !!r.now).join()}`, (c) => drawCard(c, hand, mine, this.watch.fresh));
       const at: Vec = where === 'front' ? front(side * 0.29, 0.4, 1.05) : [ray!.origin[0], ray!.origin[1] + 0.13, ray!.origin[2]];
-      this.place(card.mesh, rig, pos, { at, size: where === 'front' ? [0.54, 0.3375] : [0.3, 0.1875] });
+      this.put(card.picture, head, pos, { at, size: where === 'front' ? [0.54, 0.3375] : [0.3, 0.1875] });
     }
-    drawOver(this.renderer, render, this.scene, rig);
     return where;
   }
 
-  private paint(card: { texture: Texture; canvas: HTMLCanvasElement; key: string }, key: string, draw: (c: HTMLCanvasElement) => void): void {
+  private paint(card: { picture: CardPicture; key: string }, key: string, draw: (c: HTMLCanvasElement) => void): void {
     if (card.key === key) return;
     card.key = key;
-    draw(card.canvas);
-    card.texture.needsUpdate = true;
+    draw(card.picture.canvas);
+    card.picture.changed();
   }
 
   /** Turned to face the eyes. */
-  private place(mesh: Mesh, rig: Rig, eye: Vec, { at, size }: Pose): void {
+  private put(picture: CardPicture, { matrix: e, meter: m, near }: Head, eye: Vec, { at, size }: Pose): void {
     const d = sub(eye, at), long = Math.hypot(...d) || 1, z: Vec = [d[0] / long, d[1] / long, d[2] / long];
     const wide = Math.hypot(z[0], z[2]) || 1, x: Vec = [z[2] / wide, 0, -z[0] / wide], y: Vec = [z[1] * x[2], z[2] * x[0] - z[0] * x[2], -z[1] * x[0]];
     // As with the screen: a near plane further away than this would cut it off.
-    const k = Math.max(1, (rig.eye.near * 1.3) / (long * rig.meter)), m = rig.meter, [w, h] = [size[0] * k * m, size[1] * k * m];
-    mesh.matrix.fromArray([x[0] * w, x[1] * w, x[2] * w, 0, y[0] * h, y[1] * h, y[2] * h, 0, z[0], z[1], z[2], 0, (eye[0] - d[0] * k) * m, (eye[1] - d[1] * k) * m, (eye[2] - d[2] * k) * m, 1]);
-    mesh.matrix.premultiply(rig.world);
-    mesh.matrixWorldNeedsUpdate = true;
+    // It is the nearest corner that counts: beside and above the middle of the view the card is turned, and that one comes closer.
+    const ahead = (v: Vec) => -(v[0] * e[8]! + v[1] * e[9]! + v[2] * e[10]!), corner = -ahead(d) - (Math.abs(ahead(x)) * size[0] + Math.abs(ahead(y)) * size[1]) / 2;
+    const k = Math.max(1, (near * 1.3) / (Math.max(corner, long * 0.4) * m)), [w, h] = [size[0] * k * m, size[1] * k * m];
+    picture.put([x[0] * w, x[1] * w, x[2] * w, 0, y[0] * h, y[1] * h, y[2] * h, 0, z[0], z[1], z[2], 0, (eye[0] - d[0] * k) * m, (eye[1] - d[1] * k) * m, (eye[2] - d[2] * k) * m, 1]);
   }
 }

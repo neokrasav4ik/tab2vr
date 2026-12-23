@@ -162,6 +162,25 @@ test('HUD during play', async ({ page }, info) => {
   expect(errors).toEqual([]);
 });
 
+test('a menu that the page scales to its window stays as it is, while the picture gets the size of an eye', async ({ page }) => {
+  const errors = await open(page);
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<div id="fits" style="position:fixed;width:100px;height:100px;transform-origin:0 0"></div>');
+    const fit = () => { document.querySelector<HTMLElement>('#fits')!.style.transform = `scale(${innerWidth / 100},${innerHeight / 100})`; };
+    addEventListener('resize', fit);
+    fit();
+  });
+  const box = () => page.evaluate(() => { const { width, height } = document.querySelector('#fits')!.getBoundingClientRect(); return [width, height, innerWidth, innerHeight].map(Math.round); });
+  const before = await box(), size = await canvas(page);
+  expect(before.slice(0, 2)).toEqual(before.slice(2));
+  await enterVr(page);
+  await expect.poll(async () => (await canvas(page))[0], 'the picture').not.toBe(size[0]);
+  expect(await box(), 'the menu').toEqual(before);
+  await page.evaluate(() => { dispatchEvent(new Event('resize')); });
+  expect(await box(), 'when the window really changes').toEqual(before);
+  expect(errors).toEqual([]);
+});
+
 test('in and out ten times', async ({ page }) => {
   test.setTimeout(180_000);
   const errors = await open(page);
@@ -203,3 +222,44 @@ test('the graphics device is lost in VR: out of VR, and it says to reload', asyn
   await enter(page).click();
   await expect.poll(() => status(page)).toContain('reload the page');
 });
+
+for (const query of ['swim', 'swim&zup']) {
+  test(`own WebGPU ${query}: the page is played with the controllers`, async ({ page }) => {
+    interface Swim { keys: Set<string>; swimmer: { yaw: number; pitch: number; at: number[]; light: number } }
+    const swim = () => page.evaluate(() => { const { keys, swimmer } = window.__fixture as unknown as Swim; return { ...swimmer, keys: [...keys], menu: getComputedStyle(document.querySelector('#menu')!).display !== 'none' }; });
+    const stick = (hand: 'left' | 'right', x: number, y: number) => page.evaluate(([h, a, b]) => window.__xrDevice.controllers[h]!.updateAxes('thumbstick', a, b), [hand, x, y] as const);
+    const errors = await open(page, query);
+    await enterVr(page);
+    await expect.poll(async () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { state: string } }).ui.state)).toBe('menu');
+    await aimAt(page, page.locator('#dive'));
+    await pull(page);
+    await expect.poll(async () => (await swim()).menu, 'the trigger has pressed the button').toBe(false);
+    await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as unknown as { buttons: { shown: string } }).buttons.shown), 'the names of the buttons').toBe('front');
+    const white = async (cards: boolean) => { const { left, right } = await eyes(page, 'white', cards); return Math.min(left.count, right.count); };
+    const withCards = await white(true);
+    expect(withCards, 'in both eyes').toBeGreaterThan(await white(false) + 300);
+
+    await stick('left', 0, -1);
+    await expect.poll(async () => (await swim()).keys, 'the left stick swims').toEqual(['ArrowUp']);
+    await expect.poll(async () => (await swim()).at[2], 'forward').toBeLessThan(2.95);
+    await stick('left', 0, 0);
+    await expect.poll(async () => (await swim()).keys).toEqual([]);
+    const { yaw } = await swim();
+    await stick('right', 1, 0);
+    await expect.poll(async () => (await swim()).yaw, 'the right stick turns').toBeLessThan(yaw - 0.1);
+    await stick('right', 0, 0);
+
+    const { keys: map } = await page.evaluate(() => (window.__tab2vr.report() as unknown as { controls: { keys: Record<string, string> } }).controls);
+    expect(Object.values(map)).toEqual(expect.arrayContaining(['ArrowUp', 'KeyE', 'KeyQ', 'KeyT', 'ShiftLeft']));
+
+    await button(page, 'y-button', 1, 'left');
+    await page.waitForTimeout(200);
+    await button(page, 'y-button', 0, 'left');
+    await expect.poll(async () => (await swim()).menu, 'Y opens the menu').toBe(true);
+    await page.waitForTimeout(2500);
+    expect((await swim()).menu, 'and it stays').toBe(true);
+    const words = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { last?: { items: Array<{ text: string; own: boolean }> } } }).ui.last?.items.filter((i) => !i.own).map((i) => i.text));
+    await expect.poll(words, 'the keys in its list are called what the player holds').toEqual(['Dive', 'Left stick', 'Swim', 'Right stick', 'Down / up', 'Left grip', 'Faster', 'A', 'Torch', 'Y', 'Menu']);
+    expect(errors).toEqual([]);
+  });
+}

@@ -102,6 +102,8 @@ export class VirtualGamepad {
   ahead = 0;
   /** Y was pressed for a pause. True: it has been seen to, and Start is not pressed. */
   onPause: (() => boolean) | null = null;
+  /** Start was pressed, and the page has not looked at the gamepad all the time: it does not while a menu of its own is open. */
+  onUnseen: (() => void) | null = null;
   readonly start = new StartWatch();
   private reads = 0;
   private sticks = false;
@@ -150,7 +152,7 @@ export class VirtualGamepad {
     }
     this.yUp = !on;
     // Pages that draw seldom have to see it, too.
-    if (this.pause && now - this.pause.at > ((this.pause.seen > 1) ? Y.least : Y.most)) this.pause = null;
+    if (this.pause && now - this.pause.at > ((this.pause.seen > 1) ? Y.least : Y.most)) { const { seen } = this.pause; this.pause = null; if (!seen) this.onUnseen?.(); }
   }
   read(): Gamepad {
     const hands = readHands(this.session()?.inputSources), pad = buildGamepad(hands, this.map, this.win.performance.now(), this.gate);

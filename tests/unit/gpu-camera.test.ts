@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { add, CameraFinder, isRightHanded, lensOfEye, matricesOf, middleOf, raysOf, reaches, readCamera, scale, sidesOf, UpAxis, type PageCamera, type Vec } from '../../src/core/gpu-camera';
+import { add, CameraFinder, isRightHanded, lensOfEye, matricesOf, middleOf, raysOf, reaches, readCamera, scale, sidesOf, UpAxis, usualPlace, type PageCamera, type Vec } from '../../src/core/gpu-camera';
 import { GpuRig, levelled } from '../../src/core/gpu-rig';
 import { DEFAULT_SETTINGS } from '../../src/core/settings';
 
@@ -168,4 +168,17 @@ it("an eye keeps the page's near and far", () => {
   const { projection } = matricesOf({ ...camera([0, 0, 0], [0, 0, -1]), ...lens });
   expect([0, 5, 8, 9, 11].map((i) => projection[i])).toEqual([1.1, 1, 0.2, -0.1, -1]);
   expect(add([1, 2, 3], [1, 1, 1])).toEqual([2, 3, 4]);
+});
+
+it('tells where a camera stands and looks as three.js would, whichever way is up', () => {
+  const c = camera([1, 2, 3], [1, 0.5, -2]), z = ([x, y, zz]: Vec): Vec => [x, -zz, y]; // the same world with z up
+  const usual = usualPlace(c, [0, 1, 0]);
+  expect(usual.pos).toEqual(near([1, 2, 3]));
+  expect(usual.dir).toEqual(near(c.forward));
+  expect(usual.roll).toBeCloseTo(0, 5);
+  const turned = { ...c, at: z(c.at), forward: z(c.forward), right: z(c.right), up: z(c.up) };
+  const same = usualPlace(turned, [0, 0, 1]);
+  expect(same.pos).toEqual(near([1, 2, 3]));
+  expect(same.dir).toEqual(near(c.forward));
+  expect(same.roll).toBeCloseTo(0, 5);
 });

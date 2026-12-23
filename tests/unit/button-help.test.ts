@@ -6,7 +6,7 @@ import type { Vec } from '../../src/core/flat-screen';
 import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
 import { KeyWords } from '../../src/core/key-words';
-import { flyKeyIn, hintsIn, menuIn, padIn, pairsIn, pauseKeyIn, readsIn } from '../../src/core/page-source';
+import { flyKeyIn, hintsIn, menuIn, padIn, pairsIn, pauseKeyIn, readsIn, toldIn, wheelIn } from '../../src/core/page-source';
 
 const LIST = "x=[['Move','W A S D'],['Sprint','SHIFT'],['Aim / discharge','RMB / LMB'],['Evade','SPACE'],['Recharge','R'],['Interact','E'],['Pulse','Q'],['Seal suit','H'],['Headlamp','F'],['Locate target','TAB'],['Free look','ALT'],['Hide HUD','V'],['Pause','ESC / P']]";
 const PAD = 'a={gamepad:{Space:0,evade:1,reloadOrSwap:2,KeyV:3,KeyQ:4,KeyE:5,aim:6,fire:7,ShiftLeft:10,KeyC:11,KeyG:13}}';
@@ -34,6 +34,14 @@ describe('flight and names of the buttons', () => {
     expect(padIn(PAD)).toMatchObject({ 0: { code: 'Space' }, 2: { name: 'reload or swap' }, 10: { code: 'ShiftLeft' }, 13: { code: 'KeyG' } });
     expect(padIn('{aaa:0,bbb:1,ccc:2,ddd:3,eee:4,fff:5,ggg:6}')).toEqual({});
   });
+  it('the buttons of a gamepad in the sentences of a help', () => {
+    const help = '<details><summary>Controller</summary><p>Lean the bike with the left stick and shift your weight with the right. Press A to pedal. Use LT for the front brake, RT for the rear or B for both. Hold X to bend your legs, then release to jump or pump. Press Start to pause.</p>';
+    expect(toldIn(help)).toEqual({ 0: { name: 'pedal' }, 1: { name: 'brake' }, 2: { name: 'bend your legs' }, 6: { name: 'front brake' }, 7: { name: 'rear brake' } });
+    const pad = new PadNames(); pad.take(toldIn(help));
+    const rows = rowsOf(state({ channel: 'gamepad', words: new KeyWords(), pad })).map((r) => r.hand + ' ' + r.part + ' ' + r.text);
+    expect(rows).toEqual(expect.arrayContaining(['right trigger Rear brake', 'left trigger Front brake', 'right lower Pedal']));
+    expect(toldIn('He gave a hand to the man, or a coin for the poor, and used a rope to climb. A long story to tell, a sad one for all of them.')).toEqual({});
+  });
   it('a list with the keys first, for a bird', () => {
     const w = new KeyWords();
     w.readList(pairsIn('k=[[`Mouse`,`Look and steer`],[`[W]`,`Flap (hold)`],[`[S]`,`Brake`],[`[A] [D]`,`Bank hard`],[`[Shift] or right mouse`,`Focus`],[`[Space] or left click`,`Tap to dive. Hold, let go to strike`],[`[E]`,`Perch`],[`[Q]`,`Sense`],[`[F]`,`Call`],[`[K]`,`Skills`],[`[V]`,`Camera`],[`[R]`,`Replay`]]'));
@@ -42,6 +50,13 @@ describe('flight and names of the buttons', () => {
     const there = [...Object.values(keys), ...choicesOf(s).map((c) => c.code)];
     for (const code of ['Space', 'KeyE', 'KeyQ', 'KeyF', 'KeyK', 'KeyV', 'ShiftLeft']) expect(there).toContain(code);
     expect(keys['right-trigger']).toBe('Space');
+  });
+  it('where the page lists its keys and none is for a weapon, the triggers are not called Shoot and Aim', () => {
+    const texts = (list: string) => { const w = new KeyWords(); w.readList(pairsIn(list)); return rowsOf(state({ words: w, keys: layoutOf('mouse', { words: w }) })).map((r) => r.text); };
+    const dive = "['Move','W A S D'],['Jump','SPACE'],['Sprint','SHIFT'],['Interact','E'],['Torch','T'],['Stats','H'],['Pause','P']";
+    expect(texts(`k=[${dive}]`)).toEqual(expect.not.arrayContaining(['Shoot', 'Aim']));
+    expect(texts(`k=[${dive}]`)).toContain('Torch');
+    expect(texts(`k=[${dive},['Reload','R']]`)).toEqual(expect.arrayContaining(['Shoot', 'Aim']));
   });
   it('hints that a page writes on a canvas, in the language that the page speaks', () => {
     const text = `{"E   Lancer":"E   Throw","Clic gauche   Frapper     ·     Clic droit   Saisir":"Left click   Strike     ·     Right click   Grab","F   Sortir":"F   Draw staff     ·     R   Cyclone","x":"X   Uppercut     /     Shift   Dodge","a":"Space   Wall jump","b":"Scroll   Zoom"}`;
@@ -52,6 +67,11 @@ describe('flight and names of the buttons', () => {
     expect(rowsOf(s).find((r) => r.part === 'trigger' && r.hand === 'right')?.text).toBe('Strike');
     expect(keys['left-trigger']).toBe('Button2');
     expect(rowsOf(s).find((r) => r.part === 'trigger' && r.hand === 'left')?.text).toBe('Grab');
+  });
+  it('hints in columns, with nothing but gaps between them', () => {
+    const text = '{"T   CERCLE     B   MÊLÉE     V   GRAVITÉ":"T   RING     B   GROUP TACKLE     V   GRAVITY"};a("T   CERCLE     B   MÊLÉE     V   GRAVITÉ");b("E   THROW");c("Shift   Sprint");d("Space   Jump");e("SCORE   12     BEST   40")';
+    expect(hintsIn(text, true).map((h) => h.keys + ' ' + h.does)).toEqual(['T RING', 'B GROUP TACKLE', 'V GRAVITY', 'E THROW', 'Shift Sprint', 'Space Jump']);
+    expect(hintsIn(`x("${'Scroll   Zoom     ·     T   Training     ·     Esc   Menu'}");x("${'Click   Look     ·     T   Training     ·     Esc   Menu'}");` + text, true).find((h) => h.keys === 'T')?.does).toBe('RING');
   });
   it('of two names for one key the plainer one', () => {
     const text = ["Left click   Dragon kick", "Left click   Strike", "Right click   Grab", "E   Throw", "X   Uppercut", "Shift   Sprint"].join("     ·     ");
@@ -136,6 +156,14 @@ describe('flight and names of the buttons', () => {
     w.now.set('ShiftLeft', 'Fly'); w.now.set('Space', 'Drop');
     expect(airKeys(s)).toEqual({ fly: 10, jump: 0, hangs: true });
   });
+  it('a plane on a gamepad: a table that has a name and a number for each button', () => {
+    const w = new KeyWords(), pad = new PadNames();
+    pad.take(padIn('a={flight:{name:"LS",x:0,y:1},autopilot:{name:`A`,button:0},flaps:{name:`B`,button:1},views:{name:`Y`,button:3},yawLeft:{name:`LB`,button:4},yawRight:{name:`RB`,button:5},decrease:{name:`LT`,button:6},increase:{name:`RT`,button:7},dpadLeft:{name:`←`,button:14}},b={x:{button:9}}'));
+    const rows = rowsOf(state({ channel: 'gamepad', words: w, pad })), text = (hand: string, part: string) => rows.find((r) => r.hand === hand && r.part === part)?.text;
+    expect(['trigger', 'grip', 'lower', 'upper'].map((p) => text('right', p))).toEqual(['Throttle up', 'Yaw right', 'Autopilot', 'Flaps']);
+    expect(['stick', 'trigger', 'grip'].map((p) => text('left', p))).toEqual(['Steer', 'Throttle down', 'Yaw left']);
+    expect(pad.of(14, false, w)).toBeNull();
+  });
   it('a car on a gamepad: gas, brake and what the settings say; the other keys are on the ring', () => {
     const w = new KeyWords(), pad = new PadNames();
     pad.take(padIn('d={mode:"auto",device:"",sensitivity:100,stick:9,trigger:5,hand:5,wipe:1,pause:9,restart:3};'));
@@ -145,15 +173,44 @@ describe('flight and names of the buttons', () => {
     expect(choicesOf(s).map((c) => c.text)).toEqual(['Record run']);
     expect(choicesOf({ ...s, pad: new PadNames() }).map((c) => c.text)).toEqual(expect.arrayContaining(['Wipers', 'Record run', 'D-pad up']));
   });
+  it('a car on the keys: a key that the page is silent about is left alone, and the usual ones are named only if its scripts use them', () => {
+    const w = new KeyWords();
+    w.readList([{ keys: 'WASD', does: 'Drive' }, { keys: 'SPACE', does: 'Drift' }, { keys: 'SHIFT', does: 'Boost' }, { keys: 'ENTER', does: 'Select' }]);
+    expect(w.car).toBe(true);
+    w.scripted = { uses: ['KeyC'] };
+    expect(choicesOf(state({ channel: 'keys', words: w })).map((c) => c.text)).not.toContain('Select');
+    const keys = layoutOf('keys', { words: w }), rows = rowsOf(state({ channel: 'keys', aims: false, drives: true, words: w, keys })).map((r) => `${r.hand} ${r.part} ${r.text}`);
+    expect(Object.values(keys)).not.toContain('KeyE');
+    expect(Object.values(keys), 'a word about its menu').not.toContain('Enter');
+    expect(rows).toEqual(expect.arrayContaining(['right trigger Gas', 'left trigger Brake', 'left grip Boost', 'right grip Drift', 'right upper View']));
+    expect(rows.filter((r) => /Reset|Crouch|Use/.test(r))).toEqual([]);
+  });
+  it('the wheel that goes through the weapons has its name on the card, and a long name ends with a whole word', () => {
+    expect(wheelIn('document.addEventListener("wheel",e=>{if(J!=="playing")return;e.preventDefault();let r=n.indexOf(_.curWeapon)},{passive:!1})')).toBe(true);
+    expect(wheelIn('this.domElement.addEventListener("wheel",this._onMouseWheel,{passive:!1});d.addEventListener("keydown",()=>nextWeapon())')).toBe(false);
+    const w = new KeyWords();
+    w.readList([{ keys: 'WASD', does: 'move' }, { keys: 'SHIFT', does: 'run' }, { keys: 'R', does: 'reload' }, { keys: 'E', does: 'buy/interact/revive' }, { keys: 'F', does: 'knife' }]);
+    const names = () => rowsOf(state({ channel: 'mouse', words: w, keys: layoutOf('mouse', { words: w }) })).map((r) => r.text);
+    expect(names()).toContain('Buy/interact');
+    expect(names()).not.toContain('Swap');
+    w.scripted = { uses: ['Wheel'] };
+    expect(names()).toContain('Swap');
+  });
   it('what a page does with the buttons where it reads them, if it names nothing', () => {
-    const samir = "for (const p of navigator.getGamepads?.() || []) if (p?.connected) { k.up = Math.max(k.up, p.buttons[7]?.value || 0); k.down = Math.max(k.down, p.buttons[6]?.value || 0); if (p.buttons[0]?.pressed) k.hand = 1; if (G.mode !== 'menu') { if (press(p, 3)) recover(); if (press(p, 2)) cycleCam(); if (press(p, 1)) shut(); if (press(p, 5) && !c.auto) c.shift(1); if (press(p, 4) && !c.auto) c.shift(-1); }";
-    expect(readsIn(samir)).toEqual({ 0: { name: 'handbrake' }, 2: { name: 'cycle camera' }, 3: { name: 'recover' }, 4: { name: 'gear down' }, 5: { name: 'gear up' }, 6: { name: 'brake' }, 7: { name: 'gas' } });
+    const samir = "for (const p of navigator.getGamepads?.() || []) if (p?.connected) { k.up = Math.max(k.up, p.buttons[7]?.value || 0); k.down = Math.max(k.down, p.buttons[6]?.value || 0); if (p.buttons[0]?.pressed) k.hand = 1; if (G.mode !== 'menu') { if (press(p, 3)) recover(); if (press(p, 2)) cycleCam(); if (press(p, 1)) shut(); G.padBack = !!p.buttons[11]?.pressed; if (press(p, 5) && !c.auto) c.shift(1); if (press(p, 4) && !c.auto) c.shift(-1); }";
+    expect(readsIn(samir)).toEqual({ 0: { name: 'handbrake' }, 2: { name: 'cycle camera' }, 3: { name: 'recover' }, 4: { name: 'gear down' }, 5: { name: 'gear up' }, 6: { name: 'brake' }, 7: { name: 'gas' }, 11: { name: 'look back' } });
+    const shuto = "const pad=navigator.getGamepads?.()[0];const b=i=>pad?.buttons[i]?.value||0;if(pad){for(const [i,name] of [[0,'hand'],[1,'reset'],[2,'cam'],[3,'race'],[9,'pause'],[12,'up'],[13,'down']]){const hit=b(i)>.5;if(hit)action(name)}}controls.gas=Math.max(+held('KeyW','ArrowUp'),b(7));controls.brake=Math.max(+held('KeyS','ArrowDown'),b(6));controls.handbrake=Math.max(+keys.has('Space'),b(0));";
+    expect(readsIn(shuto)).toEqual({ 0: { name: 'handbrake' }, 1: { name: 'reset' }, 2: { name: 'camera' }, 3: { name: 'race' }, 6: { name: 'brake' }, 7: { name: 'gas' }, 9: { name: 'pause' } });
     expect(readsIn('navigator.getGamepads();a=b(1);c=d(2);if(e(3))f();g=h(4)')).toEqual({});
   });
+  it('a table where every action may have several buttons', () => {
+    const riff = 'navigator.getGamepads();S4={back:[13,17],left:[14,18],right:[15,19]},A4={gas:[0],fire:[2],mine:[1],boost:[3],brake:[7],cam:[6],pause:[9],...S4}';
+    expect(padIn(riff)).toEqual({ 0: { name: 'gas' }, 1: { name: 'mine' }, 2: { name: 'fire' }, 3: { name: 'boost' }, 6: { name: 'camera' }, 7: { name: 'brake' }, 9: { name: 'pause' } });
+  });
   it('Start is for something else, and the pause is on the keyboard: it is not pressed for a pause', () => {
-    const pad = (start: string) => `pi={A:0,B:1,X:2,Y:3,LB:4,RB:5,LT:6,RT:7,BACK:8,START:9,L3:10,R3:11};function f(){const w=navigator.getGamepads()[0];E(pi.RB,"shiftUp"),E(pi.LB,"shiftDown"),E(pi.Y,"camera"),E(pi.BACK,"reset"),E(pi.START,"${start}"),E(pi.B,"exitVehicle")}`;
+    const pad = (start: string) => `pi={A:0,B:1,X:2,Y:3,LB:4,RB:5,LT:6,RT:7,BACK:8,START:9,L3:10,R3:11};function f(){const w=navigator.getGamepads()[0];E(pi.RB,"shiftUp"),E(pi.LB,"shiftDown"),E(pi.Y,"camera"),E(pi.BACK,"reset"),E(pi.START,"${start}"),E(pi.B,"exitVehicle");return{steer:C,throttle:Math.max(M,S(pi.L3)?1:0),brake:R,handbrake:S(pi.A)?1:0,nitro:S(pi.L3)?1:0,lookBack:S(pi.X),horn:S(pi.R3),lookX:Math.abs(B)>.15?B:0}}`;
     const names = (start: string) => { const n = new PadNames(); n.take(readsIn(pad(start))); return n; }, w = new KeyWords();
-    expect(readsIn(pad('toggleAssists'))).toMatchObject({ 3: { name: 'camera' }, 4: { name: 'gear down' }, 5: { name: 'gear up' }, 8: { name: 'reset' }, 9: { name: 'toggle assists' } });
+    expect(readsIn(pad('toggleAssists'))).toMatchObject({ 0: { name: 'handbrake' }, 2: { name: 'look back' }, 10: { name: 'nitro' }, 11: { name: 'horn' }, 3: { name: 'camera' }, 4: { name: 'gear down' }, 5: { name: 'gear up' }, 8: { name: 'reset' }, 9: { name: 'toggle assists' } });
     expect(names('toggleAssists').startIsOther(w)).toBe(true);
     w.readList([{ keys: 'Tab / Esc', does: 'City map · pause' }, { keys: 'M', does: 'Radio · pause' }]);
     expect([w.escapes, w.actOf('KeyM'), w.actOf('Tab')]).toEqual([true, 'other', 'map']);

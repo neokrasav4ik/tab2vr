@@ -1,6 +1,7 @@
 // The page's hints name keys of the keyboard ("E", "[LMB]", "Shift to sprint"). In VR they name what the player holds.
 // Only our copy of the page is changed, never the page itself.
 import { DEFAULT_BUTTONS } from './input';
+import { UNIT } from './key-words';
 import type { Control } from './keys';
 import type { Profile } from './profile';
 
@@ -69,7 +70,7 @@ export class Hints {
 
   /** Keys side by side that are one stick together. */
   stick(letters: string[]): string | null {
-    const stick = letters.every((l) => /^[A-Z]$/i.test(l)) ? this.stickOf(letters.map((l) => 'Key' + l.toUpperCase())) : null;
+    const codes = letters.map((l) => (/^[A-Z]$/i.test(l) ? 'Key' + l.toUpperCase() : /^[←↑→↓]$/.test(l) ? NAMES[l]! : '')), stick = codes.every(Boolean) ? this.stickOf(codes) : null;
     return stick && capital(stick);
   }
 
@@ -169,10 +170,14 @@ const capital = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 export function keyCapOf(el: Element): 'yes' | 'maybe' | 'no' {
   if (el.closest('button,a,[role="button"]')) return 'no'; // the ray presses these
   if (el.localName === 'kbd' || /(?:^|[-_\s])(?:key|kbd|keycap)(?:$|[-_\s])/i.test(el.getAttribute('class') ?? '')) return 'yes';
-  return /^(?:b|strong|dt)$/.test(el.localName) && /^\s*[a-z]/i.test(textAfter(el)) ? 'maybe' : 'no';
+  return /^(?:b|strong|dt)$/.test(el.localName) && /^\s*[a-z]/i.test(textAfter(el)) && !UNIT.test(textAfter(el)) ? 'maybe' : 'no';
 }
 
-function textAfter(el: Element): string { return el.nextSibling?.textContent ?? ''; }
+function textAfter(el: Element): string {
+  // "<i><b>Q</b><b>E</b></i>Down / up": the text is beside the box with all of the keys.
+  const box = el.parentElement, keys = box && box.childNodes.length < 6 && [...box.childNodes].every((n) => (n.nodeType === 1 ? (n as Element).localName === el.localName && (n.textContent ?? '').trim().length < 9 : !(n.textContent ?? '').trim()));
+  return (keys ? box : el).nextSibling?.textContent ?? '';
+}
 
 /** A single letter in bold may as well be a grade, a digit the number of a slot. */
 export function isLikelyKey(text: string, cap: 'yes' | 'maybe'): boolean { return !(cap === 'yes' ? /^\s*\d\s*$/ : /^\s*[\dWASD]\s*$/).test(text); }

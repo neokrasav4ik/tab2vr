@@ -98,6 +98,17 @@ export function mountPage(params: URLSearchParams): PageState {
     menu.innerHTML = ['Carbine', 'Shotgun', 'Pistol'].map((t, i) => `<button style="position:absolute;${rows ? `right:20px;top:${80 + i * 80}px;width:380px;height:70px` : `right:${20 + i * 90}px;top:10px;width:80px;height:30px`}">${t}</button>`).join('');
     document.body.append(menu);
   }
+  if (params.get('ui') === 'map') {
+    // A map of the city over the game, on a canvas. While it is there the page does not ask for a gamepad, and Escape closes it.
+    const c = document.createElement('canvas'), ctx = c.getContext('2d')!;
+    Object.assign(c, { width: innerWidth, height: innerHeight, hidden: true, id: 'map' });
+    c.style.cssText = 'position:fixed;inset:0;z-index:1000;background:#050d18ee;cursor:crosshair';
+    ctx.fillStyle = '#0ff';
+    ctx.fillRect(500, 300, 150, 40);
+    c.addEventListener('pointerdown', (e) => { state.events.push(`map ${Math.round(e.clientX / 50)} ${Math.round(e.clientY / 50)}`); });
+    addEventListener('keydown', (e) => { if (e.code === 'Escape') c.hidden = true; });
+    document.body.append(Object.assign(document.createElement('style'), { textContent: '#map[hidden]{' + (params.has('faded') ? 'display:block;opacity:0;pointer-events:none}' : 'display:none}') }), c);
+  }
   if (params.get('ui') === 'result') {
     // The run is over: a panel in the corner. The buttons at the bottom have been there all the time.
     document.body.insertAdjacentHTML('beforeend', `<div id="result" hidden style="position:fixed;right:18px;top:18px;z-index:1000;width:330px;background:#0d1012e0"><p>Co-driver anxiety</p><b>87</b><p>He got out and walked home</p><button style="width:200px;height:46px">Again, Samir</button></div>

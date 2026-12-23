@@ -30,6 +30,12 @@ const ARROW: Record<string, string> = { up: '↑', down: '↓', left: '←', rig
 
 /** Keys that a page without words for them most likely takes so. One that lists its keys would have named these. */
 const USUAL: Record<string, Act> = { Space: 'jump', ShiftLeft: 'sprint', KeyR: 'reload', KeyE: 'use', KeyC: 'crouch', Wheel: 'swap' };
+/** … and in a car. */
+const IN_CAR: Record<string, Act> = { KeyC: 'camera', KeyR: 'respawn' };
+function usualOf(words: KeyWords, code: string): Act | undefined {
+  if (words.car) return words.scripted.uses?.includes(code) ? IN_CAR[code] : undefined;
+  return words.words.length < 4 || (code === 'Wheel' && words.scripted.uses?.includes(code)) ? USUAL[code] : undefined;
+}
 
 /** The name of a key, and whether that is only so for now. */
 function nameOf(words: KeyWords, code: string, act: Act | undefined, label = words.labelOf(code)): { icon: string; text: string; now?: boolean } {
@@ -60,7 +66,7 @@ export interface State {
 export function rowsOf(s: State): Row[] {
   const { keys, words } = s, rows: Row[] = [], turns = { icon: '🔃', text: s.looks && !s.aims ? 'Look' : 'Turn' };
   const wheels = s.drives || (s.channel === 'gamepad' && drivesPad(s)), inAir = { icon: '✈️', text: 'Fly', now: true };
-  const steers = s.flies ? { icon: '✈️', text: 'Steer' } : wheels ? { icon: '🚗', text: 'Steer' } : { icon: '🚶', text: 'Move' };
+  const steers = s.flies || (s.channel === 'gamepad' && s.pad.flies) ? { icon: '✈️', text: 'Steer' } : wheels ? { icon: '🚗', text: 'Steer' } : { icon: '🚶', text: 'Move' };
   if (s.channel) rows.push({ hand: 'left', part: 'stick', how: '', ...steers });
   if (s.channel === 'gamepad' || s.aims || s.looks) rows.push({ hand: 'right', part: 'stick', how: '←→', ...turns });
   if (s.leaves && !s.aloft) rows.push({ hand: 'right', part: 'stick', how: '↑', icon: '✈️', text: 'Take off', now: true });
@@ -77,14 +83,17 @@ export function rowsOf(s: State): Row[] {
     const at = PLACES.find(([r]) => r.test(control))!, hand = at[1] ?? (control.startsWith('left') ? 'left' : 'right');
     const way = /-stick-(up|down|left|right)$/.exec(control)?.[1];
     if (way && hand === 'left') continue;
-    const code = codes.split(/[ +]/)[0]!, act = words.actOf(code) ?? (words.words.length < 4 ? USUAL[code] : undefined), drives = code === 'Button0' && /Key|Arrow/.test(codes);
-    const label = words.labelOf(code), shot = drives || label ? null : code === 'Button0' && !act ? NAMES.fire! : code === 'Button2' && !act ? NAMES.aim! : null;
+    const code = codes.split(/[ +]/)[0]!, act = words.actOf(code) ?? usualOf(words, code), drives = code === 'Button0' && /Key|Arrow/.test(codes);
+    const label = words.labelOf(code), shot = drives || label || !armed(words) ? null : code === 'Button0' && !act ? NAMES.fire! : code === 'Button2' && !act ? NAMES.aim! : null;
     if (s.aloft && s.fly === code && !words.now.has(code)) { rows.push({ hand, part: at[2], how: /press/.test(control) ? 'press' : control.endsWith('-hold') ? 'hold' : '', ...inAir }); continue; }
     const usual = shot ?? (drives ? NAMES.gas! : code === 'Pause' || /^y/.test(control) ? NAMES.pause! : control === 'left-trigger' && code === 'KeyS' ? NAMES.brake! : null), { icon, text, now } = usual ? { icon: usual[0], text: usual[1], now: undefined } : nameOf(words, code, act);
     if (text) rows.push({ hand, part: at[2], how: way ? ARROW[way]! : /press/.test(control) ? 'press' : control.endsWith('-hold') ? 'hold' : '', icon, text, ...(now && { now }) });
   }
   return rows;
 }
+
+/** A page that lists its keys, and none of them for a weapon, has nothing to shoot with: a walk, a dive. */
+const armed = (words: KeyWords) => words.words.length < 4 || words.words.some((w) => /^(?:fire|aim|reload|melee|throw|swap|heal|missile|target|shield|items)$/.test(w.act) || /weapon|gun|ammo|grenade|bomb/i.test(words.labelOf(w.code) ?? ''));
 
 /** Cars: the triggers are the gas and the brake in all of them, also where the page does not say so. */
 function drivesPad({ words, pad }: State): boolean {
@@ -116,7 +125,7 @@ export function choicesOf(s: State): Choice[] {
   }
   const names = new Set([...out.map((c) => c.text), ...rowsOf(s).map((r) => r.text)]);
   for (const { code, act } of [...words.words].sort((a, b) => +(a.act === 'other') - +(b.act === 'other'))) {
-    if (there.has(code) || /^(?:none|pause)$/.test(act) || /^(?:Button|Wheel)/.test(code)) continue;
+    if (there.has(code) || words.ofMenu(code) || /^(?:none|pause)$/.test(act) || /^(?:Button|Wheel)/.test(code)) continue;
     const { icon, text } = nameOf(words, code, act, words.labelOf(code) ?? (act === 'other' ? code.replace(/^Key|^Digit/, '') : undefined));
     if (names.has(text)) continue;
     names.add(text);
@@ -143,6 +152,9 @@ export class PadNames {
   get known(): boolean { return this.shown.size > 0 || Object.keys(this.table).length > 0; }
   /** Keys that some button of the gamepad stands for. */
   get codes(): string[] { return Object.values(this.table).flatMap((p) => p.code ?? []); }
+
+  /** What only a plane has. */
+  get flies(): boolean { return Object.values(this.table).some((p) => /\b(?:flaps|yaw|autopilot|rudder)\b/.test(p.name ?? '')); }
 
   take(pad: Said['pad']): void { this.table = pad; }
 
