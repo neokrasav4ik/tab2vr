@@ -493,7 +493,19 @@ test('a menu that covers the HUD: only it is shown, with its pictures, and a dou
   expect(await errors(page)).toEqual([]);
 });
 
-test('a map that the page draws over its game: the laser presses on it, and Y closes it', async ({ page }) => {
+for (const elsewhere of [false, true]) test(`a map that the page draws over its game${elsewhere ? ', whose picture is on another canvas' : ''}: the laser presses on it, and Y closes it`, async ({ page }) => {
+  if (elsewhere) await page.addInitScript(() => {
+    new MutationObserver((_, o) => {
+      const game = document.querySelector<HTMLElement>('canvas[data-engine]');
+      if (!game) return;
+      o.disconnect();
+      const c = document.createElement('canvas');
+      c.getContext('bitmaprenderer');
+      c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
+      game.after(c);
+      game.style.display = 'none';
+    }).observe(document, { childList: true, subtree: true });
+  });
   await open(page, 'mode=game&ui=map');
   await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as unknown as { controls: { channel: string } }).controls.channel)).toBe('gamepad');
   await page.waitForTimeout(3500); // the mouse has just been used

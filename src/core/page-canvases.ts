@@ -52,9 +52,11 @@ export class PageCanvases {
   private *findSheet(game: (c: HTMLCanvasElement) => boolean): Generator<true | void, HTMLCanvasElement | null> {
     const { win } = this, { document: doc, innerWidth: w, innerHeight: h } = win;
     if (doc.pointerLockElement) return null;
-    const top = doc.elementsFromPoint(w / 2, h / 2).find((e): e is HTMLCanvasElement => e.localName === 'canvas' && (flat.has(e as HTMLCanvasElement) || game(e as HTMLCanvasElement)));
+    const there = doc.elementsFromPoint(w / 2, h / 2).filter((e): e is HTMLCanvasElement => e.localName === 'canvas');
+    // Some show the finished picture on another canvas, and the one of three.js is hidden meanwhile.
+    const known = there.find((c) => flat.has(c) || game(c)), top = known ?? there.find((c) => this.isLarge(c.clientWidth, c.clientHeight));
     if (!top) return null;
-    if (game(top)) {
+    if (top !== known || game(top)) {
       this.bare = true;
       for (const c of doc.querySelectorAll('canvas')) if (c.checkVisibility()) this.beside.add(c);
       return null;
