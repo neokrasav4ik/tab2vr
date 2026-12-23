@@ -364,3 +364,19 @@ test('the hidden panel tells how to get it back', async ({ page }) => {
   await page.keyboard.press('Alt+h');
   await expect(enter(page)).toBeVisible();
 });
+
+test('the diagnostics tell whether the headset hides the corners of the picture', async ({ page }) => {
+  await page.addInitScript(() => { Object.defineProperty((window as unknown as { XRSession?: { prototype: object } }).XRSession?.prototype ?? {}, 'onvisibilitymaskchange', { value: null, configurable: true }); });
+  await open(page);
+  const mask = () => page.evaluate(() => (window.__tab2vr.report() as { lensMask: unknown }).lensMask);
+  await page.evaluate(() => {
+    const xr = navigator.xr!, original = xr.requestSession.bind(xr);
+    xr.requestSession = async (...args) => {
+      const s = await original(...args);
+      setTimeout(() => { for (const eye of ['left', 'right']) s.dispatchEvent(Object.assign(new Event('visibilitymaskchange'), { eye, index: 0, vertices: new Float32Array([-9, -9, 9, -9, 9, 9, -9, 9]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) })); });
+      return s;
+    };
+  });
+  await enterVr(page);
+  await expect.poll(mask).toEqual(['left 0', 'right 0'].map((view) => ({ view, corners: 4, triangles: 2, seenPercent: 100 })));
+});
