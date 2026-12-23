@@ -203,3 +203,38 @@ test('the graphics device is lost in VR: out of VR, and it says to reload', asyn
   await enter(page).click();
   await expect.poll(() => status(page)).toContain('reload the page');
 });
+
+for (const query of ['swim', 'swim&zup']) {
+  test(`own WebGPU ${query}: the page is played with the controllers`, async ({ page }) => {
+    interface Swim { keys: Set<string>; swimmer: { yaw: number; pitch: number; at: number[]; light: number } }
+    const swim = () => page.evaluate(() => { const { keys, swimmer } = window.__fixture as unknown as Swim; return { ...swimmer, keys: [...keys], menu: getComputedStyle(document.querySelector('#menu')!).display !== 'none' }; });
+    const stick = (hand: 'left' | 'right', x: number, y: number) => page.evaluate(([h, a, b]) => window.__xrDevice.controllers[h]!.updateAxes('thumbstick', a, b), [hand, x, y] as const);
+    const errors = await open(page, query);
+    await enterVr(page);
+    await expect.poll(async () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { state: string } }).ui.state)).toBe('menu');
+    await aimAt(page, page.locator('#dive'));
+    await pull(page);
+    await expect.poll(async () => (await swim()).menu, 'the trigger has pressed the button').toBe(false);
+
+    await stick('left', 0, -1);
+    await expect.poll(async () => (await swim()).keys, 'the left stick swims').toEqual(['ArrowUp']);
+    await expect.poll(async () => (await swim()).at[2], 'forward').toBeLessThan(2.95);
+    await stick('left', 0, 0);
+    await expect.poll(async () => (await swim()).keys).toEqual([]);
+    const { yaw } = await swim();
+    await stick('right', 1, 0);
+    await expect.poll(async () => (await swim()).yaw, 'the right stick turns').toBeLessThan(yaw - 0.1);
+    await stick('right', 0, 0);
+
+    const { keys: map } = await page.evaluate(() => (window.__tab2vr.report() as unknown as { controls: { keys: Record<string, string> } }).controls);
+    expect(Object.values(map)).toEqual(expect.arrayContaining(['ArrowUp', 'KeyE', 'KeyQ', 'KeyT', 'ShiftLeft']));
+
+    await button(page, 'y-button', 1, 'left');
+    await page.waitForTimeout(200);
+    await button(page, 'y-button', 0, 'left');
+    await expect.poll(async () => (await swim()).menu, 'Y opens the menu').toBe(true);
+    await page.waitForTimeout(2500);
+    expect((await swim()).menu, 'and it stays').toBe(true);
+    expect(errors).toEqual([]);
+  });
+}

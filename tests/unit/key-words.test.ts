@@ -26,6 +26,12 @@ describe('what the keys of a page do, in its own words', () => {
     expect(list('<small>WASD drive · Space handbrake · V camera · F car · E interact · X punch · H horn · O photo · Esc pause</small>'))
       .toEqual({ Space: 'handbrake', V: 'camera', F: 'car', E: 'use', X: 'melee', H: 'horn', O: 'none' });
   });
+  it('one swims with the arrows; two keys beside "down / up" are one for each', () => {
+    const w = read('<p><i><b>←</b><b>↑</b><b>↓</b><b>→</b></i>Swim <i><b>Q</b><b>E</b></i>Down / up <i><b>Shift</b></i>Faster <i><b>1</b>–<b>6</b></i>Viewpoints</p><p><i><b>T</b></i>Torch <i><b>Esc</b></i>Menu <i><b>M</b></i>Mute</p>');
+    expect(w).toMatchObject({ way: 'walk', arrows: true, menus: true });
+    expect(Object.fromEntries(w.words.map((x) => [x.code, x.act]))).toMatchObject({ KeyQ: 'down', KeyE: 'up', ShiftLeft: 'sprint', KeyT: 'light' });
+    expect(list('<p><b>R</b><b>F</b> Up / down</p><p><b>WASD</b> Move</p>')).toMatchObject({ R: 'up', F: 'down' });
+  });
   it('sentences', () => {
     expect(list('<p>Computer: WASD or arrow keys to move, mouse to aim, click to shoot, Q or right click to zoom in, R to reload, E to use, F for the flashlight, Shift to sprint, C to crouch, Space to jump and climb, G for a grenade.</p>'))
       .toEqual({ Button0: 'fire', Q: 'aim', R: 'reload', E: 'use', F: 'light', ShiftLeft: 'sprint', C: 'crouch', Space: 'jump', G: 'throw' });

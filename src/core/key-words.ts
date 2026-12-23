@@ -76,7 +76,7 @@ const ACTS: Array<[Act, RegExp]> = ([
   ['use', 'use|interact|pick ?up|open|grab|take|loot|buy|act(?:ion)?|enter|talk to|revive|board|действ\\p{L}*|взаимод\\p{L}*|использ\\p{L}*'],
   ['brake', 'brakes?|reverse|тормоз'],
   ['gas', 'accelerate|gas|throttle|thrust|газ'],
-  ['move', 'move(?:ment)?|walk|drive|steer(?:ing)?|fly|flight|pitch|yaw|turn|climb|dive|strafe|glide|ход\\p{L}*|движ\\p{L}*|рул\\p{L}*|пол[её]т|лет\\p{L}*'],
+  ['move', 'move(?:ment)?|walk|drive|steer(?:ing)?|fly|flight|pitch|yaw|turn|climb|dive|swim(?:ming)?|strafe|glide|ход\\p{L}*|движ\\p{L}*|рул\\p{L}*|пол[её]т|лет\\p{L}*'],
 ] as Array<[Act, string]>).map(([act, words]) => [act, new RegExp(`(?<![\\p{L}])(?:${words})(?![\\p{L}])`, 'iu')]);
 const FLIES = /(?<!\p{L})(?:fly|flying|flight|pitch|yaw|roll|nose|(?:steer|turn|bank|control) (?:the |your )?(?:glider|plane|jet|ship|aircraft|spaceship)|пол[её]т|лет\p{L}*)(?!\p{L})/iu;
 /** A bird or a glider leans into its turns: it does not roll over. */
@@ -87,6 +87,10 @@ const ALSO_PAUSES = /(?<=\p{L})\s*[·•|]\s*(?:pauses?|пауза)\s*$/iu;
 const PAUSES = /pause|пауза/i, MENUS = /(?<!\p{L})(?:pause|menu|пауза|меню)(?!\p{L})/iu, LEAVES = /quit|exit|leave|main menu|title/i;
 /** "N KM/H" beside a speed: the gear, not a key. */
 export const UNIT = /^\W*(?:km\/?h|kph|kmph|mph|m\/s|kts?|knots|rpm|fps|hp|км\/ч|об\/мин)(?!\p{L})\W*$/iu;
+/** "Down / up" beside two keys: one for each, in this order. */
+const UP = '(?:up|rise|ascend|surface|вверх)', DOWN = '(?:down|sink|descend|вниз)', AND = '\\s*(?:[/·•|,&+]|or|and|или|и)\\s*';
+const UP_DOWN = new RegExp(`^\\W*${UP}${AND}${DOWN}\\W*$`, 'iu'), DOWN_UP = new RegExp(`^\\W*${DOWN}${AND}${UP}\\W*$`, 'iu');
+const QUICKER = /^\W*(?:(?:go|move|swim|walk|fly) )?faster\W*$/i;
 const NEAR = 24; // letters: what stands further on belongs to something else
 
 export function actOf(text: string): Act {
@@ -219,9 +223,13 @@ export class KeyWords {
     }
     if (act === 'roll' && keys.length === 2) { this.roll = rolls.length === 2 ? ['KeyQ', 'KeyE'] : [keys[0]!, keys[1]!]; return; }
     // "Wipers · hide interface  E H"
+    if (keys.length === 2 && (UP_DOWN.test(does) || DOWN_UP.test(does)) && !keys.some((k) => /^(?:Key[WASD]|Arrow.*|Mouse|Escape)$/.test(k))) {
+      for (const [i, code] of keys.entries()) this.words.some((w) => w.code === code) || this.words.push({ code, act: (i === 0) === UP_DOWN.test(does) ? 'up' : 'down', held: true });
+      return;
+    }
     const each = many ? does.split(/\s+[·•|]\s+/) : [];
     if (each.length === keys.length && each.length > 1 && !keys.some((k) => /^Key[WASD]$|^Arrow/.test(k))) { keys.forEach((k, i) => this.add({ keys: [k], does: each[i]!, held, unsure, pressed, told }, list)); return; }
-    const what = act === 'move' ? 'other' : act; // "Shift to fly" is one more thing to press, no way to move about
+    const what = act === 'move' ? 'other' : act === 'other' && keys.includes('ShiftLeft') && QUICKER.test(does) ? 'sprint' : act; // "Shift to fly" is one more thing to press, no way to move about
     if (what === 'other' && list && keys.length === 1 && /^Button[02]$/.test(keys[0]!) && !pressed && does.length < 19 && !/mouse|start|continue|select|play|resume|lock|click/i.test(does) && !this.labels.has(keys[0]!)) this.labels.set(keys[0]!, labelFrom(does));
     // The wheel zooms a map or a camera, it does not aim; and the right button is on the left trigger, whatever a game does with it.
     if (what === 'aim' && keys.every((k) => k === 'Wheel')) return;

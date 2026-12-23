@@ -4,6 +4,7 @@
 //   ?limit=20            the page skips frames to stay at this rate
 //   ?origin              the camera starts in the middle of the world, looking along an axis, and then goes to its place
 //   ?preview             a second canvas shows something small, too
+//   ?swim                the mouse turns the view, arrows and other keys swim; the menu that says so is back when the mouse is let go
 //   ?older               a spot in the sky that is blended with the picture of the last frame, as clouds are
 //   ?ui=menu | hud | form   HTML interface over the canvas
 import { mountPage, readPad } from './page';
@@ -112,6 +113,31 @@ let skies: GPUTexture[] = [], rows = new Float32Array(12);
 let color: GPUTexture | null = null, depth: GPUTexture, last: GPUBindGroup;
 
 const state = mountPage(params);
+const keys = new Set<string>(), swimmer = { yaw: 0, pitch: 0, at: [0, 1.6, 3] as V, light: 0 };
+if (params.has('swim')) {
+  Object.assign(state, { keys, swimmer });
+  const menu = document.createElement('div');
+  menu.id = 'menu';
+  menu.style.cssText = 'position:fixed;inset:0;z-index:1000;display:grid;place-content:center;background:#0128;color:#fff;font:20px sans-serif';
+  menu.innerHTML = '<style>#menu p{display:grid;grid-template-columns:auto auto;gap:.5em .9em}#menu i{display:flex;font-style:normal}</style><button id="dive" style="font-size:40px">Dive</button><p><i><b>←</b><b>↑</b><b>↓</b><b>→</b></i>Swim <i><b>Q</b><b>E</b></i>Down / up <i><b>Shift</b></i>Faster</p>'
+    + '<p><i><b>T</b></i>Torch <i><b>Esc</b></i>Menu</p>';
+  document.body.append(menu);
+  const show = (on: boolean) => { menu.style.display = on ? 'grid' : 'none'; };
+  const dive = () => { show(false); void canvas.requestPointerLock(); };
+  menu.querySelector('button')!.addEventListener('click', dive);
+  canvas.addEventListener('click', dive);
+  document.addEventListener('pointerlockchange', () => { show(document.pointerLockElement !== canvas); if (!document.pointerLockElement) keys.clear(); });
+  addEventListener('keydown', (e) => { switch (e.code) { case 'ArrowUp': case 'ArrowDown': case 'ArrowLeft': case 'ArrowRight': case 'KeyE': case 'KeyQ': case 'ShiftLeft': keys.add(e.code); break; case 'KeyT': if (!e.repeat) swimmer.light++; break; case 'Escape': show(true); break; } });
+  addEventListener('keyup', (e) => keys.delete(e.code));
+  addEventListener('mousemove', (e) => { if (document.pointerLockElement === canvas) { swimmer.yaw -= e.movementX * 0.0022; swimmer.pitch = Math.max(-1.4, Math.min(1.4, swimmer.pitch - e.movementY * 0.0022)); } });
+}
+function swim(): { eye: V; at: V } {
+  const { yaw, pitch, at } = swimmer, ahead: V = [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)], side: V = [Math.cos(yaw), 0, -Math.sin(yaw)];
+  const way = (a: string, b: string) => (Number(keys.has(a)) - Number(keys.has(b))) * 0.01, [f, s] = [way('ArrowUp', 'ArrowDown'), way('ArrowRight', 'ArrowLeft')];
+  for (const k of [0, 1, 2] as const) at[k] += ahead[k] * f + side[k] * s;
+  at[1] += way('KeyE', 'KeyQ');
+  return { eye: at, at: [at[0] + ahead[0], at[1] + ahead[1], at[2] + ahead[2]] };
+}
 let written = '', drawnAt = -Infinity, turns = 0;
 const point = (to: { buffer: GPUBuffer }, eye: V, at: V, up: V, projection: DOMMatrix) => {
   const matrix = mul(projection, lookAt(world(eye), world(at), world(up)));
@@ -121,7 +147,7 @@ const point = (to: { buffer: GPUBuffer }, eye: V, at: V, up: V, projection: DOMM
 function frame(time: number): void {
   requestAnimationFrame(frame);
   state.frames++;
-  readPad(state);
+  if (!params.has('swim')) readPad(state);
   if (state.loading || (limit && time - drawnAt < 1000 / limit)) return;
   drawnAt = time;
   turns++;
@@ -137,11 +163,12 @@ function frame(time: number): void {
     skies = [0, 1].map(() => texture(Math.ceil(w / 2), Math.ceil(h / 2), format));
   }
   const early = params.has('origin') && turns < 5;
-  const eye: V = early ? [0, 0, 0] : params.has('still') ? [0, 1.6, 3] : [Math.sin(turns / 40) * 0.02, 1.6, 3];
+  const diver = params.has('swim') ? swim() : null;
+  const eye: V = diver ? diver.eye : early ? [0, 0, 0] : params.has('still') ? [0, 1.6, 3] : [Math.sin(turns / 40) * 0.02, 1.6, 3];
   const key = [w, h, ...eye].join();
   if (key !== written || !params.has('still')) {
     written = key;
-    point(player, eye, early ? [0, 0, -1] : [0, 1.6, 0], [0, 1, 0], perspective(70, w / h, 0.1, 100));
+    point(player, eye, diver ? diver.at : early ? [0, 0, -1] : [0, 1.6, 0], [0, 1, 0], perspective(70, w / h, 0.1, 100));
   }
   point(map, [0, 9, 1.8], [0, 0, 1.8], [0, 0, -1], perspective(50, 1, 0.1, 100));
   point(lamp, [-1.5, 6, 0.1], [-1.5, 0, 0], [0, 0, -1], perspective(60, 1, 0.1, 100));

@@ -267,6 +267,13 @@ function samePose(a: PageCamera, b: PageCamera): boolean {
   return (['right', 'up', 'forward', 'at'] as const).every((k) => a[k].every((n, i) => n === b[k][i])) && a.sx === b.sx && a.sy === b.sy && a.ox === b.ox && a.oy === b.oy;
 }
 
+/** Where it stands and looks in a world like that of three.js: up is y, and the hands are the usual ones. */
+export function usualPlace(p: Pose, up: Vec): { pos: Vec; dir: Vec; roll: number } {
+  const s = up[1] + up[2] < 0 ? -1 : 1, isZ = up[2] !== 0, side = isRightHanded(p) ? 1 : -1;
+  const turned = ([x, y, z]: Vec): Vec => (isZ ? [x * side, z * s, -y * s] : [x * side, y * s, z * s]);
+  return { pos: turned(p.at), dir: turned(p.forward), roll: Math.atan2(turned(p.right)[1], turned(p.up)[1]) };
+}
+
 /** Which way is up in the page's world: some have y there, some z. A camera hardly ever leans to the side. */
 export class UpAxis {
   private n = 0;
