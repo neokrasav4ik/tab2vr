@@ -3,7 +3,8 @@ import { enterVr, eyes, frames } from './helpers';
 
 // How sharp a page draws its picture for each eye, and what the graphics card has to do with it.
 interface Inside { cabin: { outside: { width: number; height: number; samples: number }; fit(): void } }
-interface Vr { detail: { card(ms: number): void } | null; eyeFrames: { width: number; height: number } | null; report(): { sharpness: object | null; log: string[] } }
+interface Card { card(ms: number): void; frame(size: number, shape: number, period: number, now: number): boolean }
+interface Vr { detail: Card | null; eyeFrames: { width: number; height: number } | null; report(): { sharpness: object | null; log: string[] } }
 
 async function open(page: Page, query: string, mode = 'cockpit'): Promise<void> {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
@@ -14,10 +15,13 @@ async function open(page: Page, query: string, mode = 'cockpit'): Promise<void> 
 }
 /** The card seems to need this many ms for a picture as sharp as the eye. */
 const card = (page: Page, full: number) => page.evaluate((full) => {
-  const vr = window.__tab2vr as unknown as Vr, { card } = Object.getPrototypeOf(vr.detail) as { card(ms: number): void };
-  vr.detail!.card = () => {};
+  const vr = window.__tab2vr as unknown as Vr, all = Object.getPrototypeOf(vr.detail) as Card, { card, frame } = all;
   const { cabin } = (window as unknown as { __fixture: Inside }).__fixture;
-  setInterval(() => { if (vr.detail && vr.eyeFrames) card.call(vr.detail, (full * cabin.outside.width * cabin.outside.height) / (vr.eyeFrames.width * vr.eyeFrames.height)); }, 20);
+  const ms = () => (full * cabin.outside.width * cabin.outside.height) / (vr.eyeFrames!.width * vr.eyeFrames!.height);
+  let t = performance.now();
+  all.card = () => {};
+  all.frame = function (size, shape) { return frame.call(this, size, shape, 14, t += 14 * Math.max(1, Math.ceil(ms() / 14))); }; // late frames for a slow card
+  setInterval(() => { if (vr.detail && vr.eyeFrames) card.call(vr.detail, ms()); }, 20);
 }, full);
 const sharp = (page: Page) => page.evaluate(() => {
   const { width, height } = (window as unknown as { __fixture: Inside }).__fixture.cabin.outside, eye = (window.__tab2vr as unknown as Vr).eyeFrames!;
@@ -34,7 +38,7 @@ test('a page with a limit for a monitor draws as sharp as the eye when the card 
   expect(Math.abs(x / y - 1), 'the shape of the eye').toBeLessThan(0.02);
   const { left, right } = await eyes(page, 'red');
   expect(Math.min(left.count, right.count)).toBeGreaterThan(100);
-  expect(await page.evaluate(() => (window as unknown as { __fixture: Inside }).__fixture.cabin.outside.samples), 'smooth edges').toBe(4);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __fixture: Inside }).__fixture.cabin.outside.samples), { message: 'smooth edges', timeout: 12_000 }).toBe(4);
   const { log } = await page.evaluate(() => (window.__tab2vr as unknown as Vr).report());
   expect(log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
   await page.evaluate(() => window.__tab2vr.exit());
@@ -60,8 +64,9 @@ test('a world that is drawn straight into the headset\'s buffer gets larger on a
   await open(page, '', 'raf');
   const layer = () => page.evaluate(() => { const l = window.__tab2vr.session!.renderState.baseLayer!; return { width: l.framebufferWidth, smooth: l.antialias, seen: (window.__tab2vr as unknown as { headsetLayer: { now: { scale: number } } }).headsetLayer.now.scale }; });
   const feed = (ms: number) => page.evaluate((ms) => {
-    const w = window as unknown as { __feed?: number }, vr = window.__tab2vr as unknown as Vr, { card } = Object.getPrototypeOf(vr.detail) as { card(ms: number): void };
-    vr.detail!.card = () => {};
+    const w = window as unknown as { __feed?: number; __t?: number }, vr = window.__tab2vr as unknown as Vr, { card, frame } = Object.getPrototypeOf(vr.detail) as Card, own = vr.detail!;
+    own.card = () => {};
+    own.frame = (size, shape) => frame.call(own, size, shape, 14, w.__t = (w.__t ?? performance.now()) + 14 * Math.max(1, Math.ceil(ms / 14)));
     clearInterval(w.__feed);
     w.__feed = window.setInterval(() => { if (vr.detail) card.call(vr.detail, ms); }, 20);
   }, ms);

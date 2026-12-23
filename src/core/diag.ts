@@ -63,6 +63,9 @@ export class FrameStats {
   js = 0;
   private last = 0;
 
+  /** When the frame began. */
+  get began(): number { return this.last; }
+
   begin(now: number): void {
     const dt = now - this.last;
     if (this.last && dt < LONGEST) {

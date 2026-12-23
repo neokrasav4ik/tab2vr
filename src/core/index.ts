@@ -718,7 +718,7 @@ export class Tab2VR {
   private sharpen(v: View, ms: number): void {
     const textures = texturesOf(v.renderer.getContext()), period = this.frameStats.period(this.session?.frameRate);
     if (!textures || textures.isOn || !period) return;
-    this.quick = ms < period * FREE ? this.quick + 1 : 0;
+    this.quick = ms < period * FREE || this.detail?.calm ? this.quick + 1 : 0;
     if (this.quick === QUICK) this.log.note(`sharpness: ${textures.turn(true)} textures are clear at a slant`);
   }
 
@@ -1296,7 +1296,7 @@ export class Tab2VR {
         if (this.pipelineLayers) v.renderer.autoClear = true; // as in the pipeline, whatever the page set for its own draws
         try { this.drawXr(v, v.selector.main, v.camera, this.pipelineLayers || this.parts.all(v.camera.layers.mask)); } finally { v.renderer.autoClear = autoClear; }
       }
-      this.tune(v, now());
+      this.tune(v, this.frameStats.began);
       const drawn = now();
       if (this.mainDrawn) { this.drawSight(v); this.drawScreen(v); }
       this.frameStats.part('screen', now() - drawn);

@@ -4,18 +4,21 @@ import { Detail, unround, withoutLimits } from '../../src/core/detail';
 const PERIOD = 1000 / 72;
 
 /** A page that makes `size(scale, free)` of what it is told, on a card that needs `full` ms for a picture as sharp as the eye. */
-function play(size: (scale: number, free: boolean) => number, full: number | ((frame: number) => number), frames = 4000, shape: (frame: number) => number = () => 1) {
+function play(size: (scale: number, free: boolean) => number, full: number | ((frame: number) => number), frames = 4000, shape: (frame: number) => number = () => 1, clock = false) {
   const notes: string[] = [], d = new Detail((t) => notes.push(t)), sizes: number[] = [];
-  let told = { ...d.told }, changes = 0;
+  let told = { ...d.told }, changes = 0, late = 0;
   let heard = told, at = 0; // the page waits for its window to come to rest
-  for (let i = 0; i < frames; i++) {
-    if ((i - at) * PERIOD > 250) heard = told;
+  for (let i = 0, t = 0; i < frames; i++) {
+    if (t - at > 250) heard = told;
     const s = size(heard.scale, heard.free), ms = typeof full === 'number' ? full : full(i);
     sizes.push(s);
-    if (i % 8 === 0) d.card(1 + ms * s * s);
-    if (d.frame(s, shape(i), PERIOD, i * PERIOD)) { told = { ...d.told }; changes++; at = i; }
+    const work = 1 + ms * s * s, takes = clock ? Math.max(work, Math.min(work * 3, PERIOD * 0.8)) : work; // `clock`: slows down until it is busy
+    if (i % 8 === 0) d.card(takes);
+    t += PERIOD * Math.max(1, Math.ceil(takes / PERIOD)); // the headset waits for the next turn
+    if (takes > PERIOD) late++;
+    if (d.frame(s, shape(i), PERIOD, t)) { told = { ...d.told }; changes++; at = t; }
   }
-  return { d, notes, sizes, changes, last: sizes.at(-1)! };
+  return { d, notes, sizes, changes, late, last: sizes.at(-1)! };
 }
 const usual = (k: number) => k;
 const limited = (k: number, free: boolean) => (free ? k : Math.min(1920 / 2880, k)) * 0.8;
@@ -39,7 +42,28 @@ describe('sharpness', () => {
     expect(last).toBeLessThan(0.8);
     expect(last).toBeGreaterThanOrEqual(0.6);
     expect(changes).toBeLessThan(4);
-    expect(new Set(sizes.slice(1000)).size).toBe(1);
+    expect(new Set(sizes.slice(1000)).size, 'one try to do better').toBeLessThanOrEqual(2);
+  });
+
+  it('is not fooled by a strong card that slows its clock down while it has little to do', () => {
+    const { last, late } = play(limited, 4, 4000, () => 1, true);
+    expect(last).toBeGreaterThan(0.95);
+    expect(late).toBe(0);
+  });
+
+  it('tries more only once in a while on a card that really is at its limit', () => {
+    const { late, changes, last } = play(usual, 11.5, 72 * 120);
+    expect(late).toBeLessThan(200);
+    expect(changes).toBeLessThan(8);
+    expect(last).toBeGreaterThan(0.9);
+    const half = play((k) => k * 0.6, 32, 72 * 120); // 60 % of the eye needs 12.5 of 13.9 ms
+    expect(half.late).toBeLessThan(200);
+    expect(half.last).toBeCloseTo(0.6, 1);
+  });
+
+  it('does not wait long on a card that is much too slow', () => {
+    expect(play(usual, 60, 60).last).toBeLessThan(0.9);
+    expect(play(usual, 11, 60).changes).toBe(0);
   });
 
   it('never gets smaller than the least size, nor than what the page draws by itself', () => {
@@ -67,7 +91,7 @@ describe('sharpness', () => {
     expect(d.fixed).toBe(true);
     expect(last).toBe(0.31);
     expect(d.told).toEqual({ scale: 1, free: false });
-    expect(changes).toBeLessThanOrEqual(2);
+    expect(changes).toBeLessThanOrEqual(3);
   });
 });
 
@@ -125,9 +149,10 @@ describe('smooth edges', () => {
     const d = new Detail(() => {});
     d.canSmooth = true;
     let changes = 0, was = false, size = fixed ? 0.7 : 1;
-    for (let i = 0; i < frames; i++) {
-      if (i % 8 === 0) d.card(full * size * size * (d.smooth ? smoothCost : 1));
-      if (d.frame(size, 1, PERIOD, i * PERIOD) && !fixed) size = d.told.scale;
+    for (let i = 0, t = 0; i < frames; i++) {
+      const ms = full * size * size * (d.smooth ? smoothCost : 1);
+      if (i % 8 === 0) d.card(ms);
+      if (d.frame(size, 1, PERIOD, t += PERIOD * Math.ceil(ms / PERIOD)) && !fixed) size = d.told.scale;
       if (d.smooth !== was) { was = d.smooth; changes++; }
     }
     return { d, changes, size };
