@@ -1006,6 +1006,7 @@ export class Tab2VR {
     this.eyeFrames.detail = this.detail = this.newDetail(); // what is known is about another way to draw
     if (this.picksPicture && this.finish) this.eyeFrames.finish = new FinishPass(v.renderer, this.finish);
     if (this.controls) this.eyeFrames.poses = this.controls.channel === 'mouse' ? 'none' : 'matrices';
+    else if (this.picksPicture) this.eyeFrames.poses = 'matrices'; // a profile about the controls says nothing about when the page places its camera
     if (this.picksPicture) {
       this.aimDepth?.dispose();
       this.aimDepth = new AimDepth(v.renderer);
