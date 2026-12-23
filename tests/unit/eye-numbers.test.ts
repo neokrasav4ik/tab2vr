@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { Matrix4, PerspectiveCamera, Scene, Vector2, Vector3 } from 'three';
 import { eyeLens, EyeNumbers, shiftOf } from '../../src/core/eye-numbers';
 import { lend } from '../../src/core/frame-steps';
@@ -158,4 +158,81 @@ it('a page that is run once for both eyes, with the camera at the first one: a s
   }
   expect(numbers.liveOf(other)).toBe(null);
   numbers.dispose();
+});
+
+it('a page that draws many times in a frame: calculated once for a view, and anew as soon as anything about it is another', () => {
+  const p = page(), scene = new Scene(), made = vi.spyOn(p.numbers, 'valueFor');
+  for (const x of [0, 0.1]) { p.frame(x); look(p.numbers, 0, view(x)); }
+  const draw = (v: ReturnType<typeof view>): [Matrix4, number] => {
+    made.mockClear();
+    look(p.numbers, 0, v);
+    const restore = p.numbers.toEye(0, scene), is = p.now.clone();
+    restore();
+    return [is, made.mock.calls.length];
+  };
+  expect(draw(view(0.1))[1]).toBeGreaterThan(0);
+  expect(draw(view(0.1))[1]).toBe(0);
+  near(draw(view(0.1))[0], clip(view(0.1)));
+  const [moved, again] = draw(view(0.4));
+  expect(again).toBeGreaterThan(0);
+  near(moved, clip(view(0.4)));
+  p.camera.near = 0.5;
+  p.camera.updateProjectionMatrix();
+  expect(draw(view(0.4))[1], 'the depth of the page is another').toBeGreaterThan(0);
+  p.camera.near = 0.1;
+  p.camera.updateProjectionMatrix();
+  p.frame(0.4);
+  look(p.numbers, 0, view(0.4));
+  const restore = p.numbers.toEye(0, scene);
+  near(p.was, clip(view(0.4)));
+  restore();
+});
+
+it("what the page makes of its other cameras follows those, also when nothing but one of them has moved", () => {
+  const camera = new PerspectiveCamera(60, 1, 0.1, 100), cabin = new PerspectiveCamera(50, 1, 0.01, 10), n = new EyeNumbers(camera, true), scene = new Scene();
+  const clipOfCabin = new Matrix4(), turn = new Matrix4(), main = view(0.03);
+  n.sides = [cabin];
+  for (let k = 0; k < 3; k++) {
+    n.watch(true);
+    cabin.updateMatrixWorld();
+    clipOfCabin.multiplyMatrices(cabin.projectionMatrix, cabin.matrixWorldInverse);
+    turn.extractRotation(cabin.matrixWorld);
+    n.pause();
+  }
+  const check = (side: ReturnType<typeof view>) => {
+    n.look(0, main.world, main.projection, [side]);
+    const back = n.toEye(0, scene);
+    near(clipOfCabin, new Matrix4().multiplyMatrices(eyeLens(new Matrix4(), side.projection, cabin.projectionMatrix, [0, 0]), side.world.clone().invert()));
+    near(turn, new Matrix4().extractRotation(side.world));
+    back();
+  };
+  const turned = view(0.2);
+  turned.world.makeRotationY(0.4).setPosition(0.2, 1, 0);
+  check(view(0.1));
+  check(turned);
+  cabin.near = 0.5; // the eye sees the same, through a lens with another depth
+  cabin.updateProjectionMatrix();
+  const depth = cabin.projectionMatrix.clone();
+  n.look(0, main.world, main.projection, [turned]);
+  const back = n.toEye(0, scene);
+  near(clipOfCabin, new Matrix4().multiplyMatrices(eyeLens(new Matrix4(), turned.projection, depth, [0, 0]), turned.world.clone().invert()));
+  back();
+  n.dispose();
+});
+
+it('new matrices in every frame are the eye\'s, and the scene is not walked through for them every time', () => {
+  const camera = new PerspectiveCamera(60, 1, 0.1, 100), n = new EyeNumbers(camera), scene = new Scene(), walk = vi.spyOn(scene, 'traverse');
+  for (let k = 0; k < 40; k++) {
+    n.watch(true);
+    camera.updateMatrixWorld();
+    const made = camera.matrixWorld.clone().invert();
+    n.pause();
+    const eye = view(k / 100);
+    look(n, 0, eye);
+    const back = n.toEye(0, scene);
+    near(made, eye.world.clone().invert());
+    back();
+  }
+  expect(walk.mock.calls.length).toBeLessThan(12);
+  n.dispose();
 });

@@ -390,7 +390,7 @@ export class EyeFrames {
     const { numbers, index, eye } = this;
     if (!numbers || !eye || !this.applied) return draw();
     if (!index) this.saw = true;
-    const sides = this.sides.map((s) => ({ world: this.besideEye(s), projection: eye.projectionMatrix.clone() }));
+    const sides = this.sides.map((s) => ({ world: this.besideEye(s), projection: eye.projectionMatrix }));
     numbers.look(index, eye.matrixWorld, eye.projectionMatrix, sides);
     const back = numbers.toEye(index, scene);
     // Steps of the picture may be handed the place of a camera itself.

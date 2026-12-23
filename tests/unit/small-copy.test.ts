@@ -6,17 +6,18 @@ const run = (g: Generator<true, unknown>) => { let waits = 0; for (let s = g.nex
 /** A window whose graphics context is ready after `after` looks. */
 function windowWith({ after = 3, fails = null as Error | null, context = true }) {
   let looks = 0, at = 0, asked2d = 0;
+  const parts: number[][] = [];
   const gl = new Proxy({}, { get: (_, k) => {
     if (k === 'getSyncParameter') return () => (++looks > after ? 'SIGNALED' : 'no');
     if (k === 'isContextLost') return () => false;
     if (k === 'texImage2D') return () => { if (fails) throw fails; };
-    if (k === 'getBufferSubData') return (_t: unknown, _o: unknown, out: Uint8ClampedArray) => out.fill(7);
+    if (k === 'getBufferSubData') return (_t: unknown, from: number, out: Uint8ClampedArray, at: number, n: number) => { parts.push([from, at, n]); out.fill(7, at, at + n); };
     if (typeof k === 'string' && k === k.toUpperCase()) return k;
     return () => ({});
   } });
   const flat = { canvas: { width: 0, height: 0 }, clearRect() {}, drawImage() {}, getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4).fill(9) }) };
   const win = { performance: { now: () => (at += 1) }, OffscreenCanvas: class { getContext() { return context ? gl : null; } }, document: { createElement: () => ({ getContext: () => { asked2d++; return flat; } }) } };
-  return { win: win as unknown as Window & typeof globalThis, get asked2d() { return asked2d; } };
+  return { win: win as unknown as Window & typeof globalThis, parts, get asked2d() { return asked2d; } };
 }
 const canvas = { width: 200, height: 100 } as HTMLCanvasElement;
 
@@ -36,4 +37,12 @@ it('a canvas with pictures of another site can not be read, others still can', (
   const fails = Object.assign(new Error('tainted'), { name: 'SecurityError' }), w = windowWith({ fails });
   expect(run(new CanvasReader(w.win).small(canvas, 10, 5)).value).toBeNull();
   expect(w.asked2d).toBe(0);
+});
+it('a large one is fetched part by part, with the game in between', () => {
+  const w = windowWith({ after: 0 }), { value, waits } = run(new CanvasReader(w.win).part(canvas, 1000, 300)), whole = 1000 * 300 * 4;
+  expect((value as Uint8ClampedArray).every((n) => n === 7)).toBe(true);
+  expect((value as Uint8ClampedArray).length).toBe(whole);
+  expect(waits).toBe(w.parts.length - 1);
+  expect(w.parts.length).toBeGreaterThan(2);
+  expect(w.parts.reduce((n, [from, at, size]) => { expect([from, at]).toEqual([n, n]); return n + size!; }, 0)).toBe(whole);
 });
