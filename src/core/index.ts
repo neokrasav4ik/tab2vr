@@ -824,6 +824,7 @@ export class Tab2VR {
       drives: !gate.all && [pads.left, pads.right].some((p) => p?.buttons[0]?.pressed),
     });
     if (this.mouseAim || this.stickLook) Object.assign((this.mouseAim ?? this.stickLook)!.options, { turn: controls.turn, keepsBack: !!(controls.keys['right-stick-up'] || controls.keys['right-stick-down']) });
+    if (pads.left?.buttons[0]?.pressed || pads.right?.buttons[0]?.pressed) this.ui.aim.shotAt = at;
     if (!changed) return;
     this.help?.changed();
     this.gamepad.silent = controls.channel === 'mouse' || controls.channel === 'keys';
@@ -832,7 +833,6 @@ export class Tab2VR {
     if (controls.wheel && this.keys.smooth === 'none') this.log.note('controls: the left stick is a wheel');
     this.keys.smooth = controls.smooth;
     this.ui.hole = controls.channel === 'mouse' ? AIM_HOLE : 0;
-    if (pads.left?.buttons[0]?.pressed || pads.right?.buttons[0]?.pressed) this.ui.aim.shotAt = at;
     this.ui.setControls({ keys: controls.keys, mouse: controls.mouse ?? (controls.cursor.steers ? { turn: controls.turn } : undefined), ...(controls.channel === 'gamepad' && { padNames: CAREFUL_NAMES }) });
     if (controls.rolls && !rolls) this.goAlong();
     if (channel === controls.channel && person === controls.person && flies === controls.flies && looks === !!controls.mouse) return;

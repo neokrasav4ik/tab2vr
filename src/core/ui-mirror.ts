@@ -17,6 +17,8 @@ import type { Profile } from './profile';
 import type { Settings } from './settings';
 
 const UPDATE_MS = 200;
+/** ms: a page says for a tenth of a second that a shot has hit. While he shoots, a page that is quick to read is read twice as often. */
+const SHOOTS = 400, QUICK = 8;
 const STEP_MS = 1; // how long an update may hold up the page at a time
 const NEXT_STEP = 4;
 const PICTURE_MS = 150; // how long to wait for the page to draw its HUD
@@ -145,7 +147,11 @@ export class UiMirror {
     this.drawn = '';
     this.resting = { x: this.mouse.x, y: this.mouse.y };
     // Reading the page is slow, so it runs between headset frames, not inside them.
-    this.timer = this.win.setInterval(() => this.update(), UPDATE_MS);
+    let half = false;
+    this.timer = this.win.setInterval(() => {
+      half = !half;
+      if (!half || (this.hole && this.now() - this.aim.shotAt < SHOOTS && this.cost < QUICK)) this.update();
+    }, UPDATE_MS / 2);
   }
 
   stop(): void {
