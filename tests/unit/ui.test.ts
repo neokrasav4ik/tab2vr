@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Graphics } from '../../src/core/graphics';
-import { alphaOf, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, type Layout, type TextItem, unstretched, viewOf, withoutShades } from '../../src/core/page-ui';
+import { alphaOf, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, type Layout, type TextItem, unstretched, viewOf, withoutAim, withoutShades } from '../../src/core/page-ui';
 import { clearSettings, DEFAULT_SETTINGS, loadSettings, saveSettings } from '../../src/core/settings';
 import { YawFollower } from '../../src/core/flat-screen';
 
@@ -179,4 +179,13 @@ describe('Graphics', () => {
     expect(renderer.toneMappingExposure).toBe(1.5);
     expect(shadowMap.autoUpdate).toBe(true);
   });
+});
+
+it('what the page aims with goes, where our own crosshair is in the world; the bar and the words beside it stay', () => {
+  const box = (x: number, y: number, w: number, h: number) => ({ x, y, w, h, kind: 'plate' as const, own: false, color: '#fff' });
+  const lines = [box(622, 359, 10, 2), box(648, 359, 10, 2), box(639, 342, 2, 10), box(639, 368, 2, 10)], rest = [box(590, 400, 100, 6), box(20, 650, 120, 40)];
+  const text = (s: string, x: number) => ({ text: s, x, y: 350, w: 12, h: 20, own: false }) as TextItem;
+  const c = withoutAim({ state: 'hud', items: [text('+', 634), text('8', 640), text('+', 100)], boxes: [...lines, ...rest] }, { width: 1280, height: 720 }, 0.1);
+  expect(c.boxes).toEqual(rest);
+  expect(c.items.map((i) => [i.text, i.x])).toEqual([['8', 640], ['+', 100]]);
 });

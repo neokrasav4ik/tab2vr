@@ -354,6 +354,19 @@ export function withoutUnder(c: Content, bar: { left: number; right: number; top
   return { ...c, items: clear(c.items), boxes: clear(c.boxes) };
 }
 
+/** What the page has in its middle to aim with, out of small pieces of the page: ours is in the world, where the hand aims. `hole`: a square, a fraction of the height. */
+export function withoutAim(c: Content, page: { width: number; height: number }, hole: number): Content {
+  const a = (page.height * hole) / 2, [x, y] = [page.width / 2, page.height / 2];
+  const inside = (r: Rect) => r.x >= x - a && r.x + r.w <= x + a && r.y >= y - a && r.y + r.h <= y + a;
+  return {
+    ...c,
+    items: c.items.filter((i) => i.own || !inside(i) || !/^[^\p{L}\p{N}]{1,2}$/u.test(i.text)),
+    boxes: c.boxes.filter((b) => b.own || b.kind !== 'plate' || !inside(b)),
+    ...(c.pictures && { pictures: c.pictures.filter((p) => !inside(p)) }),
+    ...(c.drawings && { drawings: c.drawings.filter((d) => !inside(d)) }),
+  };
+}
+
 /** The part of the page to show, px: the settings fill the whole screen, however large the window is. `strip`: room above the page. */
 export function viewOf(l: Layout, settings: { left: number; top: number; width: number; height: number } | null, strip = 0): Rect {
   if (!settings?.width || !settings.height) return { x: 0, y: -strip, w: l.width, h: l.height + strip };
