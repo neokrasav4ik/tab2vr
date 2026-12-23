@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { KeyWords, type Act } from '../../src/core/key-words';
 import { ControlChoice, layoutOf, type InputFacts, type Vec } from '../../src/core/controls';
 
 const ahead = (yaw: number): Vec => [-Math.sin(yaw), 0, -Math.cos(yaw)];
@@ -116,6 +117,39 @@ describe('the person', () => {
   });
 });
 
+describe('keys that the page names', () => {
+  const named = (words: Array<[string, Act, boolean?]>, more: Partial<KeyWords> = {}) => Object.assign(new KeyWords(), { words: words.map(([code, act, held]) => ({ code, act, held })), ...more });
+  it('go where the player looks for them, the others to what is free', () => {
+    const words = named([['Button0', 'fire'], ['KeyQ', 'aim'], ['KeyF', 'light'], ['KeyR', 'reload'], ['ShiftLeft', 'sprint'], ['KeyE', 'use'], ['KeyC', 'crouch'], ['Space', 'jump'], ['KeyG', 'throw'], ['KeyM', 'none']]);
+    expect(layoutOf('mouse', { words })).toMatchObject({ 'right-trigger': 'Button0', 'left-trigger': 'KeyQ', 'left-grip': 'ShiftLeft', a: 'KeyE', b: 'KeyC', x: 'Space', 'right-grip-tap': 'KeyR', 'right-grip-hold': 'KeyF', 'left-stick-press-tap': 'KeyG' });
+    expect(Object.values(layoutOf('mouse', { words }))).not.toContain('KeyM');
+  });
+  it('what is only usual gives way, what has to be held stays whole', () => {
+    const words = named([['Button0', 'fire'], ['KeyR', 'reload'], ['ShiftLeft', 'sprint'], ['KeyE', 'use', true], ['KeyF', 'melee'], ['KeyG', 'throw'], ['KeyV', 'camera'], ['KeyB', 'items']]);
+    const map = layoutOf('mouse', { words });
+    expect(map).toMatchObject({ a: 'KeyE', b: 'KeyF', x: 'Space' });
+    expect(map).not.toHaveProperty('a-hold');
+  });
+  it('another key than usual, and a usual key that does something else here', () => {
+    const map = layoutOf('mouse', { words: named([['KeyF', 'use'], ['KeyE', 'heal'], ['KeyR', 'again']]) });
+    expect(map.a).toBe('KeyF');
+    expect(Object.values(map)).toContain('KeyE');
+    expect(Object.values(map), 'never by accident').not.toContain('KeyR');
+  });
+  it('a car: gas and brake stay, back on the road takes a long press, starting again is on nothing', () => {
+    const map = layoutOf('keys', { wheel: true, words: named([['Space', 'handbrake'], ['KeyV', 'camera'], ['KeyF', 'car'], ['KeyH', 'horn'], ['KeyB', 'respawn'], ['KeyR', 'again'], ['KeyP', 'pause']]) });
+    expect(map).toMatchObject({ 'right-trigger': 'Button0+KeyW', 'left-trigger': 'KeyS', 'right-grip': 'Space', a: 'KeyF', b: 'KeyV', 'x-tap': 'KeyH', 'x-hold': 'KeyB', 'y-tap': 'KeyP' });
+    expect(Object.values(map)).not.toContain('KeyR');
+  });
+  it('the arrows, if the page names only them', () => {
+    const { c, run } = game();
+    Object.assign(c.words, { way: 'drive', arrows: true });
+    c.learn();
+    run(100);
+    expect(c.keys).toMatchObject({ 'left-stick-left': 'ArrowLeft', 'right-trigger': 'Button0+ArrowUp' });
+  });
+});
+
 describe('what flies', () => {
   const nose = (i: number): Vec => { const p = Math.sin(i / 60) * 0.5, y = i * 0.004; return [-Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p)]; };
   /** Moves where it looks, `on` and on. */
@@ -130,7 +164,7 @@ describe('what flies', () => {
     expect([c.flies, c.rolls, c.mouse, c.smooth]).toEqual([true, true, undefined, 'both']);
     expect(c.keys).toEqual({
       'left-stick-up': 'KeyW', 'left-stick-down': 'KeyS', 'left-stick-left': 'KeyA', 'left-stick-right': 'KeyD', 'right-stick-left': 'KeyQ', 'right-stick-right': 'KeyE',
-      'right-trigger': 'Space', 'left-trigger': 'ShiftLeft', 'right-grip': 'KeyF', 'a-tap': 'KeyT', b: 'KeyB', x: 'KeyC', 'left-grip': 'KeyN', 'a-hold': 'KeyR', 'y-tap': 'Pause',
+      'right-trigger': 'Space', 'left-trigger': 'ShiftLeft', 'right-grip-tap': 'KeyF', a: 'KeyT', b: 'KeyB', x: 'KeyC', 'left-grip': 'KeyN', 'right-grip-hold': 'KeyR', 'y-tap': 'Pause',
     });
   });
   it('it goes on by itself, where the mouse looks: the stick steers then, not the hand', () => {

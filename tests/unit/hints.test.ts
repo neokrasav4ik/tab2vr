@@ -202,3 +202,8 @@ it('a gamepad where Y is a pause: the names of its buttons are those that press 
   const h = new Hints({ padNames: CAREFUL_NAMES });
   expect([h.cap('Y'), h.cap('START'), h.cap('A')]).toEqual(['Left grip + Y', 'Y', 'A']);
 });
+
+it('keys that go together, and what a browser sends for a button of the mouse', () => {
+  const h = new Hints({ keys: { 'right-trigger': 'Button0+KeyW', 'left-trigger': 'Button2', 'y-tap': 'Pause', 'right-grip-hold': 'KeyF' } });
+  expect([h.cap('LMB'), h.cap('W'), h.cap('RMB'), h.cap('Esc'), h.cap('F')]).toEqual(['Right trigger', 'Right trigger', 'Left trigger', 'Y', 'Hold right grip']);
+});

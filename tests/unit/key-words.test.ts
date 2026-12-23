@@ -30,6 +30,7 @@ describe('what the keys of a page do, in its own words', () => {
     expect(list('<p>Computer: WASD or arrow keys to move, mouse to aim, click to shoot, Q or right click to zoom in, R to reload, E to use, F for the flashlight, Shift to sprint, C to crouch, Space to jump and climb, G for a grenade.</p>'))
       .toEqual({ Button0: 'fire', Q: 'aim', R: 'reload', E: 'use', F: 'light', ShiftLeft: 'sprint', C: 'crouch', Space: 'jump', G: 'throw' });
     expect(list('<div>Hold <b>E</b> to revive <span>Survivor</span></div><div>Press T to chat</div>')).toEqual({ E: 'use', T: 'none' });
+    expect(read('<div>Hold <b>E</b> to revive</div><p>Hold F to open</p><p>Press G to pick up</p>').words).toEqual([{ code: 'KeyE', act: 'use', held: true }, { code: 'KeyF', act: 'use', held: true }, { code: 'KeyG', act: 'use' }]);
     expect(list('<div>Hold <kbd>Space</kbd> to hover, then tap <kbd>Shift</kbd> to fly.</div>'), 'a jetpack is no plane').not.toHaveProperty('way');
     expect(read('<div>Hold <kbd>Space</kbd> to hover, then tap <kbd>Shift</kbd> to fly.</div>').way).toBeNull();
   });
