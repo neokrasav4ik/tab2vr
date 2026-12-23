@@ -7,11 +7,13 @@ const PERIOD = 1000 / 72;
 function play(size: (scale: number, free: boolean) => number, full: number | ((frame: number) => number), frames = 4000, shape: (frame: number) => number = () => 1) {
   const notes: string[] = [], d = new Detail((t) => notes.push(t)), sizes: number[] = [];
   let told = { ...d.told }, changes = 0;
+  let heard = told, at = 0; // the page waits for its window to come to rest
   for (let i = 0; i < frames; i++) {
-    const s = size(told.scale, told.free), ms = typeof full === 'number' ? full : full(i);
+    if ((i - at) * PERIOD > 250) heard = told;
+    const s = size(heard.scale, heard.free), ms = typeof full === 'number' ? full : full(i);
     sizes.push(s);
     if (i % 8 === 0) d.card(1 + ms * s * s);
-    if (d.frame(s, shape(i), PERIOD, i * PERIOD)) { told = { ...d.told }; changes++; }
+    if (d.frame(s, shape(i), PERIOD, i * PERIOD)) { told = { ...d.told }; changes++; at = i; }
   }
   return { d, notes, sizes, changes, last: sizes.at(-1)! };
 }

@@ -267,13 +267,18 @@ const cabin = mode === 'cockpit' ? (() => {
   quad.frustumCulled = false;
   scene.background = new THREE.Color(0x203050);
   let waits = 0;
-  addEventListener('resize', () => { clearTimeout(waits); waits = window.setTimeout(() => {
+  // `limit`: as many pixels at most along the longer side, made for a monitor.
+  const limit = Number(params.get('limit') ?? 0), fit = () => {
+    const long = Math.max(innerWidth, innerHeight), k = (limit ? Math.min(limit, long) : long) / long;
     renderer.setSize(innerWidth, innerHeight);
-    for (const t of [outside, inside]) t.setSize(innerWidth, innerHeight);
+    for (const t of [outside, inside]) t.setSize(Math.round(innerWidth * k), Math.round(innerHeight * k));
     for (const c of [camera, driver]) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }
+  };
+  addEventListener('resize', () => { clearTimeout(waits); waits = window.setTimeout(() => {
+    fit();
   }, 100); });
   return {
-    outside,
+    outside, fit,
     render() {
       renderer.setClearColor(0, 0);
       for (const [to, world, by] of [[light, crowd, beam], [outside, scene, camera], [inside, inner, driver]] as const) {

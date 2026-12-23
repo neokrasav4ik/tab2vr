@@ -10,10 +10,10 @@ const SAMPLES = 9; // about a second of the game
 const SKIP = 2; // samples after a change: buffers are being made
 const STEP = 0.06; // smaller changes aren't worth the hitch
 const REST = 30_000; // ms after running late, twice as long each time
-const LOOK = 6; // frames until the page draws at a new size
+const LOOK = 6, WAIT = 500; // frames and ms until the page draws at a new size: many wait for the window to come to rest first
 const TRIES = 3;
 const OTHER = 0.04;
-const CALM = 40; // frames of the right shape
+const CALM = 90; // frames of the right shape
 
 export interface Told { /** times the size of the eye */ scale: number; /** the page's own limits don't count */ free: boolean }
 
@@ -28,6 +28,7 @@ export class Detail {
   private want = 0;
   private samples: number[] = [];
   private frames = 0;
+  private since = 0;
   private tries = 0;
   private odd = 0;
   private top = FULL;
@@ -51,7 +52,9 @@ export class Detail {
    * two frames of the headset. True: tell the page.
    */
   frame(size: number, shape: number, period: number, now: number): boolean {
-    if (!size || ++this.frames < LOOK) return false;
+    if (!size) return false;
+    if (!this.frames++) this.since = now;
+    if (this.frames < LOOK || now - this.since < WAIT) return false;
     // Pages that find themselves too slow, or quick again, change their size on their own, and take it from the real window.
     if (Math.abs(shape - 1) > OTHER) {
       if (this.odd >= TRIES) return false;
