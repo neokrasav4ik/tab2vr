@@ -7,6 +7,7 @@
 //                                               game: composer, moves by the time of the frame, follows the window's size, HTML mark on the red box)
 //                                               cockpit: the view from a car: the world, and the car around the driver in a scene of its own with a second camera
 //                                               near its zero point; a lamp's view of a heavier world goes into a larger buffer; it follows the window only after a while)
+//   ?hands=move                        cockpit: every other second the driver's hands move, and the page draws how fast with the camera of the car
 //   ?bend=<n>                          cockpit: bends its finished picture like a lens
 //   ?finish=canvas                     any: three.js draws a dark picture to a canvas that nobody sees, and the page makes it bright on another one
 //   ?matrices=own                     shooter: composes the cameras' matrices itself, places the held box's camera from its own numbers,
@@ -252,16 +253,18 @@ const cabin = mode === 'cockpit' ? (() => {
     crowd.add(m);
   }
   const target = (w: number, h: number) => new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType });
-  const outside = target(innerWidth, innerHeight), inside = target(innerWidth, innerHeight), light = target(2560, 1280);
+  const outside = target(innerWidth, innerHeight), inside = target(innerWidth, innerHeight), light = target(2560, 1280), flow = target(640, 360);
+  const hands = new THREE.Scene().add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, 0.1), pale));
+  hands.children[0]!.position.set(-0.3, 0.8, -0.3);
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-    uniforms: { far: { value: outside.texture }, near: { value: inside.texture }, bend: { value: Number(params.get('bend') ?? 0) } }, depthTest: false,
+    uniforms: { far: { value: outside.texture }, near: { value: inside.texture }, flow: { value: flow.texture }, bend: { value: Number(params.get('bend') ?? 0) } }, depthTest: false,
     vertexShader: 'varying vec2 st; void main() { st = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: `uniform sampler2D far, near; uniform float bend; varying vec2 st;
+    fragmentShader: `uniform sampler2D far, near, flow; uniform float bend; varying vec2 st;
       void main() {
         vec2 p = st - 0.5;
         p = 0.5 + p * (1.0 - bend + bend * 4.0 * dot(p, p));
         vec4 c = texture2D(near, p);
-        gl_FragColor = vec4(mix(texture2D(far, p).rgb, c.rgb, c.a), 1.0);
+        gl_FragColor = vec4(mix(texture2D(far, p).rgb, c.rgb, c.a) + 0.02 * texture2D(flow, p).rgb, 1.0);
       }`,
   }));
   quad.frustumCulled = false;
@@ -273,13 +276,17 @@ const cabin = mode === 'cockpit' ? (() => {
     for (const c of [camera, driver]) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }
   }, 100); });
   return {
-    outside,
+    outside, bend: quad.material.uniforms['bend']!,
     render() {
       renderer.setClearColor(0, 0);
       for (const [to, world, by] of [[light, crowd, beam], [outside, scene, camera], [inside, inner, driver]] as const) {
         renderer.setRenderTarget(to);
         renderer.clear();
         renderer.render(world, by);
+      }
+      if (params.get('hands') === 'move' && performance.now() % 2000 < 1000) {
+        renderer.setRenderTarget(flow);
+        renderer.render(hands, driver);
       }
       renderer.setRenderTarget(null);
       renderer.render(quad, hudCamera);

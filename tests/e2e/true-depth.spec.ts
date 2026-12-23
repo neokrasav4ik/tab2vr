@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { Depth } from './depth-probe';
+import type { Depth, LiveDepth } from './depth-probe';
 import { enterVr, frames } from './helpers';
 
 /** The lenses of a real headset look outwards and down. With even ones, two equal pictures look like a faraway scene, not like two pictures. */
@@ -43,6 +43,18 @@ for (const three of ['three', 'three-r150']) for (const [name, address] of [['on
       const size = await page.evaluate(() => { const { outside: { width, height } } = (window.__fixture as never as { cabin: { outside: { width: number; height: number } } }).cabin; return [width, height]; });
       expect(size[0]! / size[1]!, 'a page that waits before it takes its new size gets the shape of an eye').toBeLessThan(1);
     }
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const [name, address] of [['a cockpit', 'mode=cockpit&hands=move'], ['a cockpit, bent like a lens', 'mode=cockpit&bend=0.17&hands=move'], ['steps on the picture', 'mode=composer']] as const) {
+  test(`seen right in every frame while the head moves: ${name}`, async ({ page }) => {
+    const errors = await open(page, `/?${address}`);
+    await enterVr(page);
+    await page.waitForTimeout(2500);
+    const depth = await page.evaluate(() => (window as never as { __depthLive(s: number): Promise<LiveDepth> }).__depthLive(14));
+    expect(depth.why, JSON.stringify([depth.frames, depth.strands.map((s) => [s.world, s.distance, s.looks.length, s.single, s.hidden]), depth.notes])).toEqual([]);
+    if (address.includes('cockpit')) expect(depth.strands.filter((s) => s.around && s.looks.length > 4).length, 'the car too').toBeGreaterThan(1);
     expect(errors).toEqual([]);
   });
 }

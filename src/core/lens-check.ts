@@ -10,6 +10,9 @@ const NEAR = 24 / 128, FAR = 72 / 128;
 export const SPOTS = [[NEAR, 0], [-NEAR, 0], [0, NEAR], [0, -NEAR], [FAR, 0], [-FAR, 0], [0, FAR], [0, -FAR]] as const;
 const SIDE = 256; // pixels
 const SPOT = 4 / 128; // half of its size
+const SOON = 3, LATER = 12, AGAIN = 60, LONG = 1500; // frames
+const STEADY = 90; // frames: what changes more often is the time, or the speed of a car
+const USELESS = 3; // looks at the lens
 const BENT = 0.012; // less than this can't be told from the pixels
 
 /** Where the light has come to, -1..1 from the middle, near `x`, `y`. `lit` and `dark`: RGBA with and without the spots. */
@@ -45,21 +48,32 @@ export class LensCheck {
   /** 0: the page leaves its picture as it is. */
   strength = 0;
   private target: WebGLRenderTarget | null = null;
-  private waits = 20; // frames
-  private tries = 3;
+  private waits = SOON; // frames
+  private wanted = true;
+  /** Asked for anew since the spots were sent. */
+  private anew = false;
+  /** Tries that have shown nothing: something of the page may be in the way for a while, or for ever. */
+  private vain = 0;
+  /** The numbers of the page's steps, and in which frame each of them was seen to change. */
+  private readonly numbers = new WeakMap<object, { value: number; at: number; useless: number }>();
+  /** Those of them that may be about the lens. */
+  private readonly suspects = new Set<{ useless: number }>();
+  private frame = 0;
   private sent: { sync: WebGLSync; buffers: WebGLBuffer[] } | null = null;
 
   constructor(private readonly renderer: WebGLRenderer, private readonly found: (strength: number) => void) {}
 
   /** The page may have been set otherwise in its menu. */
-  again(): void { if (!this.sent) { this.waits = 20; this.tries = 3; } }
+  again(waits = LATER): void { this.wanted = this.anew = true; this.waits = waits; this.vain = 0; }
 
   /** After the picture of a frame. `into`: what the page draws to the screen meanwhile goes to that target. */
   poll(last: LastPicture, into: (target: WebGLRenderTarget, draw: () => void) => void): void {
+    this.frame++;
+    this.watch(last.numbers());
     if (this.sent) return this.read();
-    if (!this.tries || --this.waits > 0) return;
-    this.tries--;
-    this.waits = 60;
+    if (!this.wanted || --this.waits > 0) return;
+    this.waits = Math.min(LONG, LATER * 2 ** ++this.vain);
+    this.anew = false;
     const r = this.renderer, gl = r.getContext() as WebGL2RenderingContext, before = r.getRenderTarget() as WebGLRenderTarget | null;
     if (!gl.fenceSync || !before && !last.ready) return;
     const buffers: WebGLBuffer[] = [];
@@ -144,10 +158,28 @@ export class LensCheck {
     this.drop();
     const strength = strengthOf(lit!, dark!);
     if (strength === null) return; // nothing to be seen: another try
-    this.tries = 0;
-    if (Math.abs(strength - this.strength) < 0.01) return;
+    const other = Math.abs(strength - this.strength) >= 0.01;
+    for (const n of this.suspects) n.useless = other ? 0 : n.useless + 1;
+    if (!this.anew) { this.wanted = false; this.vain = 0; this.suspects.clear(); }
+    if (!other) return;
     this.strength = strength;
     this.found(strength);
+  }
+
+  /** A number that has been the same for a while has another value: the player moves a slider, or the page goes on to something else. */
+  private watch(uniforms: Iterable<{ value: unknown }>): void {
+    for (const u of uniforms) {
+      const { value } = u;
+      if (typeof value !== 'number') continue;
+      const known = this.numbers.get(u);
+      if (!known) { this.numbers.set(u, { value, at: this.frame, useless: 0 }); continue; }
+      if (known.value === value) continue;
+      const steady = this.frame - known.at > STEADY;
+      known.value = value;
+      known.at = this.frame;
+      if (known.useless >= USELESS) continue; // it has nothing to do with the lens
+      if (this.suspects.has(known)) { if (!this.anew) this.again(AGAIN); } else if (steady) { this.suspects.add(known); this.again(); }
+    }
   }
 
   private drop(): void {

@@ -47,6 +47,24 @@ describe('ViewChain: what the finished picture is made of', () => {
     expect(c.world).toBeNull();
     expect(c.seen).toEqual([]);
   });
+  it('one camera draws two worlds: the car, and how fast the hands in it move', () => {
+    const c = new ViewChain(), hands = new Scene(), flow = target();
+    for (let now = 0; now < 1000; now += 16) {
+      c.note(hands as never, driver as never, flow as never, 100, now, [2]);
+      frame(c, now, step(between, inside, flow));
+      if (now > 300) expect(new Set(c.seen.map((s) => s.scene))).toEqual(new Set([world, car, hands]));
+    }
+  });
+  it('a page that is busy for a second in the middle of its frame has lost nothing of its picture', () => {
+    const c = new ViewChain(), mix = step(outside), last = step(between, inside);
+    for (let now = 0; now < 60_000; now += 1000) {
+      c.note(world as never, eye as never, outside as never, 1000, now, [2]);
+      c.note(car as never, driver as never, inside as never, 2000, now + 900, [2]);
+      c.note(mix as never, flat as never, between as never, 2, now + 900, [2]);
+      c.note(last as never, flat as never, null, 2, now + 900, [2]);
+      if (now) expect([c.world?.camera === eye, c.seen.length]).toEqual([true, 2]);
+    }
+  });
   it('a sky reaches further, but there is little in it', () => {
     const s = (far: number, triangles: number) => ({ scene: world, camera: new PerspectiveCamera(60, 2, 0.1, far), triangles, at: 0 }) as never;
     const land = s(100, 1000);
@@ -77,7 +95,7 @@ it('surrounds: a cockpit is around the player, a weapon is not', () => {
 it('SideView: the page finds in its camera what the eye sees, and gets its own place back', () => {
   const camera = new PerspectiveCamera(), scene = new Scene(), eye = new Matrix4().makeTranslation(5, 0, 0);
   camera.position.set(1, 2, 3); camera.updateMatrixWorld();
-  const { updateMatrixWorld } = camera, v = new SideView(scene as never, camera as never), own = camera.matrixWorld.clone();
+  const { updateMatrixWorld } = camera, v = new SideView([scene] as never, camera as never), own = camera.matrixWorld.clone();
   v.see(() => ({ place: eye, projection: camera.projectionMatrix }) as never);
   expect(camera.matrixWorld.equals(eye)).toBe(true);
   camera.position.x = 2; camera.updateMatrixWorld();

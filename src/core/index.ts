@@ -772,6 +772,7 @@ export class Tab2VR {
 
   private useEyeFrames(v: View, p: Profile): void {
     this.maps?.dispose(); // the last to change the renderer is the first to give it back
+    const { strength = 0 } = this.eyeFrames?.bend ?? {};
     this.eyeFrames?.dispose();
     this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig!, this.settings, p.marks ?? [], p.drawsEvery, p.redraws, p.eyeLens, p.eyeTurn, p.eyeDensity);
     this.eyeFrames.last = new LastPicture(v.renderer, v.camera!, () => v.depth > 0);
@@ -783,6 +784,7 @@ export class Tab2VR {
       this.eyeFrames.last.live = (value) => numbers.liveOf(value);
       this.eyeFrames.puts = true;
       this.eyeFrames.bend = new LensCheck(v.renderer, (k) => this.log.note(k ? `picture: the page bends it like a lens, x${k.toFixed(3)}: both eyes get even lenses` : 'picture: the page does not bend it any more'));
+      this.eyeFrames.bend.strength = strength; // the same page, with another camera
       if (v.chain) this.eyeFrames.setSides(v.chain.seen, v.chain.world);
     }
     this.maps = new WorldMaps(v.renderer);
