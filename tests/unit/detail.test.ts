@@ -41,7 +41,7 @@ describe('sharpness', () => {
     const { sizes, last, changes } = play(usual, 20);
     expect(last).toBeLessThan(0.8);
     expect(last).toBeGreaterThanOrEqual(0.6);
-    expect(changes).toBeLessThan(4);
+    expect(changes, 'smaller, and two tries').toBeLessThan(5);
     expect(new Set(sizes.slice(1000)).size, 'one try to do better').toBeLessThanOrEqual(2);
   });
 
@@ -79,6 +79,14 @@ describe('sharpness', () => {
     let calls = 0; // level 1 for about ten seconds, then level 0: a share of the window, and at most so many pixels
     const { last } = play((k, free) => { const low = calls++ > 700, most = Math.sqrt((low ? 0.62e6 : 0.8e6) / (2688 * 2880)); return (free ? k : Math.min(most, k)) * (low ? 0.55 : 0.75); }, 5);
     expect(last).toBeGreaterThan(1);
+  });
+
+  it('gets sharp again after a page that was late for a while has lowered its limit, and its share, by itself', () => {
+    let calls = 0; // shaders are being made: late from the 200th to the 330th frame, and at the 300th the page takes a lower level
+    const page = (k: number, free: boolean) => { const low = calls++ > 300, most = low ? 1760 / 2688 : 2200 / 2688; return free ? k * (low ? 0.8 : 1) : Math.min(most, k); };
+    const { sizes, changes } = play(page, (i) => (i > 200 && i < 330 ? 25 : 5), 72 * 40);
+    expect(sizes[72 * 25]).toBeGreaterThan(0.95);
+    expect(changes).toBeLessThan(9);
   });
 
   it('does not ask again and again for what a page does not do', () => {

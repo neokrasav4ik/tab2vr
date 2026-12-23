@@ -12,7 +12,8 @@ const SAMPLES = 9; // about a second of the game
 const FEW = 3, HOPELESS = 1.4; // so many samples do when all of them take so many times a frame: at 15 fps a second of samples would take six
 const SKIP = 2; // samples after a change: buffers are being made
 const STEP = 0.06; // smaller changes aren't worth the hitch
-const REST = 30_000; // ms after running late, twice as long each time
+const REST = 30_000; // ms after more was too much, twice as long each time
+const BRIEF = 12_000; // ms after running late for the first time: that may have been a hitch
 const LOOK = 6, WAIT = 500; // frames and ms until the page draws at a new size: many wait for the window to come to rest first
 const SMOOTH = 1.4; // times the work, at most, with several samples on every edge
 const SHARP = 0.95; // from here on edges are what is missing most
@@ -136,17 +137,17 @@ export class Detail {
   private fall(now: number, next: number, ms: number): boolean {
     const { rise } = this, size = this.now;
     this.rise = null;
-    if (this.smooth && (!rise || !rise.smooth)) { this.wait(now); return this.edges(false, ms); }
+    if (this.smooth && (!rise || !rise.smooth)) { this.wait(now, BRIEF); return this.edges(false, ms); }
     next = Math.max(Math.min(LEAST, this.own), next);
     if (this.fixed || next > size * (1 - STEP)) return false;
-    this.wait(now);
+    this.wait(now, rise ? REST : BRIEF);
     this.top = next;
     return this.go(next, ms);
   }
 
   /** No larger picture for a while, longer each time. */
-  private wait(now: number): void {
-    this.rest = this.rest ? this.rest * 2 : REST;
+  private wait(now: number, least = REST): void {
+    this.rest = Math.max(this.rest * 2, least);
     this.restUntil = now + this.rest;
   }
 
@@ -171,6 +172,8 @@ export class Detail {
   /** The page has made something else of it: a part of what it was told, or what it always makes. */
   private correct(before: number, time: number): boolean {
     const { now, want, told } = this;
+    // It draws less because it finds itself late, and rightly so. More will be tried when there is time again.
+    if (!this.tries && now < before && this.late > LATE_SHARE) { this.want = now; this.begin(); return false; }
     // The first answer may be the same size by chance: its limit is gone, but so far it was told less than it needs.
     if (++this.tries > TRIES || (this.tries > 1 && Math.abs(now / before - 1) < 0.01)) {
       if (Math.abs(now / this.own - 1) < 0.01) {
@@ -185,7 +188,8 @@ export class Detail {
       this.tries = 0;
       return false;
     }
-    this.told = { scale: Math.min(4, Math.max(0.25, (told.scale * want) / now)), free: told.free };
+    const scale = Math.min(4, Math.max(0.25, (told.scale * want) / now)), free = told.free || now < want; // a lower limit of its own, maybe
+    this.told = { scale: free && !told.free ? Math.min(scale, Math.max(want, told.scale)) : scale, free };
     this.begin();
     return true;
   }
