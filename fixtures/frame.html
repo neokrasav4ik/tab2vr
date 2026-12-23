@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>tab2vr test: a page with frames</title>
+<style>body { margin: 0; background: #223 } iframe { display: block; border: 0 }</style>
+<body>
+<script>
+  // ?frame=<address>: the game. ?allow=, ?sandbox=: as the attributes. ?inner=<address>: a frame in that frame. ?later: the game's frame comes on a press.
+  const params = new URLSearchParams(location.search);
+  const add = (src, width, height) => {
+    const f = document.createElement('iframe');
+    for (const name of ['allow', 'sandbox']) if (params.has(name)) f.setAttribute(name, params.get(name));
+    Object.assign(f, { src, width, height });
+    document.body.append(f);
+  };
+  if (params.has('ad')) add(params.get('ad'), 300, 250);
+  const run = () => add(params.get('frame'), 1100, 600);
+  if (params.has('later')) {
+    const b = Object.assign(document.createElement('button'), { textContent: 'Run game', onclick() { b.remove(); run(); } });
+    document.body.append(b);
+  } else if (params.has('frame')) run();
+</script>
+</body>
+</html>

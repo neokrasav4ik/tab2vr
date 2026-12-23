@@ -44,7 +44,7 @@ export function installCapture({ win, antialias, onRenderer, onScene }: CaptureO
     const WM = win.WeakMap.prototype;
     const origGet = WM.get;
     WM.get = function (k) {
-      if ((k as Partial<Scene>)?.isScene) scenes.add(k as unknown as Scene);
+      try { if ((k as Partial<Scene>)?.isScene) scenes.add(k as unknown as Scene); } catch { /* a window of another site: nothing may be read from it */ }
       return origGet.call(this, k);
     };
     win.setTimeout(() => {
