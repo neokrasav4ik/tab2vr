@@ -4,5 +4,6 @@
   "autoPicture": true,
   "settings": { "hud": true },
   "menus": ".screen:not(.hidden, #launch-screen, #hud-screen), dialog[open]",
+  "pictures": "#home-glider, .drift-world img",
   "buttons": { "3": null, "10": null, "11": null }
 }
