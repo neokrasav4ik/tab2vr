@@ -1370,7 +1370,7 @@ export class Tab2VR {
     const now = () => this.win.performance.now();
     this.frameStats.begin(now());
     this.frameStats.menu = this.ui.state === 'menu';
-    this.timer?.begin(this.frameStats.menu);
+    this.timer?.begin(this.frameStats.menu, !!this.detail?.eager && this.settings.autoSharp);
     if (this.frameStats.frames === 1) {
       this.log.info('step 4/4: first headset frame');
       const old = v.gpu ? 0 : takeGlError(v.renderer.getContext());

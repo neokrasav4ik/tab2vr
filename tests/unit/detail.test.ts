@@ -5,16 +5,16 @@ import { Detail, shared, unround, withAreaLimit, withoutLimits } from '../../src
 const PERIOD = 1000 / 72;
 
 /** A page that makes `size(scale, free)` of what it is told, on a card that needs `full` ms for a picture as sharp as the eye. */
-function play(size: (scale: number, free: boolean) => number, full: number | ((frame: number) => number), frames = 4000, shape: (frame: number) => number = () => 1, clock = false) {
+function play(size: (scale: number, free: boolean) => number, full: number | ((frame: number) => number), frames = 4000, shape: (frame: number) => number = () => 1, clock = false, waits = 250) {
   const notes: string[] = [], d = new Detail((t) => notes.push(t)), sizes: number[] = [];
   let told = { ...d.told }, changes = 0, late = 0;
   let heard = told, at = 0; // the page waits for its window to come to rest
   for (let i = 0, t = 0; i < frames; i++) {
-    if (t - at > 250) heard = told;
+    if (t - at > waits) heard = told;
     const s = size(heard.scale, heard.free), ms = typeof full === 'number' ? full : full(i);
     sizes.push(s);
     const work = 1 + ms * s * s, takes = clock ? Math.max(work, Math.min(work * 3, PERIOD * 0.8)) : work; // `clock`: slows down until it is busy
-    if (i % 8 === 0) d.card(takes);
+    if (i % (d.eager ? 3 : 8) === 0) d.card(takes);
     t += PERIOD * Math.max(1, Math.ceil(takes / PERIOD)); // the headset waits for the next turn
     if (takes > PERIOD) late++;
     if (d.frame(s, shape(i), PERIOD, t)) { told = { ...d.told }; changes++; at = t; }
@@ -50,6 +50,18 @@ describe('sharpness', () => {
     const { last, late } = play(limited, 4, 4000, () => 1, true);
     expect(last).toBeGreaterThan(0.95);
     expect(late).toBe(0);
+  });
+
+  /** seconds until the picture is as sharp as the eye */
+  const until = (full: number, waits: number) => { const { sizes } = play((k, free) => (free ? k : Math.min(0.45, k)), full, 1500, () => 1, true, waits), i = sizes.findIndex((s) => s > 0.94); return i < 0 ? Infinity : (i * PERIOD) / 1000; };
+  it('is as sharp as the eye within moments on a strong card, also when that idles along', () => {
+    for (const full of [1.5, 3, 5]) for (const waits of [0, 250]) expect(until(full, waits), `${full} ms, ${waits}`).toBeLessThan(waits ? 4 : 3);
+  });
+  it('takes small steps again when a large one was too much', () => {
+    // The clock goes up until the picture has 80 % of the pixels along a side, and no further.
+    const { last, late } = play((k, free) => (free ? k : Math.min(0.45, k)), 13, 72 * 60, () => 1, true);
+    expect(last).toBeGreaterThan(0.75);
+    expect(late).toBeLessThan(120);
   });
 
   it('tries more only once in a while on a card that really is at its limit', () => {

@@ -12,12 +12,15 @@ const SAMPLES = 9; // about a second of the game
 const FEW = 3, HOPELESS = 1.4; // so many samples do when all of them take so many times a frame: at 15 fps a second of samples would take six
 const SKIP = 2; // samples after a change: buffers are being made
 const STEP = 0.06; // smaller changes aren't worth the hitch
+const SHARP = 1 / (1 + STEP); // from here on edges are what is missing most
 const REST = 30_000; // ms after more was too much, twice as long each time
 const BRIEF = 12_000; // ms after running late with nothing new: another program, or a heavy place, and that passes
 const LOOK = 6, WAIT = 500; // frames and ms until the page draws at a new size: many wait for the window to come to rest first
 const SMOOTH = 1.4; // times the work, at most, with several samples on every edge
-const SHARP = 0.95; // from here on edges are what is missing most
 const TRY = 1.15; // times the size, when the ms alone don't promise that there is room
+const LEAP = 1.35; // the same on a card that has just sped up for more: few large changes are over sooner than many small ones
+const EAGER = 6; // samples, as long as nothing has been too much yet: the player has just come in, and looks at a picture that is not sharp
+const SOON = 300; // frames after a change
 const LATE_FRAME = 1.4; // times a frame
 const MEMORY = 0.03; // of a frame in the share of late ones: that is about the last half second
 const CALM_SHARE = 0.02, LATE_SHARE = 0.12, BAD_SHARE = 0.3;
@@ -57,12 +60,15 @@ export class Detail {
   /** share of late frames lately */
   private late = 0;
   private last = 0;
+  private lastSize = 0;
   /** The last change asked more of the card; `size` was fine. */
-  private rise: { size: number; smooth: boolean; rate: number } | null = null;
+  private rise: { size: number; smooth: boolean; rate: number; leap?: boolean } | null = null;
   /** Smooth edges have been tried once, whatever the ms promised: at worst that costs a moment, and they are worth a lot. */
   private dared = false;
   /** This card raises its clock when it gets more to do. */
   private speedsUp = false;
+  /** A large step has been too much. */
+  private careful = false;
 
   /** `free`: may it be changed at all. */
   constructor(private readonly note: (text: string) => void) {}
@@ -77,8 +83,11 @@ export class Detail {
     this.begin();
   }
 
+  /** Nothing has been too much for the card yet, and it may have room for more: it should be asked often how long it works. */
+  get eager(): boolean { return !this.rest && !this.brief && this.frames < SOON; }
+
   /** Frames have been in time for a while. */
-  get calm(): boolean { return this.frames > 40 && this.late < CALM_SHARE; }
+  get calm(): boolean { return this.frames > (this.eager ? 20 : 40) && this.late < CALM_SHARE; }
 
   /** ms of the graphics card for a frame of the game (not of a menu). */
   card(ms: number): void {
@@ -98,7 +107,10 @@ export class Detail {
     // Pages that find themselves too slow, or quick again, change their size on their own, and take it from the real window. That is seen at
     // once, and must not last. Those that do it again and again within moments are asked less often.
     const other = Math.abs(shape - 1) > OTHER;
-    if (!(other && this.right) && (this.frames < LOOK || now - this.since < WAIT)) return false;
+    const there = !!this.want && this.known && Math.abs(size / this.want - 1) <= STEP; // no need to wait for the window any more
+    if (this.samples.length && Math.abs(size / this.lastSize - 1) > 0.01) this.samples = []; // they are about the old size
+    this.lastSize = size;
+    if (!(other && this.right) && (this.frames < LOOK || (!there && now - this.since < WAIT))) return false;
     if (other) {
       if (this.odd >= TRIES && (!this.known || now - this.oddAt < AGAIN)) return false;
       this.odd++;
@@ -120,7 +132,7 @@ export class Detail {
     if (this.rise && this.late > BAD_SHARE) return this.fall(now, this.rise.size, 0);
     const last = this.samples.slice(SKIP).sort((a, b) => a - b), ms = last[Math.floor(last.length * 0.8)];
     const hopeless = last.length >= FEW && last[0]! > period * HOPELESS;
-    if ((last.length < SAMPLES && !hopeless) || !ms || !period) return false;
+    if ((last.length < (this.eager ? EAGER : SAMPLES) && !hopeless) || !ms || !period) return false;
     const { rise } = this, room = period / ms, rate = ms / size ** 2, awake = now >= this.restUntil;
     if (this.late > LATE_SHARE) return room * LATE < 1 && this.fall(now, Math.max(rise?.size ?? 0, size * Math.sqrt(AIM * room)), ms);
     if (!this.calm) return false;
@@ -138,9 +150,9 @@ export class Detail {
     // Not sure at all: one step, and only on if the card has sped up for it. Beyond the pixels of the eye that isn't worth it.
     if (!sure && (size >= SHARP || !awake)) return false;
     if (!sure && rise && !this.speedsUp) { this.wait(now); return false; }
-    const next = Math.min(this.top, sure || Math.min(1, size * TRY));
+    const leap = !sure && this.speedsUp && !this.careful, next = Math.min(this.top, sure || Math.min(1, size * (leap ? LEAP : TRY)));
     if (next <= size * (1 + STEP)) return false;
-    this.rise = { size, smooth: this.smooth, rate };
+    this.rise = { size, smooth: this.smooth, rate, leap };
     return this.go(next, ms);
   }
 
@@ -151,6 +163,7 @@ export class Detail {
     if (this.smooth && (!rise || !rise.smooth)) { this.wait(now, true); return this.edges(false, ms); }
     next = Math.max(Math.min(LEAST, this.own), next);
     if (this.fixed || next > size * (1 - STEP)) return false;
+    if (rise?.leap) { this.careful = true; return this.go(next, ms); } // a smaller step may do
     this.wait(now, !rise);
     this.top = next;
     return this.go(next, ms);
