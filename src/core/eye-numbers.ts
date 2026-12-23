@@ -1,7 +1,7 @@
 // Pages that finish their picture themselves work with their camera's matrices: they keep them, multiply and invert them,
 // and compare this frame's view with the last one's. When their picture is drawn for each eye, all of that has to be about the eye.
 // How the page got such a matrix is noted while it calculates, and calculated again for each eye.
-import { hookMath, type MathWatcher } from './math-hooks';
+import { hookMath, type MathHooks, type MathWatcher } from './math-hooks';
 import type { Matrix4, Vector2, Vector3 } from 'three';
 import type { PerspectiveCamera, Scene } from './three';
 
@@ -64,7 +64,13 @@ export class EyeNumbers {
   /** Matrices and places of objects follow the camera, not the eyes: a cockpit drawn "at each eye" would be flat. */
   private readonly ofObjects = new WeakMap<Target, boolean>();
   /** what holds an eye's numbers at the moment */
-  private lent: Map<unknown, Made> | null = null;
+  private lent: ReadonlyArray<readonly [Target, Made]> | null = null;
+  /** The notes that are not about objects: gone through in every draw, so put together only when there are others. */
+  private mine: Array<[Target, Note]> | null = null;
+  /** Something has been calculated again and nobody knows yet if it is an object's. */
+  private unsorted = false;
+  /** Cameras of the page whose matrices are known to be where they stand. */
+  private readonly left = new WeakSet<PerspectiveCamera>();
   private frame = 0;
   /** The page's last frame that has drawn something: what it has calculated since is about now. */
   private from = 0;
@@ -82,6 +88,8 @@ export class EyeNumbers {
   /** The count has moved on with this frame. */
   private counted = false;
   private readonly restore: Array<() => void> = [];
+  private readonly hooks: MathHooks;
+  private readonly watcher: MathWatcher;
   /** For each eye: what it saw when it was last drawn, and before that. */
   private readonly views: Array<{ now: EyeView; before: EyeView }> = [];
   /** The page's other cameras, for other parts of its picture. */
@@ -96,9 +104,8 @@ export class EyeNumbers {
    */
   constructor(private readonly camera: PerspectiveCamera, private readonly eyesOwn = false) {
     this.own = this.sources();
-    const hooks = hookMath(camera), watcher = this.watcher();
-    hooks.watcher = watcher;
-    this.restore.push(() => { if (hooks.watcher === watcher) hooks.watcher = null; });
+    this.hooks = hookMath(camera);
+    this.watcher = this.makeWatcher();
     if (eyesOwn) return;
     // A page may read from its projection how far its lens looks aside. That is hardly ever anything, but for an eye it is a lot.
     // Two numbers don't tell where they come from, so these are marked.
@@ -119,42 +126,47 @@ export class EyeNumbers {
     });
   }
 
-  private watcher(): MathWatcher {
+  /** Only while the page calculates: three.js itself goes through thousands of matrices in every draw, and none of those is of interest. */
+  private watches(on: boolean): void {
+    this.watching = on;
+    if (on) this.hooks.watcher = this.watcher; else if (this.hooks.watcher === this.watcher) this.hooks.watcher = null;
+  }
+
+  private makeWatcher(): MathWatcher {
     return {
       copy: (own, to, from) => {
-        const recipe = this.watching ? this.recipeOf(from) : null;
+        const recipe = this.recipeOf(from);
         own.call(to, from);
         this.note(to, recipe);
         return to;
       },
       clone: (own, from) => {
-        const recipe = this.watching ? this.recipeOf(from) : null, m = own.call(from);
+        const recipe = this.recipeOf(from), m = own.call(from);
         this.note(m, recipe);
         return m;
       },
       product: (own, to, a, b) => {
-        const x = this.watching ? this.recipeOf(a) : null;
-        if (!x) return own.call(to, a, b); // so it is for nearly all of them, and a large scene has thousands
-        const y = this.recipeOf(b);
+        // Nearly always one of them is an object's, and a large scene has thousands.
+        const x = this.knows(a) && this.knows(b) ? this.recipeOf(a) : null, y = x && this.recipeOf(b);
         own.call(to, a, b);
-        this.note(to, y && { op: 'product', a: x, b: y, size: sizeOf(x) + sizeOf(y) });
+        this.note(to, x && y && { op: 'product', a: x, b: y, size: sizeOf(x) + sizeOf(y) });
         return to;
       },
       inverse: (own, m) => {
-        const a = this.watching ? this.recipeOf(m) : null;
+        const a = this.recipeOf(m);
         own.call(m);
         this.note(m, a && { op: 'inverse', a, size: sizeOf(a) + 1 });
         return m;
       },
       turn: (own, to, from) => {
-        const a = this.watching ? this.recipeOf(from) : null;
+        const a = this.recipeOf(from);
         own.call(to, from);
         this.note(to, a && { op: 'turn', a, size: sizeOf(a) + 1 });
         return to;
       },
       placeOf: (own, to, m) => {
         own.call(to, m);
-        if (this.watching) this.note(to, this.recipeOf(m), true);
+        this.note(to, this.recipeOf(m), true);
         return to;
       },
     };
@@ -171,12 +183,12 @@ export class EyeNumbers {
       this.lastFrom = this.from;
       this.from = this.frame;
       for (const v of this.views) v.before = v.now;
-      for (const [t, n] of this.notes) if (this.frame - n.seen > KEEP) this.notes.delete(t);
+      for (const [t, n] of this.notes) if (this.frame - n.seen > KEEP) { this.notes.delete(t); this.mine = null; }
     }
-    this.watching = true;
+    this.watches(true);
   }
 
-  pause(): void { this.watching = false; }
+  pause(): void { this.watches(false); }
 
   /** The same frame of the page once more, from another place. */
   again(): void { this.sight++; for (const v of this.views) v.before = v.now; }
@@ -195,15 +207,29 @@ export class EyeNumbers {
 
   /** What eye `i` sees in this frame. */
   look(i: number, world: Matrix4, projection: Matrix4, sides: readonly EyeView[] = []): void {
-    const depths = [this.camera, ...this.sides].flatMap(({ projectionMatrix: { elements: e } }) => [e[10]!, e[14]!]), known = this.views[i]?.now;
-    if (depths.length !== this.depths.length || depths.some((d, k) => d !== this.depths[k])) { this.depths = depths; this.sight++; }
+    const known = this.views[i]?.now;
+    if (this.otherDepths()) this.sight++;
     // Without a view through each of the other cameras, what those are at the moment counts, and that may be anything.
     if (known && sides.length === this.sides.length && sees(known, world, projection) && sides.length === (known.sides?.length ?? 0)
       && sides.every((v, k) => sees(known.sides![k]!, v.world, v.projection))) return;
     this.sight++;
-    const now = { world: world.clone(), projection: projection.clone(), ...(sides.length && { sides }) };
+    const now = { world: world.clone(), projection: projection.clone(), ...(sides.length && { sides: sides.map((v) => ({ world: v.world.clone(), projection: v.projection.clone() })) }) };
     if (this.views[i]) this.views[i]!.now = now; else this.views[i] = { now, before: now };
   }
+
+  private otherDepths(): boolean {
+    const { depths, sides } = this, n = sides.length + 1;
+    let other = depths.length !== n * 2;
+    for (let k = 0; k < n && !other; k++) {
+      const e = (k ? sides[k - 1]! : this.camera).projectionMatrix.elements;
+      other = e[10] !== depths[k * 2] || e[14] !== depths[k * 2 + 1];
+    }
+    if (other) this.depths = [this.camera, ...sides].flatMap(({ projectionMatrix: { elements: e } }) => [e[10]!, e[14]!]);
+    return other;
+  }
+
+  /** There may be a recipe for this. */
+  private knows(t: Matrix4): boolean { return this.notes.has(t) || this.own.includes(t); }
 
   /** The camera's own matrix: it holds the eye's numbers while the eye is drawn. */
   owns(value: unknown): boolean { return SOURCES.some((k) => this.camera[k] === value) || this.own.includes(value); }
@@ -250,10 +276,15 @@ export class EyeNumbers {
   }
 
   /** The page draws with this camera: its matrices are where that one stands, not numbers for a shader. */
-  leave(camera: PerspectiveCamera): void { for (const k of SOURCES) if (camera[k]) this.ofObjects.set(camera[k], true); }
+  leave(camera: PerspectiveCamera): void { 
+    if (this.left.has(camera)) return;
+    this.left.add(camera);
+    for (const k of SOURCES) if (camera[k]) this.ofObjects.set(camera[k], true);
+    this.mine = null;
+  }
 
   /** While an eye is drawn: how the page made what this held before. */
-  madeOf(t: unknown): Made | null { return this.lent?.get(t) ?? null; }
+  madeOf(t: unknown): Made | null { return this.lent?.find(([held]) => held === t)?.[1] ?? null; }
 
   /** The page's shader reads this in one of the page's draws. */
   seen(value: unknown): void {
@@ -276,10 +307,11 @@ export class EyeNumbers {
   /** Everything the page has made of its camera's matrices is about eye `i`, until the returned function is called. */
   toEye(i: number, scene: Scene | null): () => void {
     const { watching } = this;
-    this.watching = false;
+    this.watches(false);
     if (scene) this.findObjects(scene);
+    const mine = this.mine ??= [...this.notes].filter(([t]) => this.ofObjects.get(t) === false);
     const made: Array<[Target, Made & { value: readonly number[]; eyes?: Note['eyes'] }]> = [];
-    for (const n of this.notes) if (this.ofObjects.get(n[0]) === false && same(n[0], n[1].value)) made.push(n);
+    for (const n of mine) if (same(n[0], n[1].value)) made.push(n);
     for (const t of this.middles) if (Math.abs(t.x) < SMALL && Math.abs(t.y) < SMALL) made.push([t, { recipe: { op: 'middle', shift: [t.x, t.y] }, place: false, value: [t.x, t.y] }]);
     const values = made.map(([, n]) => {
       const known = n.eyes?.[i];
@@ -290,37 +322,40 @@ export class EyeNumbers {
     }); // all of them first: they are made of each other
     made.forEach(([t], k) => write(t, values[k]!));
     const { lent } = this;
-    this.lent = new Map(made);
+    this.lent = made;
     return () => {
       for (const [t, n] of made) write(t, n.value);
       this.lent = lent;
-      this.watching = watching;
+      this.watches(watching);
     };
   }
 
   dispose(): void {
-    this.watching = false;
+    this.watches(false);
     for (const f of this.restore.splice(0)) f();
     this.notes.clear();
     this.middles.clear();
   }
 
   private note(target: Target, recipe: Recipe | null, place = false): void {
-    if (!this.watching) return;
-    if (!recipe || sizeOf(recipe) > LONGEST || this.owns(target)) return;
+    if (!recipe || !this.watching || sizeOf(recipe) > LONGEST || this.owns(target)) return;
     const known = this.notes.get(target);
+    if (known && !this.ofObjects.has(target)) this.unsorted = true;
+    this.mine = null;
     this.notes.set(target, { recipe, place, value: read(target), seen: this.frame, lasting: !!known, passing: known ? known.passing && known.seen === this.frame : true, eyes: [] });
   }
 
   private sources(): readonly unknown[] { return [this.camera, ...this.sides].flatMap((c) => SOURCES.map((k) => c[k])); }
 
   private findObjects(scene: Scene): void {
-    if (this.searched) return; // a walk through a large scene takes a while, and there are many draws in a frame
+    if (this.searched || !this.unsorted) return; // a walk through a large scene takes a while, and there are many draws in a frame
     // Something new every frame is a passing calculation, not worth a walk through the scene.
     const unknown = new Set<unknown>();
     let passing = true;
     for (const [t, n] of this.notes) if (n.lasting && !this.ofObjects.has(t)) { unknown.add(t); passing &&= n.passing; }
+    this.unsorted = false;
     if (!unknown.size) return;
+    this.mine = null;
     this.searched = true;
     // A page that makes new matrices in every frame would have its whole scene walked through for them in every frame.
     if (passing && this.vain >= TRUST && this.frame - this.walked < WALK) { for (const t of unknown) this.ofObjects.set(t as Target, false); return; }

@@ -8,9 +8,15 @@ it('three.js is changed once, before the page is compiled, and never again: not 
   const early = own(), camera = new PerspectiveCamera();
   expect(hookMath(camera)).toBe(hooks);
   const numbers = new EyeNumbers(camera, true);
+  numbers.watch(true);
   expect(hooks.watcher).toBeTruthy();
+  numbers.toEye(0, null)();
+  expect(hooks.watcher, 'the page goes on after its draw').toBeTruthy();
+  numbers.pause();
+  expect(hooks.watcher, 'nobody listens between two frames of the page').toBe(null);
   expect(own()).toEqual(early);
   const next = new EyeNumbers(camera, true);
+  next.watch(true);
   numbers.dispose();
   expect(hooks.watcher, 'the one that has come after it goes on').toBeTruthy();
   next.dispose();
