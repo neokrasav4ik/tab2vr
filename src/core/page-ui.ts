@@ -393,7 +393,7 @@ function roundOf(cs: CSSStyleDeclaration, el: Element, r: { width: number; heigh
 
 function isDark(color: string): boolean {
   const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(color);
-  return !!m && 0.3 * +m[1]! + 0.6 * +m[2]! + 0.1 * +m[3]! < 90;
+  return !!m && +m[1]! < 150 && 0.3 * +m[1]! + 0.6 * +m[2]! + 0.1 * +m[3]! < 90; // a strong red is meant for a dark ground
 }
 
 export type ScreenState = 'menu' | 'hud' | 'empty';
