@@ -271,6 +271,7 @@ export class Tab2VR {
         if (other || this.pauseKey.ask(win.performance.now(), this.gamepad.start.settle(), this.shown)) this.pressPause();
         return other;
       };
+      this.gamepad.onUnseen = () => { if (this.controls?.channel === 'gamepad' && this.gamepad.start.looks === 'own') this.pressPause(); };
       stayAwake(win, () => this.presenting);
       const page = new PagePointer(win), { lock, keys } = this;
       keys.unlock = () => !!lock?.letGo();
@@ -300,7 +301,7 @@ export class Tab2VR {
       this.ui.worldSeen = true;
       this.ui.game = (c) => this.views.some((v) => v.renderer.domElement === c);
     }
-    this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => this.ui.refreshSoon(), barShift: () => this.ui.barShift, onBar: (x, y) => this.ui.onBar(x, y) });
+    this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => this.ui.refreshSoon(), barShift: () => this.ui.barShift, onBar: (x, y) => this.ui.onBar(x, y), sheet: (el) => this.ui.isSheet(el) });
     this.log.onLine((line) => {
       if (!line.startsWith(ADVICE) && isOutOfMemory(line)) this.setTrouble(OUT_OF_MEMORY);
       this.panel.refresh();

@@ -171,6 +171,9 @@ export class UiMirror {
     this.reader.release();
   }
 
+  /** All of it can be pressed: what is on it only the page knows. */
+  isSheet(el: Element): boolean { return !!this.game && el === this.canvases.sheet; }
+
   /** Short message in front of the eyes. */
   say(text: string, ms = MESSAGE_MS): void { this.message = { text, until: this.now() + ms }; }
 
@@ -257,9 +260,9 @@ export class UiMirror {
     const world = this.game && this.worldSeen ? this.drawings.overWorld() : [];
     const layout = yield* readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates, !!this.game, world);
     yield;
-    const menu = this.page.menus ? anyVisible(this.win.document, this.page.menus) : this.guess?.(layout);
+    const found = this.game ? yield* this.canvases.finding(this.game) : [], sheet = this.game ? this.canvases.sheet : null;
     yield;
-    const found = this.game ? yield* this.canvases.finding(this.game) : [];
+    const menu = this.page.menus ? anyVisible(this.win.document, this.page.menus) : !!sheet || this.guess?.(layout);
     const pictures = this.page.pictures ? anyVisible(this.win.document, this.page.pictures) : found.length > 0;
     yield;
     const { settingsRect } = this.panel;
@@ -270,10 +273,11 @@ export class UiMirror {
     if (content.state === 'menu' && this.state !== 'menu') screen.snap = true;
     if (pictures && content.state !== 'empty' && !settingsOpen) {
       content.pictures = yield* readingPictures(this.win.document, this.page.pictures ?? found, content.state === 'menu' && this.page.menusCover ? this.page.menus : undefined, this.page.picturesHole, this.art);
-      if (!this.page.pictures) for (const p of content.pictures) if (large(p) && 'getContext' in p.canvas) this.pieces.watch(p.canvas);
+      if (sheet) for (const p of content.pictures) p.back = this.win.getComputedStyle(sheet).backgroundColor;
+      else if (!this.page.pictures) for (const p of content.pictures) if (large(p) && 'getContext' in p.canvas) this.pieces.watch(p.canvas);
       for (const { canvas } of content.pictures) if ('getContext' in canvas && !this.renamed.has(canvas)) this.renamed.set(canvas, renameKeyCaps(canvas, () => this.hints));
-      if (!this.page.pictures && this.hole) for (const p of content.pictures) if (large(p)) p.hole = this.hole;
-      if (this.page.picturesBare || !this.page.pictures) {
+      if (!this.page.pictures && this.hole && !sheet) for (const p of content.pictures) if (large(p)) p.hole = this.hole;
+      if (this.page.picturesBare || (!this.page.pictures && !sheet)) {
         for (const p of content.pictures) { const { canvas } = p; if ((this.page.picturesBare || large(p)) && 'getContext' in canvas && !this.bare.has(canvas)) this.bare.set(canvas, withoutShades(canvas, !this.page.pictures)); }
       }
     }

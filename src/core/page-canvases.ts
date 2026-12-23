@@ -1,5 +1,6 @@
 // Pages without a profile: many draw their HUD (map, speed, ammunition) on a 2D canvas of their own. The headset shows only the picture of
 // three.js, so these go to the screen in VR together with the texts. Which ones is seen from what is on them.
+import { alphaOf } from './page-ui';
 import type { CanvasReader } from './small-copy';
 
 /** 2D canvases that the page has asked for since it began. To ask a canvas itself would give it a context that the page may not want. */
@@ -20,6 +21,11 @@ export function lookOf(pixels: ArrayLike<number>, large: boolean): Look {
 }
 
 export class PageCanvases {
+  /** A map or a menu that the page has laid over its game: a canvas of its own that takes the mouse, and hides what is under it. */
+  sheet: HTMLCanvasElement | null = null;
+  /** The game has been seen without anything on it, and these were there at that time: a HUD, a background. */
+  private bare = false;
+  private beside = new WeakSet<HTMLCanvasElement>();
   private readonly seen = new WeakMap<HTMLCanvasElement, { look: Look; until: number }>();
 
   constructor(private readonly win: Window & typeof globalThis, private readonly reader: CanvasReader) {}
@@ -27,6 +33,8 @@ export class PageCanvases {
   /** Those with a HUD, as the page has them now. `skip`: what the game itself is drawn on. */
   *finding(skip: (c: HTMLCanvasElement) => boolean): Generator<true | void, HTMLCanvasElement[]> {
     const { win } = this, out: HTMLCanvasElement[] = [];
+    this.sheet = yield* this.findSheet(skip);
+    if (this.sheet) return [this.sheet];
     for (const c of win.document.querySelectorAll('canvas')) {
       if (!flat.has(c) || skip(c) || !c.width || !c.height || !c.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
       const { width, height } = c.getBoundingClientRect();
@@ -39,6 +47,23 @@ export class PageCanvases {
       if (look === 'hud') out.push(c);
     }
     return out;
+  }
+
+  private *findSheet(game: (c: HTMLCanvasElement) => boolean): Generator<true | void, HTMLCanvasElement | null> {
+    const { win } = this, { document: doc, innerWidth: w, innerHeight: h } = win;
+    if (doc.pointerLockElement) return null;
+    const top = doc.elementsFromPoint(w / 2, h / 2).find((e): e is HTMLCanvasElement => e.localName === 'canvas' && (flat.has(e as HTMLCanvasElement) || game(e as HTMLCanvasElement)));
+    if (!top) return null;
+    if (game(top)) {
+      this.bare = true;
+      for (const c of doc.querySelectorAll('canvas')) if (c.checkVisibility()) this.beside.add(c);
+      return null;
+    }
+    const { width, height } = top.getBoundingClientRect();
+    if (!this.bare || this.beside.has(top) || !top.width || !top.height || width < w * 0.8 || height < h * 0.8 || !top.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return null;
+    if (top === this.sheet || alphaOf(win.getComputedStyle(top).backgroundColor) > 0.5) return top;
+    yield;
+    return (yield* this.look(top, true)) === 'picture' ? top : null;
   }
 
   isLarge(width: number, height: number): boolean { return width * height > (this.win.innerWidth * this.win.innerHeight) / 2; }
