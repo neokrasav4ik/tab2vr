@@ -54,6 +54,8 @@ export class AimDepth {
   private kit: Kit | null = null;
   private readonly copies = new Map<number, Copy | null>();
   private readonly kinds = new WeakMap<WebGLFramebuffer, number>();
+  /** Has it several samples to a pixel? */
+  private readonly smooth = new WeakMap<WebGLFramebuffer, boolean>();
   private copied: Copy | null = null;
   private corner: [number, number] = [0, 0];
   private shift: [number, number] = [0, 0];
@@ -101,9 +103,13 @@ export class AimDepth {
     try { draw(); } finally { if (own) Object.defineProperty(gl, 'invalidateFramebuffer', own); else delete (gl as Partial<WebGL2RenderingContext>).invalidateFramebuffer; }
     try {
       const before = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-      if (!this.copied && gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)) {
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer);
-        grab((gl.getParameter(gl.SAMPLES) as number) > 0);
+      const drawn = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      if (!this.copied && drawn) {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, drawn);
+        // Ask once: the script would stand still until the card's process has caught up with it.
+        let smooth = this.smooth.get(drawn);
+        if (smooth === undefined) this.smooth.set(drawn, smooth = (gl.getParameter(gl.SAMPLES) as number) > 0);
+        grab(smooth);
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, before);
       }
       if (this.copied) this.walk(target, camera, origin, dir, from);
@@ -189,7 +195,7 @@ export class AimDepth {
     gl.uniform2f(at.reach!, from, FAR);
     gl.uniform1f(at.flipped!, (r.capabilities as { reversedDepthBuffer?: boolean; reverseDepthBuffer?: boolean }).reversedDepthBuffer || (r.capabilities as { reverseDepthBuffer?: boolean }).reverseDepthBuffer ? 1 : 0);
     for (const c of [gl.DEPTH_TEST, gl.BLEND, gl.CULL_FACE, gl.SCISSOR_TEST, gl.STENCIL_TEST]) gl.disable(c);
-    gl.colorMask(true, true, true, true);
+    r.state.buffers.color.setMask(true); // three.js sets it for each material; asking what it was would make the script wait for the card
     gl.bindFramebuffer(gl.FRAMEBUFFER, kit.out);
     gl.viewport(0, 0, 1, 1);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -201,12 +207,12 @@ export class AimDepth {
     back();
   }
 
-  /** three.js knows what it has set last and must find it like that. Its own `resetState` also drops the page's clear color. */
+  /** three.js knows what it has set last and must find it like that. Its own `resetState` also drops the page's clear color. Only what the browser knows without asking the card. */
   private remember(): () => void {
     const { gl } = this, get = <T>(what: number) => gl.getParameter(what) as T;
     const program = get<WebGLProgram | null>(gl.CURRENT_PROGRAM), vao = get<WebGLVertexArrayObject | null>(gl.VERTEX_ARRAY_BINDING), unit = get<number>(gl.ACTIVE_TEXTURE);
     const draw = get<WebGLFramebuffer | null>(gl.DRAW_FRAMEBUFFER_BINDING), read = get<WebGLFramebuffer | null>(gl.READ_FRAMEBUFFER_BINDING);
-    const view = get<Int32Array>(gl.VIEWPORT), mask = get<[boolean, boolean, boolean, boolean]>(gl.COLOR_WRITEMASK);
+    const view = get<Int32Array>(gl.VIEWPORT);
     const on = [gl.DEPTH_TEST, gl.BLEND, gl.CULL_FACE, gl.SCISSOR_TEST, gl.STENCIL_TEST].filter((c) => gl.isEnabled(c));
     gl.activeTexture(gl.TEXTURE0);
     const texture = get<WebGLTexture | null>(gl.TEXTURE_BINDING_2D), sampler = get<WebGLSampler | null>(gl.SAMPLER_BINDING);
@@ -220,7 +226,6 @@ export class AimDepth {
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
       gl.viewport(view[0]!, view[1]!, view[2]!, view[3]!);
-      gl.colorMask(...mask);
       for (const c of on) gl.enable(c);
     };
   }
