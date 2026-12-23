@@ -157,7 +157,7 @@ export async function measure(options: { distances?: number[]; places?: Array<[n
       dot.geometry.dispose();
       (dot.material as { dispose(): void }).dispose();
     }
-    const around = !l.main && isAround(l.scene, l.camera), most = (k: 'across' | 'up' | 'off') => dots.map((d) => Math.abs(d[k])).sort((a, b) => b - a)[Math.floor(dots.length / 6)] ?? 0; // drops on a window may shift one or two
+    const around = !l.main && isAround(l.scene, l.camera), most = (k: 'across' | 'up' | 'off') => dots.map((d) => Math.abs(d[k])).sort((a, b) => b - a)[Math.floor(dots.length / 4)] ?? 0; // drops on a window and a mirror of the dot in a wet floor may take some of them
     // What the player holds is shown less deep on purpose: it may be flatter than real, but never apart.
     const flatter = !l.main && !around && dots.every((d) => d.across < LIMIT.across && (d.depth === null || d.depth > -0.05));
     const why = !dots.length ? 'not seen' : most('up') > LIMIT.up ? 'one eye higher' : most('across') > LIMIT.across && !flatter ? 'seen double' : l.main || around ? (most('off') > LIMIT.off ? 'not in its place' : '') : '';
