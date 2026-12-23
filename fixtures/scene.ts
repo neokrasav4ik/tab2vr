@@ -141,6 +141,34 @@ if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
     };
     composer.addPass(pass);
   }
+  if (params.get('depth') === 'kept') {
+    // Like pages with an atmosphere: the depth of the world is copied past three.js, for the steps after it. Cyan: the copy is not of this picture.
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2()), withDepth = (t: THREE.WebGLRenderTarget) => { t.depthTexture = new THREE.DepthTexture(size.x, size.y, THREE.UnsignedIntType); return t; };
+    withDepth(composer.renderTarget1); withDepth(composer.renderTarget2);
+    const kept = withDepth(new THREE.WebGLRenderTarget(size.x, size.y)), pass = new Pass(), flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const uniforms: Record<string, THREE.IUniform> = { map: { value: null }, depth: { value: null }, kept: { value: kept.depthTexture } };
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      uniforms, depthTest: false, vertexShader: 'varying vec2 st; void main() { st = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'uniform sampler2D map, depth, kept; varying vec2 st; void main() { gl_FragColor = abs(texture2D(depth, st).x - texture2D(kept, st).x) > 1e-5 ? vec4(0.0, 1.0, 1.0, 1.0) : texture2D(map, st); }',
+    }));
+    quad.frustumCulled = false;
+    pass.setSize = (w, h) => { kept.setSize(w, h); };
+    pass.render = (r, write, read) => {
+      r.setRenderTarget(kept);
+      const gl = r.getContext() as WebGL2RenderingContext, buffer = (t: THREE.WebGLRenderTarget) => (r.properties.get(t) as { __webglFramebuffer: WebGLFramebuffer }).__webglFramebuffer;
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, buffer(read));
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, buffer(kept));
+      gl.blitFramebuffer(0, 0, read.width, read.height, 0, 0, kept.width, kept.height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+      r.setRenderTarget(null);
+      uniforms['map']!.value = read.texture;
+      uniforms['depth']!.value = read.depthTexture;
+      r.setRenderTarget(write);
+      r.render(quad, flat);
+    };
+    composer.addPass(pass);
+  }
   if (params.get('trail') === 'on') composer.addPass(new AfterimagePass(0.85));
   composer.addPass(new ShaderPass(CopyShader));
 }

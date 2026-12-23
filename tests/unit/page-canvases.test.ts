@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { lookOf } from '../../src/core/page-canvases';
-import { withoutShades } from '../../src/core/page-ui';
+import { shownOf, withoutShades } from '../../src/core/page-ui';
 
 it('a HUD on a canvas is told from an empty one and from a picture of its own', () => {
   const pixels = (part: number) => Array.from({ length: 400 }, (_, i) => (i % 4 === 3 && i / 400 < part ? 255 : 0));
@@ -22,4 +22,11 @@ it('a dark patch that reaches over the edge of a HUD is left out, one inside of 
   ctx.fillRect.call(ctx, ...([-1, -1, 2, 2] as unknown as [number]));
   expect(drawn).toEqual([-1]);
   undo();
+});
+
+it('how much of a canvas shows: what it lies in may be see-through as well', () => {
+  const el = (opacity: string, parentElement: unknown = null) => ({ opacity, parentElement, ownerDocument: { defaultView: { getComputedStyle: (e: { opacity: string }) => e } } }) as unknown as Element;
+  expect(shownOf(el('1', el('1')))).toBe(1);
+  expect(shownOf(el('0.5', el('0.5')))).toBe(0.25);
+  expect(shownOf(el('0.035', el('1'))), 'film grain').toBeLessThan(0.1);
 });

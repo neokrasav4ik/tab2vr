@@ -337,7 +337,7 @@ export class UiMirror {
       const { canvas } = p;
       if (!('getContext' in canvas)) { out.push(p); continue; }
       const pieces = large(p) ? yield* this.pieces.of(canvas, p, { w, h }, others) : null, a = p.h * (p.hole ?? 0);
-      const back = p.back ? { back: p.back } : {}, without = a ? { without: [{ x: p.x + (p.w - a) / 2, y: p.y + (p.h - a) / 2, w: a, h: a }] } : {};
+      const back = { ...(p.back && { back: p.back }), ...(p.opacity !== undefined && { opacity: p.opacity }) }, without = a ? { without: [{ x: p.x + (p.w - a) / 2, y: p.y + (p.h - a) / 2, w: a, h: a }] } : {};
       if (pieces) for (const { from, to } of pieces) parts.push({ canvas, from, to, p: { canvas, ...to, ...back, ...without } });
       else parts.push({ canvas, from: { x: 0, y: 0, w: canvas.width, h: canvas.height }, to: { x: p.x, y: p.y, w: p.w, h: p.h }, p });
     }

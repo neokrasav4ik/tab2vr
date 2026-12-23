@@ -266,3 +266,36 @@ describe('a page that draws every frame a part of a pixel off, for smooth edges'
   it('another lens is no part of a pixel', () => { expect(middleOf(0.2)).toBe(0.3); });
   it('nothing is moved for a page that does not', () => { expect(middleOf(0)).toBe(0.3); });
 });
+
+it('a copy from one buffer to another, past three.js, is made for the other eye too', () => {
+  const gl = {
+    READ_FRAMEBUFFER: 1, DRAW_FRAMEBUFFER: 2, READ_FRAMEBUFFER_BINDING: 1, DRAW_FRAMEBUFFER_BINDING: 2, bound: [null, null, null] as unknown[], copies: [] as unknown[],
+    getParameter(k: number) { return this.bound[k]; }, bindFramebuffer(k: number, f: unknown) { this.bound[k] = f; },
+    blitFramebuffer(...a: number[]) { this.copies.push([this.bound[1], this.bound[2], a.length]); },
+  };
+  const blit = gl.blitFramebuffer, world = new WebGLRenderTarget(64, 64), depth = new WebGLRenderTarget(64, 64), frames = new Map<unknown, string>([[world, 'world'], [depth, 'depth']]);
+  let target: unknown = null, inside = false;
+  const renderer = {
+    clear() {}, render() {}, getContext: () => gl, properties: { get: (o: unknown) => ({ __webglFramebuffer: frames.get(o) }) },
+    getRenderTarget: () => target, setRenderTarget(t: unknown) { target = t; }, getClearAlpha: () => 1, getClearColor() {}, setClearColor() {}, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0,
+  };
+  const last = new LastPicture(renderer as never, new PerspectiveCamera(), () => inside);
+  const copy = (from: string, to: string) => { gl.bound[1] = from; gl.bound[2] = to; (gl.blitFramebuffer as (...a: number[]) => void)(0, 0, 64, 64, 0, 0, 64, 64, 256, 9728); };
+  last.begin(0);
+  target = world;
+  last.note([new Scene(), new PerspectiveCamera()] as never, false);
+  target = depth;
+  copy('world', 'depth');
+  copy('world', 'ours'); // not where the page draws
+  inside = true;
+  copy('world', 'depth'); // three.js itself
+  inside = false;
+  last.end(true);
+  gl.copies = [];
+  gl.bound = [null, 'a', 'b'];
+  last.play((_, draw) => draw());
+  expect(gl.copies).toEqual([['world', 'depth', 10]]);
+  expect(gl.bound).toEqual([null, 'a', 'b']);
+  last.dispose();
+  expect(gl.blitFramebuffer).toBe(blit);
+});
