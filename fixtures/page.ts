@@ -61,6 +61,25 @@ export function mountPage(params: URLSearchParams): PageState {
     menu.innerHTML = '<button style="position:absolute;left:500px;top:300px">Start</button>';
     document.body.append(menu);
   }
+  if (params.get('ui') === 'sparks') {
+    // A menu with something moving behind it, on a canvas over the game.
+    const c = document.createElement('canvas'), ctx = c.getContext('2d')!;
+    Object.assign(c, { width: innerWidth, height: innerHeight });
+    c.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:999';
+    const w = window as unknown as { __pageCanvas: HTMLCanvasElement; __color?: string };
+    w.__pageCanvas = c;
+    const draw = (t: number) => {
+      requestAnimationFrame(draw);
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.fillStyle = w.__color ?? '#0ff';
+      ctx.fillRect(300 + (t / 50) % 20, 200, 150, 40);
+    };
+    draw(0);
+    const menu = document.createElement('div');
+    menu.style.cssText = 'position:fixed;inset:0;z-index:1000';
+    menu.innerHTML = '<button style="position:absolute;left:500px;top:300px">Start</button>';
+    document.body.append(c, menu);
+  }
   if (params.get('ui') === 'form') {
     // A menu that knows only the mouse. Above the emulator, which covers the page with its own layer.
     ui.style.zIndex = '1000';

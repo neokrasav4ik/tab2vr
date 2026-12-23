@@ -18,7 +18,9 @@ const UPDATE_MS = 200;
 const STEP_MS = 1; // how long an update may hold up the page at a time
 const NEXT_STEP = 4;
 const PICTURE_MS = 150; // how long to wait for the page to draw its HUD
+const MENU_PIXELS = 2048; // for all of the page, as many as our screen has: a menu may be drawn on a canvas, with small letters
 const HUD_PIXELS = 1280; // it changes all the time: keep the uploads small
+const BEHIND_MS = 500; // ms: how often a menu gets its moving background anew, if nothing has been pressed
 const MOUSE_MS = 3000;
 const MESSAGE_MS = 2000;
 const NEAR = 60, AWAY = 110; // px from our row of buttons
@@ -88,6 +90,8 @@ export class UiMirror {
   last: Content | null = null;
   /** The page shows a menu, and not only because the mouse on the desk has moved. */
   menu = false;
+  /** The page's canvases in a menu, as they were brought over last. */
+  private behind: { key: string; at: number; pictures: Picture[] } | null = null;
   private readonly gate = new PictureGate();
   private readonly art: PageArt;
   private readonly canvases: PageCanvases;
@@ -148,6 +152,7 @@ export class UiMirror {
     this.fitter.restore();
     this.gate.release(); // the last one on, the first one off
     for (const changed of [this.renamed, this.bare]) { for (const undo of changed.values()) undo(); changed.clear(); }
+    this.behind = null;
     this.pieces.release();
     this.reader.release();
   }
@@ -160,6 +165,7 @@ export class UiMirror {
 
   /** Show the result of a press without waiting for the next regular update. */
   refreshSoon(): void {
+    if (this.behind) this.behind.at = -Infinity;
     this.soon ??= this.win.setTimeout(() => { this.soon = null; if (this.going) this.again = true; else this.update(); }, 40);
   }
 
@@ -265,6 +271,11 @@ export class UiMirror {
       const { items } = content; // a laser needs everything in its place, but only a menu is pressed
       content.pictures = yield* this.inPieces(content.pictures, large, layout, items);
     }
+    if (this.game && content.state === 'menu' && content.pictures) {
+      yield;
+      // A menu that is drawn on a canvas itself shows at once what the laser points at.
+      content.pictures = yield* this.inMenu(content.pictures, layout, content.items.some((i) => !i.own) ? BEHIND_MS : 0);
+    } else this.behind = null;
     if (this.page.picturesRedrawn) {
       for (const { canvas } of content.pictures ?? []) if ('getContext' in canvas) this.gate.hold(canvas);
       while (!this.gate.ready && this.now() - began < PICTURE_MS) yield true;
@@ -313,6 +324,25 @@ export class UiMirror {
     if (!parts.length) return out;
     const sheet = yield* this.pieces.sheet(parts, HUD_PIXELS / w);
     return sheet ? [...out, ...sheet.pieces.map(({ from, to, version }, i): Picture => ({ ...parts[i]!.p, canvas: sheet.canvas, ...to, from, version }))] : pictures;
+  }
+
+  /**
+   * The page's canvases in a menu, in their places. Our screen is drawn without the graphics card: from the canvas itself it would bring over
+   * each of its parts one by one, and the game would wait for every one of them.
+   */
+  private *inMenu(pictures: Picture[], { width: w, height: h }: Layout, often: number): Generator<true, Picture[]> {
+    const live = pictures.filter((p): p is Picture & { canvas: HTMLCanvasElement } => 'getContext' in p.canvas && unknown(p));
+    if (!live.length) return pictures;
+    const key = sameness([w, h, live]), known = this.behind;
+    let shown = known?.key === key && known.pictures.length === live.length && this.now() - known.at < often ? known.pictures : null;
+    if (!shown) {
+      const at = this.now(), dense = MENU_PIXELS / w;
+      const sheet = yield* this.pieces.sheet(live.map((p) => ({ canvas: p.canvas, from: p.from ?? { x: 0, y: 0, w: p.canvas.width, h: p.canvas.height }, to: { x: p.x, y: p.y, w: p.w, h: p.h } })), dense);
+      if (!sheet) return pictures;
+      shown = sheet.pieces.map(({ from, to, version }, i): Picture => ({ ...live[i]!, canvas: sheet.canvas, ...to, from, version }));
+      this.behind = { key, at, pictures: shown };
+    }
+    return pictures.map((p) => shown[live.indexOf(p as (typeof live)[number])] ?? p);
   }
 
   /** Our own settings are always shown, or there would be no way to turn the screen back on from VR. */
