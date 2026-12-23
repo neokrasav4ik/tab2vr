@@ -122,15 +122,43 @@ const dot = (a: Vec, b: Vec): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const wrap = (a: number): number => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 export const distance = (a: Vec, b: Vec): number => Math.hypot(...sub(a, b));
 
+/** How the camera has moved while the view has turned, a step at a time. */
+interface Step { turned: Vec; moved: Vec; ms: number }
+const STEPS = 12;
+/** How much the steps have to differ, or what drags the camera along can't be told from its own way round. */
+const DIFFERENT = 0.02;
 const AGAINST = 8, AGAINST_MS = 6000;
 
 /**
- * Tells the first person from the third while the player looks around without walking. Once it is known, a scene that the page plays in the
- * middle of a fight, with a camera of its own, must not change it: only turns that the mouse has asked for count then, many of them, and for long.
+ * How far ahead of the camera is what it goes round, meters. A player may be dragged or pushed all the while: that moves the camera with time,
+ * whichever way the view turns, and is taken out. Null: that can't be told yet. NaN: it moves for another reason.
+ */
+export function radiusOf(steps: readonly Step[]): number | null {
+  const time = steps.reduce((sum, s) => sum + s.ms * s.ms, 0) || 1;
+  const drift = (of: (s: Step) => Vec): Vec => steps.reduce<Vec>((v, s) => { const x = of(s), k = s.ms / time; return [v[0] + x[0] * k, v[1] + x[1] * k, v[2] + x[2] * k]; }, [0, 0, 0]);
+  const rest = (v: Vec, by: Vec, ms: number): Vec => [v[0] - by[0] * ms, v[1] - by[1] * ms, v[2] - by[2] * ms];
+  const turns = drift((s) => s.turned), goes = drift((s) => s.moved);
+  let tt = 0, tm = 0, mm = 0;
+  for (const s of steps) {
+    const t = rest(s.turned, turns, s.ms), m = rest(s.moved, goes, s.ms);
+    tt += dot(t, t); tm += dot(t, m); mm += dot(m, m);
+  }
+  if (tt < DIFFERENT) return null;
+  const radius = -tm / tt;
+  return Math.abs(radius) > 0.4 && mm - radius * radius * tt > mm * 0.36 ? NaN : radius;
+}
+
+/**
+ * Tells the first person from the third while the player looks around without walking. Games also fly their camera round the player by
+ * themselves, for a scene or a blow: only what the mouse has turned counts for the third person. Once it is known, a scene in the middle
+ * of a fight must not change it: only turns that the mouse has asked for count then, many of them, and for long.
  */
 export class PersonWatch {
   private from: { pos: Vec; dir: Vec; at: number } | null = null;
+  private steps: Step[] = [];
   private votes = 0;
+  /** steps that look like the third person, but could be anything yet */
+  private maybe = 0;
   /** votes for the other person since it is known, and since when */
   private against = 0;
   private since = 0;
@@ -141,30 +169,46 @@ export class PersonWatch {
   /** The mouse was moved to turn the view by so many radians to the left. */
   ask(yaw: number): void { this.asked += yaw; }
 
-  /** `still`: the player has not asked to move for a while. Returns an answer once there is one. */
-  poll(pos: Vec, dir: Vec, still: boolean, now = 0): Person | null {
-    const start = () => { this.from = { pos, dir, at: now }; this.asked = 0; };
+  /** `still`: the player has not asked to move for a while. `byMouse`: the view is turned with the mouse, so it is known what was asked for. Returns an answer once there is one. */
+  poll(pos: Vec, dir: Vec, still: boolean, now = 0, byMouse = true): Person | null {
     if (!still) { this.from = null; return null; }
-    if (!this.from) { start(); return null; }
-    const { from, asked } = this, turned = sub(dir, from.dir), moved = sub(pos, from.pos);
+    if (!this.from) { this.start(pos, dir, now); return null; }
+    const { from, asked } = this, turned = sub(dir, from.dir), moved = sub(pos, from.pos), ms = now - from.at;
     const long = Math.hypot(...turned);
-    if (long < 0.12) return null;
-    start();
-    if (long > 0.8) return null; // the page has put its camera somewhere else
+    if (long < 0.12) {
+      if (ms > 1000) this.start(pos, dir, now); // nobody looks around: where it has gone meanwhile says nothing
+      return null;
+    }
+    this.start(pos, dir, now);
+    if (long > 0.8) { this.forget(); return null; } // the page has put its camera somewhere else
+    const yaw = wrap(Math.atan2(-dir[0], -dir[2]) - Math.atan2(-from.dir[0], -from.dir[2]));
+    const answers = Math.abs(yaw) >= 0.08 && yaw / asked > 0.4 && yaw / asked < 2.5;
     // A camera that looks at something `radius` ahead goes the other way as it turns.
-    const radius = -dot(moved, turned) / (long * long), way = Math.hypot(...moved);
-    const around = radius > 0.7 && radius * long > way * 0.8;
-    if (!around && way > long * 0.5) return null; // it moves for another reason
-    const vote = around ? 1 : -1;
-    if (this.sure && vote !== Math.sign(this.votes)) {
-      const yaw = wrap(Math.atan2(-dir[0], -dir[2]) - Math.atan2(-from.dir[0], -from.dir[2]));
-      if (Math.abs(yaw) < 0.08 || yaw / asked < 0.4 || yaw / asked > 2.5) return null;
+    const way = Math.hypot(...moved), near = -dot(moved, turned) / (long * long), round = near > 0.7 && near * long > way * 0.8;
+    if (!byMouse || this.sure) return round || way <= long * 0.5 ? this.vote(round ? 1 : -1, answers, now) : null;
+    this.steps = [...this.steps.slice(1 - STEPS), { turned, moved, ms }];
+    if (way <= long * 0.5) return this.vote(-1, answers, now);
+    if (!(yaw / asked > 0.2 && yaw / asked < 5)) { this.forget(); return null; } // the page turns it
+    const radius = radiusOf(this.steps);
+    if (radius === null) { this.maybe = near > 0.7 ? this.maybe + 1 : 0; return null; }
+    const { maybe } = this;
+    this.maybe = 0;
+    if (radius > 0.7) return this.vote(1 + maybe, answers, now);
+    return Math.abs(radius) < 0.4 ? this.vote(-1, answers, now) : null;
+  }
+
+  private start(pos: Vec, dir: Vec, at: number): void { this.from = { pos, dir, at }; this.asked = 0; }
+  private forget(): void { this.steps = []; this.maybe = 0; }
+
+  private vote(by: number, answers: boolean, now: number): Person | null {
+    if (this.sure && Math.sign(by) !== Math.sign(this.votes)) {
+      if (!answers) return null;
       if (!this.against++) this.since = now;
       if (this.against < AGAINST || now - this.since < AGAINST_MS) return null;
-      this.votes = 2 * vote;
+      this.votes = 2 * Math.sign(by);
     }
     this.against = 0;
-    this.votes = Math.max(-4, Math.min(4, this.votes + vote));
+    this.votes = Math.max(-4, Math.min(4, this.votes + by));
     return this.votes >= 3 ? 'third' : this.votes <= -3 ? 'first' : null;
   }
 }
@@ -446,7 +490,7 @@ export class ControlChoice {
         if (this.channel === 'gamepad' && this.pushed > DEAF_PX) { this.deafMouse ||= this.went < this.pushed * 0.0001; this.pushed = this.went = 0; }
       }
       this.yaw = f.yaw;
-      if (!this.flies) this.person = this.persons.poll(f.pos, f.dir, f.now - this.walkedAt > STILL, f.now) ?? this.person;
+      if (!this.flies) this.person = this.persons.poll(f.pos, f.dir, f.now - this.walkedAt > STILL, f.now, this.channel === 'mouse') ?? this.person;
     } else this.yaw = null;
     // The mouse turns the view too: then nobody knows what else has.
     const drives = this.channel === 'keys' || (f.locked && this.person === 'third' && f.now - this.lookedAt > STILL);

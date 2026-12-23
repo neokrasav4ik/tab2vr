@@ -130,13 +130,15 @@ describe('what a page is played with', () => {
 });
 
 describe('the person', () => {
+  /** The view goes round, because the mouse has turned it. */
+  const byMouse = (c: ControlChoice, radius: number) => (i: number): Partial<InputFacts> => { c.sent(-0.02 / c.turn); return turning(radius)(i); };
   const turning = (radius: number) => (i: number): Partial<InputFacts> => {
     const yaw = i * 0.02, d = ahead(yaw);
     return { yaw, dir: d, pos: [-d[0] * radius, 1.6, -d[2] * radius] };
   };
   it('a camera that goes around the hero: the hand aims, and the stick turns the body evenly', () => {
     const { c, run } = game();
-    run(120, { locked: true }, turning(5));
+    run(120, { locked: true }, byMouse(c, 5));
     expect(c.person).toBe('third');
     expect(c.mouse?.look).toBeUndefined();
     expect(c.mouse?.glide).toBeGreaterThan(0);
@@ -145,7 +147,7 @@ describe('the person', () => {
     const { c, run } = game();
     run(60, { locked: true, padReads: 1 });
     expect(c.channel).toBe('mouse');
-    run(120, {}, turning(5));
+    run(120, {}, byMouse(c, 5));
     expect(c.channel).toBe('gamepad');
     run(60, { locked: false, menu: true, padReads: 0 });
     expect(c.channel).toBe('gamepad');
@@ -154,7 +156,7 @@ describe('the person', () => {
     const { c, run } = game();
     run(120, { padReads: 1, cares: true });
     expect([c.channel, c.keys['right-trigger'], c.mouse]).toEqual(['gamepad', 'Button0', undefined]);
-    run(120, { padReads: 1, cares: true, locked: true }, turning(5));
+    run(120, { padReads: 1, cares: true, locked: true }, byMouse(c, 5));
     expect(c.keys['right-trigger']).toBeUndefined();
     expect(c.mouse?.glide).toBeGreaterThan(0);
   });
@@ -172,7 +174,7 @@ describe('the person', () => {
   it('a page that has changed it for good is followed, once the mouse has turned it for long enough', () => {
     const { c, run } = game();
     run(120, { locked: true }, turning(0.1));
-    run(900, { locked: true }, (i) => { c.sent(-0.02 / c.turn); return turning(5)(i); });
+    run(900, { locked: true }, byMouse(c, 5));
     expect(c.person).toBe('third');
   });
   it('walking says nothing about it', () => {
