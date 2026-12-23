@@ -37,7 +37,7 @@ export interface Box extends Rect {
   /** checkbox: 0 / 1; slider and bar: 0…1 */
   value?: number;
 }
-export interface Layout { width: number; height: number; items: TextItem[]; boxes: Box[]; dialog: boolean }
+export interface Layout { width: number; height: number; items: TextItem[]; boxes: Box[]; dialog: boolean; panels?: Panels }
 
 /** Elements that are fading in or out are left out: they flickered. */
 const MIN_OPACITY = 0.5;
@@ -101,12 +101,8 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     return p;
   };
 
-  // What a filled panel hides from the eyes is not on the screen either. The page may let the mouse through it, so that it cannot be asked what is on top.
-  const from = new Map<TextItem | Box, Element>(), panels: Array<{ el: Element; box: Box }> = [];
-  const isUnder = (it: TextItem | Box): boolean => {
-    const el = from.get(it), x = it.x + it.w / 2, y = it.y + it.h / 2;
-    return !!el && panels.some(({ el: p, box: b }) => b !== it && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h && !p.contains(el) && !el.contains(p) && isAbove(win, p, el));
-  };
+  const from = new Map<TextItem | Box, Element>(), panels: Panels = [];
+  const isUnder = (it: TextItem | Box): boolean => { const el = from.get(it); return !!el && isHidden(win, panels, el, it); };
 
   const addText = (r: DOMRect, text: string, cs: CSSStyleDeclaration, opacity: number, own: boolean, zoom: number) => {
     // Gradient text is transparent text over a background: show it white.
@@ -271,6 +267,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   yield;
   for (const el of covers.length ? [...covers, ...doc.getElementsByTagName(PANEL_TAG)] : [modal ?? doc.body]) yield* walk(el, false);
   if (panels.length) {
+    out.panels = panels;
     yield;
     out.items = out.items.filter((i) => !isUnder(i));
     out.boxes = out.boxes.filter((b) => !isUnder(b));
@@ -328,6 +325,13 @@ export function alphaOf(color: string): number {
   return m ? +m[1]! : 1;
 }
 
+/** The filled panels of the page. */
+export type Panels = Array<{ el: Element; box: Rect }>;
+/** What a filled panel hides from the eyes is not on the screen either. The page may let the mouse through it, so that it cannot be asked what is on top. */
+export function isHidden(win: Window, panels: Panels, el: Element, at: Rect): boolean {
+  const x = at.x + at.w / 2, y = at.y + at.h / 2;
+  return panels.some(({ el: p, box: b }) => b !== at && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h && !p.contains(el) && !el.contains(p) && isAbove(win, p, el));
+}
 const PANEL = 0.04; // of the window: a smaller one is a bar or a button
 
 /** Is `a` painted over `b`? Neither holds the other. */

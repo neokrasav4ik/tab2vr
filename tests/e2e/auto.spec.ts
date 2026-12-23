@@ -224,13 +224,14 @@ test('what a filled panel of the page hides is not on the screen in VR, what sta
   await page.evaluate(() => {
     const at = 'position:absolute;pointer-events:none;left:400px;font-size:30px';
     document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;inset:0;z-index:30;display:grid;place-items:center"><div style="width:600px;height:400px;background:#fed;color:#000"><button style="font-size:30px">Resume</button></div></div>
-      <div style="position:fixed;inset:0;pointer-events:none"><b style="${at};top:300px;z-index:99">Title of the game</b></div>
+      <div style="position:fixed;inset:0;pointer-events:none"><b style="${at};top:300px;z-index:99">Title of the game</b><svg style="position:absolute;left:600px;top:320px" width="80" height="80"><circle cx="40" cy="40" r="30" stroke="#0ff" fill="none" stroke-width="3"/></svg></div>
       <b style="${at};top:400px;z-index:31">Saved</b><b style="${at};top:20px">Score</b>`);
   });
   await enterVr(page);
   const texts = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { items: Array<{ text: string; own: boolean }> } | null } }).ui.last?.items.filter((i) => !i.own).map((i) => i.text));
   await expect.poll(texts).toEqual(expect.arrayContaining(['Resume', 'Saved', 'Score']));
   expect(await texts()).not.toContain('Title of the game');
+  expect(await page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { drawings?: unknown[] } } }).ui.last.drawings ?? [])).toEqual([]);
   expect(errors).toEqual([]);
 });
 

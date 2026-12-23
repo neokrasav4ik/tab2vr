@@ -2,7 +2,7 @@
 // the shapes are compared from update to update like the texts, nothing has to be loaded, and they are sharp at any size.
 import { flat, isOverWorld, over, piecesOf, undo, type FarMark, type FarText, type Flat } from './far-marks';
 import type { PageArt } from './page-art';
-import { alphaOf, PANEL_TAG, type Picture, type Rect } from './page-ui';
+import { alphaOf, isHidden, PANEL_TAG, type Panels, type Picture, type Rect } from './page-ui';
 
 const SHAPES = 'path,circle,ellipse,rect,line,polyline,polygon';
 /** What isn't there itself, only what it is used for. */
@@ -107,7 +107,7 @@ export class PageDrawings {
   }
 
   /** Those that can be seen now. `pictures`: what is too much for vectors. */
-  *reading(without: readonly Element[] = []): Generator<void, { drawings: Drawing[]; pictures: Picture[] }> {
+  *reading(without: readonly Element[] = [], panels?: Panels): Generator<void, { drawings: Drawing[]; pictures: Picture[] }> {
     const { win } = this, drawings: Drawing[] = [], pictures: Picture[] = [], opacities = new Map<Element, number>();
     let n = 0;
     for (const [svg, box] of this.visible()) {
@@ -126,6 +126,7 @@ export class PageDrawings {
         if (n % STEP === 0) yield;
         const shape = this.shape(el, opacities);
         if (!shape) continue;
+        if (panels) { const r = el.getBoundingClientRect(); if (isHidden(win, panels, svg, { x: r.left, y: r.top, w: r.width, h: r.height })) continue; }
         shapes.push(shape);
         const backs = texts && shape.fill && alphaOf(shape.fill) * (shape.a ?? 1) > 0.4;
         if (!backs && !open) continue;
