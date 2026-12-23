@@ -162,6 +162,12 @@ export class PadNames {
     return { icon, text };
   }
 
+  /** The page has something else on Start: its pause can only be on the keyboard. */
+  startIsOther(words: KeyWords): boolean {
+    const { code, name } = this.table[9] ?? {};
+    return name ? !/pause|menu|\bstart|option|setting|esc/i.test(name) : !!code && code !== 'Escape' && !/^(?:pause|again)$/.test(words.actOf(code) ?? 'pause');
+  }
+
   /** What the page says beside a button at this moment, where that is not what the button is called. */
   readonly now = new Map<string, string>();
   /** All that the page says beside the buttons at this moment. */

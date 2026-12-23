@@ -150,4 +150,15 @@ describe('flight and names of the buttons', () => {
     expect(readsIn(samir)).toEqual({ 0: { name: 'handbrake' }, 2: { name: 'cycle camera' }, 3: { name: 'recover' }, 4: { name: 'gear down' }, 5: { name: 'gear up' }, 6: { name: 'brake' }, 7: { name: 'gas' } });
     expect(readsIn('navigator.getGamepads();a=b(1);c=d(2);if(e(3))f();g=h(4)')).toEqual({});
   });
+  it('Start is for something else, and the pause is on the keyboard: it is not pressed for a pause', () => {
+    const pad = (start: string) => `pi={A:0,B:1,X:2,Y:3,LB:4,RB:5,LT:6,RT:7,BACK:8,START:9,L3:10,R3:11};function f(){const w=navigator.getGamepads()[0];E(pi.RB,"shiftUp"),E(pi.LB,"shiftDown"),E(pi.Y,"camera"),E(pi.BACK,"reset"),E(pi.START,"${start}"),E(pi.B,"exitVehicle")}`;
+    const names = (start: string) => { const n = new PadNames(); n.take(readsIn(pad(start))); return n; }, w = new KeyWords();
+    expect(readsIn(pad('toggleAssists'))).toMatchObject({ 3: { name: 'camera' }, 4: { name: 'gear down' }, 5: { name: 'gear up' }, 8: { name: 'reset' }, 9: { name: 'toggle assists' } });
+    expect(names('toggleAssists').startIsOther(w)).toBe(true);
+    w.readList([{ keys: 'Tab / Esc', does: 'City map · pause' }, { keys: 'M', does: 'Radio · pause' }]);
+    expect([w.escapes, w.actOf('KeyM'), w.actOf('Tab')]).toEqual([true, 'other', 'map']);
+    expect(names('toggleAssists').startIsOther(w)).toBe(true);
+    expect(names('togglePause').startIsOther(w)).toBe(false);
+    expect(new PadNames().startIsOther(w)).toBe(false);
+  });
 });

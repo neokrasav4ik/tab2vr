@@ -166,6 +166,33 @@ test('a page that reads a gamepad and has its pause only on the keyboard: Y pres
   expect(await page.evaluate(() => (window as unknown as { __escapes: number }).__escapes)).toBe(1);
 });
 
+test('a page that has something else on Start, and its pause on the keyboard: Y presses only the key', async ({ page }) => {
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+    const script = document.createElement('script');
+    script.type = 'text/plain'; // only to be read
+    script.text = 'P={A:0,B:1,X:2,Y:3,LB:4,RB:5,LT:6,RT:7,BACK:8,START:9};function read(){const w=navigator.getGamepads()[0];on(P.RB,"shiftUp"),on(P.LB,"shiftDown"),on(P.Y,"camera"),on(P.BACK,"reset"),on(P.START,"toggleAssists")}';
+    const keys = document.createElement('ul');
+    keys.hidden = true;
+    keys.innerHTML = '<li><kbd>F</kbd><span>Get in the car</span></li><li><kbd>Tab</kbd><kbd>Esc</kbd><span>City map · pause</span></li><li><kbd>M</kbd><span>Radio · pause</span></li>';
+    document.body.append(script, keys);
+  }));
+  await open(page, 'mode=game&drive=walk');
+  await expect.poll(() => channel(page)).toBe('gamepad');
+  await page.waitForTimeout(1500); // its scripts and texts are read
+  await page.evaluate(() => {
+    const w = window as unknown as { __seen: Set<string>; __fixture: { pressed: number[] } };
+    w.__seen = new Set();
+    addEventListener('keydown', (e) => w.__seen.add(e.code));
+    const look = () => { for (const i of w.__fixture.pressed) w.__seen.add('button ' + i); requestAnimationFrame(look); };
+    look();
+  });
+  await button(page, 'y-button', 1, 'left');
+  await page.waitForTimeout(100);
+  await button(page, 'y-button', 0, 'left');
+  await page.waitForTimeout(1500);
+  expect(await page.evaluate(() => [...(window as unknown as { __seen: Set<string> }).__seen])).toEqual(['Escape']);
+});
+
 test('a car: the trigger is the gas, half of the stick turns less than all of it', async ({ page }) => {
   await open(page, 'mode=game&pad=off&drive=car');
   await expect.poll(() => channel(page)).toBe('keys');

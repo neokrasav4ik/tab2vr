@@ -82,6 +82,8 @@ const FLIES = /(?<!\p{L})(?:fly|flying|flight|pitch|yaw|roll|nose|(?:steer|turn|
 /** A bird or a glider leans into its turns: it does not roll over. */
 const BANKS = /^\W*bank(?:ing)?(?!\p{L})/iu;
 const DRIVES = /(?<!\p{L})(?:drive|driving|steer|accelerate|gas|рул\p{L}*)(?!\p{L})/iu;
+/** "Radio · pause": the game stands still meanwhile, but that is not what the key is for. */
+const ALSO_PAUSES = /(?<=\p{L})\s*[·•|]\s*(?:pauses?|пауза)\s*$/iu;
 const NEAR = 24; // letters: what stands further on belongs to something else
 
 export function actOf(text: string): Act {
@@ -185,10 +187,10 @@ export class KeyWords {
     return JSON.stringify(this) !== before;
   }
 
-  private add({ keys, does, held, unsure, pressed, told, many }: Pair, list: boolean): void {
-    const act = actOf(does);
+  private add({ keys, does: all, held, unsure, pressed, told, many }: Pair, list: boolean): void {
+    const does = many ? all : all.replace(ALSO_PAUSES, ''), act = actOf(does);
     if (pressed && act === 'none') return; // "Close  E" on a button: in play the key does something else
-    if (act === 'pause' && keys.includes('Escape')) this.escapes = true;
+    if ((act === 'pause' || ALSO_PAUSES.test(all)) && keys.includes('Escape')) this.escapes = true;
     const letters = keys.filter((k) => /^Key[WASDZ]$/.test(k)), arrows = keys.filter((k) => ARROW_KEYS.includes(k)), rolls = ['KeyQ', 'KeyE'].filter((k) => keys.includes(k));
     if (letters.length + arrows.length >= 2 && /^(?:move|gas|brake|roll|sprint|aim|other)$/.test(act)) {
       const way: Way = FLIES.test(does) || BANKS.test(does) ? 'fly' : DRIVES.test(does) ? 'drive' : 'walk';
