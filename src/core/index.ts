@@ -1043,7 +1043,7 @@ export class Tab2VR {
     return right - x > 100 && bottom - y > 100 ? { x, y, w: right - x, h: bottom - y } : { x: 0, y: 0, w, h };
   }
 
-  private get shown(): Shown { return { menu: this.ui.menu, texts: this.ui.texts, looks: this.ui.looks, caught: !!this.lock?.element }; }
+  private get shown(): Shown { return { menu: this.ui.menu, texts: this.ui.pageTexts, looks: this.ui.looks, caught: !!this.lock?.element }; }
 
   private get pauseCodeWay(): Way { return this.controls?.words.pauseKey ? 'key' : 'escape'; }
   private get waysToPause(): Way[] {

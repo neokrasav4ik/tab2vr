@@ -52,6 +52,8 @@ const unknown = (p: Picture): boolean => !p.src && p.version === undefined;
 export class UiMirror {
   state: ScreenState = 'empty';
   texts = 0;
+  /** Without those of our own panel, which comes and goes with the mouse. */
+  pageTexts = 0;
   /** How often it has looked at the page to the end. */
   looks = 0;
   /** cost of one update, ms (smoothed) */
@@ -179,7 +181,7 @@ export class UiMirror {
     this.pointed = false;
     this.state = 'empty';
     this.menu = false;
-    this.texts = this.barShift = 0;
+    this.texts = this.pageTexts = this.barShift = 0;
     this.lowered = false;
     this.fitter.restore();
     this.gate.release(); // the last one on, the first one off
@@ -352,6 +354,7 @@ export class UiMirror {
     this.state = content.state;
     this.menu = content.state === 'menu' && (menu ?? !this.mouseActive());
     this.texts = content.items.length;
+    this.pageTexts = content.items.reduce((n, i) => n + (i.own ? 0 : 1), 0);
     this.bar = content.state === 'menu' ? this.panel.barRect : null;
     if (!this.mouseActive()) this.lowered = false;
     this.barShift = this.lowered ? 0 : barShiftOf(this.bar);

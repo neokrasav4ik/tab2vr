@@ -188,8 +188,8 @@ test('no menu after Y and the game goes on: the next Y takes the other key that 
     document.body.append(keys);
     addEventListener('keydown', (e) => {
       const w = window as unknown as { __keys: string[] };
-      if (!e.repeat) (w.__keys ??= []).push(e.code);
-      if (e.code === 'KeyP') document.body.insertAdjacentHTML('beforeend', '<div id="paused" style="position:fixed;inset:0;background:#102030"><h1>Paused</h1><button>Resume</button><button>Restart</button><button>Settings</button></div>');
+      if (!e.repeat && e.code !== 'KeyW') (w.__keys ??= []).push(e.code);
+      if (e.code === 'KeyP') document.body.insertAdjacentHTML('beforeend', '<div id="paused" style="position:fixed;inset:0;z-index:1000;background:#102030"><h1>Paused</h1><button>Resume</button><button>Restart</button><button>Settings</button></div>');
     });
   }));
   await open(page, 'mode=game&drive=walk');
@@ -197,10 +197,11 @@ test('no menu after Y and the game goes on: the next Y takes the other key that 
   await page.waitForTimeout(1500); // its texts are read
   const tapY = async () => { await button(page, 'y-button', 1, 'left'); await page.waitForTimeout(100); await button(page, 'y-button', 0, 'left'); };
   const pressed = () => page.evaluate(() => (window as unknown as { __keys?: string[] }).__keys ?? []);
-  await stick(page, 0, -1); // it walks on
-  await tapY();
+  await page.evaluate(() => dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }))); // it walks on
+  const says = (t: string) => expect.poll(() => page.evaluate(() => window.__tab2vr.log.lines.join('\n')), { timeout: 8000 }).toContain('the next Y tries ' + t);
+  await tapY(); // the button Start, and as nothing comes of it, Escape
   await expect.poll(pressed).toEqual(['Escape']);
-  await expect.poll(() => page.evaluate(() => window.__tab2vr.log.lines.join('\n')), { timeout: 8000 }).toContain('the next Y tries KeyP');
+  await says('KeyP');
   await tapY();
   await expect.poll(pressed).toEqual(['Escape', 'KeyP']);
   await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as unknown as { menuScreen: { state: string } }).menuScreen.state)).toBe('menu');
