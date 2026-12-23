@@ -24,20 +24,37 @@ export function solidColor(css: string): Rgb | null {
   return m && (m[4] === undefined || Number(m[4]) === 1) ? { r: Number(m[1]) / 255, g: Number(m[2]) / 255, b: Number(m[3]) / 255 } : null;
 }
 
+/**
+ * The matrices of the camera stay as they are until the returned function is called, whoever wants to make them anew. three.js itself
+ * does that in the middle of a draw, if the camera is not yet marked as one for WebGPU: a page that copies one camera to another
+ * takes that mark away in every frame, and the first eye would get the lens of the page's window.
+ * That function tells whether the lens was to be made anew.
+ */
+export function holdMatrices(camera: PerspectiveCamera): () => boolean {
+  const names = ['updateMatrixWorld', 'updateProjectionMatrix'] as const;
+  const own = names.map((n) => Object.getOwnPropertyDescriptor(camera, n)), lens = camera.projectionMatrix.clone();
+  let asked = false;
+  camera.updateMatrixWorld = () => { for (const c of camera.children) c.updateMatrixWorld(true); };
+  camera.updateProjectionMatrix = () => { asked = true; camera.projectionMatrix.copy(lens); camera.projectionMatrixInverse.copy(lens).invert(); };
+  return () => {
+    names.forEach((n, i) => { if (own[i]) Object.defineProperty(camera, n, own[i]!); else delete (camera as Partial<PerspectiveCamera>)[n]; });
+    return asked;
+  };
+}
+
 /** The camera looks through an eye until the returned function is called. Scenes may update its matrices meanwhile: they stay. */
 export function lookThrough(camera: PerspectiveCamera, eye: Eye): () => void {
   const matrices = ['matrixWorld', 'matrixWorldInverse', 'projectionMatrix', 'projectionMatrixInverse'] as const;
   const saved = matrices.map((k) => camera[k].clone());
-  const own = Object.getOwnPropertyDescriptor(camera, 'updateMatrixWorld');
   camera.matrixWorld.copy(eye.matrixWorld);
   camera.matrixWorldInverse.copy(eye.matrixWorld).invert();
   camera.projectionMatrix.copy(eye.projectionMatrix);
   camera.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
-  camera.updateMatrixWorld = () => { for (const c of camera.children) c.updateMatrixWorld(true); };
+  const letGo = holdMatrices(camera);
   return () => {
-    if (own) Object.defineProperty(camera, 'updateMatrixWorld', own);
-    else delete (camera as Partial<PerspectiveCamera>).updateMatrixWorld;
+    const asked = letGo();
     matrices.forEach((k, i) => camera[k].copy(saved[i]!));
+    if (asked) camera.updateProjectionMatrix();
   };
 }
 

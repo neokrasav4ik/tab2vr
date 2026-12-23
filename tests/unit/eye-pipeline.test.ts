@@ -30,6 +30,19 @@ describe('the camera looks through an eye', () => {
   });
 });
 
+it('three.js makes the lens anew in the middle of a draw: the eye keeps its own, and the page gets what it would have got', () => {
+  const cam = new PerspectiveCamera(70, 1.5, 0.1, 100), plain = cam.clone();
+  const back = lookThrough(cam, { matrixWorld: new Matrix4(), projectionMatrix: new Matrix4().makeScale(2, 3, 1) });
+  cam.coordinateSystem = 2001;
+  cam.updateProjectionMatrix();
+  expect([cam.projectionMatrix.elements[0], cam.projectionMatrixInverse.elements[0]]).toEqual([2, 0.5]);
+  back();
+  plain.coordinateSystem = 2001;
+  plain.updateProjectionMatrix();
+  expect(cam.projectionMatrix.toArray()).toEqual(plain.projectionMatrix.toArray());
+  expect(Object.hasOwn(cam, 'updateProjectionMatrix')).toBe(false);
+});
+
 it('the renderer has the size of an eye only while drawing', () => {
   class Renderer {
     getDrawingBufferSize(v: Vector2) { return v.set(10, 10); }

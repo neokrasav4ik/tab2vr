@@ -48,6 +48,12 @@ export interface Style {
   words?: KeyWords;
 }
 
+/** A page that has caught the mouse shoots with it, unless it clearly names another key. */
+function shotAtLeft(words: KeyWords): boolean {
+  const shot = words.words.find((w) => w.act === 'fire');
+  return !shot || (!!shot.unsure && !words.actOf('Button0'));
+}
+
 export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, words }: Style = {}): KeyMap {
   if (!channel || channel === 'gamepad') return {};
   const mouse = channel === 'mouse', map: KeyMap = { ...WALK }, taken = new Set<string>(), acts = new Map<Control, Act>();
@@ -55,10 +61,17 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   const put = (control: Control, code: string, act: Act) => { map[control] = code; acts.set(control, act); taken.add(code); };
   const rolls = flies && words?.roll;
   if (rolls) { map['right-stick-left'] = rolls[0]; map['right-stick-right'] = rolls[1]; for (const r of rolls) taken.add(r); }
+  // An arrow that is no way to move about stays an arrow: on the other stick, where that does nothing else.
+  for (const { code, act } of words?.spareArrows ?? []) {
+    const control = `right-stick-${code.slice(5).toLowerCase()}` as Control;
+    if (act !== 'none' && act !== 'again' && !mouse && !map[control]) { map[control] = code; taken.add(code); }
+  }
   // First what the page names, then what is usual, as far as the page has nothing else on that key.
   for (const [control, wanted] of slots) {
     const act = wanted.find((a) => { const code = words?.codeOf(a); return code && !taken.has(code) && !(code.startsWith('Button') && !mouse); });
-    if (act) put(control, words!.codeOf(act)!, act);
+    if (act === 'fire' && mouse && shotAtLeft(words!)) put(control, 'Button0', act);
+    else if (act) put(control, words!.codeOf(act)!, act);
+    else if (control === TRIGGER && mouse && slots !== ANY) put(control, 'Button0', 'fire'); // whatever else a click may do
   }
   for (const [control, wanted, code] of slots) {
     if (map[control] || !code || taken.has(code) || (code === 'Button2' && !mouse)) continue;
@@ -67,7 +80,7 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   }
   // The gas stays on its trigger whatever the page says about other keys.
   if (slots === ANY) { map[TRIGGER] = 'Button0+KeyW'; map['left-trigger'] = 'KeyS'; }
-  const more = (words?.words ?? []).filter((w) => !taken.has(w.code) && !/^(?:none|pause|again)$/.test(w.act) && !/^(?:Button|Wheel)/.test(w.code) && !(w.act !== 'other' && [...acts.values()].includes(w.act)));
+  const more = (words?.words ?? []).filter((w) => !taken.has(w.code) && !/^(?:none|pause|again)$/.test(w.act) && !/^(?:Button|Wheel)/.test(w.code) && (!w.code.startsWith('Arrow') || words!.spareArrows.includes(w)) && !(w.act !== 'other' && [...acts.values()].includes(w.act)));
   more.sort((a, b) => +(a.act === 'other') - +(b.act === 'other'));
   const lot = (words?.words.filter((w) => !/^(?:other|none)$/.test(w.act)).length ?? 0) >= SAYS_A_LOT;
   const timed = (c: Control, kind: 'tap' | 'hold') => `${c}-${kind}` as Control;

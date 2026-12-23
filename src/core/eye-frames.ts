@@ -3,6 +3,7 @@
 // Both runs get the same time, so the second one moves nothing: the page must count its steps from the time of the frame.
 import type { Matrix4, Quaternion, Vector2, Vector3 } from 'three';
 import { withSize } from './eye-pipeline';
+import type { FinishPass } from './page-finish';
 import type { LastPicture } from './last-picture';
 import { drawAim, drawMarks, type Mark } from './marks';
 import type { Rig } from './rig';
@@ -166,6 +167,8 @@ export class EyeFrames {
   poses: 'all' | 'matrices' | 'none' = 'all';
   /** The page draws only for the first eye, and `last` for the other one. */
   once = false;
+  /** What the page does with the colours on another canvas. */
+  finish: FinishPass | null = null;
   /** 0: the weapon is where the page holds it, 1: before the eyes. */
   private raised = 0;
   private raisedAt = 0;
@@ -304,6 +307,7 @@ export class EyeFrames {
               skipped = true;
               this.drawAgain(this.last);
             }
+            if (this.drawn || skipped) this.finish?.draw(target, eye.viewport!);
             if (this.applied) drawMarks(this.win.document, this.renderer, target, eye.viewport!, eye.projectionMatrix, this.marks);
             if (this.applied && this.aiming) drawAim(this.renderer, target, eye.viewport!, eye.projectionMatrix, this.aiming === 'head' ? this.gaze(eyes) : this.aim(eye));
           } finally {
@@ -450,6 +454,7 @@ export class EyeFrames {
   dispose(): void {
     this.restore();
     this.last?.dispose();
+    this.finish?.dispose();
     this.unturn?.();
     for (const c of this.mirrors) delete (c.projectionMatrix as Partial<Matrix4>).copy;
     this.win.removeEventListener('resize', this.onResize);

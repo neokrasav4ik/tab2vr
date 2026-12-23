@@ -31,6 +31,7 @@ import { anglesOf, anglesOfRay, MouseAim, PointerLock, StickLook, type MouseLook
 import { Panel } from './panel';
 import { CameraSelector, classifyPass, isViewSized, SceneSelector, type PassKind } from './passes';
 import { AutoWatch, choosePicture, type Choice } from './auto-mode';
+import { FinishPass, PageFinish, type Finish } from './page-finish';
 import type { Profile } from './profile';
 import { findProfile } from './profile';
 import { Rig } from './rig';
@@ -85,6 +86,8 @@ interface View {
   buffered: boolean;
   /** … or draws it from inside of a full-screen draw */
   inside: boolean;
+  /** what the page makes of its picture on another canvas; WebGL only */
+  finish: PageFinish | null;
   /** the shaders of that scene are ready, or can't be */
   warm: boolean;
   /** when the page last drew its main scene */
@@ -159,6 +162,7 @@ export class Tab2VR {
   /** the headset's buffer that the page's pipeline draws to */
   private eyeSize: WebGLRenderTarget | null = null;
   private eyeFrames: EyeFrames | null = null;
+  private finish: Finish | null = null;
   private maps: WorldMaps | null = null;
   private frameSteps: FrameSteps | null = null;
   private readonly scenePasses = new ScenePasses();
@@ -280,7 +284,7 @@ export class Tab2VR {
     const v: View = {
       renderer, gpu, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), camera: null,
-      canvasWidth: renderer.domElement.width, warmedUp: null, buffered: false, inside: false, warm: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
+      canvasWidth: renderer.domElement.width, warmedUp: null, buffered: false, inside: false, finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
     this.log.info('renderer #' + ++this.found + ' found (' + how + '), ' + (gpu ? 'WebGPU, ' : '') + 'three r' + threeRevision(this.win));
@@ -384,6 +388,7 @@ export class Tab2VR {
         r.info.render.triangles;
       v.render.apply(r, args);
       if (candidate && this.noteCandidate(v, scene, camera, width, r.info.render.triangles - before)) { v.buffered = target !== null; v.inside = v.depth > 1; }
+      if (target === null && v.depth === 1 && !this.own) v.finish?.drew();
       return;
     }
 
@@ -607,7 +612,8 @@ export class Tab2VR {
     const ended = endOf(session);
     if (!v.gpu) await entry.wait(this.adapt(v), limits.connect, `the graphics card was not ready in ${limits.connect / 1000} s`);
     if (!this.own) {
-      this.auto = choosePicture({ gpu: !!v.gpu, buffered: v.buffered, inside: v.inside }, this.settings.fullPicture, this.autoTrouble);
+      this.finish = v.finish?.find() ?? null;
+      this.auto = choosePicture({ gpu: !!v.gpu, buffered: v.buffered, inside: v.inside, recolored: !!this.finish }, this.settings.fullPicture, this.autoTrouble);
       this.autoWatch = new AutoWatch();
       this.log.info(`picture: ${this.auto.mode}, ${this.auto.why}`);
     }
@@ -721,6 +727,7 @@ export class Tab2VR {
     this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig!, this.settings, p.marks ?? [], p.drawsEvery, p.redraws, p.eyeLens, p.eyeTurn, p.eyeDensity);
     this.eyeFrames.last = new LastPicture(v.renderer, v.camera!, () => v.depth > 0);
     this.eyeFrames.once = !!p.eyeOnce;
+    if (!this.own && this.finish) this.eyeFrames.finish = new FinishPass(v.renderer, this.finish);
     if (this.controls) this.eyeFrames.poses = this.controls.channel === 'mouse' ? 'none' : 'matrices';
     this.maps = new WorldMaps(v.renderer);
   }

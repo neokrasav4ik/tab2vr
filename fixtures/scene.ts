@@ -5,6 +5,7 @@
 //                                               layers: the world in two parts, by layers;
 //                                               shooter: game, looks around with the mouse only, holds a magenta box, draws every 3rd frame when it has no mouse;
 //                                               game: composer, moves by the time of the frame, follows the window's size, HTML mark on the red box)
+//   ?finish=canvas                     any: three.js draws a dark picture to a canvas that nobody sees, and the page makes it bright on another one
 //   ?matrices=own                     shooter: composes the cameras' matrices itself, places the held box's camera from its own numbers,
 //                                               and takes a frame without any time for a whole step
 //   ?matrices=world                   any: writes where its camera is in the world itself, and switches three.js's own calculation off
@@ -33,15 +34,19 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
 const container = params.get('size') === 'container' ? document.createElement('div') : null;
 if (container) container.style.cssText = 'position:fixed;inset:0';
-document.body.append(container ?? renderer.domElement);
+const finished = params.get('finish') === 'canvas' ? document.createElement('canvas') : null;
+if (finished) Object.assign(finished, { width: innerWidth, height: innerHeight });
+document.body.append(finished ?? container ?? renderer.domElement);
+const finish = finished?.getContext('2d', { alpha: false });
+if (finish) finish.filter = 'brightness(4)';
 container?.append(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x4060a0);
+scene.background = new THREE.Color(finished ? 0x101828 : 0x4060a0);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 100);
 camera.position.set(0, 1.6, 3);
 let foot = 0.05;
-scene.add(new THREE.HemisphereLight(0xffffff, 0x404040, 3));
+scene.add(new THREE.HemisphereLight(0xffffff, 0x404040, finished ? (mode === 'raf' && Number(THREE.REVISION) >= 152 ? 0.15 : mode === 'raf' ? 0.6 : 1) : 3)); // the others leave out the curve of the screen, which makes them darker
 
 const box = (color: number, x: number, y: number, z: number) => {
   const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshStandardMaterial({ color }));
@@ -333,6 +338,7 @@ function frame(time = 0): void {
   renderer.autoClear = false;
   renderer.render(hud, hudCamera);
   renderer.autoClear = true;
+  finish?.drawImage(renderer.domElement, 0, 0);
 }
 
 // Like a game that makes a new renderer for each of its worlds: this one is over.

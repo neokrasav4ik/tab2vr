@@ -41,6 +41,25 @@ describe('what the keys of a page do, in its own words', () => {
     expect(list('<div><button>Flashlight <kbd>F</kbd></button><button>Reload <kbd>R</kbd></button><button>Sprint <kbd>Shift</kbd></button></div>')).toEqual(want);
     expect(list('<p>Controls</p><p><kbd>F</kbd> flashlight <kbd>R</kbd> reload <kbd>Shift</kbd> sprint</p>')).toEqual(want);
   });
+  it('lists where the key comes last, in cells beside each other', () => {
+    const rows = [['MOVE', 'WASD'], ['SPRINT', 'Shift'], ['FIRE', 'Mouse 1'], ['AIM', 'Mouse 2'], ['LOOK BACK', 'Mouse 4'], ['RELOAD', 'R'], ['USE', 'F']];
+    const want = { ShiftLeft: 'sprint', Button0: 'fire', Button2: 'aim', R: 'reload', F: 'use' };
+    const cells = rows.map(([does, key]) => `<span>${does}</span><b>${key}</b>`).join('');
+    expect(list(`<div>${cells}</div>`)).toEqual(want);
+    expect(list(`<h2>CONTROLS</h2>${cells}`), 'under a title').toEqual(want);
+    expect(list(`<div>${rows.map(([does, key]) => `<b>${key}</b><span>${does}</span>`).join('')}</div>`), 'the other way round').toEqual(want);
+    expect(list('<div><span>FIRE</span><b>Thumb wheel</b><span>AIM</span><b>Q</b><span>RELOAD</span><b>R</b></div>'), 'a key that nobody knows moves nothing').toEqual({ Q: 'aim', R: 'reload' });
+  });
+  it('a list that could be read both ways goes as the others of the page do', () => {
+    const others = '<p><span>JUMP</span><b>Space</b></p><p><span>RELOAD</span><b>R</b></p>', both = '<p><span>FIRE</span><b>F</b><span>AIM</span><b>Q</b><span>RUN</span></p>';
+    expect(list(others + both)).toMatchObject({ F: 'fire', Q: 'aim' });
+    expect(read(others + both).words.find((w) => w.code === 'KeyF')).toMatchObject({ unsure: true });
+  });
+  it('an arrow that does something of its own beside the letters', () => {
+    const words = read('<p>WASD fly the plane · ↑ Climb · ↓ Dive · Space fire</p>');
+    expect(words.spareArrows.map((w) => w.code)).toEqual(['ArrowUp', 'ArrowDown']);
+    expect(read('<p>← → steer · ↑ gas · ↓ brake · Space handbrake</p>').spareArrows).toEqual([]);
+  });
   it('a race that a key starts again', () => {
     expect(list('<div><p><span>START RACE</span><b>R</b></p><p><span>BACK ON ROAD</span><b>B</b></p><p><span>CAMERA</span><i>Chase</i></p></div>')).toEqual({ R: 'again', B: 'respawn' });
   });
