@@ -219,6 +219,14 @@ test('a HUD with small letters, made for the shape of an eye, is shown larger an
   expect(errors).toEqual([]);
 });
 
+test('a button that a page fills with a gradient is filled in VR too: dark letters on a dark panel are not all there is', async ({ page }) => {
+  const errors = await open(page, 'mode=composer');
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;left:300px;top:200px;width:600px;height:300px;background:#112"><button style="position:absolute;left:150px;top:100px;width:300px;height:100px;border:0;color:#112;background:linear-gradient(110deg,#0ff,#0ef)">NEW GAME</button></div>'));
+  await enterVr(page);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, 'both eyes').toBeGreaterThan(1000);
+  expect(errors).toEqual([]);
+});
+
 test('the picture behind a menu is behind it in VR too', async ({ page }) => {
   const errors = await open(page, 'mode=composer&ui=picture');
   await enterVr(page);

@@ -212,7 +212,10 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     if (full) box('bar', { color: colorOf(win.getComputedStyle(full)) ?? '#fff', value: Math.round((full.getBoundingClientRect().width / r.width) * 100) / 100 });
     // A focused game container is not a selected menu item.
     if (selected && r.width * r.height < width * height * 0.5 && tag !== 'canvas') box('selected');
-    if (button && !plate && alphaOf(cs.backgroundColor) > 0.1) box('button', { color: cs.backgroundColor });
+    if (button && !plate) {
+      const color = coloured ? colorOf(cs) : cs.backgroundColor; // of a gradient, its average
+      if (color && alphaOf(color) > 0.1) box('button', { color });
+    }
     if (input) {
       if (input.type === 'checkbox' || input.type === 'radio') box('check', { value: +input.checked });
       else if (input.type === 'range') {
