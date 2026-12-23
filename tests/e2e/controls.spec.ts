@@ -209,3 +209,31 @@ test('the window is not in front any more: the game goes on in VR, and hears of 
   await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
   expect(await lost()).toBe(2);
 });
+
+test('a bird that flies to the cursor: the right stick is the cursor, let go it is in the middle, and the trigger clicks there', async ({ page }) => {
+  await open(page, 'mode=game&pad=off&drive=bird');
+  const cursor = () => page.evaluate(() => ({ ...(window.__fixture as unknown as { cursor: { x: number; y: number; dives: number } }).cursor }));
+  const right = (x: number, y: number) => page.evaluate(([a, b]) => window.__xrDevice.controllers.right!.updateAxes('thumbstick', a!, b!), [x, y]);
+  await page.mouse.move(900, 500); // where the menu was pressed last
+  await expect.poll(() => channel(page)).toBe('keys');
+  await expect.poll(async () => { const { x, y } = await cursor(); return Math.hypot(x, y); }, 'straight on').toBeLessThan(0.01);
+  const steers = () => page.evaluate(() => (window.__tab2vr as unknown as { controls: { cursor: { steers: boolean } } }).controls.cursor.steers);
+  for (const way of [1, -1]) {
+    const from = (await look(page)).yaw;
+    await right(way, 0);
+    await page.waitForTimeout(1200);
+    expect(Math.sign((await look(page)).yaw - from)).toBe(-way);
+    await right(0, 0);
+    await expect.poll(async () => Math.abs((await cursor()).x)).toBeLessThan(0.01);
+  }
+  await expect.poll(steers).toBe(true);
+  for (const y of [-0.5, -1, -0.5, 0.3, 0.7, 1]) { await right(0.5, y); await page.waitForTimeout(700); } // slowly: a leap is no flight
+  await right(0, 0);
+  await expect.poll(async () => (await report(page)).controls.flies).toBe(true);
+  const { dives } = await cursor();
+  await button(page, 'trigger', 1);
+  await expect.poll(async () => (await cursor()).dives).toBe(dives + 1);
+  await button(page, 'trigger', 0);
+  expect(await keys(page), 'and no gas with it').toEqual([]);
+  expect((await report(page)).log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
+});

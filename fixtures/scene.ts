@@ -335,11 +335,19 @@ if (drive) {
   addEventListener('keydown', (e) => { keys.add(e.code); if (e.code === 'KeyD') car.turns++; });
   addEventListener('keyup', (e) => keys.delete(e.code));
 }
+// It flies towards the cursor, and never catches the mouse.
+const cursor = { x: 0, y: 0, dives: 0 };
+if (drive === 'bird') {
+  Object.assign(state, { cursor, look });
+  addEventListener('mousemove', (e) => { cursor.x = (e.clientX / innerWidth) * 2 - 1; cursor.y = (e.clientY / innerHeight) * 2 - 1; });
+  renderer.domElement.addEventListener('pointerdown', (e) => { if (e.button === 0) cursor.dives++; });
+}
 function move(): void {
   if (!drive) return;
   const way = (a: string, b: string) => Number(keys.has(a)) - Number(keys.has(b));
   if (drive === 'steps') { camera.translateZ(-way('KeyW', 'KeyS') * 0.05); return; } // the player is nowhere but in the camera
   if (drive === 'walk') { camera.position.z -= way('KeyW', 'KeyS') * 0.05; red.position.x -= way('KeyD', 'KeyA') * 0.05; return; }
+  if (drive === 'bird') { look.yaw -= cursor.x * 0.02; look.pitch = -cursor.y * 0.6; camera.rotation.set(look.pitch, look.yaw, 0, 'YXZ'); camera.translateZ(-0.05); return; }
   if (drive === 'plane') { camera.rotateX(way('KeyS', 'KeyW') * 0.01); camera.rotateY(way('KeyA', 'KeyD') * 0.01); camera.translateZ(-0.03); return; }
   car.speed += (way('KeyW', 'KeyS') * 0.2 - car.speed) * 0.05;
   car.yaw -= way('KeyD', 'KeyA') * car.speed * 0.1;
@@ -357,7 +365,7 @@ function play(time: number): void {
   move();
   look.clock += time - game.last || 1000;
   if (time > game.last) { game.last = time; game.steps++; }
-  if (drive !== 'steps') camera.position.x = 0; // y and z stay as they are
+  if (drive !== 'steps' && drive !== 'bird') camera.position.x = 0; // y and z stay as they are
   if (behind) camera.position.set(0, 1.6, 0).add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(-behind));
   const eye = { position: camera.position.clone(), quaternion: camera.quaternion.clone() };
   if (own) camera.updateMatrix();

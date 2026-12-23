@@ -1,0 +1,107 @@
+// Pages that go where the cursor is in their window and never catch the mouse: a bird flies towards it, a ship follows it. The right
+// stick is that cursor: its middle is the middle of the window. Whether the page cares at all is learnt while the player tries it.
+import { wrap, type Angles } from './mouse-look';
+
+const DEADZONE = 0.12;
+const CURVE = 1.5; // fine near the middle: some pages have their full turn long before the edge of the window
+const REACH = 0.95; // of the way to the edge: at the edge itself the cursor would leave the page
+const LEAST = 0.5; // px
+const DEAF = 40; // moves that nobody has read
+const HELD = 0.45; // of the stick's way
+const BEGUN = 350, LONG = 750; // ms: by then a camera that only leans a little has done so, and one that is steered turns on
+const TURNS = 0.04, RESTS = 0.01; // radians between the two
+const SPRING = 0.004; // of the stick's way in a ms: it has been let go, and is not moved by the thumb
+const SPRUNG = 120; // ms
+
+export interface Point { x: number; y: number }
+export interface Area { x: number; y: number; w: number; h: number }
+
+/** Decides where the cursor is, from the stick and from what the page does with it. */
+export class CursorStick {
+  /** The page's view goes on turning while the cursor is away from the middle: that is a rudder, and a click belongs to it. */
+  steers = false;
+  /** The cursor is a place, where something stands or looks: it stays when the stick is let go. */
+  private stays = false;
+  private votes = 0;
+  private rests = 0;
+  private at: Point | null = null;
+  private stick: Point = { x: 0, y: 0 };
+  private time = 0;
+  private sprung = -Infinity;
+  private sent = 0;
+  private reads = 0;
+  private hold: { way: Point; since: number; view: Angles | null } | null = null;
+
+  /** The page reads where the cursor is. */
+  get heard(): boolean { return this.reads > 0; }
+  get deaf(): boolean { return !this.heard && this.sent >= DEAF; }
+  /** It has not been found out yet whether anybody listens. */
+  get asks(): boolean { return this.reads < 3; }
+  /** Where the cursor is, if it is ours. */
+  get point(): Point | null { return this.heard ? this.at : null; }
+  read(): void { this.reads++; }
+
+  /** The game goes on after a menu, or begins: it may listen now, and the cursor is where the menu was pressed last. */
+  begin(): void { this.at = this.hold = null; this.sent = this.reads = 0; this.stick = { x: 0, y: 0 }; }
+
+  /** Once per headset frame of the game. `alone`: nothing else that the player does turns the view. Returns where the cursor goes, if it moves. */
+  poll(stick: Point, area: Area, view: Angles, alone: boolean, now: number): Point | null {
+    const dt = Math.max(1, now - this.time), long = Math.hypot(stick.x, stick.y), before = Math.hypot(this.stick.x, this.stick.y);
+    this.time = now;
+    this.stick = stick;
+    this.watch(stick, long, view, alone, now);
+    if (this.deaf) return null;
+    if ((before - long) / dt > SPRING) this.sprung = now; else if (long > before) this.sprung = -Infinity;
+    if (this.stays && this.at && (long < DEADZONE || now - this.sprung < SPRUNG)) return null;
+    const far = long < DEADZONE ? 0 : ((Math.min(1, long) - DEADZONE) / (1 - DEADZONE)) ** CURVE / long;
+    const to = { x: area.x + (area.w / 2) * (1 + stick.x * far * REACH), y: area.y + (area.h / 2) * (1 + stick.y * far * REACH) };
+    if (this.at && Math.hypot(to.x - this.at.x, to.y - this.at.y) < LEAST) return null;
+    if (this.at || long >= DEADZONE) this.sent++; // the first one only takes it to the middle
+    return this.at = to;
+  }
+
+  private watch(stick: Point, long: number, view: Angles, alone: boolean, now: number): void {
+    const { hold } = this;
+    const same = !!hold && long > HELD && (stick.x * hold.way.x + stick.y * hold.way.y) / long > 0.9;
+    if (!alone || !same) { this.hold = alone && long > HELD ? { way: { x: stick.x / long, y: stick.y / long }, since: now, view: null } : null; return; }
+    const held = now - hold.since;
+    if (!hold.view) { if (held >= BEGUN) hold.view = view; return; }
+    if (held < LONG || !this.heard) return;
+    this.hold = null;
+    const yaw = -wrap(view.yaw - hold.view.yaw), pitch = -(view.pitch - hold.view.pitch);
+    const sideways = Math.abs(hold.way.x) > Math.abs(hold.way.y), turned = sideways ? yaw : pitch, way = Math.sign(sideways ? hold.way.x : hold.way.y);
+    if (Math.abs(turned) > TURNS) {
+      // Up may be down, as in a plane, but to the right is to the right.
+      if (sideways) this.votes = Math.max(-2, Math.min(3, this.votes + Math.sign(turned) * way)); else if (this.votes) this.votes = Math.min(3, this.votes + 1);
+      this.rests = 0;
+      if (this.votes >= 2) { this.steers = true; this.stays = false; }
+    } else if (Math.abs(yaw) < RESTS && Math.abs(pitch) < RESTS && ++this.rests >= 2 && !this.steers) this.stays = true;
+  }
+}
+
+/** Sends it to the page as a mouse would. */
+export class CursorSender {
+  private to: { el: Element; until: number } | null = null;
+  private last: Point | null = null;
+
+  constructor(private readonly win: Window & typeof globalThis, private readonly pick: (x: number, y: number) => Element | null) {}
+
+  /** `buttons`: those that are held down; `onRead`: somebody has asked where it is. */
+  move(at: Point, buttons: number, now: number, onRead: (() => void) | null): void {
+    const { win, last } = this;
+    if (!this.to || now > this.to.until || !this.to.el.isConnected) { const el = this.pick(at.x, at.y); this.to = el && { el, until: now + 1000 }; } // finding it makes the browser lay out the page
+    if (!this.to) return;
+    this.last = at;
+    const init: PointerEventInit = {
+      bubbles: true, cancelable: true, composed: true, view: win, clientX: at.x, clientY: at.y, screenX: at.x, screenY: at.y, button: 0, buttons,
+      movementX: last ? at.x - last.x : 0, movementY: last ? at.y - last.y : 0, pointerId: 1, pointerType: 'mouse', isPrimary: true,
+    };
+    for (const e of [new win.PointerEvent('pointermove', { ...init, button: -1 }), new win.MouseEvent('mousemove', init)]) {
+      if (onRead) for (const [name, value] of [['clientX', at.x], ['x', at.x], ['pageX', at.x + win.scrollX], ['offsetX', at.x]] as const) {
+        const real = name === 'offsetX' ? e.offsetX : value;
+        Object.defineProperty(e, name, { configurable: true, get: () => { onRead(); return real; } });
+      }
+      this.to.el.dispatchEvent(e);
+    }
+  }
+}

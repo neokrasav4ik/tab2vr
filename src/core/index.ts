@@ -18,6 +18,7 @@ import { Graphics } from './graphics';
 import { HeadCamera } from './head-camera';
 import { CAREFUL_NAMES, HoldButton, readHands, VirtualGamepad, type Hand } from './input';
 import { ControlChoice, type Vec } from './controls';
+import { CursorSender, type Area } from './cursor-stick';
 import { isWheel, KeySender } from './keys';
 import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
 import { LateReads } from './late-reads';
@@ -149,6 +150,9 @@ export class Tab2VR {
   private stickLook: StickLook | null = null;
   /** pages without a profile: what plays them */
   private controls: ControlChoice | null = null;
+  /** … and the right stick as the cursor, for those that go where it is */
+  private cursor: CursorSender | null = null;
+  private cursorArea: { area: Area; until: number } | null = null;
   private readonly pauseKey = new PauseKey();
   private wordsAt = -Infinity;
   private wasMenu = false;
@@ -241,8 +245,9 @@ export class Tab2VR {
       stayAwake(win, () => this.presenting);
       const page = new PagePointer(win), { lock, keys } = this;
       keys.unlock = () => !!lock?.letGo();
+      this.cursor = new CursorSender(win, (x, y) => page.pick(x, y, false));
       keys.under = () => {
-        const x = win.innerWidth / 2, y = win.innerHeight / 2, el = page.pick(x, y, false);
+        const { x, y } = this.controls?.cursor.point ?? { x: win.innerWidth / 2, y: win.innerHeight / 2 }, el = page.pick(x, y, false);
         return this.pointer.target ?? (el && { el, x, y });
       };
     }
@@ -728,7 +733,7 @@ export class Tab2VR {
     if (controls.wheel && this.keys.smooth === 'none') this.log.note('controls: the left stick is a wheel');
     this.keys.smooth = controls.smooth;
     this.ui.hole = controls.channel === 'mouse' ? AIM_HOLE : 0;
-    this.ui.setControls({ keys: controls.keys, mouse: controls.mouse, ...(controls.channel === 'gamepad' && { padNames: CAREFUL_NAMES }) });
+    this.ui.setControls({ keys: controls.keys, mouse: controls.mouse ?? (controls.cursor.steers ? { turn: controls.turn, look: 1 } : undefined), ...(controls.channel === 'gamepad' && { padNames: CAREFUL_NAMES }) });
     if (controls.rolls && !rolls) this.goAlong();
     if (channel === controls.channel && person === controls.person && flies === controls.flies && looks === !!controls.mouse) return;
     const { mouseAim: aim } = this;
@@ -738,6 +743,31 @@ export class Tab2VR {
     if (this.rig && !this.stickLook?.goesBack) this.rig.heading = null;
     if (this.eyeFrames) { this.eyeFrames.aiming = null; this.eyeFrames.poses = controls.channel === 'mouse' ? 'none' : 'matrices'; }
     this.log.note(`controls: ${controls.channel}${controls.channel === 'mouse' ? ', ' + controls.person + ' person' : ''}, ${controls.why}`);
+  }
+
+  /** Pages that go where the cursor is: the right stick moves it, while the game has the controllers. */
+  private pollCursor(v: View, dir: Vec, pads: ReturnType<typeof readHands>): void {
+    const { controls, cursor: sender, gamepad: { gate } } = this, pad = pads.right;
+    if (!controls || !sender) return;
+    if (!controls.hasCursor || gate.all) return this.leaveCursor();
+    const now = this.win.performance.now(), { cursor } = controls, known = cursor.steers;
+    if (!this.cursorArea || now > this.cursorArea.until) this.cursorArea = { area: this.areaOf(v), until: now + 1000 };
+    const free = !gate.hides('right', 'stick') && !pad?.buttons[3]?.pressed, left = pads.left?.axes;
+    const at = cursor.poll(
+      free ? { x: pad?.axes[2] ?? 0, y: pad?.axes[3] ?? 0 } : { x: 0, y: 0 }, this.cursorArea.area, anglesOfRay(dir),
+      Math.hypot(left?.[2] ?? 0, left?.[3] ?? 0) < 0.3, now,
+    );
+    if (at) sender.move(at, +this.keys.holds('Button0') + 2 * +this.keys.holds('Button2'), now, cursor.asks ? () => cursor.read() : null);
+    if (cursor.steers && !known) this.log.note('controls: the page goes where the cursor is: the right stick moves it');
+  }
+
+  private leaveCursor(): void { if (this.cursorArea) { this.cursorArea = null; this.controls?.cursor.begin(); } }
+
+  /** What of the window the game is drawn on. */
+  private areaOf(v: View): Area {
+    const { innerWidth: w, innerHeight: h } = this.win, r = v.renderer.domElement.getBoundingClientRect?.();
+    const [x, y] = [Math.max(0, r?.left ?? 0), Math.max(0, r?.top ?? 0)], right = Math.min(w, r?.right ?? w), bottom = Math.min(h, r?.bottom ?? h);
+    return right - x > 100 && bottom - y > 100 ? { x, y, w: right - x, h: bottom - y } : { x: 0, y: 0, w, h };
   }
 
   private get shown(): Shown { return { menu: this.ui.menu, texts: this.ui.texts }; }
@@ -1143,6 +1173,7 @@ export class Tab2VR {
     this.attempt('pointer', () => this.pointer.reset());
     this.attempt('keys', () => this.keys.release());
     this.mouseAim = this.stickLook = null;
+    this.leaveCursor();
     this.attempt('mouse', () => this.lock?.stop());
     this.attempt('film', () => film?.dispose());
     this.attempt('head camera', () => headCamera?.dispose());
@@ -1211,7 +1242,11 @@ export class Tab2VR {
       for (const h of this.holds) h.poll(hands, now());
       this.placeEyes(v, frame);
       try { this.pollLaser(v.renderer.xr.getReferenceSpace(), frame); } catch (e) { this.log.error('controller pointer', e); }
-      if (this.controls && v.camera) this.watchControls(placeOf(v.camera), hands);
+      if (this.controls && v.camera) {
+        const place = placeOf(v.camera);
+        this.watchControls(place, hands);
+        this.pollCursor(v, place.dir, hands);
+      }
       this.keys.poll(hands, this.gamepad.gate, now());
       this.gamepad.poll(hands, now());
       this.pollMouse(v, hands.right);
