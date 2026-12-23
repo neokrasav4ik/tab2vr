@@ -2,7 +2,6 @@
 // without this number a slow card and a slow script look the same in the report.
 type Gl = WebGL2RenderingContext;
 const TIME_ELAPSED = 0x88bf, DISJOINT = 0x8fbb, CURRENT = 0x8865, RESULT = 0x8866, AVAILABLE = 0x8867;
-const EVERY = 8, OFTEN = 3; // frames: a sample now and then is enough
 
 export class GpuTimer {
   private readonly on: boolean;
@@ -17,12 +16,12 @@ export class GpuTimer {
     this.on = typeof gl.createQuery === 'function' && !!gl.getExtension('EXT_disjoint_timer_query_webgl2');
   }
 
-  /** `eager`: somebody is waiting for the number. */
-  begin(menu: boolean, eager = false): void {
+  /** `every`: how many frames there are from one sample to the next. */
+  begin(menu: boolean, every = 8): void {
     if (!this.on) return;
     this.read();
     // Only one can run at a time, and the page's own comes first.
-    if (this.query || ++this.frame % (eager ? OFTEN : EVERY) || this.gl.getQuery(TIME_ELAPSED, CURRENT)) return;
+    if (this.query || ++this.frame % every || this.gl.getQuery(TIME_ELAPSED, CURRENT)) return;
     this.query = this.gl.createQuery();
     if (!this.query) return;
     this.menu = menu;
