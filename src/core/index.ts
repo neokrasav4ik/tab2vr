@@ -266,7 +266,10 @@ export class Tab2VR {
       this.gamepad.careful = true;
       this.help = new ButtonHelp({ win, controls: this.controls, gamepad: this.gamepad, keys: this.keys, note: (t) => this.log.note(t), error: (w, e) => this.log.error(w, e) });
       this.gamepad.onPause = () => {
-        if (this.controls?.channel === 'gamepad' && this.pauseKey.ask(win.performance.now(), this.gamepad.start.settle(), this.shown)) this.pressPause();
+        if (this.controls?.channel !== 'gamepad') return false;
+        const other = this.help!.names.startIsOther(this.controls.words);
+        if (other || this.pauseKey.ask(win.performance.now(), this.gamepad.start.settle(), this.shown)) this.pressPause();
+        return other;
       };
       stayAwake(win, () => this.presenting);
       const page = new PagePointer(win), { lock, keys } = this;

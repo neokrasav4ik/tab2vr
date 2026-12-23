@@ -100,14 +100,31 @@ function settingsIn(text: string): Said['pad'] {
 
 const CALLS = /(?:\b\w{1,12}\(\s*(?:\w+\s*,\s*)?|buttons\[)(\d{1,2})[)\]](?:\??\.(?:pressed|value))?[^;{}\d]{0,24}?\)\s*(?:\w+\.)*([A-Za-z]\w{2,24})\s*(?:\(\s*(-?1)?\s*\)|=(?!=))/g;
 const GIVES = /(?:^|[;,{(\s.])([A-Za-z]\w{1,24})\s*=\s*(?:[\w.]+\()?[^;{}=]{0,24}?(?:\b\w{1,8}\(|buttons\[)(\d{1,2})[)\]]/g;
+/** `on(9, "toggleAssists")` */
+const NAMED = /\(\s*(\d{1,2})\s*,\s*(["'`])([A-Za-z]\w{2,24})\2\s*\)/g;
+const NUMBERS = /\b([\w$]{1,24})\s*=\s*(?:Object\.freeze\(\s*)?\{([^{}()]{30,700})\}/g;
+/** `B={A:0,…,START:9}; on(B.START, …)`: the same with the numbers in their places. */
+function numbered(text: string): string {
+  for (const [, table, all] of text.matchAll(NUMBERS)) {
+    const of = new Map([...all!.matchAll(/(?:^|,)\s*["']?(\w{1,24})["']?\s*:\s*(\d{1,2})\s*(?=,|$)/g)].map((m) => [m[1]!, m[2]!]));
+    if (of.size < 8 || ![...of].some(([name, n]) => n === '9' && /^(?:start|menu|options|plus)$/i.test(name))) continue;
+    return text.replace(new RegExp(`(?<![\\w$.])${table!.replace(/\$/g, '\\$')}\\.(\\w+)`, 'g'), (was, name: string) => of.get(name) ?? was);
+  }
+  return text;
+}
+
 /** `if (press(3)) recover(); gas = b(7)`: what a page that names nothing does with the buttons, right where it reads them. */
-export function readsIn(text: string): Said['pad'] {
+export function readsIn(source: string): Said['pad'] {
+  if (!source.includes('getGamepads')) return {};
+  const text = numbered(source);
   for (let at = text.indexOf('getGamepads'); at >= 0; at = text.indexOf('getGamepads', at + 1500)) {
     const near = text.slice(at, at + 1500), pad: Said['pad'] = {};
     const put = (button: number, name: string, way?: string) => {
-      const said = /shift|gear/i.test(name) && way ? (way === '1' ? 'gear up' : 'gear down') : spoken(name).split(' ').map((w) => SHORT[w] ?? w).join(' ');
+      const step = /^(?:shift|gear)_?(up|down)$/i.exec(name)?.[1];
+      const said = step ? 'gear ' + step.toLowerCase() : /shift|gear/i.test(name) && way ? (way === '1' ? 'gear up' : 'gear down') : spoken(name).split(' ').map((w) => SHORT[w] ?? w).join(' ');
       if (button < 16 && !pad[button]) pad[button] = { name: { up: 'gas', down: 'brake' }[said] && button > 5 && button < 8 ? (said === 'up' ? 'gas' : 'brake') : said };
     };
+    for (const [, button, , name] of near.matchAll(NAMED)) put(Number(button), name!);
     for (const [, button, name, way] of near.matchAll(CALLS)) put(Number(button), name!, way);
     for (const [, name, button] of near.matchAll(GIVES)) put(Number(button), name!);
     const all = Object.entries(pad), sure = all.filter(([, p]) => !/^(?:other|none|move)$/.test(actOf(p.name!)));

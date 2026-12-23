@@ -87,6 +87,13 @@ export function mountPage(params: URLSearchParams): PageState {
     menu.innerHTML = '<button style="position:absolute;left:500px;top:300px">Start</button>';
     document.body.append(c, menu);
   }
+  if (params.get('ui') === 'list' || params.get('ui') === 'tools') {
+    // list: a sheet over the game that nobody sees, with things to buy at its side; tools: the same with small buttons in a row, as during play.
+    const menu = document.createElement('div'), rows = params.get('ui') === 'list';
+    menu.style.cssText = 'position:fixed;inset:0;z-index:1000';
+    menu.innerHTML = ['Carbine', 'Shotgun', 'Pistol'].map((t, i) => `<button style="position:absolute;${rows ? `right:20px;top:${80 + i * 80}px;width:380px;height:70px` : `right:${20 + i * 90}px;top:10px;width:80px;height:30px`}">${t}</button>`).join('');
+    document.body.append(menu);
+  }
   if (params.get('ui') === 'form') {
     // A menu that knows only the mouse. Above the emulator, which covers the page with its own layer.
     ui.style.zIndex = '1000';

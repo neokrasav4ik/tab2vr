@@ -100,8 +100,8 @@ export class VirtualGamepad {
   careful = false;
   /** The right stick takes a hero up or down who only goes where he looks: ahead, 0..1, unless the left stick says otherwise. */
   ahead = 0;
-  /** Y was pressed for a pause. */
-  onPause: (() => void) | null = null;
+  /** Y was pressed for a pause. True: it has been seen to, and Start is not pressed. */
+  onPause: (() => boolean) | null = null;
   readonly start = new StartWatch();
   private reads = 0;
   private sticks = false;
@@ -145,7 +145,7 @@ export class VirtualGamepad {
     if (on && this.yUp) this.ySince = hidden || left!.buttons[Y.grip]?.pressed ? null : now;
     else if (on && hidden) this.ySince = null;
     else if (!on && this.ySince !== null) {
-      if (now - this.ySince < Y.tap) { this.pause = { at: now, seen: 0 }; this.onPause?.(); }
+      if (now - this.ySince < Y.tap) this.pause = this.onPause?.() ? null : { at: now, seen: 0 };
       this.ySince = null;
     }
     this.yUp = !on;
