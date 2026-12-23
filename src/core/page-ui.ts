@@ -566,7 +566,7 @@ export function contentIn(content: Content, part: Rect): Content {
   const out: Content = { state: content.state, items: content.items.filter(near), boxes: content.boxes.filter(near) };
   const pictures = content.pictures?.filter(near);
   if (pictures?.length) out.pictures = pictures;
-  const drawings = content.drawings?.filter((d) => d.open || near(d));
+  const drawings = content.drawings?.filter((d) => near(d.open ?? d));
   if (drawings?.length) out.drawings = drawings;
   return out;
 }

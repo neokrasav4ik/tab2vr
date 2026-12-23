@@ -16,8 +16,8 @@ const SHADE = 0.35; // of the window: a colour over more than that would only da
 
 /** One shape: `d` in its own units, `m` to px of the page. */
 export interface Shape { d: string; m: number[]; fill?: string; rule?: CanvasFillRule; line?: string; w?: number; dash?: number[]; shift?: number; cap?: CanvasLineCap; join?: CanvasLineJoin; a?: number }
-/** `solid`: parts of it that texts can be read on; `open`: it may reach over its edges. */
-export interface Drawing extends Rect { shapes: Shape[]; solid?: Rect[]; open?: boolean }
+/** `solid`: parts of it that texts can be read on; `open`: how far it goes, over its edges or not. */
+export interface Drawing extends Rect { shapes: Shape[]; solid?: Rect[]; open?: Rect }
 
 const round = (n: number, to = 100): number => Math.round(n * to) / to;
 
@@ -62,16 +62,21 @@ export class PageDrawings {
         if (found) pictures.push({ ...found, ...place });
         continue;
       }
-      const shapes: Shape[] = [], solid: Rect[] = [], texts = !!svg.querySelector('text');
+      const shapes: Shape[] = [], solid: Rect[] = [], texts = !!svg.querySelector('text'), open = win.getComputedStyle(svg).overflowX === 'visible';
+      let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
       for (const el of svg.querySelectorAll<SVGGeometryElement>(SHAPES)) {
         if (++n > MOST) break;
         if (n % STEP === 0) yield;
         const shape = this.shape(el, opacities);
         if (!shape) continue;
         shapes.push(shape);
-        if (texts && shape.fill && alphaOf(shape.fill) * (shape.a ?? 1) > 0.4) { const r = el.getBoundingClientRect(); solid.push({ x: r.left, y: r.top, w: r.width, h: r.height }); }
+        const backs = texts && shape.fill && alphaOf(shape.fill) * (shape.a ?? 1) > 0.4;
+        if (!backs && !open) continue;
+        const r = el.getBoundingClientRect(), line = (shape.w ?? 0) * Math.hypot(shape.m[0]!, shape.m[1]!) + 1;
+        if (backs) solid.push({ x: r.left, y: r.top, w: r.width, h: r.height });
+        [left, top, right, bottom] = [Math.min(left, r.left - line), Math.min(top, r.top - line), Math.max(right, r.right + line), Math.max(bottom, r.bottom + line)];
       }
-      if (shapes.length) drawings.push({ ...place, shapes, ...(solid.length && { solid }), ...(win.getComputedStyle(svg).overflowX === 'visible' && { open: true }) });
+      if (shapes.length) drawings.push({ ...place, shapes, ...(solid.length && { solid }), ...(open && { open: { x: Math.floor(left), y: Math.floor(top), w: Math.ceil(right) - Math.floor(left), h: Math.ceil(bottom) - Math.floor(top) } }) });
     }
     return { drawings, pictures };
   }

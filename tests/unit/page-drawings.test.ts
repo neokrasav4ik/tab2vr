@@ -29,5 +29,8 @@ describe('drawings of a HUD as vectors', () => {
     const content = { state: 'hud' as const, items: [], boxes: [], drawings: [drawing] };
     expect(contentIn(content, { x: 0, y: 0, w: 100, h: 100 }).drawings).toHaveLength(1);
     expect(contentIn(content, { x: 600, y: 400, w: 100, h: 100 }).drawings).toBeUndefined();
+    const wide = { ...content, drawings: [{ ...drawing, open: { x: 0, y: 0, w: 300, h: 60 } }] };
+    expect(contentIn(wide, { x: 200, y: 0, w: 100, h: 100 }).drawings, 'it reaches over its edge').toHaveLength(1);
+    expect(contentIn(wide, { x: 600, y: 400, w: 100, h: 100 }).drawings).toBeUndefined();
   });
 });

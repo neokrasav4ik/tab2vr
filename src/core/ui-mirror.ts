@@ -311,7 +311,7 @@ export class UiMirror {
     const { pixels } = screen, backdrop = settingsOpen ? 'solid' : pointing ? 'frame' : 'none';
     const s = pixels.width / view.w;
     const on = (p: Part) => contentIn(content, { x: view.x + p.x / s, y: view.y + p.y / s, w: p.w / s, h: p.h / s });
-    screen.show((p) => {
+    yield* screen.showing((p) => {
       const here = on(p), middle = MESSAGE_AT * pixels.height, room = pixels.width * 0.03;
       const says = p.y < middle + room && p.y + p.h > middle - room ? message : '';
       if (here.pictures?.some(unknown)) return null;
