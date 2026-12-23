@@ -86,13 +86,13 @@ export class ButtonHelp {
   }
 
   /** Once per headset frame, before the page reads its controls. */
-  poll(pads: Pads, place: { pos: Vec; pitch: number }, plays: boolean, aims: boolean, looks: boolean, now: number): void {
+  poll(pads: Pads, place: { pos: Vec; pitch: number; yaw: number }, plays: boolean, aims: boolean, looks: boolean, now: number): void {
     const { controls, gamepad, keys } = this.on, { gate } = gamepad;
     if (aims !== this.aims || looks !== this.looks) { this.aims = aims; this.looks = looks; this.stale = true; }
     const { left, right } = pads, moves = Math.hypot(left?.axes[2] ?? 0, left?.axes[3] ?? 0) > 0.3;
     // What flies all the time is steered, and its right stick is the page's.
     if (!plays || !aims || controls.flies || (controls.channel === 'gamepad' && this.names.flies)) { if (this.aloft.aloft) { this.aloft.forget(); this.stale = true; } }
-    else if (this.aloft.poll(moves, place.pos, place.pitch, now, this.hangs)) {
+    else if (this.aloft.poll(moves, place.pos, place.pitch, now, this.hangs, place.yaw)) {
       this.stale = true;
       if (this.aloft.aloft) { this.on.note('controls: he flies, the right stick takes him up and down'); if (this.told++ < TIMES) this.cards?.watch.announce(now); }
     }
