@@ -9,6 +9,6 @@ createServer(async (req, res) => {
   const name = basename(new URL(req.url, 'http://localhost').pathname) || 'index.html';
   try {
     const body = await readFile('dist/test/' + name);
-    res.writeHead(200, { 'content-type': types[extname(name)] ?? 'application/octet-stream' }).end(body);
+    res.writeHead(200, { 'content-type': types[extname(name)] ?? 'application/octet-stream', 'access-control-allow-origin': '*' }).end(body);
   } catch { res.writeHead(404).end(); }
 }).listen(port, 'localhost', () => console.log(`http://localhost:${port}`));

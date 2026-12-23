@@ -5,7 +5,7 @@ import { SETTINGS_CSS, SettingsView } from './settings-view';
 
 const CSS = `
 :host{all:initial;position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483647}
-[hidden]{display:none!important}
+[hidden],:host([quiet]){display:none!important}
 .bar{display:flex;width:max-content;margin:auto;gap:6px;align-items:center;padding:6px 8px;border-radius:10px;background:rgba(12,14,20,.82);
   color:#fff;font:13px/1.3 system-ui,sans-serif;user-select:none;max-width:94vw}
 button{font:inherit;color:#fff;background:#3a3f4b;border:0;border-radius:7px;padding:5px 10px;cursor:pointer;white-space:nowrap}
@@ -111,12 +111,14 @@ export class Panel {
   refresh(): void {
     if (!this.host) return;
     const { app } = this;
+    if (!app.presenting) app.framed.update();
+    this.host.toggleAttribute('quiet', app.framed.quiet && !app.presenting);
     this.vr.textContent = app.presenting ? 'Exit VR' : app.entering ? 'Cancel' : 'Enter VR';
-    this.vr.disabled = !app.presenting && !app.entering && !app.ready;
+    this.vr.disabled = !app.presenting && !app.entering && (!app.ready || app.framed.blocked);
     this.center.hidden = !app.presenting;
     this.host.toggleAttribute('vr', app.presenting);
     if (app.presenting && !this.hint.hidden) this.showHint(false); // there is another one in VR
-    const text = this.win.performance.now() < this.answer.until ? this.answer.text : app.trouble ?? app.log.last();
+    const text = this.win.performance.now() < this.answer.until ? this.answer.text : app.trouble ?? app.framed.advice ?? app.log.last();
     this.status.textContent = text;
     this.status.classList.toggle('long', !this.app.presenting && text.length > 60); // why VR can't start must be readable in full
     if (this.settingsOpen) this.settings.refresh();

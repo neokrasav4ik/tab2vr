@@ -70,5 +70,6 @@ await Promise.all([
   writeFile('dist/extension/manifest.json', JSON.stringify(manifest, null, 2)),
   emulator, scene('three'), scene('three-r150'),
   cp('fixtures/index.html', 'dist/test/index.html'),
+  cp('fixtures/frame.html', 'dist/test/frame.html'),
 ]);
 console.log('built tab2vr ' + version);
