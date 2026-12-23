@@ -154,6 +154,8 @@ export class ButtonHelp {
     const up = this.aloft.aloft && Math.abs(stick.y) > Math.abs(stick.x) ? -stick.y : 0;
     return this.climb.poll(up, hand, now);
   }
+  /** The stick says how steep he goes: nothing is aimed at, and what is near must not bend the way up. */
+  get climbs(): boolean { return this.climb.on; }
   /** The stick forward and back has a meaning of its own: pulled back it does not turn the player about. */
   get takesStick(): boolean { return this.aloft.aloft || !!this.on.controls.keys['right-stick-down']; }
 
