@@ -83,6 +83,11 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
     const said = words?.actOf(code);
     if (!said || said === 'other' || wanted.includes(said)) put(control, code === 'Button0' && !mouse ? 'Space' : code, wanted[0]!);
   }
+  // Up and down are where everyone looks for them. Who goes down with a key of its own goes up with the one for a jump.
+  if (!rolls && !(flies && words?.way === 'fly' && !words.codeOf('up'))) {
+    const down = words?.codeOf('down'), up = words?.codeOf('up') ?? (down && words?.codeOf('jump'));
+    if (up && down && !map['right-stick-up'] && !map['right-stick-down']) { map['right-stick-up'] = up; map['right-stick-down'] = down; taken.add(up).add(down); }
+  }
   // The gas stays on its trigger whatever the page says about other keys.
   if (slots === ANY) { map[TRIGGER] = 'Button0+KeyW'; map['left-trigger'] = 'KeyS'; }
   const more = (words?.words ?? []).filter((w) => !taken.has(w.code) && !/^(?:none|pause|again)$/.test(w.act) && !/^(?:Button|Wheel)/.test(w.code) && (!w.code.startsWith('Arrow') || words!.spareArrows.includes(w)) && !(w.act !== 'other' && [...acts.values()].includes(w.act)));

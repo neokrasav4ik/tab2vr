@@ -5,6 +5,7 @@ export type Act =
   | 'move' | 'fire' | 'aim' | 'jump' | 'use' | 'reload' | 'sprint' | 'crouch' | 'melee' | 'throw' | 'swap' | 'heal' | 'light' | 'map' | 'items'
   | 'gas' | 'brake' | 'handbrake' | 'boost' | 'respawn' | 'horn' | 'car' | 'camera'
   | 'roll' | 'faster' | 'slower' | 'missile' | 'target' | 'shield' | 'gear'
+  | 'up' | 'down'
   | 'pause' | 'again' | 'other' | 'none';
 /** How a page is moved about in: with the keys that its own words name for that. */
 export type Way = 'walk' | 'drive' | 'fly';
@@ -25,11 +26,11 @@ const LONG = Object.keys(NAMES).filter((n) => n.length > 1).sort((a, b) => b.len
 const TOGETHER = /^(?:[WASD]{4}|[ZQSD]{4}|WS|SW|AD|DA|QE|EQ|QD|ZS|RF|ZX|ZC)$/;
 const ONE = `(?:(?:${LONG}|arrow keys|arrows|стрелки)(?![\\p{L}\\d])|(?:[WASD]{4}|[ZQSD]{4}|WS|SW|AD|DA|QE|EQ|QD|ZS|RF|ZX|ZC|[A-Z])(?![\\p{L}\\d'’])|[↑↓←→])`;
 const KEY = `(?:\\[\\s*${ONE}\\s*\\]|${ONE})`;
-const KEYS = `${KEY}(?:\\s*(?:[/,+&]|\\bor\\b|\\band\\b|\\bили\\b)?\\s*(?:the\\s+)?${KEY})*`;
+const KEYS = `${KEY}(?:\\s*(?:[/,+&]|\\bor\\b|\\band\\b|\\bили\\b)?\\s*(?:(?:the|tap|hold|press)\\s+)?${KEY})*`;
 const flags = (s: string) => s.replace(new RegExp(LONG, 'g'), (n) => [...n].map((c) => (/\p{L}/u.test(c) ? `[${c}${c.toUpperCase()}]` : c)).join('')); // letters alone must be capitals, words need not
 const [KEYS_FIRST, KEYS_LAST, KEYS_ONLY, KEYS_TOLD] = [
   `^\\W*(?:(?:press|hold|tap|hit|use|нажми(?:те)?)\\s+(?:the\\s+)?)?(${KEYS})(?:\\s+keys?)?\\s*(?:[—–:=-]+>?|\\bto\\b|\\bfor(?: the| a)?\\b)?\\s+(.+)$`,
-  `^(.+?)\\s*(?:[—–:=-]+|\\bwith\\b)\\s*(${KEYS})\\W*$`, `^\\W*(${KEYS})\\W*$`,
+  `^(.+?)\\s*(?:[—–:=-]+|\\bwith\\b)\\s*(${KEYS})\\W*$`, `^\\W*(?:(?:press|hold|tap)\\s+)?(${KEYS})\\W*$`,
   `\\b(?:[Pp]ress|[Hh]old|[Tt]ap|[Hh]it|PRESS|HOLD|[Нн]ажми(?:те)?)\\s+(?:the\\s+)?(${KEYS})(?:\\s+key)?\\s+(?:to|for|чтобы)\\s+(.+)$`,
 ].map((s) => new RegExp(flags(s), 'u')) as [RegExp, RegExp, RegExp, RegExp];
 const EACH_ONE = new RegExp(flags(ONE), 'u');
@@ -51,18 +52,20 @@ const ACTS: Array<[Act, RegExp]> = ([
   ['faster', 'throttle up|speed up|thrust up|increase (?:throttle|speed|thrust)'],
   ['slower', 'throttle down|slow(?: down)?|thrust down|decrease (?:throttle|speed|thrust)'],
   ['gear', '(?:landing )?gear|flaps'],
-  ['reload', 'reload|перезаряд\\p{L}*'],
+  ['reload', 'reload|recharge|перезаряд\\p{L}*'],
   ['throw', 'grenades?|throw|гранат\\p{L}*'],
   ['melee', 'melee|knife|punch|kick|claw|удар\\p{L}*'],
   ['swap', '(?:next |switch |swap |change |cycle |other )?weapons?|swap|switch gun|оружие'],
   ['heal', 'heal|med ?kit|bandage|лечи\\p{L}*'],
-  ['light', '(?:flash|head) ?lights?|lights?|lamp|torch|night.?vision|фонар\\p{L}*|фары'],
+  ['light', '(?:flash|head) ?lights?|lights?|(?:head ?)?lamp|torch|night.?vision|фонар\\p{L}*|фары'],
   ['map', '(?:world )?(?:map|atlas)|карта'],
   ['items', 'inventory|backpack|bag|craft|build|инвентарь'],
   ['horn', 'horn|honk|гудок'],
   ['car', '(?:enter|exit|get in|leave)(?:[ /]+(?:or |and )?(?:enter|exit|out|leave))?(?: of)?(?: the| a)? ?(?:car|vehicle)|car|vehicle'],
   ['camera', 'cameras?|(?:change |next |switch )?view|cockpit|камера|вид'],
   ['pause', 'pause|menu|пауза|меню'],
+  ['up', '(?:fly |go |move |thrust )?(?:ascend|upwards?)|(?:fly|go|move|thrust|altitude) up|rise|gain altitude|вверх|подн\\p{L}*'],
+  ['down', '(?:fly |go |move |thrust )?(?:descend|downwards?)|(?:fly|go|move|thrust|altitude) down|lose altitude|вниз|опус\\p{L}*'],
   ['crouch', 'crouch|duck|slide|sneak|prone|присе\\p{L}*'],
   ['jump', 'jump|hop|ollie|leap|прыж\\p{L}*|прыг\\p{L}*'],
   ['boost', 'boost|turbo|nitro|after ?burner|ускор\\p{L}*'],
@@ -94,7 +97,7 @@ export function codesOf(text: string): string[] {
 }
 
 /** A piece of the page: a key, a text, or the end of what belongs together. */
-type Piece = { keys: string[] } | { text: string } | null;
+type Piece = { keys: string[]; held?: boolean } | { text: string } | null;
 interface Pair { keys: string[]; does: string; /** on a button of a menu, where the mouse does the same */ pressed?: boolean; held?: boolean; unsure?: boolean; told?: boolean }
 /** Keys and texts that take turns: what a key does stands after it or before it. `sure`: there is only one way to read them. */
 interface Turns { after: Pair[]; before: Pair[]; sure: 'after' | 'before' | null; pressed: boolean }
@@ -111,6 +114,16 @@ export class KeyWords {
   get spareArrows(): Word[] { return this.way && !this.arrows ? this.words.filter((w) => ARROW_KEYS.includes(w.code)) : []; }
   /** Some keys roll it to the side: [left, right]. */
   roll: [string, string] | null = null;
+
+  /** What the page calls it, for the player to read: "Seal suit". */
+  private readonly labels = new Map<string, string>();
+  labelOf(code: string): string | undefined { return this.labels.get(code); }
+  /** The same from a list that the page keeps in its scripts. What it shows itself counts for more. */
+  readList(list: ReadonlyArray<{ keys: string; does: string }>): boolean {
+    const before = JSON.stringify(this);
+    for (const { keys, does } of list) if (KEYS_ONLY.test(keys) && !OTHER_KEYS.test(keys)) this.add({ keys: codesOf(keys), does }, true);
+    return JSON.stringify(this) !== before;
+  }
 
   actOf(code: string): Act | undefined { return this.words.find((w) => w.code === code)?.act; }
   codeOf(act: Act): string | undefined { return this.words.find((w) => w.act === act && (!w.code.startsWith('Arrow') || this.spareArrows.includes(w)))?.code; }
@@ -147,9 +160,14 @@ export class KeyWords {
     if (act === 'roll' && keys.length === 2) { this.roll = rolls.length === 2 ? ['KeyQ', 'KeyE'] : [keys[0]!, keys[1]!]; return; }
     const what = act === 'move' ? 'other' : act; // "Shift to fly" is one more thing to press, no way to move about
     if ((what === 'other' && !list) || keys.length > 3) return;
+    if (/^(?:up|down)$/.test(what) && keys.length === 2 && /up.*down|ascend.*descend|вверх.*вниз/i.test(does)) { // "Space / C: up / down"
+      for (const [i, code] of keys.entries()) this.words.some((w) => w.code === code) || this.words.push({ code, act: i ? 'down' : 'up', held: true });
+      return;
+    }
     for (const code of keys) {
       if (code === 'Mouse' || code === 'Escape' || /^Key[WASD]$/.test(code) || (what === 'other' && /^Button|^Wheel/.test(code))) continue;
       const old = this.words.find((w) => w.code === code);
+      if (!pressed && (!old || (old.act === 'other' && what !== 'other') || !this.labels.has(code))) this.labels.set(code, labelFrom(does));
       if (!old) this.words.push({ code, act: what, ...(held && { held }), ...(unsure && { unsure }), ...(told && { told }) });
       else {
         if (held) old.held = true;
@@ -190,7 +208,7 @@ export class KeyWords {
     const text = raw.replace(/\s+/g, ' ').trim();
     if (!text) return [];
     const only = KEYS_ONLY.exec(text);
-    if (only) return [{ keys: codesOf(only[1]!) }];
+    if (only) return [{ keys: codesOf(only[1]!), ...(/^\W*hold\s/i.test(text) && { held: true }) }];
     if (OTHER_KEYS.test(text)) return [{ keys: [] }];
     if (!/[\p{L}]/u.test(text)) return /^[/+,&-]$/.test(text) ? [] : [null]; // a number: a compass, a score
     const parts = text.split(/\s*[·•|;]\s*|[.]\s+|\s{2,}/u).flatMap(byCommas);
@@ -210,6 +228,15 @@ export class KeyWords {
   }
 }
 
+/** Short enough for a small sign: "Jump / double jump / drop" → "Jump". */
+export function labelFrom(does: string): string {
+  const s = does.replace(/\([^)]*\)/g, '').trim().split(/\s*(?:[·•|;:,.]|\s\/\s|\s[—–-]\s)\s*/).find((p) => /\p{L}{2}/u.test(p)) ?? '';
+  const words = s.split(/\s+/);
+  let out = '';
+  for (const w of words) { if (out && (out + ' ' + w).length > 18) break; out = out ? out + ' ' + w : w.slice(0, 18); }
+  return out && out[0]!.toUpperCase() + out.slice(1).replace(/\s(?:the|a|to|on|in|of|and|or|your)$/i, '');
+}
+
 /** Commas are between keys as well as between what they do. */
 function byCommas(text: string): string[] {
   const out: string[] = [];
@@ -226,11 +253,11 @@ const known = (pairs: readonly Pair[]) => pairs.filter((p) => actOf(p.does) !== 
 
 /** Null: there are only keys, or only texts. */
 function pairUp(run: Piece[]): Omit<Turns, 'pressed'> | null {
-  const row: Array<{ keys: string[] } | { texts: string[] }> = [];
+  const row: Array<{ keys: string[]; held?: boolean } | { texts: string[] }> = [];
   for (const p of run) {
     const last = row.at(-1);
     if (!p) continue;
-    if ('keys' in p) { if (last && 'keys' in last) last.keys.push(...p.keys); else row.push({ keys: [...p.keys] }); }
+    if ('keys' in p) { if (last && 'keys' in last) last.keys.push(...p.keys); else row.push({ keys: [...p.keys], ...(p.held && { held: true }) }); }
     else if (last && 'texts' in last) last.texts.push(p.text);
     else row.push({ texts: [p.text] });
   }
@@ -242,7 +269,7 @@ function pairUp(run: Piece[]): Omit<Turns, 'pressed'> | null {
     // Only the text right beside it: what is further on belongs to something that we don't know as a key.
     const near = way > 0 ? other.texts : [...other.texts].reverse(), long = near.findIndex((t) => t.length > SHORT) + 1 || near.length;
     const does = (way > 0 ? near.slice(0, long) : near.slice(0, long).reverse()).join(' ');
-    return [{ keys: p.keys, does, held: !!said && 'texts' in said && HELD.test(said.texts.join(' ')) }];
+    return [{ keys: p.keys, does, held: !!p.held || (!!said && 'texts' in said && HELD.test(said.texts.join(' '))) }];
   });
   // Every key has its text in a list that begins with the one and ends with the other.
   const sure = 'keys' in first! === 'keys' in end! ? null : 'keys' in first! ? 'after' : 'before';

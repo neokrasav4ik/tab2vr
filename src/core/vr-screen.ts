@@ -10,6 +10,56 @@ const LINEAR_FILTER = 1006, SRGB_ENCODING = 3001, DOUBLE_SIDE = 2;
 
 interface MeshTile extends Tile { mesh: Mesh; texture: Texture }
 
+/** The page's own classes of three.js, and flat pictures made with them. Throws if the page has nothing to take them from yet. */
+export function borrow(renderer: WebGLRenderer, pageScene: Scene, target: WebGLRenderTarget | null) {
+  const meshes: Mesh[] = [];
+  pageScene.traverse((o) => { if ((o as Mesh).isMesh) meshes.push(o as Mesh); });
+  const sample = meshes[0];
+  const map = target?.texture ?? meshes.map((m) => (m.material as Partial<MeshBasicMaterial>).map).find((t) => t?.isTexture);
+  // Mesh → Object3D → EventDispatcher; Texture → EventDispatcher
+  const MeshC = sample && (baseCtor(sample, 3) as (new () => Mesh) | null);
+  const TextureC = map && (baseCtor(map, 2) as (new (image: HTMLCanvasElement) => Texture) | null);
+  const SceneC = baseCtor(pageScene, 3) as (new () => Scene) | null;
+  const GroupC = baseCtor(pageScene, 2) as (new () => Object3D) | null;
+  if (!MeshC || !TextureC || !SceneC || !GroupC) throw new Error('no mesh or texture on the page to copy the classes from');
+
+  const quad = (image: HTMLCanvasElement, order: number, corners: number[][]): [Mesh, Texture] => {
+    const mesh = new MeshC(); // comes with an empty geometry and a MeshBasicMaterial
+    const g = mesh.geometry;
+    g.setFromPoints(corners.map(([x, y]) => ({ x, y, z: 0 })) as Vector3[]);
+    const Float32Attribute = g.attributes['position']!.constructor as new (a: number[], n: number) => BufferAttribute;
+    g.setAttribute('uv', new Float32Attribute([0, 1, 1, 1, 0, 0, 1, 0], 2));
+    g.setIndex([0, 2, 1, 2, 3, 1]);
+    const texture = new TextureC(image);
+    matchOutput(renderer, texture);
+    texture.generateMipmaps = false;
+    texture.minFilter = LINEAR_FILTER;
+    texture.needsUpdate = true;
+    Object.assign(mesh.material, { map: texture, transparent: true, depthTest: false, depthWrite: false, side: DOUBLE_SIDE, forceSinglePass: true, toneMapped: false, fog: false });
+    mesh.frustumCulled = false;
+    mesh.renderOrder = order;
+    return [mesh, texture];
+  };
+
+  return { quad, SceneC, GroupC };
+}
+
+/** Draws a scene of ours over the finished picture, for both eyes. */
+export function drawOver(r: WebGLRenderer, render: WebGLRenderer['render'], scene: Scene, rig: Rig): void {
+  const { autoClear, clippingPlanes } = r;
+  r.autoClear = false;
+  r.clippingPlanes = [];
+  const gpu = asGpu(r);
+  const { layers } = rig.eye, { mask } = layers;
+  layers.enable(0); // the page's camera may look only at layers of its own
+  const draw = () => { render.call(r, scene, rig.eye); };
+  try { if (gpu) withPlainOutput(gpu, draw); else draw(); } finally {
+    layers.mask = mask;
+    r.autoClear = autoClear;
+    r.clippingPlanes = clippingPlanes;
+  }
+}
+
 export class VrScreen extends FlatScreen<MeshTile> {
   private readonly scene: Scene;
   private readonly group: Object3D;
@@ -24,36 +74,8 @@ export class VrScreen extends FlatScreen<MeshTile> {
   /** Throws if the page has nothing to take the classes from yet. */
   constructor(doc: Document, private readonly renderer: WebGLRenderer, pageScene: Scene, target: WebGLRenderTarget | null) {
     super();
-    const meshes: Mesh[] = [];
-    pageScene.traverse((o) => { if ((o as Mesh).isMesh) meshes.push(o as Mesh); });
-    const sample = meshes[0];
-    const map = target?.texture ?? meshes.map((m) => (m.material as Partial<MeshBasicMaterial>).map).find((t) => t?.isTexture);
-    // Mesh → Object3D → EventDispatcher; Texture → EventDispatcher
-    const MeshC = sample && (baseCtor(sample, 3) as (new () => Mesh) | null);
-    const TextureC = map && (baseCtor(map, 2) as (new (image: HTMLCanvasElement) => Texture) | null);
-    const SceneC = baseCtor(pageScene, 3) as (new () => Scene) | null;
-    const GroupC = baseCtor(pageScene, 2) as (new () => Object3D) | null;
-    if (!MeshC || !TextureC || !SceneC || !GroupC) throw new Error('no mesh or texture on the page to copy the classes from');
-
+    const { quad, SceneC, GroupC } = borrow(renderer, pageScene, target);
     const canvas = () => doc.createElement('canvas');
-    const quad = (image: HTMLCanvasElement, order: number, corners: number[][]): [Mesh, Texture] => {
-      const mesh = new MeshC(); // comes with an empty geometry and a MeshBasicMaterial
-      const g = mesh.geometry;
-      g.setFromPoints(corners.map(([x, y]) => ({ x, y, z: 0 })) as Vector3[]);
-      const Float32Attribute = g.attributes['position']!.constructor as new (a: number[], n: number) => BufferAttribute;
-      g.setAttribute('uv', new Float32Attribute([0, 1, 1, 1, 0, 0, 1, 0], 2));
-      g.setIndex([0, 2, 1, 2, 3, 1]);
-      const texture = new TextureC(image);
-      this.matchOutput(texture);
-      texture.generateMipmaps = false;
-      texture.minFilter = LINEAR_FILTER;
-      texture.needsUpdate = true;
-      Object.assign(mesh.material, { map: texture, transparent: true, depthTest: false, depthWrite: false, side: DOUBLE_SIDE, forceSinglePass: true, toneMapped: false, fog: false });
-      mesh.frustumCulled = false;
-      mesh.renderOrder = order;
-      return [mesh, texture];
-    };
-
     const unit = [[-0.5, 0.5], [0.5, 0.5], [-0.5, -0.5], [0.5, -0.5]];
     this.plane = new GroupC();
     for (let i = 0; i < TILES * TILES; i++) {
@@ -105,19 +127,7 @@ export class VrScreen extends FlatScreen<MeshTile> {
     this.aim(laser);
     this.plane.position.set(0, -DOWN * distance, -distance);
     this.plane.scale.set(this.shape.width, this.shape.height, 1);
-    const r = this.renderer;
-    const { autoClear, clippingPlanes } = r;
-    r.autoClear = false;
-    r.clippingPlanes = [];
-    const gpu = asGpu(r);
-    const { layers } = rig.eye, { mask } = layers;
-    layers.enable(0); // the page's camera may look only at layers of its own
-    const draw = () => { render.call(r, this.scene, rig.eye); };
-    try { if (gpu) withPlainOutput(gpu, draw); else draw(); } finally {
-      layers.mask = mask;
-      r.autoClear = autoClear;
-      r.clippingPlanes = clippingPlanes;
-    }
+    drawOver(this.renderer, render, this.scene, rig);
   }
 
   private aim(laser: Laser | null): void {
@@ -148,12 +158,12 @@ export class VrScreen extends FlatScreen<MeshTile> {
     this.group.matrix.multiplyMatrices(rig.world, this.local);
     this.group.matrixWorldNeedsUpdate = true;
   }
+}
 
-  /** Colours must come out as on the page, whatever output colour space it uses. */
-  private matchOutput(t: Texture): void {
-    const r = this.renderer as unknown as { outputColorSpace?: string; outputEncoding?: number };
-    if (asGpu(this.renderer)) (t as { colorSpace: string }).colorSpace = ''; // drawn with plain output
-    else if ('colorSpace' in t) t.colorSpace = r.outputColorSpace === 'srgb-linear' ? 'srgb-linear' : 'srgb';
-    else (t as { encoding: number }).encoding = r.outputEncoding ?? SRGB_ENCODING; // before r152
-  }
+/** Colours must come out as on the page, whatever output colour space it uses. */
+function matchOutput(renderer: WebGLRenderer, t: Texture): void {
+  const r = renderer as unknown as { outputColorSpace?: string; outputEncoding?: number };
+  if (asGpu(renderer)) (t as { colorSpace: string }).colorSpace = ''; // drawn with plain output
+  else if ('colorSpace' in t) t.colorSpace = r.outputColorSpace === 'srgb-linear' ? 'srgb-linear' : 'srgb';
+  else (t as { encoding: number }).encoding = r.outputEncoding ?? SRGB_ENCODING; // before r152
 }

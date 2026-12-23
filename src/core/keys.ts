@@ -67,6 +67,8 @@ export class KeySender {
   private down = new Set<string>();
   private active = new Set<Control>();
   private readonly waiting = new Set<Control>();
+  /** Keys that the player has chosen from the ring. */
+  readonly chosen = new Set<string>();
 
   constructor(private readonly win: Window & typeof globalThis, map: KeyMap = {}) { this.use(map); }
 
@@ -80,9 +82,9 @@ export class KeySender {
 
   /** Once per headset frame, after the pointer has taken what is meant for the screen in VR. */
   poll(pads: Pads, gate: InputGate, now = 0): void {
-    if (!this.controls.length) return;
+    if (!this.controls.length && !this.chosen.size && !this.down.size) return;
     for (const c of this.waiting) if (!this.isActive(c, pads, gate, now)) this.waiting.delete(c);
-    const next = new Set<string>(); // two controls may share a key
+    const next = new Set<string>(this.chosen); // two controls may share a key
     for (const c of this.controls) {
       if (!this.isActive(c.control, pads, gate, now) || this.waiting.has(c.control)) { this.active.delete(c.control); continue; }
       if (!this.active.has(c.control)) c.turn = (c.turn + 1) % c.codes.length;
@@ -95,11 +97,14 @@ export class KeySender {
   /** Is this key or button of the mouse held down for the page now? */
   holds(code: string): boolean { return this.down.has(code); }
 
+  /** This press of a button was for something else: no tap comes of it. */
+  forget(button: string): void { for (const kind of ['-tap', '-hold']) this.since.delete(button + kind); }
+
   /** Presses a key once, though no control has it. */
   tap(code: string): void { this.fire('keydown', code); this.win.setTimeout(() => this.fire('keyup', code), TAP_MS); }
 
   release(): void {
-    for (const s of [this.active, this.since, this.tapped, this.waiting]) s.clear();
+    for (const s of [this.active, this.since, this.tapped, this.waiting, this.chosen]) s.clear();
     this.send(new Set());
   }
 
