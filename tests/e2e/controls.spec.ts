@@ -3,7 +3,7 @@ import { button, enterVr, eyes, frames } from './helpers';
 
 // Pages without a profile: what plays them is found out from what they listen to and how their camera moves.
 interface Game { look: { yaw: number; pitch: number; shots: number }; keys: Set<string>; car: { speed: number; yaw: number; turns: number }; camera: { position: { toArray(): number[] } } }
-interface Report { controls: { channel: string | null; person: string; wheel: boolean; flies: boolean; turn: number }; menuScreen: { state: string }; log: string[] }
+interface Report { picture: { mode: string } | null; controls: { channel: string | null; person: string; wheel: boolean; flies: boolean; turn: number }; menuScreen: { state: string }; log: string[] }
 const report = (page: Page) => page.evaluate(() => window.__tab2vr.report() as unknown as Report);
 const channel = (page: Page) => report(page).then((r) => r.controls.channel);
 const look = (page: Page) => page.evaluate(() => ({ ...(window.__fixture as unknown as Game).look }));
@@ -48,9 +48,12 @@ test('a shooter: a click catches the mouse, the hand aims and shoots, Y lets go 
   expect((await report(page)).log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
 });
 
-test('a shooter seen from behind: a lowered hand leaves the aim alone, the crosshair is there at once, the right stick aims, and up is up', async ({ page }) => {
+for (const picture of ['full', 'simple'] as const) test(`a shooter seen from behind, ${picture} picture: a lowered hand leaves the aim alone, the crosshair is there at once, the right stick aims, and up is up`, async ({ page }) => {
   await open(page, 'mode=shooter&pad=off&behind=2');
-  const aiming = () => page.evaluate(() => (window.__tab2vr as unknown as { eyeFrames: { aiming: string | null } }).eyeFrames.aiming);
+  if (picture === 'simple') await page.evaluate(() => { const t = window.__tab2vr as unknown as { change(s: object): void; restart(): void }; t.change({ fullPicture: false }); t.restart(); });
+  await expect.poll(async () => (await report(page)).picture?.mode).toBe(picture);
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting && window.__tab2vr.frameStats.frames)).toBeGreaterThan(10);
+  const aiming = () => page.evaluate(() => { const t = window.__tab2vr as unknown as { aims: boolean; eyeFrames: { aiming: string | null } | null }; return t.eyeFrames ? t.eyeFrames.aiming : t.aims ? 'page' : null; });
   const right = (x: number, y: number) => page.evaluate(([a, b]) => window.__xrDevice.controllers.right!.updateAxes('thumbstick', a!, b!), [x, y]);
   // As people hold it when a game begins: it points at the floor.
   await page.evaluate(() => window.__xrDevice.controllers.right!.quaternion.set(-Math.sin(0.4), 0, 0, Math.cos(0.4)));

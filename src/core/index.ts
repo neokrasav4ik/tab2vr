@@ -1,7 +1,8 @@
 import { CameraCopies } from './camera-copies';
 import { installCapture } from './capture';
 import { FrameStats, gpuName, hints, takeGlError } from './diag';
-import { cutsAway, EyeFrames, standsWith } from './eye-frames';
+import { AIM_AT, cutsAway, EyeFrames, standsWith } from './eye-frames';
+import { drawAim } from './marks';
 import { EyeNumbers } from './eye-numbers';
 import { EyePipeline } from './eye-pipeline';
 import { FirstPose } from './first-pose';
@@ -155,6 +156,8 @@ export class Tab2VR {
   private aimRay: Ray | null = null;
   private readonly aimTrace = new AimTrace();
   private readonly probe = new Probe();
+  /** Pages without a profile whose world we draw ourselves: our crosshair is over it, where the page aims. */
+  private aims = false;
   private laser: Laser | null = null;
   private rig: Rig | null = null;
   private headCamera: HeadCamera | null = null;
@@ -1027,6 +1030,7 @@ export class Tab2VR {
 
   private pollMouse(v: View, pad: Gamepad | undefined): void {
     const { mouseAim: aim, stickLook, rig, lock } = this;
+    this.aims = false;
     if (!(aim || stickLook) || !rig || !lock || !v.camera) return;
     const playing = !!lock.element;
     const ray = this.aimRay && anglesOfRay(this.aimRay.dir);
@@ -1035,6 +1039,7 @@ export class Tab2VR {
     if (!aim) {
       stickLook!.poll(stick, this.win.performance.now());
       const { sight, aims } = this.mouse ?? {};
+      this.aims = !!aims && playing;
       if (this.eyeFrames) this.eyeFrames.aiming = aims && playing ? 'page' : playing && sight && this.keys.holds(sight) ? 'head' : null;
       return;
     }
@@ -1047,6 +1052,7 @@ export class Tab2VR {
       this.win.performance.now(), this.settings.steadyAim, sighting,
     );
     rig.heading = aim.heading;
+    this.aims = !this.own && playing;
     if (!this.eyeFrames) return;
     this.eyeFrames.aiming = playing ? 'page' : null;
     this.eyeFrames.sighting = sighting;
@@ -1060,7 +1066,7 @@ export class Tab2VR {
     const pose = frame.getViewerPose(space)?.transform, m = pose?.matrix, dir = placeOf(v.camera).dir;
     aimTrace.add({
       hand: this.aimRay, ahead: rig.centerYaw, head: m && pose ? { y: pose.position.y, dir: [-m[8]!, -m[9]!, -m[10]!] } : null,
-      view: dir, body: rig.heading ?? anglesOfRay(dir).yaw, sight: this.eyeFrames?.aiming ?? null,
+      view: dir, body: rig.heading ?? anglesOfRay(dir).yaw, sight: this.eyeFrames ? this.eyeFrames.aiming : this.aims ? 'page' : null,
     }, now);
   }
 
@@ -1211,7 +1217,7 @@ export class Tab2VR {
         try { this.drawXr(v, v.selector.main, v.camera, this.pipelineLayers || this.parts.all(v.camera.layers.mask)); } finally { v.renderer.autoClear = autoClear; }
       }
       const drawn = now();
-      if (this.mainDrawn) this.drawScreen(v);
+      if (this.mainDrawn) { this.drawSight(v); this.drawScreen(v); }
       this.frameStats.part('screen', now() - drawn);
       if (this.frameStats.frames === 1) this.log.info('first frame drawn' + (v.gpu ? '' : ', GL error: ' + v.renderer.getContext().getError()));
     } catch (e) {
@@ -1389,6 +1395,16 @@ export class Tab2VR {
       this.filmFailed = true;
       this.log.error('no film colours', e);
       return null;
+    }
+  }
+
+  /** With the page's whole picture this is done for each eye as it is drawn. */
+  private drawSight(v: View): void {
+    if (!this.aims || this.eyeFrames || v.gpu || !v.camera || !this.xrTarget) return;
+    const { pos, dir } = placeOf(v.camera), at = v.camera.position.clone();
+    for (const eye of v.renderer.xr.getCamera().cameras) {
+      at.set(pos[0] + dir[0] * AIM_AT, pos[1] + dir[1] * AIM_AT, pos[2] + dir[2] * AIM_AT).applyMatrix4(eye.matrixWorldInverse);
+      if (eye.viewport) drawAim(v.renderer, this.xrTarget, eye.viewport, eye.projectionMatrix, at);
     }
   }
 
