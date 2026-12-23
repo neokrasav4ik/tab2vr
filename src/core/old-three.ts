@@ -21,9 +21,11 @@ export function modernXr(renderer: WebGLRenderer, like: PerspectiveCamera): () =
   const xr = renderer.xr as unknown as OldXr, { getCamera, updateCamera } = xr;
   if (updateCamera || getCamera.length === 0) return () => {};
   let eyes: Eyes | null = null;
-  xr.updateCamera = (camera) => { eyes = getCamera.call(xr, camera); };
+  // The oldest only tell the camera of the picture where it is in the world, and not where on its rig.
+  const place = (camera: PerspectiveCamera): Eyes => { const all = getCamera.call(xr, camera); camera.matrix.copy(all.matrix); return all; };
+  xr.updateCamera = (camera) => { eyes = place(camera); };
   // three.js itself asks with the camera of the picture, and we without one.
-  xr.getCamera = (camera) => (camera || !eyes ? (eyes = getCamera.call(xr, camera ?? cloneCamera(like))) : eyes);
+  xr.getCamera = (camera) => (camera || !eyes ? (eyes = place(camera ?? cloneCamera(like))) : eyes);
   return () => { xr.getCamera = getCamera; delete xr.updateCamera; };
 }
 
