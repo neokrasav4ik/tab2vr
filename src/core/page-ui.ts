@@ -640,7 +640,8 @@ function hasPanel(win: Window & typeof globalThis, width: number, height: number
   }
   if (texts.some((b) => AGAIN.test(b.textContent!) && usable(b) && isResult(win, b, width, height))) return true;
   const sheet = sheetOf(win, width, height), list = texts.filter(usable).map((b) => ({ b, r: b.getBoundingClientRect() }));
-  const large = (some: typeof list) => some.length > 2 && some.reduce((n, { r }) => n + r.width * r.height, 0) > width * height * ROWS;
+  // Two are a list if one of them starts the game: "Play", "Watch a demo".
+  const large = (some: typeof list) => some.length > (some.some(({ b }) => GO.test(b.textContent!)) ? 1 : 2) && some.reduce((n, { r }) => n + r.width * r.height, 0) > width * height * ROWS;
   // Without a sheet the mouse still reaches the game between them: only what stands one below the other is a list then, and not what a finger plays with.
   if ((sheet && large(list.filter(({ b }) => sheet.contains(b)))) || list.some(({ r: { left } }) => large(list.filter(({ r }) => Math.abs(r.left - left) < 4)))) return true;
   let settings = 0;
