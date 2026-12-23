@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { AloftWatch, Climb } from '../../src/core/aloft';
-import { choicesOf, PadNames, rowsOf, type State } from '../../src/core/button-labels';
+import { AloftWatch, Climb, TakeOff, type AirKeys } from '../../src/core/aloft';
+import { airKeys, choicesOf, PadNames, rowsOf, type State } from '../../src/core/button-labels';
 import { layoutOf } from '../../src/core/controls';
 import type { Vec } from '../../src/core/flat-screen';
 import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
 import { KeyWords } from '../../src/core/key-words';
-import { hintsIn, padIn, pairsIn } from '../../src/core/page-source';
+import { flyKeyIn, hintsIn, padIn, pairsIn, readsIn } from '../../src/core/page-source';
 
 const LIST = "x=[['Move','W A S D'],['Sprint','SHIFT'],['Aim / discharge','RMB / LMB'],['Evade','SPACE'],['Recharge','R'],['Interact','E'],['Pulse','Q'],['Seal suit','H'],['Headlamp','F'],['Locate target','TAB'],['Free look','ALT'],['Hide HUD','V'],['Pause','ESC / P']]";
 const PAD = 'a={gamepad:{Space:0,evade:1,reloadOrSwap:2,KeyV:3,KeyQ:4,KeyE:5,aim:6,fire:7,ShiftLeft:10,KeyC:11,KeyG:13}}';
@@ -94,5 +94,55 @@ describe('flight and names of the buttons', () => {
     expect(win.navigator.getGamepads()[0]).toBe(null);
     g.silent = false; win.navigator.getGamepads(); g.silent = true;
     expect(win.navigator.getGamepads()[0]?.connected).toBe(true);
+  });
+  it('one push of the stick: a jump, and in the air the key that the page calls "Fly" then', () => {
+    const t = new TakeOff(), ground: AirKeys = { fly: null, jump: 0, hangs: false }, air: AirKeys = { fly: 10, jump: 0, hangs: false };
+    expect([t.poll(0.5, false, ground, 0), t.pressed.size]).toEqual([false, 0]);
+    t.poll(1, false, ground, 100);
+    expect([...t.pressed]).toEqual([0]);
+    t.poll(1, false, ground, 480);
+    t.poll(1, false, air, 600);
+    expect([...t.pressed]).toEqual([0, 10]);
+    expect(t.poll(1, false, air, 800)).toBe(true);
+    expect(t.pressed.size).toBe(0);
+    t.poll(1, true, { ...air, fly: null }, 900);
+    expect(t.pressed.size, 'held on, it does not begin again').toBe(0);
+    // He hangs in the air: no jump, that would let him fall.
+    t.poll(0, true, air, 1000); t.poll(-1, true, { ...air, hangs: true }, 1100);
+    expect([...t.pressed]).toEqual([10]);
+  });
+  it('a page where nobody flies: the stick only jumps, and lets go', () => {
+    const t = new TakeOff(), keys: AirKeys = { fly: null, jump: 'Space', hangs: false };
+    t.poll(1, false, keys, 0);
+    expect(t.poll(1, false, keys, 1500)).toBe(false);
+    expect(t.poll(1, false, keys, 1520)).toBe(false);
+    expect(t.pressed.size).toBe(0);
+    expect(flyKeyIn('x?[["SHIFT","Fly"],["SPACE","Hold"]]:[]')).toBe('ShiftLeft');
+    expect(new TakeOff().poll(-1, false, keys, 0)).toBe(false);
+  });
+  it('who can take off sees where, and in the air what the button is for then', () => {
+    const w = new KeyWords(), pad = new PadNames(); pad.take(padIn(PAD));
+    w.readList([{ keys: 'SPACE', does: 'Jump' }, { keys: 'SHIFT', does: 'Sprint' }, { keys: 'R', does: 'Reload' }]);
+    const s = state({ channel: 'gamepad', words: w, pad, leaves: true, fly: 10 }), left = (q: State) => rowsOf(q).find((r) => r.hand === 'left' && r.how === 'press')?.text;
+    expect(rowsOf(s).find((r) => r.how === '↑')?.text).toBe('Take off');
+    expect(left(s)).toBe('Sprint');
+    expect(airKeys(s)).toEqual({ fly: null, jump: 0, hangs: false });
+    expect(left({ ...s, aloft: true })).toBe('Fly');
+    w.now.set('ShiftLeft', 'Fly'); w.now.set('Space', 'Drop');
+    expect(airKeys(s)).toEqual({ fly: 10, jump: 0, hangs: true });
+  });
+  it('a car on a gamepad: gas, brake and what the settings say; the other keys are on the ring', () => {
+    const w = new KeyWords(), pad = new PadNames();
+    pad.take(padIn('d={mode:"auto",device:"",sensitivity:100,stick:9,trigger:5,hand:5,wipe:1,pause:9,restart:3};'));
+    w.readList([{ keys: 'SPACE', does: 'Handbrake' }, { keys: 'E', does: 'Wipers' }, { keys: 'V', does: 'Record run' }]);
+    const s = state({ channel: 'gamepad', words: w, pad }), rows = rowsOf(s).map((r) => `${r.hand} ${r.part} ${r.text}`);
+    expect(rows).toEqual(expect.arrayContaining(['left stick Steer', 'left trigger Brake', 'right trigger Gas', 'right grip Handbrake', 'right upper Wipers']));
+    expect(choicesOf(s).map((c) => c.text)).toEqual(['Record run']);
+    expect(choicesOf({ ...s, pad: new PadNames() }).map((c) => c.text)).toEqual(expect.arrayContaining(['Wipers', 'Record run', 'D-pad up']));
+  });
+  it('what a page does with the buttons where it reads them, if it names nothing', () => {
+    const samir = "for (const p of navigator.getGamepads?.() || []) if (p?.connected) { k.up = Math.max(k.up, p.buttons[7]?.value || 0); k.down = Math.max(k.down, p.buttons[6]?.value || 0); if (p.buttons[0]?.pressed) k.hand = 1; if (G.mode !== 'menu') { if (press(p, 3)) recover(); if (press(p, 2)) cycleCam(); if (press(p, 1)) shut(); if (press(p, 5) && !c.auto) c.shift(1); if (press(p, 4) && !c.auto) c.shift(-1); }";
+    expect(readsIn(samir)).toEqual({ 0: { name: 'handbrake' }, 2: { name: 'cycle camera' }, 3: { name: 'recover' }, 4: { name: 'gear down' }, 5: { name: 'gear up' }, 6: { name: 'brake' }, 7: { name: 'gas' } });
+    expect(readsIn('navigator.getGamepads();a=b(1);c=d(2);if(e(3))f();g=h(4)')).toEqual({});
   });
 });

@@ -67,3 +67,15 @@ test('what the page says of a key for a moment is on its button for that moment'
   await page.evaluate(() => { document.querySelector('#hint')!.innerHTML = '<b>SHIFT</b> <span>Sprint</span>'; });
   await expect.poll(grip).toBe('left grip Sprint');
 });
+
+test('who can fly takes off with the right stick alone: a jump, and then the key that the page offers in the air', async ({ page }) => {
+  await open(page, `<div id="hint" style="position:fixed;bottom:9px"><p><b>SPACE</b> <span>Jump</span></p><p><b>SHIFT</b> <span>Sprint</span></p></div><script>window.texts = ['Fly / hover in air'];
+    addEventListener('keydown', (e) => { if (e.code === 'Space' && !e.repeat) setTimeout(() => { document.querySelector('#hint').innerHTML = '<p><b>SPACE</b> <span>Drop</span></p><p><b>SHIFT</b> <span>Fly</span></p>'; }, 100); });</script>`);
+  await expect.poll(async () => (await buttons(page)).rows.join(), { timeout: 15000 }).toContain('right stick ↑ Take off');
+  const stick = (y: number) => page.evaluate((v) => window.__xrDevice.controllers.right!.updateAxes('thumbstick', 0, v), y);
+  await stick(-1);
+  await expect.poll(async () => (await buttons(page)).aloft).toBe(true);
+  expect((await page.evaluate(() => (window as unknown as { came: string[] }).came)).filter((k, i, all) => all[i - 1] !== k).slice(0, 2)).toEqual(['Space', 'ShiftLeft']);
+  expect((await buttons(page)).rows.join()).toContain('right stick ↓ Fly down');
+  await stick(0);
+});

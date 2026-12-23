@@ -41,6 +41,7 @@ const EACH = new RegExp(flags(ONE), 'gu');
 
 /** The first of these words in what a key is said to do. The order decides only between those that begin at the same place. */
 const ACTS: Array<[Act, RegExp]> = ([
+  ['other', 'record(?:ing)?|export'],
   ['again', 're-?start|try again|new (?:run|game|race|route)|start (?:race|over|again|the race)|retry|заново|рестарт'],
   ['respawn', 'respawn|reset|recover|unstuck|back (?:on|to)(?: the)? (?:road|track)|flip (?:the )?(?:car|vehicle)|вернуть'],
   ['none', 'mute|volume|music|sound|audio|chat|talk|score ?board|leaderboard|full ?screen|hide|debug|photo|screenshot|save|quit|exit(?: game| to)|fps|language|skip|close|back|cancel|confirm|demo|watch|weather|colou?r|settings|options|звук'],

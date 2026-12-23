@@ -1,6 +1,6 @@
 // Pages without a profile: up and down for who flies, the names of the buttons in VR, and the ring for what has no button. All of it in one place.
-import { AloftWatch, Climb } from './aloft';
-import { choicesOf, PadNames, rowsOf, type State } from './button-labels';
+import { AloftWatch, Climb, TakeOff, type AirKeys, type Press } from './aloft';
+import { airKeys, choicesOf, PadNames, rowsOf, type State } from './button-labels';
 import type { ControlChoice, Vec } from './controls';
 import type { Ray } from './flat-screen';
 import { HandCards, Ring } from './hand-cards';
@@ -12,6 +12,7 @@ import type { Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 
 const CHOSEN_MS = 140; // how long the page sees what was chosen from the ring
 const NOW_MS = 300; // the page's hints for the moment are looked at so often
+const SOON_MS = 60; // while he takes off
 const TIMES = 3; // the news that he flies is told so often, and then only shown
 
 export interface HelpHost {
@@ -28,6 +29,11 @@ export class ButtonHelp {
   readonly aloft = new AloftWatch();
   readonly ring = new Ring();
   private readonly climb = new Climb();
+  private readonly takeOff = new TakeOff();
+  /** what is pressed for the take-off */
+  private holds = new Set<Press>();
+  private leaves = false;
+  private fly: Press | null = null;
   private said: Said | null = null;
   private asked = false;
   private cards: HandCards | null = null;
@@ -54,7 +60,7 @@ export class ButtonHelp {
 
   /** The words of the page have been read again: now the rest. True: there is something new about its keys. */
   read(body: Element): boolean {
-    if (this.on.controls.channel === 'gamepad' && this.names.read(body)) { this.stale = true; this.on.note('controls: the page names the buttons of the gamepad'); }
+    if (this.on.controls.channel === 'gamepad' && this.names.read(body, this.aloft.aloft || this.hangs)) { this.stale = true; this.on.note('controls: the page names the buttons of the gamepad'); }
     const { said } = this;
     if (!said?.keys.length) return false;
     const { keys } = said;
@@ -66,11 +72,11 @@ export class ButtonHelp {
   changed(): void { this.stale = true; }
 
   begin(): void { this.aloft.forget(); this.stale = true; }
-  end(): void { this.shown = null; this.on.gamepad.chosen.clear(); this.ring.open = false; }
+  end(): void { this.shown = null; this.takeOff.stop(); this.hold(new Set()); this.on.gamepad.ahead = 0; this.on.gamepad.chosen.clear(); this.ring.open = false; }
 
   private get state(): State {
     const { controls } = this.on;
-    return { channel: controls.channel, keys: controls.keys, words: controls.words, pad: this.names, aims: this.aims, looks: this.looks, aloft: this.aloft.aloft, drives: controls.wheel || controls.words.way === 'drive', flies: controls.flies };
+    return { channel: controls.channel, keys: controls.keys, words: controls.words, pad: this.names, aims: this.aims, looks: this.looks, aloft: this.aloft.aloft, drives: controls.wheel || controls.words.way === 'drive', flies: controls.flies, leaves: this.leaves, fly: this.fly };
   }
 
   /** Once per headset frame, before the page reads its controls. */
@@ -79,11 +85,12 @@ export class ButtonHelp {
     if (aims !== this.aims || looks !== this.looks) { this.aims = aims; this.looks = looks; this.stale = true; }
     const { left, right } = pads, moves = Math.hypot(left?.axes[2] ?? 0, left?.axes[3] ?? 0) > 0.3;
     if (!plays || !aims) { if (this.aloft.aloft) { this.aloft.forget(); this.stale = true; } }
-    else if (this.aloft.poll(moves, place.pos, place.pitch, now)) {
+    else if (this.aloft.poll(moves, place.pos, place.pitch, now, this.hangs)) {
       this.stale = true;
       if (this.aloft.aloft) { this.on.note('controls: he flies, the right stick takes him up and down'); if (this.told++ < TIMES) this.cards?.watch.announce(now); }
     }
-    if (plays && now - this.nowAt > NOW_MS) {
+    this.rise(right, plays && aims, moves, now);
+    if (plays && now - this.nowAt > (this.takeOff.pressed.size ? SOON_MS : NOW_MS)) {
       this.nowAt = now;
       const { words } = this.on.controls;
       if ([words.readNow(), this.names.readNow()].some(Boolean)) {
@@ -104,6 +111,42 @@ export class ButtonHelp {
     const set: Set<string | number> = it.button !== undefined ? gamepad.chosen : keys.chosen, what = it.button ?? it.code!;
     set.add(what);
     this.on.win.setTimeout(() => set.delete(what), CHOSEN_MS);
+  }
+
+  private hangs = false;
+  private airAt = -Infinity;
+  private air: AirKeys = { fly: null, jump: null, hangs: false };
+  /** Up on the right stick takes him off the ground, and then up and down are up and down, also without the left stick. */
+  private rise(right: Gamepad | undefined, on: boolean, moves: boolean, now: number): void {
+    const { controls, gamepad, keys } = this.on, free = on && !controls.flies && !gamepad.gate.hides('right', 'stick') && !this.ring.open;
+    const [x, y] = free ? [right?.axes[2] ?? 0, right?.axes[3] ?? 0] : [0, 0], up = Math.abs(y) > Math.abs(x) ? -y : 0;
+    if (now - this.airAt > (this.takeOff.pressed.size ? SOON_MS : NOW_MS)) { this.airAt = now; this.air = airKeys({ channel: controls.channel, words: controls.words, pad: this.names }); const key = this.said?.flyKey; this.air.known = this.fly ?? (key ? (controls.channel === 'gamepad' ? this.names.buttonOf(key) : key) : null); }
+    const { air } = this, can = on && !controls.flies && !controls.keys['right-stick-up'] && air.jump !== null && (!!this.canFly || air.fly !== null);
+    this.hangs = air.hangs;
+    if (air.fly !== null) this.fly = air.fly;
+    if (can !== this.leaves) {
+      this.leaves = can;
+      this.stale = true;
+      if (can && !this.toldLeaves) { this.toldLeaves = true; this.cards?.watch.announce(now); this.on.note('controls: up on the right stick takes off'); }
+    }
+    if (!can) this.takeOff.stop();
+    else if (this.takeOff.poll(up, this.aloft.aloft, air, now)) { this.aloft.begin(); this.stale = true; this.on.note('controls: he has taken off'); }
+    this.hold(this.takeOff.pressed);
+    const ahead = this.aloft.aloft && !moves && Math.abs(up) > 0.3 ? Math.min(1, Math.abs(up)) : 0, walk = controls.keys['left-stick-up'];
+    gamepad.ahead = controls.channel === 'gamepad' ? ahead : 0;
+    const goes = ahead > 0.5 && controls.channel !== 'gamepad' && !!walk;
+    if (goes) keys.chosen.add(walk!); else if (this.went) keys.chosen.delete(this.went);
+    this.went = goes ? walk! : null;
+  }
+  private went: string | null = null;
+  private toldLeaves = false;
+  /** The page's scripts say that one can fly. */
+  private get canFly(): boolean { return !!this.said?.flies; }
+  private hold(next: ReadonlySet<Press>): void {
+    const set = (k: Press): Set<Press> => (typeof k === 'number' ? this.on.gamepad.chosen : this.on.keys.chosen) as Set<Press>;
+    for (const k of this.holds) if (!next.has(k)) set(k).delete(k);
+    for (const k of next) set(k).add(k);
+    this.holds = new Set(next);
   }
 
   /** The page looks up or down while he flies and the stick is pushed. */

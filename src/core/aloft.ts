@@ -14,10 +14,12 @@ export class AloftWatch {
   private votes = 0;
   private stood = 0;
 
+  /** He has just taken off, and may still hang in the air for a moment. */
+  begin(): void { this.aloft = true; this.votes = 1; this.stood = -1.5; }
   forget(): void { this.aloft = false; this.from = null; this.votes = this.stood = 0; }
 
-  /** `asks`: the player pushes a stick or a button that may move the hero. Returns whether it has changed. */
-  poll(asks: boolean, pos: Vec, pitch: number, now: number): boolean {
+  /** `asks`: the player pushes a stick or a button that may move the hero. `hangs`: the page says that he is in the air. Returns whether it has changed. */
+  poll(asks: boolean, pos: Vec, pitch: number, now: number, hangs = false): boolean {
     const { from, aloft } = this;
     if (!from) { this.from = { pos, pitch, at: now }; return false; }
     const s = (now - from.at) / 1000;
@@ -28,7 +30,7 @@ export class AloftWatch {
     if (way < FAST * s) {
       // It hangs in the air, or stands: the stick is free again after a while.
       this.votes = 0;
-      if (aloft && (this.stood += s) > 1.2) this.aloft = false;
+      if (aloft && !hangs && (this.stood += s) > 1.2) this.aloft = false;
       return aloft !== this.aloft;
     }
     this.stood = 0;
@@ -61,5 +63,52 @@ export class Climb {
     this.at = from + Math.max(-SWING * dt, Math.min(SWING * dt, to - from));
     if (!push && Math.abs(this.at - pitch) < 0.02) { this.at = null; return pitch; }
     return this.at;
+  }
+}
+
+/** A key, or the number of a button of the page's gamepad. */
+export type Press = string | number;
+export interface AirKeys {
+  /** what the page calls "Fly" now */
+  fly: Press | null;
+  /** what was "Fly" before, or is said to be */
+  known?: Press | null;
+  jump: Press | null;
+  /** the page says that he is in the air: a jump would be "Drop" now */
+  hangs: boolean;
+}
+const UP = 0.6, BACK = 0.35;
+const LEAVES = 350, HOLDS = 1400, WAITS = 3500, TAPS = 160; // ms: until his feet are off the ground; the longest jump; for the page to offer a flight; one press
+
+/** Most pages want a jump and then another key in the air. Here it is one push of the right stick: up. */
+export class TakeOff {
+  private step: { at: number; jump: Press | null; fly: Press | null } | null = null;
+  private armed = true;
+  /** What the page sees pressed for it now. */
+  readonly pressed = new Set<Press>();
+
+  stop(): void { this.step = null; this.pressed.clear(); }
+
+  /** `stick`: up is 1. True: he has taken off. */
+  poll(stick: number, aloft: boolean, keys: AirKeys, now: number): boolean {
+    if (Math.abs(stick) < BACK) this.armed = true;
+    if (!this.step && this.armed && Math.abs(stick) > UP) {
+      this.armed = false;
+      const air = aloft || keys.hangs;
+      // In the air it is only for a hero who hangs there: who flies already goes up and down by himself.
+      if (air ? keys.fly !== null : stick > 0 && keys.jump !== null) this.step = { at: now, jump: air ? null : keys.jump, fly: air ? keys.fly : null };
+    }
+    const { step } = this;
+    if (!step) return false;
+    const ms = now - step.at;
+    if (step.fly === null) {
+      const fly = keys.fly ?? keys.known ?? null;
+      if (ms > LEAVES && fly !== null) { step.fly = fly; step.at = now; }
+      else if (ms > HOLDS && ms <= WAITS) step.jump = null;
+      else if (ms > WAITS) { this.stop(); return false; }
+    } else if (ms > TAPS) { this.stop(); return true; }
+    this.pressed.clear();
+    for (const k of [step.jump, step.fly]) if (k !== null) this.pressed.add(k);
+    return false;
   }
 }

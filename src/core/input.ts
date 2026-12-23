@@ -94,6 +94,8 @@ export class VirtualGamepad {
   aimed = false;
   /** Nothing that may start the game again goes with a single button. */
   careful = false;
+  /** The right stick takes a hero up or down who only goes where he looks: ahead, 0..1, unless the left stick says otherwise. */
+  ahead = 0;
   /** Y was pressed for a pause. */
   onPause: (() => void) | null = null;
   readonly start = new StartWatch();
@@ -150,6 +152,7 @@ export class VirtualGamepad {
     const hands = readHands(this.session()?.inputSources), pad = buildGamepad(hands, this.map, this.win.performance.now(), this.gate);
     if (this.aimed) (pad.axes as number[]).fill(0, 2);
     if (!this.careful) return pad;
+    if (this.ahead && Math.hypot(pad.axes[0]!, pad.axes[1]!) < 0.3) (pad.axes as number[])[1] = -this.ahead;
     const set = (i: number, on: boolean) => { (pad.buttons as GamepadButton[])[i] = { pressed: on, touched: on, value: +on }; };
     set(3, pad.buttons[3]!.pressed && !!hands.left?.buttons[Y.grip]?.pressed && this.ySince === null);
     set(9, !!this.pause);
