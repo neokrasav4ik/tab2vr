@@ -283,7 +283,7 @@ export class UiMirror {
       const { drawings, pictures } = yield* this.drawings.reading();
       if (drawings.length) content.drawings = drawings;
       if (pictures.length) content.pictures = [...(content.pictures ?? []), ...pictures];
-      if (content.state === 'empty' && (drawings.length || pictures.length)) content.state = 'hud';
+      if (content.state === 'empty' && (drawings.length || pictures.length)) Object.assign(content, { state: 'hud', boxes: layout.boxes.filter((b) => !b.own) });
     }
     if (this.page.picturesRedrawn) {
       for (const { canvas } of content.pictures ?? []) if ('getContext' in canvas) this.gate.hold(canvas);

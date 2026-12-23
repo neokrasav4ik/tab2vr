@@ -12,6 +12,7 @@ const STEP = 12; // shapes at a time
 const MOST = 600; // shapes: a map of a city is no gauge
 const SMALL = 6; // px
 const FAINT = 0.1;
+const SHADE = 0.35; // of the window: a colour over more than that would only darken the game
 
 /** One shape: `d` in its own units, `m` to px of the page. */
 export interface Shape { d: string; m: number[]; fill?: string; rule?: CanvasFillRule; line?: string; w?: number; dash?: number[]; shift?: number; cap?: CanvasLineCap; join?: CanvasLineJoin; a?: number }
@@ -79,7 +80,7 @@ export class PageDrawings {
     if (el.closest(UNSEEN) || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return null;
     const a = this.opacityOf(el, opacities);
     if (a < FAINT) return null;
-    const cs = this.win.getComputedStyle(el), fill = el.localName === 'line' ? null : this.paint(el, cs.fill, +cs.fillOpacity), w = parseFloat(cs.strokeWidth), line = w > 0 ? this.paint(el, cs.stroke, +cs.strokeOpacity) : null;
+    const cs = this.win.getComputedStyle(el), fill = el.localName === 'line' || this.shades(el) ? null : this.paint(el, cs.fill, +cs.fillOpacity), w = parseFloat(cs.strokeWidth), line = w > 0 ? this.paint(el, cs.stroke, +cs.strokeOpacity) : null;
     if (!fill && !line) return null;
     const m = el.getScreenCTM();
     if (!m || !(Math.abs(m.a * m.d - m.b * m.c) > 1e-9)) return null;
@@ -94,6 +95,11 @@ export class PageDrawings {
         ...(cs.strokeLinecap !== 'butt' && { cap: cs.strokeLinecap as CanvasLineCap }), ...(cs.strokeLinejoin !== 'miter' && { join: cs.strokeLinejoin as CanvasLineJoin }),
       }),
     };
+  }
+
+  private shades(el: Element): boolean {
+    const { width, height } = el.getBoundingClientRect();
+    return width * height > this.win.innerWidth * this.win.innerHeight * SHADE;
   }
 
   /** A gradient is shown as the colour that it has in the middle of its list. */
@@ -119,7 +125,10 @@ export class PageDrawings {
   private opacityOf(el: Element | null, memo: Map<Element, number>): number {
     if (!el || el === this.win.document.body) return 1;
     let v = memo.get(el);
-    if (v === undefined) memo.set(el, (v = this.opacityOf(el.parentElement, memo) * +this.win.getComputedStyle(el).opacity));
+    if (v === undefined) {
+      const { display, opacity } = this.win.getComputedStyle(el);
+      memo.set(el, (v = display === 'none' ? 0 : this.opacityOf(el.parentElement, memo) * +opacity)); // checkVisibility() calls a group of SVG visible whatever its display is
+    }
     return v;
   }
 }
