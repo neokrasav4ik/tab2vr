@@ -92,6 +92,21 @@ test('a ring that the page draws with SVG and a bar that is only a colour are on
   expect(errors).toEqual([]);
 });
 
+for (const px of ['window', 'eye'] as const) test(`a ring that the page draws around something in its world is around it for each eye, placed by px of the ${px}`, async ({ page }) => {
+  const errors = await open(page, `mode=game&ring=${px}`);
+  await enterVr(page);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, 'both eyes').toBeGreaterThan(100);
+  for (const x of [0, 0.25, -0.2]) {
+    await page.evaluate((x) => { const { red } = window.__fixture as unknown as { red: { position: { x: number } } }; red.position.x = x; }, x);
+    await expect.poll(async () => {
+      const ring = await eyes(page, 'cyan'), box = await eyes(page, 'red'), off = (e: 'left' | 'right') => ring[e].x - box[e].x;
+      // Its middle is behind the face that is seen, so the ring is not quite in the middle of that; but as far as the box for both eyes.
+      return Math.max(Math.abs(off('left') + off('right')) / 5, Math.abs(ring.left.y - box.left.y), Math.abs(off('left') - off('right')));
+    }, `the box at ${x}`).toBeLessThan(0.012);
+  }
+  expect(errors).toEqual([]);
+});
+
 test('a canvas is read without waiting for the graphics card, and what is read is the same', async ({ page }) => {
   await open(page, 'mode=composer&ui=canvas');
   await enterVr(page);

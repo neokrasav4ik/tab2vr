@@ -291,6 +291,7 @@ const cabin = mode === 'cockpit' ? (() => {
 })() : null;
 
 const state = mountPage(params);
+Object.assign(state, { red });
 // `race`: composer only. Its menu goes through buffers, the game itself straight to the screen, with another camera.
 const chase = new THREE.PerspectiveCamera(66, innerWidth / innerHeight, 0.1, 100);
 chase.position.set(0.4, 1.5, 1);
@@ -383,8 +384,12 @@ function play(time: number): void {
   handCamera.updateMatrixWorld();
   const p = red.position.clone().project(camera);
   const size = renderer.getSize(new THREE.Vector2());
+  if (ring) { const s = params.get('ring') === 'eye' ? size : { x: innerWidth, y: innerHeight }; ring.setAttribute('transform', `translate(${((p.x + 1) / 2) * s.x} ${((1 - p.y) / 2) * s.y})`); }
   game.mark.style.transform = `translate3d(${((p.x + 1) / 2) * size.x}px, ${((1 - p.y) / 2) * size.y}px, 0)`;
 }
+
+// A mark on the red box, drawn over the whole window.
+const ring = params.has('ring') ? (document.body.insertAdjacentHTML('beforeend', '<svg style="position:fixed;left:0;top:0;width:100vw;height:100vh;overflow:visible;pointer-events:none"><g><circle r="24" fill="none" stroke="#0ff" stroke-width="16"/><text y="60" text-anchor="middle">12 m</text></g><g style="display:none" transform="translate(300 300)"><circle r="50" fill="#0ff"/></g></svg>'), document.querySelector('svg:last-of-type g')!) : null;
 
 const still = params.get('pause') === 'still';
 let redraws = 0;

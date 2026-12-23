@@ -231,6 +231,8 @@ for (const by of ['hand', 'stick'] as const) test(`a bird that flies to the curs
     await lead(way, 0);
     await page.waitForTimeout(1500);
     expect(Math.sign((await look(page)).yaw - from)).toBe(-way);
+    const dot = () => page.evaluate(() => { const { aimed } = (window.__tab2vr as unknown as { ui: { screen: { aimed: { visible: boolean; matrix: { elements: number[] } } } } }).ui.screen; return aimed.visible; });
+    expect(await dot(), 'the cursor is seen').toBe(true);
     await lead(0, 0);
     await expect.poll(async () => Math.abs((await cursor()).x)).toBeLessThan(0.02);
   }

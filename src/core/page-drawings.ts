@@ -1,5 +1,6 @@
 // Pages without a profile: what their HUD draws with SVG: a ring to aim with, a gauge, a face, the damage of a car. As vectors, not as pictures:
 // the shapes are compared from update to update like the texts, nothing has to be loaded, and they are sharp at any size.
+import { flat, isOverWorld, over, piecesOf, undo, type FarMark, type FarText, type Flat } from './far-marks';
 import type { PageArt } from './page-art';
 import { alphaOf, PANEL_TAG, type Picture, type Rect } from './page-ui';
 
@@ -13,6 +14,7 @@ const MOST = 600; // shapes: a map of a city is no gauge
 const SMALL = 6; // px
 const FAINT = 0.1;
 const SHADE = 0.35; // of the window: a colour over more than that would only darken the game
+const PIECES = 40;
 
 /** One shape: `d` in its own units, `m` to px of the page. */
 export interface Shape { d: string; m: number[]; fill?: string; rule?: CanvasFillRule; line?: string; w?: number; dash?: number[]; shift?: number; cap?: CanvasLineCap; join?: CanvasLineJoin; a?: number }
@@ -45,16 +47,71 @@ export function dashes(value: string, k = 1): number[] | undefined {
 }
 
 export class PageDrawings {
-  constructor(private readonly win: Window & typeof globalThis, private readonly art: PageArt) {}
+  /** `words`: how the texts of the page are to be read in VR. */
+  constructor(private readonly win: Window & typeof globalThis, private readonly art: PageArt, private readonly words = (text: string) => text) {}
 
-  /** Those that can be seen now. `pictures`: what is too much for vectors. */
-  *reading(): Generator<void, { drawings: Drawing[]; pictures: Picture[] }> {
-    const { win } = this, drawings: Drawing[] = [], pictures: Picture[] = [], opacities = new Map<Element, number>();
-    let n = 0;
+  private *visible(): Generator<[SVGSVGElement, DOMRect]> {
+    const { win } = this;
     for (const svg of [...win.document.getElementsByTagName('svg')]) {
       if (svg.parentElement?.closest('svg') || svg.closest(PANEL_TAG) || !svg.checkVisibility({ visibilityProperty: false, opacityProperty: true })) continue;
       const box = svg.getBoundingClientRect();
       if (box.width < SMALL || box.height < SMALL || box.right <= 0 || box.bottom <= 0 || box.left >= win.innerWidth || box.top >= win.innerHeight) continue;
+      yield [svg, box];
+    }
+  }
+
+  /** Those whose places are in the world, not on the screen. */
+  overWorld(): SVGSVGElement[] { return [...this.visible()].filter(([svg, box]) => !svg.querySelector(COMPLEX) && isOverWorld(svg, box, this.win)).map(([svg]) => svg); }
+
+  *marks(of: readonly SVGSVGElement[]): Generator<void, FarMark[]> {
+    const out: FarMark[] = [], opacities = new Map<Element, number>();
+    for (const svg of of) for (const el of piecesOf(svg)) {
+      if (el.closest(UNSEEN) || this.opacityOf(el, opacities) < FAINT) continue;
+      yield;
+      const stands = (el.parentNode as SVGGraphicsElement).getScreenCTM?.(), m = el.getScreenCTM();
+      if (!stands || !m || !(Math.abs(m.a * m.d - m.b * m.c) > 1e-9)) continue;
+      const own = undo(flat(m)), shapes: Shape[] = [], texts: FarText[] = [];
+      const within = (d: DOMMatrix): number[] => over(own, flat(d)).map((v) => round(v, 1000));
+      let line = 0;
+      for (const s of el.matches(SHAPES) ? [el as SVGGeometryElement] : el.querySelectorAll<SVGGeometryElement>(SHAPES)) {
+        const shape = this.shape(s, opacities);
+        if (!shape) continue;
+        shapes.push({ ...shape, m: within(s.getScreenCTM()!) });
+        line = Math.max(line, (shape.w ?? 0) * Math.hypot(shape.m[0]!, shape.m[1]!) / Math.hypot(m.a, m.b));
+      }
+      for (const t of el.localName === 'text' ? [el as unknown as SVGTextElement] : el.querySelectorAll('text')) texts.push(...this.texts(t, within, opacities));
+      if (!shapes.length && !texts.length) continue;
+      const b = el.getBBox(), pad = line * 1.5 + 2;
+      const box = { x: Math.floor(b.x - pad), y: Math.floor(b.y - pad), w: Math.ceil(b.width + 2 * pad), h: Math.ceil(b.height + 2 * pad) };
+      out.push({ el, root: flat(stands), box, shapes, texts, key: JSON.stringify([box, shapes, texts]) });
+      if (out.length >= PIECES) return out;
+    }
+    return out;
+  }
+
+  private *texts(el: SVGTextElement, within: (m: DOMMatrix) => number[], opacities: Map<Element, number>): Generator<FarText> {
+    let n = 0;
+    for (const node of el.childNodes) {
+      const raw = node.textContent ?? '', from = n, of = node.nodeType === 3 ? el : (node as Element);
+      n += [...raw].length;
+      if (!raw.trim() || !of.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) || from >= el.getNumberOfChars()) continue;
+      const cs = this.win.getComputedStyle(of), a = this.opacityOf(of, opacities), fill = this.paint(of, cs.fill, +cs.fillOpacity), w = parseFloat(cs.strokeWidth), line = w > 0 ? this.paint(of, cs.stroke, +cs.strokeOpacity) : null;
+      if (a < FAINT || (!fill && !line)) continue;
+      const text = this.words(cs.textTransform === 'uppercase' ? raw.toUpperCase() : raw).trim(), { x, y } = el.getStartPositionOfChar(from);
+      yield {
+        text, x: round(x), y: round(y), m: within(el.getScreenCTM()!), a: round(a, 20), spacing: cs.letterSpacing === 'normal' ? '0px' : cs.letterSpacing,
+        font: `${cs.fontStyle} ${cs.fontVariantCaps === 'small-caps' || cs.fontVariantCaps === 'all-small-caps' ? 'small-caps ' : ''}${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`,
+        ...(fill && { fill }), ...(line && { line, w: round(w) }),
+      };
+    }
+  }
+
+  /** Those that can be seen now. `pictures`: what is too much for vectors. */
+  *reading(without: readonly Element[] = []): Generator<void, { drawings: Drawing[]; pictures: Picture[] }> {
+    const { win } = this, drawings: Drawing[] = [], pictures: Picture[] = [], opacities = new Map<Element, number>();
+    let n = 0;
+    for (const [svg, box] of this.visible()) {
+      if (without.includes(svg)) continue;
       yield;
       const place = { x: Math.round(box.left), y: Math.round(box.top), w: Math.round(box.width), h: Math.round(box.height) };
       if (svg.querySelector(COMPLEX)) {
@@ -150,6 +207,35 @@ function pathOf(d: string): Path2D {
   return p;
 }
 
+/** One piece of it, `s` pixels for one of its own units; the context is set so that (0, 0) is the corner of its box. */
+export function paintMark(ctx: CanvasRenderingContext2D, { box, shapes, texts }: FarMark, s: number): void {
+  ctx.save();
+  ctx.setTransform(s, 0, 0, s, -box.x * s, -box.y * s);
+  const base = ctx.getTransform();
+  for (const shape of shapes) paintShape(ctx, base, shape);
+  ctx.setLineDash([]);
+  for (const { text, x, y, m, font, spacing, fill, line, w = 1, a } of texts) {
+    ctx.setTransform(base);
+    ctx.transform(...(m as unknown as Flat));
+    Object.assign(ctx, { globalAlpha: a, font, letterSpacing: spacing, textAlign: 'left', textBaseline: 'alphabetic', lineJoin: 'round' });
+    if (line) { ctx.strokeStyle = line; ctx.lineWidth = w; ctx.strokeText(text, x, y); }
+    if (fill) { ctx.fillStyle = fill; ctx.fillText(text, x, y); }
+  }
+  ctx.restore();
+}
+
+function paintShape(ctx: CanvasRenderingContext2D, base: DOMMatrix, { d, m, fill, rule, line, w = 1, dash, shift = 0, cap = 'butt', join = 'miter', a = 1 }: Shape): void {
+  ctx.setTransform(base);
+  ctx.transform(...(m as unknown as Flat));
+  ctx.globalAlpha = a;
+  const path = pathOf(d);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(path, rule ?? 'nonzero'); }
+  if (!line) return;
+  Object.assign(ctx, { strokeStyle: line, lineWidth: w, lineCap: cap, lineJoin: join, lineDashOffset: shift });
+  ctx.setLineDash(dash ?? []);
+  ctx.stroke(path);
+}
+
 /** `s`: pixels for a px of the page; the context is set so that (0, 0) is the page's corner. */
 export function paintDrawings(ctx: CanvasRenderingContext2D, drawings: readonly Drawing[], s: number): void {
   for (const { shapes, open, ...r } of drawings) {
@@ -157,17 +243,7 @@ export function paintDrawings(ctx: CanvasRenderingContext2D, drawings: readonly 
     if (!open) { ctx.beginPath(); ctx.rect(r.x * s, r.y * s, r.w * s, r.h * s); ctx.clip(); }
     ctx.scale(s, s);
     const base = ctx.getTransform();
-    for (const { d, m, fill, rule, line, w = 1, dash, shift = 0, cap = 'butt', join = 'miter', a = 1 } of shapes) {
-      ctx.setTransform(base);
-      ctx.transform(...(m as [number, number, number, number, number, number]));
-      ctx.globalAlpha = a;
-      const path = pathOf(d);
-      if (fill) { ctx.fillStyle = fill; ctx.fill(path, rule ?? 'nonzero'); }
-      if (!line) continue;
-      Object.assign(ctx, { strokeStyle: line, lineWidth: w, lineCap: cap, lineJoin: join, lineDashOffset: shift });
-      ctx.setLineDash(dash ?? []);
-      ctx.stroke(path);
-    }
+    for (const shape of shapes) paintShape(ctx, base, shape);
     ctx.restore();
   }
 }

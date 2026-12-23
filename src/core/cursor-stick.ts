@@ -132,13 +132,15 @@ export class CursorStick {
 export class CursorSender {
   private to: { el: Element; until: number } | null = null;
   private last: Point | null = null;
+  /** The page shows the cursor there, and has not hidden it to draw its own. */
+  seen = false;
 
   constructor(private readonly win: Window & typeof globalThis, private readonly pick: (x: number, y: number) => Element | null) {}
 
   /** `buttons`: those that are held down; `onRead`: somebody has asked where it is. */
   move(at: Point, buttons: number, now: number, onRead: (() => void) | null): void {
     const { win, last } = this;
-    if (!this.to || now > this.to.until || !this.to.el.isConnected) { const el = this.pick(at.x, at.y); this.to = el && { el, until: now + 1000 }; } // finding it makes the browser lay out the page
+    if (!this.to || now > this.to.until || !this.to.el.isConnected) { const el = this.pick(at.x, at.y); this.to = el && { el, until: now + 1000 }; this.seen = !!el && win.getComputedStyle(el).cursor !== 'none'; } // finding it makes the browser lay out the page
     if (!this.to) return;
     this.last = at;
     const init: PointerEventInit = {

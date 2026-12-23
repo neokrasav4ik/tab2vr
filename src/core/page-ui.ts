@@ -56,7 +56,7 @@ export function readPageUi(win: Window & typeof globalThis, cover?: string, hint
 
 // `coloured`: every element with a colour behind it is shown with that: a bar, the panel under a number.
 /** The same in small steps: big pages take longer than there is between two frames of the headset. */
-export function* readingPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints, pinned?: string, bars?: string, plates?: string, coloured = false): Generator<void, Layout> {
+export function* readingPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints, pinned?: string, bars?: string, plates?: string, coloured = false, without: readonly Element[] = []): Generator<void, Layout> {
   const doc = win.document;
   const width = win.innerWidth, height = win.innerHeight;
   const out: Layout = { width, height, items: [], boxes: [], dialog: false };
@@ -231,7 +231,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     const walker = doc.createTreeWalker(start, SHOW_ELEMENT | SHOW_TEXT, (n) => {
       if (n.nodeType !== 1) return FILTER_ACCEPT;
       const el = n as Element;
-      if (SKIP.has(el.localName)) return FILTER_REJECT;
+      if (SKIP.has(el.localName) || without.includes(el)) return FILTER_REJECT;
       // checkVisibility() is also false for display: contents, whose children are visible.
       return el.checkVisibility() || win.getComputedStyle(el).display === 'contents' ? FILTER_ACCEPT : FILTER_REJECT;
     });

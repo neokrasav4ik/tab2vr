@@ -173,6 +173,7 @@ export class EyeFrames {
    * where shots go. So each eye gets the weapon right before itself: the sight is on the same far point for both.
    */
   sighting = false;
+  sight: { world: Matrix4; lens: Matrix4 } | null = null;
   /** What the page has drawn last, for the frames that it skips. */
   last: LastPicture | null = null;
   /**
@@ -341,6 +342,7 @@ export class EyeFrames {
               for (const s of this.sides) s.see((v) => (this.followed ? { place: this.besideEye(v), projection: this.eye!.projectionMatrix } : null));
               let n: number;
               try { n = page(runs); } finally { for (const s of this.sides) s.rest(); }
+              if (!i && this.applied) this.look(this.camera);
               if (!runs++) ran = n;
               this.last?.end(this.drawn);
             }
@@ -374,6 +376,13 @@ export class EyeFrames {
       this.target = null;
     }
     return ran;
+  }
+
+  /** What the page has just seen its world through, and has put its marks over it by. */
+  private look({ matrixWorld, projectionMatrix }: PerspectiveCamera): void {
+    this.sight ??= { world: matrixWorld.clone(), lens: projectionMatrix.clone() };
+    this.sight.world.copy(matrixWorld);
+    this.sight.lens.copy(projectionMatrix);
   }
 
   private drawAgain(last: LastPicture): void {
@@ -450,6 +459,9 @@ export class EyeFrames {
       ...wanted.filter((s) => !this.sides.some((v) => v.camera === s.camera && v.scene === s.scene)).map((s) => new SideView(s.scene, s.camera, s.triangles < (world?.triangles ?? 0) * 0.1))];
     if (this.numbers) this.numbers.sides = this.sides.map((s) => s.camera);
   }
+
+  /** What the page takes its picture for, px. */
+  get pictureSize(): { w: number; h: number } { return { w: this.width, h: this.height }; }
 
   /** The shapes that a camera of the page may have now: of an eye's picture, and of its lens. */
   get shapes(): number[] { return [this.width / this.height, ...(this.eye ? [lensOf(this.eye.projectionMatrix, 1).aspect] : [])]; }

@@ -1,12 +1,22 @@
 // The screen with the page's menus on pages with three.js, drawn over the finished VR picture. Built from the page's own three.js classes.
 import type { BufferAttribute, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Texture, Vector3 } from 'three';
 import { CURSOR, DOT, DOWN, drawArrow, drawDot, drawRay, FlatScreen, rayStrip, tileCanvas, TILES, type Tile } from './flat-screen';
+import { placeFar, type FarMark, type Flat, type Sight } from './far-marks';
 import type { Laser } from './laser';
+import { paintMark } from './page-drawings';
 import type { Rig } from './rig';
 import { baseCtor, type Object3D, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 import { asGpu, withPlainOutput } from './webgpu';
 
 const LINEAR_FILTER = 1006, SRGB_ENCODING = 3001, DOUBLE_SIDE = 2;
+
+const FAR = 30; // meters: marks of the world are at least this far for the eyes, as most of what they are on
+const POINT = 0.024; // meters at a distance of 1 m
+const SHARP = 2.5, LARGEST = 1024; // pixels for a px of the page, and of one piece
+
+interface Sprite { mesh: Mesh; texture: Texture; ctx: CanvasRenderingContext2D; key: string }
+/** What is shown out in the world. `marks`: at `places`, `far` away (0: nobody knows), seen through `sight`; `point`: where the page's cursor is, px of the window, seen through the page's own lens. */
+export interface World { marks: readonly FarMark[]; places: readonly Flat[]; far: readonly number[]; sight: Sight; point: { x: number; y: number } | null; page: Sight }
 
 interface MeshTile extends Tile { mesh: Mesh; texture: Texture }
 
@@ -20,10 +30,14 @@ export class VrScreen extends FlatScreen<MeshTile> {
   private readonly head: { pos: Vector3; quat: Quaternion; scl: Vector3 };
   protected readonly pos: Vector3;
   private readonly local: Matrix4;
+  private readonly sprites: Sprite[] = [];
+  private readonly aimed: Mesh;
+  private readonly sprite: (n: number) => Sprite;
 
   /** Throws if the page has nothing to take the classes from yet. */
-  constructor(doc: Document, private readonly renderer: WebGLRenderer, pageScene: Scene, target: WebGLRenderTarget | null) {
+  constructor(private readonly win: Window & typeof globalThis, private readonly renderer: WebGLRenderer, pageScene: Scene, target: WebGLRenderTarget | null) {
     super();
+    const doc = win.document;
     const meshes: Mesh[] = [];
     pageScene.traverse((o) => { if ((o as Mesh).isMesh) meshes.push(o as Mesh); });
     const sample = meshes[0];
@@ -74,6 +88,15 @@ export class VrScreen extends FlatScreen<MeshTile> {
     this.group.matrixAutoUpdate = false;
     this.group.add(this.plane, this.cursor, this.ray, this.dot);
     this.scene.add(this.group);
+    // From (0, 0) to (1, 1), down: `placeFar` says where that is.
+    const square = [[0, 0], [1, 0], [0, 1], [1, 1]];
+    const inWorld = (mesh: Mesh) => { mesh.matrixAutoUpdate = false; this.scene.add(mesh); return mesh; };
+    this.sprite = (n) => {
+      const image = canvas(), [mesh, texture] = quad(image, -100 + n, square);
+      return { mesh: inWorld(mesh), texture, ctx: image.getContext('2d')!, key: '' };
+    };
+    [this.aimed] = quad(drawDot(canvas()), 0, square);
+    inWorld(this.aimed);
 
     const { position: p, quaternion: q, matrix: m } = this.group;
     this.head = { pos: p.clone(), quat: q.clone(), scl: p.clone() };
@@ -95,7 +118,7 @@ export class VrScreen extends FlatScreen<MeshTile> {
   protected clear(t: MeshTile): void { t.mesh.visible = false; }
 
   /** `cursor`: mouse position as fractions of the page, or null. Call after the main scene has been drawn. */
-  draw(render: WebGLRenderer['render'], rig: Rig, cursor: { x: number; y: number } | null, laser: Laser | null): void {
+  draw(render: WebGLRenderer['render'], rig: Rig, cursor: { x: number; y: number } | null, laser: Laser | null, world: World | null = null, shown = true): void {
     const { distance } = this.shape;
     for (const t of this.next()) t.texture.needsUpdate = t.mesh.visible = true;
     this.place(rig);
@@ -103,6 +126,8 @@ export class VrScreen extends FlatScreen<MeshTile> {
     this.cursor.scale.setScalar(CURSOR * distance);
     if (cursor) this.cursor.position.set(...this.point(cursor.x, cursor.y));
     this.aim(laser);
+    this.drawWorld(world, rig);
+    this.plane.visible = shown;
     this.plane.position.set(0, -DOWN * distance, -distance);
     this.plane.scale.set(this.shape.width, this.shape.height, 1);
     const r = this.renderer;
@@ -118,6 +143,36 @@ export class VrScreen extends FlatScreen<MeshTile> {
       r.autoClear = autoClear;
       r.clippingPlanes = clippingPlanes;
     }
+  }
+
+  private drawWorld(world: World | null, rig: Rig): void {
+    const { eye, meter } = rig, inside = (d: number) => Math.min(Math.max(d, eye.near * 1.2), eye.far * 0.9), distance = inside(FAR * meter), { win } = this;
+    const size = { w: win.innerWidth, h: win.innerHeight }, marks = world?.marks ?? [];
+    marks.forEach((mark, i) => {
+      const s = (this.sprites[i] ??= this.sprite(i)), at = world!.places[i]!, { box } = mark;
+      const { style } = mark.el;
+      s.mesh.visible = mark.el.isConnected && style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0' && at.every(Number.isFinite);
+      if (!s.mesh.visible) return;
+      this.put(s.mesh, placeFar(at, box, size, world!.sight, inside(world!.far[i] || distance)));
+      if (s.key === mark.key) return;
+      s.key = mark.key;
+      const scale = Math.min(SHARP * Math.max(0.2, Math.hypot(at[0], at[1])), LARGEST / box.w, LARGEST / box.h), { canvas } = s.ctx;
+      const [w, h] = [Math.max(1, Math.ceil(box.w * scale)), Math.max(1, Math.ceil(box.h * scale))];
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; s.texture.dispose(); } else s.ctx.clearRect(0, 0, w, h);
+      paintMark(s.ctx, mark, scale);
+      s.texture.needsUpdate = true;
+    });
+    this.sprites.forEach((s, i) => { if (i >= marks.length) s.mesh.visible = false; });
+    const point = world?.point;
+    this.aimed.visible = !!point;
+    if (!point) return;
+    const r = (POINT * world.page.lens[5]! * size.h) / 4; // half of it, px
+    this.put(this.aimed, placeFar([1, 0, 0, 1, point.x, point.y], { x: -r, y: -r, w: 2 * r, h: 2 * r }, size, world.page, distance));
+  }
+
+  private put(mesh: Mesh, to: number[]): void {
+    mesh.matrix.fromArray(to);
+    mesh.matrixWorldNeedsUpdate = true;
   }
 
   private aim(laser: Laser | null): void {
