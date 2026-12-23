@@ -56,7 +56,7 @@ import { CameraSelector, classifyPass, isViewSized, isViewSizedIn, reflectsBelow
 import { LoopWatch } from './aloft';
 import { AutoWatch, choosePicture, type Choice } from './auto-mode';
 import { FinishPass, PageFinish, type Finish } from './page-finish';
-import { PauseKey, type Shown } from './pause';
+import { PauseKey, PauseWays, type Shown, type Way } from './pause';
 import type { Profile } from './profile';
 import { findProfile } from './profile';
 import { Rig } from './rig';
@@ -195,6 +195,7 @@ export class Tab2VR {
   private markPlaces: MarkPlaces | null = null;
   private cursorArea: { area: Area; until: number } | null = null;
   private readonly pauseKey = new PauseKey();
+  private readonly pauseWays = new PauseWays();
   private wordsAt = -Infinity;
   private wasMenu = false;
   private film: Film | null = null;
@@ -310,10 +311,12 @@ export class Tab2VR {
       this.help = new ButtonHelp({ win, controls: this.controls, gamepad: this.gamepad, keys: this.keys, note: (t) => this.log.note(t), error: (w, e) => this.log.error(w, e) });
       this.gamepad.onPause = () => {
         if (this.controls?.channel !== 'gamepad') return false;
-        const other = this.help!.names.startIsOther(this.controls.words);
-        if (other || this.pauseKey.ask(win.performance.now(), this.gamepad.start.settle(), this.shown)) this.pressPause();
+        const { way } = this.pauseWays, at = win.performance.now(), other = way ? way !== 'start' : this.help!.names.startIsOther(this.controls.words);
+        if (!other) this.pauseWays.pressed(at, 'start', this.shown);
+        if (other || (!way && this.pauseKey.ask(at, this.gamepad.start.settle(), this.shown))) this.pressPause();
         return other;
       };
+      this.keys.onTap = (control) => { if (control === 'y-tap') this.pauseWays.pressed(win.performance.now(), this.pauseCodeWay, this.shown); };
       this.gamepad.onUnseen = () => { if (this.controls?.channel === 'gamepad' && this.gamepad.start.looks === 'own') this.pressPause(); };
       stayAwake(win, () => this.presenting || !!this.entering);
       const page = new PagePointer(win), { lock, keys } = this;
@@ -977,6 +980,7 @@ export class Tab2VR {
     if (at - this.wordsAt > WORDS_MS) { this.wordsAt = at; this.win.setTimeout(() => this.readWords()); } // between two frames
     if (this.pauseKey.poll(at, this.shown)) this.pressPause();
     if (lock.refused && !gate.all && !this.ui.menu && this.ui.looks >= 2 && lock.grant()) this.log.note('controls: the browser had refused the page the mouse, it gets it now');
+    if (this.pauseWays.poll(at, this.shown, place.pos, () => this.waysToPause)) this.usePauseWay();
     this.help?.poll(pads, { pos: place.pos, ...anglesOfRay(place.dir) }, this.playing, !!this.mouseAim && !!lock.element, !!this.stickLook, at);
     const { channel, person, flies, rolls } = controls, looks = !!controls.mouse, stick = pads.left, free = !gate.all && !gate.hides('left', 'stick');
     const [x, y] = free ? [stick?.axes[2] ?? 0, stick?.axes[3] ?? 0] : [0, 0];
@@ -1041,8 +1045,20 @@ export class Tab2VR {
 
   private get shown(): Shown { return { menu: this.ui.menu, texts: this.ui.texts, looks: this.ui.looks, caught: !!this.lock?.element }; }
 
+  private get pauseCodeWay(): Way { return this.controls?.words.pauseKey ? 'key' : 'escape'; }
+  private get waysToPause(): Way[] {
+    const { channel, words } = this.controls!;
+    return [...(channel === 'gamepad' && this.gamepad.start.looks !== 'never' ? ['start' as const] : []), 'escape', ...(words.pauseCode ? ['key' as const] : [])];
+  }
+  private usePauseWay(): void {
+    const { way, sure } = this.pauseWays, { controls } = this;
+    if (way !== 'start') { controls!.words.pauseBy = way; controls!.learn(); }
+    this.log.note(`controls: ${sure ? 'the pause is' : 'no menu, and the game goes on; the next Y tries'} ${way === 'key' ? controls!.words.pauseCode : way}`);
+  }
+
   /** The page is played with a gamepad, but its pause is on the keyboard. */
   private pressPause(): void {
+    this.pauseWays.pressed(this.win.performance.now(), this.pauseCodeWay, this.shown);
     this.log.note('controls: the page does not know the pause of a gamepad: a key is pressed');
     this.keys.tap(this.controls!.words.pauseKey ?? 'Pause');
   }

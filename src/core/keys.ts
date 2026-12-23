@@ -57,6 +57,8 @@ export class KeySender {
   private readonly turning = new Map<string, number>();
   /** Pages without a profile: what a button of the mouse presses while the page has not caught it, px of the window. */
   under: (() => { el: Element; x: number; y: number } | null) | null = null;
+  /** A short press of a button is over. */
+  onTap: ((control: string) => void) | null = null;
   /** Lets go of the mouse, if the page has it. */
   unlock: (() => boolean) | null = null;
   /** The last key that was pressed for the page, and when. */
@@ -153,7 +155,7 @@ export class KeySender {
     }
     this.since.delete(control);
     // Not when the button is only hidden from the page: it was meant for something else.
-    if (tap && since && since.ms < HOLD_MS && !gate.all) this.tapped.set(control, now + TAP_MS);
+    if (tap && since && since.ms < HOLD_MS && !gate.all) { this.tapped.set(control, now + TAP_MS); this.onTap?.(control); }
     return now < (this.tapped.get(control) ?? -Infinity);
   }
 

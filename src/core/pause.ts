@@ -57,3 +57,41 @@ export class PauseKey {
     return true;
   }
 }
+
+/** What Y can do for a pause: the button Start of a gamepad, Escape, or the key that the page names for it. */
+export type Way = 'start' | 'escape' | 'key';
+const WATCH = 1500; // ms: so long we look whether the game goes on
+const STEP = 1e-4;
+
+/** What a page says of its pause may be wrong or missing. What counts is what comes of it: no menu after Y, and the game goes on, then the
+ * next Y tries another way. A game that stands still may have stopped without a word: nothing is changed then, for Y has to start it again. */
+export class PauseWays {
+  /** The way to go; null: as the page says. */
+  way: Way | null = null;
+  /** It has brought a menu: that is it. */
+  sure = false;
+  private asked: { at: number; by: Way; shown: Shown; from: number | null; pos: readonly number[]; polls: number; moves: number } | null = null;
+
+  /** Y was pressed and has done this. */
+  pressed(now: number, by: Way, shown: Shown): void {
+    this.asked = shown.menu || this.sure ? null : { at: now, by, shown, from: null, pos: [], polls: 0, moves: 0 };
+  }
+
+  /** `pos`: where the game has its camera. True once: another way from now on. */
+  poll(now: number, shown: Shown, pos: readonly number[], ways: () => readonly Way[]): boolean {
+    const { asked } = this;
+    if (!asked) return false;
+    if (shown.menu) { this.asked = null; this.sure = true; const other = this.way !== asked.by; this.way = asked.by; return other; }
+    if (Math.abs(shown.texts - asked.shown.texts) > FEW) { this.asked = null; return false; }
+    if (now - asked.at < WAIT || (shown.looks ?? LOOKS) - (asked.shown.looks ?? 0) < LOOKS) return false;
+    if (asked.from !== null) { asked.polls++; if (pos.some((v, i) => Math.abs(v - asked.pos[i]!) > STEP)) asked.moves++; }
+    asked.from ??= now;
+    asked.pos = [...pos];
+    if (now - asked.from < WATCH) return false;
+    this.asked = null;
+    const all = ways(), next = all[(all.indexOf(asked.by) + 1) % all.length];
+    if (asked.moves < asked.polls / 2 || !next || next === asked.by) return false;
+    this.way = next;
+    return true;
+  }
+}

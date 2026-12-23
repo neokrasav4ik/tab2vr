@@ -139,8 +139,12 @@ export class KeyWords {
   scripted: { pause?: string; menu?: boolean; uses?: readonly string[] } = {};
   /** A car whose page says what its keys do, and not only how to steer. */
   get car(): boolean { return this.way === 'drive' && this.words.filter((w) => /^(?:handbrake|boost|gear|horn|respawn|camera|car|gas|brake)$/.test(w.act)).length > 1; }
+  /** What has turned out to be the pause, whatever the page says. */
+  pauseBy: 'escape' | 'key' | null = null;
+  /** The key that the page names for it, beside Escape or not. */
+  get pauseCode(): string | null { return this.codeOf('pause') ?? this.scripted.pause ?? null; }
   /** What a player gets who wants a pause; null: Escape, as everywhere. */
-  get pauseKey(): string | null { return this.escapes ? null : this.codeOf('pause') ?? this.scripted.pause ?? null; }
+  get pauseKey(): string | null { return this.pauseBy === 'escape' || (!this.pauseBy && this.escapes) ? null : this.pauseCode; }
   /** The other one of the two: a menu that Escape opens beside a key for the pause, or a pause beside that menu. */
   get besidePause(): { code: string; menu: boolean } | null {
     const pause = this.codeOf('pause') ?? this.scripted.pause;

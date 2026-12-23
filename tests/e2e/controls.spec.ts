@@ -180,6 +180,32 @@ test('a page that reads a gamepad and has its pause only on the keyboard: Y pres
   expect(await page.evaluate(() => (window as unknown as { __escapes: number }).__escapes)).toBe(1);
 });
 
+test('no menu after Y and the game goes on: the next Y takes the other key that the page names', async ({ page }) => {
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+    const keys = document.createElement('ul');
+    keys.hidden = true;
+    keys.innerHTML = '<li><kbd>Esc</kbd><span>Menu</span></li><li><kbd>P</kbd><span>Pause</span></li>';
+    document.body.append(keys);
+    addEventListener('keydown', (e) => {
+      const w = window as unknown as { __keys: string[] };
+      if (!e.repeat) (w.__keys ??= []).push(e.code);
+      if (e.code === 'KeyP') document.body.insertAdjacentHTML('beforeend', '<div id="paused" style="position:fixed;inset:0;background:#102030"><h1>Paused</h1><button>Resume</button><button>Restart</button><button>Settings</button></div>');
+    });
+  }));
+  await open(page, 'mode=game&drive=walk');
+  await expect.poll(() => channel(page)).toBe('gamepad');
+  await page.waitForTimeout(1500); // its texts are read
+  const tapY = async () => { await button(page, 'y-button', 1, 'left'); await page.waitForTimeout(100); await button(page, 'y-button', 0, 'left'); };
+  const pressed = () => page.evaluate(() => (window as unknown as { __keys?: string[] }).__keys ?? []);
+  await stick(page, 0, -1); // it walks on
+  await tapY();
+  await expect.poll(pressed).toEqual(['Escape']);
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.log.lines.join('\n')), { timeout: 8000 }).toContain('the next Y tries KeyP');
+  await tapY();
+  await expect.poll(pressed).toEqual(['Escape', 'KeyP']);
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as unknown as { menuScreen: { state: string } }).menuScreen.state)).toBe('menu');
+});
+
 test('a page that has something else on Start, and its pause on the keyboard: Y presses only the key', async ({ page }) => {
   await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
     const script = document.createElement('script');
