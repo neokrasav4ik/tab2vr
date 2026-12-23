@@ -15,7 +15,7 @@ export interface Said {
   pause?: string;
   /** Escape opens a menu */
   menu?: boolean;
-  /** which of the keys that mean the same in every car are used at all */
+  /** which of the keys that mean the same in every car are used at all; the wheel, where it changes the weapon */
   uses?: string[];
 }
 
@@ -36,6 +36,9 @@ const PAUSES = /\b(KeyP)["'`]?\s*:\s*(?:(?:\(\w*\)|\w+)\s*=>\s*|function\s*\(\w*
 export const pauseKeyIn = (text: string): string | undefined => PAUSES.exec(text)?.[1];
 const MENU = /\bEscape["'`]?\s*:\s*(?:\(\w*\)\s*=>\s*)?\{?\s*(?:[\w$]+\.)*(?:open|show|toggle)_?Menu\b/i;
 const IN_CARS = /["'`](Key[CR])["'`]/g;
+/** The wheel goes through the weapons, and is not only there to zoom. */
+const WHEEL = /["'`]wheel["'`]\s*,(?:(?!addEventListener)[^]){0,400}?weapon/i;
+export const wheelIn = (text: string): boolean => WHEEL.test(text);
 export const menuIn = (text: string): boolean => MENU.test(text);
 /** What the numbers in a table of settings are about, where they are no buttons. */
 const NO_BUTTON = /^(?:mode|device|index|id|stick|triggers?|dead ?zone|sensitivity|volume|version)$/;
@@ -209,6 +212,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
     said.pause ??= pauseKeyIn(piece);
     said.menu ||= menuIn(piece);
     for (const [, code] of piece.matchAll(IN_CARS)) if (!said.uses?.includes(code!)) (said.uses ??= []).push(code!);
+    if (!said.uses?.includes('Wheel') && wheelIn(piece)) (said.uses ??= []).push('Wheel');
     said.flies ||= !!said.flyKey || TAKES_OFF.test(piece);
     if (lines.length < 400) for (const m of piece.matchAll(LINE)) lines.push(m[0]);
     if (!Object.keys(said.pad).length) said.pad = padIn(piece);

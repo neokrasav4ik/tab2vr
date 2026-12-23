@@ -6,7 +6,7 @@ import type { Vec } from '../../src/core/flat-screen';
 import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
 import { KeyWords } from '../../src/core/key-words';
-import { flyKeyIn, hintsIn, menuIn, padIn, pairsIn, pauseKeyIn, readsIn, toldIn } from '../../src/core/page-source';
+import { flyKeyIn, hintsIn, menuIn, padIn, pairsIn, pauseKeyIn, readsIn, toldIn, wheelIn } from '../../src/core/page-source';
 
 const LIST = "x=[['Move','W A S D'],['Sprint','SHIFT'],['Aim / discharge','RMB / LMB'],['Evade','SPACE'],['Recharge','R'],['Interact','E'],['Pulse','Q'],['Seal suit','H'],['Headlamp','F'],['Locate target','TAB'],['Free look','ALT'],['Hide HUD','V'],['Pause','ESC / P']]";
 const PAD = 'a={gamepad:{Space:0,evade:1,reloadOrSwap:2,KeyV:3,KeyQ:4,KeyE:5,aim:6,fire:7,ShiftLeft:10,KeyC:11,KeyG:13}}';
@@ -167,6 +167,17 @@ describe('flight and names of the buttons', () => {
     expect(Object.values(keys), 'a word about its menu').not.toContain('Enter');
     expect(rows).toEqual(expect.arrayContaining(['right trigger Gas', 'left trigger Brake', 'left grip Boost', 'right grip Drift', 'right upper View']));
     expect(rows.filter((r) => /Reset|Crouch|Use/.test(r))).toEqual([]);
+  });
+  it('the wheel that goes through the weapons has its name on the card, and a long name ends with a whole word', () => {
+    expect(wheelIn('document.addEventListener("wheel",e=>{if(J!=="playing")return;e.preventDefault();let r=n.indexOf(_.curWeapon)},{passive:!1})')).toBe(true);
+    expect(wheelIn('this.domElement.addEventListener("wheel",this._onMouseWheel,{passive:!1});d.addEventListener("keydown",()=>nextWeapon())')).toBe(false);
+    const w = new KeyWords();
+    w.readList([{ keys: 'WASD', does: 'move' }, { keys: 'SHIFT', does: 'run' }, { keys: 'R', does: 'reload' }, { keys: 'E', does: 'buy/interact/revive' }, { keys: 'F', does: 'knife' }]);
+    const names = () => rowsOf(state({ channel: 'mouse', words: w, keys: layoutOf('mouse', { words: w }) })).map((r) => r.text);
+    expect(names()).toContain('Buy/interact');
+    expect(names()).not.toContain('Swap');
+    w.scripted = { uses: ['Wheel'] };
+    expect(names()).toContain('Swap');
   });
   it('what a page does with the buttons where it reads them, if it names nothing', () => {
     const samir = "for (const p of navigator.getGamepads?.() || []) if (p?.connected) { k.up = Math.max(k.up, p.buttons[7]?.value || 0); k.down = Math.max(k.down, p.buttons[6]?.value || 0); if (p.buttons[0]?.pressed) k.hand = 1; if (G.mode !== 'menu') { if (press(p, 3)) recover(); if (press(p, 2)) cycleCam(); if (press(p, 1)) shut(); if (press(p, 5) && !c.auto) c.shift(1); if (press(p, 4) && !c.auto) c.shift(-1); }";

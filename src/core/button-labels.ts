@@ -34,7 +34,7 @@ const USUAL: Record<string, Act> = { Space: 'jump', ShiftLeft: 'sprint', KeyR: '
 const IN_CAR: Record<string, Act> = { KeyC: 'camera', KeyR: 'respawn' };
 function usualOf(words: KeyWords, code: string): Act | undefined {
   if (words.car) return words.scripted.uses?.includes(code) ? IN_CAR[code] : undefined;
-  return words.words.length < 4 ? USUAL[code] : undefined;
+  return words.words.length < 4 || (code === 'Wheel' && words.scripted.uses?.includes(code)) ? USUAL[code] : undefined;
 }
 
 /** The name of a key, and whether that is only so for now. */
