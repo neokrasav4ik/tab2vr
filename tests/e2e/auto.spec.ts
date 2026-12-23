@@ -71,6 +71,32 @@ test('a HUD that the page draws on a canvas is on the screen in VR, its backgrou
   expect(errors).toEqual([]);
 });
 
+test('a canvas is read without waiting for the graphics card, and what is read is the same', async ({ page }) => {
+  await open(page, 'mode=composer&ui=canvas');
+  await enterVr(page);
+  await expect.poll(async () => (await eyes(page, 'cyan')).left.count).toBeGreaterThan(100);
+  const r = await page.evaluate(async () => {
+    type Way = Generator<true, Uint8ClampedArray | null>;
+    const { reader } = (window.__tab2vr as unknown as { ui: { reader: { broken: boolean; small(c: HTMLCanvasElement, w: number, h: number): Way; part(c: HTMLCanvasElement, w: number, h: number): Way } } }).ui, used = !reader.broken;
+    window.__tab2vr!.exit();
+    await new Promise((done) => setTimeout(done, 500));
+    const c = document.createElement('canvas'), ctx = c.getContext('2d')!;
+    [c.width, c.height] = [1100, 900];
+    for (const [i, color] of ['#ff2000', '#20ff0080', '#0040ff30'].entries()) { ctx.fillStyle = color; ctx.fillRect(40 + i * 330, 100 + i * 200, 250, 300); }
+    const get = async (g: Way) => { for (let s = g.next(); ; s = g.next()) { if (s.done) return s.value!; await new Promise((done) => setTimeout(done, 4)); } };
+    const all = async () => [await get(reader.small(c, 96, 96)), await get(reader.part(c, 700, 500))];
+    const quick = await all(), still = !reader.broken;
+    reader.broken = true;
+    const usual = await all();
+    // Pixels that let little through have hardly any colour left to compare: with their alpha, as they are shown.
+    const off = quick.map((q, k) => { let most = 0, wrong = 0; for (let i = 0; i < q.length; i++) { const at = i | 3, d = Math.abs(q[i]! * (i === at ? 1 : q[at]! / 255) - usual[k]![i]! * (i === at ? 1 : usual[k]![at]! / 255)); most = Math.max(most, d); if (d > 3) wrong++; } return { most, wrong: wrong / q.length }; });
+    return { used, still, off, sizes: quick.map((q) => q.length), empty: quick.map((q) => !q.some((n) => n > 0)) };
+  });
+  expect(r).toMatchObject({ used: true, still: true, sizes: [96 * 96 * 4, 700 * 500 * 4], empty: [false, false] });
+  expect(r.off[1]!.most, 'as it is').toBeLessThanOrEqual(2);
+  expect(r.off[0]!.wrong, 'made small: only the edges may differ').toBeLessThan(0.05);
+});
+
 test('a page that updates its camera before it places it: the head turns the view of both eyes', async ({ page }) => {
   await open(page, 'mode=composer&matrices=late');
   await enterVr(page);

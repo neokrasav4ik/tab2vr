@@ -1,6 +1,6 @@
 // Pages without a profile: many draw their HUD (map, speed, ammunition) on a 2D canvas of their own. The headset shows only the picture of
 // three.js, so these go to the screen in VR together with the texts. Which ones is seen from what is on them.
-import { SmallCopy } from './small-copy';
+import type { CanvasReader } from './small-copy';
 
 /** 2D canvases that the page has asked for since it began. To ask a canvas itself would give it a context that the page may not want. */
 const flat = new WeakSet<HTMLCanvasElement>();
@@ -21,12 +21,11 @@ export function lookOf(pixels: ArrayLike<number>, large: boolean): Look {
 
 export class PageCanvases {
   private readonly seen = new WeakMap<HTMLCanvasElement, { look: Look; until: number }>();
-  private readonly copy: SmallCopy;
 
-  constructor(private readonly win: Window & typeof globalThis) { this.copy = new SmallCopy(win.document, W, H); }
+  constructor(private readonly win: Window & typeof globalThis, private readonly reader: CanvasReader) {}
 
   /** Those with a HUD, as the page has them now. `skip`: what the game itself is drawn on. */
-  *finding(skip: (c: HTMLCanvasElement) => boolean): Generator<void, HTMLCanvasElement[]> {
+  *finding(skip: (c: HTMLCanvasElement) => boolean): Generator<true | void, HTMLCanvasElement[]> {
     const { win } = this, out: HTMLCanvasElement[] = [];
     for (const c of win.document.querySelectorAll('canvas')) {
       if (!flat.has(c) || skip(c) || !c.width || !c.height || !c.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
@@ -35,7 +34,7 @@ export class PageCanvases {
       const known = this.seen.get(c), now = win.performance.now();
       if (known && now < known.until) { if (known.look === 'hud') out.push(c); continue; }
       yield;
-      const look = this.look(c, this.isLarge(width, height));
+      const look = yield* this.look(c, this.isLarge(width, height));
       this.seen.set(c, { look, until: look === 'hud' ? Infinity : now + AGAIN });
       if (look === 'hud') out.push(c);
     }
@@ -44,8 +43,8 @@ export class PageCanvases {
 
   isLarge(width: number, height: number): boolean { return width * height > (this.win.innerWidth * this.win.innerHeight) / 2; }
 
-  private look(c: HTMLCanvasElement, large: boolean): Look {
-    const data = this.copy.read(c);
+  private *look(c: HTMLCanvasElement, large: boolean): Generator<true, Look> {
+    const data = yield* this.reader.small(c, W, H);
     return data ? lookOf(data, large) : 'picture';
   }
 }

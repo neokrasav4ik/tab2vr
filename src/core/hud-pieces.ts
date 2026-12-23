@@ -2,7 +2,7 @@
 // In VR the page lays it out for the shape of an eye, thousands of pixels high, and on our screen its letters would be too small to
 // read. So what is on it is found, and each piece is shown larger, at the same edge or corner of the screen.
 import type { Rect } from './page-ui';
-import { SmallCopy } from './small-copy';
+import type { CanvasReader } from './small-copy';
 
 const GRID = 96; // cells in a row, and as many rows: where there is something
 const GAP = 3; // cells: what is closer than this belongs together
@@ -14,6 +14,7 @@ const LARGEST = { w: 0.36, h: 0.5, across: 0.92 }; // parts of the screen: a pie
 const WORTH = 1.1; // times: less is no difference
 const STEPS = 12;
 const MANY = 24; // pieces: it is something else than a HUD, or all of it is full
+const ON_CARD = { w: 512, h: 256 }; // pixels: browsers keep smaller canvases off the graphics card, and to draw on them they would wait for it
 const SMALLER_AFTER = 600, LARGER_AFTER = 3000, LETTERS_FOR = 5000; // ms
 
 interface Size { w: number; h: number }
@@ -159,19 +160,18 @@ interface Known { w: number; h: number; k: number; other: number; since: number 
 export class HudPieces {
   private readonly known = new WeakMap<HTMLCanvasElement, Known>();
   private letters = new Map<HTMLCanvasElement, Letters>();
-  private readonly copy: SmallCopy;
   /** on the graphics card, and what has been brought over from there */
   private sheets: [CanvasRenderingContext2D, CanvasRenderingContext2D] | null = null;
 
-  constructor(private readonly win: Window & typeof globalThis) { this.copy = new SmallCopy(win.document, GRID, GRID); }
+  constructor(private readonly win: Window & typeof globalThis, private readonly reader: CanvasReader) {}
 
   /** Call before anything else changes how the page draws on it. */
   watch(canvas: HTMLCanvasElement): void { if (!this.letters.has(canvas)) this.letters.set(canvas, new Letters(canvas, () => this.win.performance.now())); }
 
   /** `shown`: where all of it would be on the page. Only what is there: the rest of it would be drawn and handed over for nothing. Null: that can't be told. */
-  of(canvas: HTMLCanvasElement, shown: Rect, page: Size, others: readonly Rect[]): Placed[] | null {
+  *of(canvas: HTMLCanvasElement, shown: Rect, page: Size, others: readonly Rect[]): Generator<true, Placed[] | null> {
     const whole = { w: canvas.width, h: canvas.height }, now = shown.w / whole.w;
-    const all = this.read(canvas);
+    const all = yield* this.read(canvas);
     if (!all || all.length > MANY) return null;
     const pieces = all.filter((p) => hangs(p, whole)), middle = all.filter((p) => !pieces.includes(p)).map((from) => ({ from, to: { x: shown.x + from.x * now, y: shown.y + from.y * now, w: from.w * now, h: from.h * now } }));
     const k = this.steady(canvas, whole, enlarge(pieces, whole, page, now, this.letters.get(canvas)?.smallest ?? 0, [...middle.map((m) => m.to), ...others]));
@@ -183,18 +183,19 @@ export class HudPieces {
    * graphics card, and would have to bring all of the page's canvas over for that. `dense`: pixels of our screen for each px of the page.
    * `version`: another number, another picture. Null: they can't be read.
    */
-  sheet(parts: ReadonlyArray<Placed & { canvas: HTMLCanvasElement }>, dense: number): { canvas: HTMLCanvasElement; pieces: Array<Placed & { version: number }> } | null {
+  *sheet(parts: ReadonlyArray<Placed & { canvas: HTMLCanvasElement }>, dense: number): Generator<true, { canvas: HTMLCanvasElement; pieces: Array<Placed & { version: number }> } | null> {
     const boxes = parts.map(({ to }) => { const x = Math.round(to.x * dense), y = Math.round(to.y * dense); return { x, y, w: Math.max(1, Math.round((to.x + to.w) * dense) - x), h: Math.max(1, Math.round((to.y + to.h) * dense) - y) }; });
     const { at, sheet } = onSheet(boxes), context = (willReadFrequently: boolean) => this.win.document.createElement('canvas').getContext('2d', { willReadFrequently })!;
     const [there, here] = (this.sheets ??= [context(false), context(true)]);
-    for (const { canvas: c } of [there, here]) if (c.width < sheet.w || c.height < sheet.h) { c.width = Math.max(c.width, sheet.w); c.height = Math.max(c.height, sheet.h); } // only ever larger
+    for (const { canvas: c } of [there, here]) if (c.width < Math.max(ON_CARD.w, sheet.w) || c.height < Math.max(ON_CARD.h, sheet.h)) { c.width = Math.max(c.width, ON_CARD.w, sheet.w); c.height = Math.max(c.height, ON_CARD.h, sheet.h); } // only ever larger
     try {
       there.clearRect(0, 0, sheet.w, sheet.h);
       there.imageSmoothingQuality = 'high';
       parts.forEach(({ canvas, from: f }, i) => there.drawImage(canvas, f.x, f.y, f.w, f.h, at[i]!.x, at[i]!.y, boxes[i]!.w, boxes[i]!.h));
-      here.clearRect(0, 0, sheet.w, sheet.h);
-      here.drawImage(there.canvas, 0, 0, sheet.w, sheet.h, 0, 0, sheet.w, sheet.h);
-      const pixels = new Uint32Array(here.getImageData(0, 0, sheet.w, sheet.h).data.buffer);
+      const read = yield* this.reader.part(there.canvas, sheet.w, sheet.h);
+      if (!read) { this.sheets = null; return null; }
+      here.putImageData(new ImageData(read, sheet.w, sheet.h), 0, 0);
+      const pixels = new Uint32Array(read.buffer);
       return { canvas: here.canvas, pieces: boxes.map((b, i) => {
         const from = { ...at[i]!, w: b.w, h: b.h };
         return { from, to: { x: b.x / dense, y: b.y / dense, w: b.w / dense, h: b.h / dense }, version: sumOf(pixels, sheet.w, from) };
@@ -217,8 +218,8 @@ export class HudPieces {
     return known.k;
   }
 
-  private read(canvas: HTMLCanvasElement): Rect[] | null {
-    const data = this.copy.read(canvas);
+  private *read(canvas: HTMLCanvasElement): Generator<true, Rect[] | null> {
+    const data = yield* this.reader.small(canvas, GRID, GRID);
     if (!data) return null;
     const filled = new Uint8Array(GRID * GRID);
     for (let i = 0; i < filled.length; i++) filled[i] = +(data[i * 4 + 3]! > 20);

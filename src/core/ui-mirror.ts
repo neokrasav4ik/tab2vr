@@ -9,6 +9,7 @@ import { renameKeyCaps } from './key-caps';
 import { anyVisible, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readingPictures, viewOf, withoutShades, withoutUnder, type Content, type Layout, type Picture, type Rect, type ScreenState } from './page-ui';
 import { PageArt } from './page-art';
 import { PageCanvases } from './page-canvases';
+import { CanvasReader } from './small-copy';
 import { PictureGate } from './picture-gate';
 import type { Profile } from './profile';
 import type { Settings } from './settings';
@@ -90,6 +91,7 @@ export class UiMirror {
   private readonly gate = new PictureGate();
   private readonly art: PageArt;
   private readonly canvases: PageCanvases;
+  private readonly reader: CanvasReader;
   private readonly pieces: HudPieces;
   private readonly ofMenus: MenuPictures;
 
@@ -100,8 +102,9 @@ export class UiMirror {
   ) {
     this.hints = new Hints(page);
     this.art = new PageArt(win);
-    this.canvases = new PageCanvases(win);
-    this.pieces = new HudPieces(win);
+    this.reader = new CanvasReader(win);
+    this.canvases = new PageCanvases(win, this.reader);
+    this.pieces = new HudPieces(win, this.reader);
     this.ofMenus = new MenuPictures(win);
     this.fitter = new MenuFitter(win);
     // Trusted: not the events our own pointer sends.
@@ -146,6 +149,7 @@ export class UiMirror {
     this.gate.release(); // the last one on, the first one off
     for (const changed of [this.renamed, this.bare]) { for (const undo of changed.values()) undo(); changed.clear(); }
     this.pieces.release();
+    this.reader.release();
   }
 
   /** Short message in front of the eyes. */
@@ -259,7 +263,7 @@ export class UiMirror {
     if (!this.page.pictures && content.state === 'hud' && content.pictures) {
       yield;
       const { items } = content; // a laser needs everything in its place, but only a menu is pressed
-      content.pictures = this.inPieces(content.pictures, large, layout, items);
+      content.pictures = yield* this.inPieces(content.pictures, large, layout, items);
     }
     if (this.page.picturesRedrawn) {
       for (const { canvas } of content.pictures ?? []) if ('getContext' in canvas) this.gate.hold(canvas);
@@ -296,18 +300,18 @@ export class UiMirror {
   }
 
   /** The page's canvases over its game. One over the whole window is shown by what is on it, and what hangs at its edges is large enough to read. */
-  private inPieces(pictures: Picture[], large: (p: Picture) => boolean, { width: w, height: h }: Layout, others: readonly Rect[]): Picture[] {
+  private *inPieces(pictures: Picture[], large: (p: Picture) => boolean, { width: w, height: h }: Layout, others: readonly Rect[]): Generator<true, Picture[]> {
     const out: Picture[] = [], parts: Array<Placed & { canvas: HTMLCanvasElement; p: Picture }> = [];
     for (const p of pictures) {
       const { canvas } = p;
       if (!('getContext' in canvas)) { out.push(p); continue; }
-      const pieces = large(p) ? this.pieces.of(canvas, p, { w, h }, others) : null, a = p.h * (p.hole ?? 0);
+      const pieces = large(p) ? yield* this.pieces.of(canvas, p, { w, h }, others) : null, a = p.h * (p.hole ?? 0);
       const back = p.back ? { back: p.back } : {}, without = a ? { without: [{ x: p.x + (p.w - a) / 2, y: p.y + (p.h - a) / 2, w: a, h: a }] } : {};
       if (pieces) for (const { from, to } of pieces) parts.push({ canvas, from, to, p: { canvas, ...to, ...back, ...without } });
       else parts.push({ canvas, from: { x: 0, y: 0, w: canvas.width, h: canvas.height }, to: { x: p.x, y: p.y, w: p.w, h: p.h }, p });
     }
     if (!parts.length) return out;
-    const sheet = this.pieces.sheet(parts, HUD_PIXELS / w);
+    const sheet = yield* this.pieces.sheet(parts, HUD_PIXELS / w);
     return sheet ? [...out, ...sheet.pieces.map(({ from, to, version }, i): Picture => ({ ...parts[i]!.p, canvas: sheet.canvas, ...to, from, version }))] : pictures;
   }
 
