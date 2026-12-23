@@ -61,6 +61,10 @@ describe('flight and names of the buttons', () => {
     expect(keys['left-trigger']).toBe('Button2');
     expect(rowsOf(s).find((r) => r.part === 'trigger' && r.hand === 'left')?.text).toBe('Grab');
   });
+  it('hints in columns, with nothing but gaps between them', () => {
+    const text = '{"T   CERCLE     B   MÊLÉE     V   GRAVITÉ":"T   RING     B   GROUP TACKLE     V   GRAVITY"};a("T   CERCLE     B   MÊLÉE     V   GRAVITÉ");b("E   THROW");c("Shift   Sprint");d("Space   Jump");e("SCORE   12     BEST   40")';
+    expect(hintsIn(text, true).map((h) => h.keys + ' ' + h.does)).toEqual(['T RING', 'B GROUP TACKLE', 'V GRAVITY', 'E THROW', 'Shift Sprint', 'Space Jump']);
+  });
   it('of two names for one key the plainer one', () => {
     const text = ["Left click   Dragon kick", "Left click   Strike", "Right click   Grab", "E   Throw", "X   Uppercut", "Shift   Sprint"].join("     ·     ");
     expect(hintsIn(`x("${text.slice(0, 60)}")`, true)).toEqual([]);

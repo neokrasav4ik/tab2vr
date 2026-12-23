@@ -59,10 +59,16 @@ export function pairsIn(text: string): Said['keys'] {
 
 /** 'E   Throw     ·     X   Uppercut': hints that a page writes on a canvas. */
 const LINE = /(["'`])([^"'`\\\n<>{};=]{1,50} {2,}[^"'`\\\n<>{};=]{2,90})\1(?:\s*:\s*(["'`])([^"'`\\\n<>{};=]{3,140})\3)?/g;
+/** 'T   RING     B   GROUP TACKLE': several with nothing but gaps between. */
+const inPairs = (text: string): string[] => {
+  const parts = text.trim().split(/\s{3,}/);
+  return parts.length > 3 && parts.length % 2 === 0 ? parts.flatMap((p, i) => (i % 2 ? [] : [p + '  ' + parts[i + 1]!])) : [text];
+};
 /** `translated`: the page speaks the language that its own words are translated into. */
 export function hintsIn(text: string, translated: boolean): Said['keys'] {
   const out = new Map<string, Map<string, { keys: string; does: string; sure: boolean; times: number }>>();
-  for (const m of text.matchAll(LINE)) for (const part of (translated && m[4] ? m[4] : m[2]!).split(/\s+[·|/]\s+/)) {
+  const found = [...text.matchAll(LINE)], other = new Map(translated ? found.flatMap((m) => (m[4] ? [[m[2]!, m[4]] as const] : [])) : []);
+  for (const [, , line] of found) for (const part of (other.get(line!) ?? line!).split(/\s+[·|/]\s+/).flatMap(inPairs)) {
     const [, keys, does] = /^\s*(.{1,16}?) {2,}(\p{L}.{1,40}?)\s*$/u.exec(part) ?? [];
     if (!keys || !does || / {2}/.test(does) || !onlyKeys(keys)) continue;
     const id = keys.toLowerCase(), all = out.get(id) ?? new Map(), it = all.get(does.toLowerCase()) ?? { keys, does, sure: !/^(?:other|none)$/.test(actOf(does)), times: 0 };
