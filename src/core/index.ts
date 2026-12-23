@@ -51,6 +51,7 @@ import { asGpu, deviceDescription, gpuDescription, GpuDevices, gpuProblem, hasGp
 const NO_SESSION = 'the headset did not let the page in: check that it is on and connected to the PC, wait a few seconds and press Enter VR again. If it keeps failing, restart the browser and the headset\'s link';
 const STUCK = 'The headset does not let go of the page: press Exit VR again, or reload the page';
 const CONTROLS_KEY = 'tab2vr.controls';
+const WORDS_MS = 5000;
 const AUTO_SETTINGS: Partial<Settings> = { hud: true };
 const ADVICE = 'advice: '; // marks our own words in the log
 const RECENT = 1000; // ms: a page that has drawn its scene this lately is still showing it
@@ -131,6 +132,7 @@ export class Tab2VR {
   private stickLook: StickLook | null = null;
   /** pages without a profile: what plays them */
   private controls: ControlChoice | null = null;
+  private wordsAt = -Infinity;
   private film: Film | null = null;
   private filmFailed = false;
   /** the page's own final shader, if the profile names its exposure */
@@ -203,7 +205,7 @@ export class Tab2VR {
     if (this.profile?.startsAgain) new FreshStart(win, this.profile.startsAgain, this.log, () => this.presenting, () => this.discardViews());
     this.gamepad = new VirtualGamepad(win, () => this.session, this.profile?.buttons);
     this.keys = new KeySender(win, this.profile?.keys);
-    this.keys.wheel = isWheel(this.profile?.keys ?? {});
+    if (isWheel(this.profile?.keys ?? {})) this.keys.smooth = 'sides';
     if (this.profile?.mouse || !this.own) this.lock = new PointerLock(win, !this.own);
     if (!this.own) {
       this.controls = new ControlChoice(readJson(safeLocalStorage(), CONTROLS_KEY) ?? {});
@@ -652,34 +654,52 @@ export class Tab2VR {
   }
 
   /** Pages without a profile: what they have shown so far may ask for other controls. */
-  private watchControls(place: { pos: Vec; dir: Vec }, pads: ReturnType<typeof readHands>): void {
+  private watchControls(place: { pos: Vec; dir: Vec; roll: number }, pads: ReturnType<typeof readHands>): void {
     const { controls, lock, gamepad: { gate } } = this;
     if (!controls || !lock) return;
-    const { channel, person } = controls, stick = pads.left, free = !gate.all && !gate.hides('left', 'stick');
+    const at = this.win.performance.now();
+    if (at - this.wordsAt > WORDS_MS) { this.wordsAt = at; this.win.setTimeout(() => this.readWords()); } // between two frames
+    const { channel, person, flies, rolls } = controls, looks = !!controls.mouse, stick = pads.left, free = !gate.all && !gate.hides('left', 'stick');
     const [x, y] = free ? [stick?.axes[2] ?? 0, stick?.axes[3] ?? 0] : [0, 0];
     const changed = controls.poll({
       now: this.win.performance.now(), locked: !!lock.element, wanted: lock.wanted, padReads: this.gamepad.takeReads(), menu: this.ui.menu && !lock.element,
-      ...place, yaw: anglesOfRay(place.dir).yaw, walks: Math.hypot(x, y) > 0.3, forward: y < -0.6, side: x,
+      ...place, yaw: anglesOfRay(place.dir).yaw, walks: Math.hypot(x, y) > 0.3, forward: y < -0.6, side: x, ahead: -y,
       drives: !gate.all && [pads.left, pads.right].some((p) => p?.buttons[0]?.pressed),
     });
     if (this.mouseAim || this.stickLook) Object.assign((this.mouseAim ?? this.stickLook)!.options, { turn: controls.turn });
     if (!changed) return;
     this.gamepad.silent = controls.channel === 'mouse' || controls.channel === 'keys';
     this.keys.use(controls.keys);
-    if (controls.wheel && !this.keys.wheel) this.log.note('controls: the left stick is a wheel');
-    this.keys.wheel = controls.wheel;
+    if (controls.wheel && this.keys.smooth === 'none') this.log.note('controls: the left stick is a wheel');
+    this.keys.smooth = controls.smooth;
     this.ui.setControls({ keys: controls.keys, mouse: controls.mouse, ...(controls.channel === 'gamepad' && { padNames: CAREFUL_NAMES }) });
-    if (channel === controls.channel && person === controls.person) return;
+    if (controls.rolls && !rolls) this.goAlong();
+    if (channel === controls.channel && person === controls.person && flies === controls.flies && looks === !!controls.mouse) return;
     this.useMouse();
     if (this.rig) this.rig.heading = null;
     if (this.eyeFrames) { this.eyeFrames.aiming = null; this.eyeFrames.poses = controls.channel === 'mouse' ? 'none' : 'matrices'; }
     this.log.note(`controls: ${controls.channel}${controls.channel === 'mouse' ? ', ' + controls.person + ' person' : ''}, ${controls.why}`);
   }
 
+  /** What flies here turns over in every way, and a level horizon would tear the player away from it. Once for a page: then the player's own choice counts. */
+  private goAlong(): void {
+    if (this.savedControls.rolls || !this.settings.levelHorizon) return;
+    this.change({ levelHorizon: false });
+    this.log.note('controls: it rolls over, the horizon goes along');
+  }
+
+  /** The page says somewhere what its keys do, often on a screen that is not shown now. */
+  private readWords(): void {
+    const { controls } = this, { body } = this.win.document;
+    if (!controls || !body) return;
+    try { if (controls.words.read(body)) { controls.learn(); this.log.note('controls: keys of the page: ' + controls.words); } } catch (e) { this.log.error('keys of the page', e); }
+  }
+
+  private get savedControls(): { rolls?: boolean } { return readJson(safeLocalStorage(), CONTROLS_KEY) ?? {}; }
   private saveControls(): void {
     const { controls } = this;
-    if (!controls || (controls.channel !== 'mouse' && controls.person === 'first')) return;
-    try { safeLocalStorage()?.setItem(CONTROLS_KEY, JSON.stringify({ person: controls.person, turn: +controls.turn.toFixed(6) })); } catch { /* no room */ }
+    if (!controls || (controls.channel !== 'mouse' && controls.person === 'first' && !controls.rolls)) return;
+    try { safeLocalStorage()?.setItem(CONTROLS_KEY, JSON.stringify({ person: controls.person, turn: +controls.turn.toFixed(6), rolls: controls.rolls || !!this.savedControls.rolls })); } catch { /* no room */ }
   }
 
   private useEyeFrames(v: View, p: Profile): void {
@@ -878,6 +898,7 @@ export class Tab2VR {
   resetSettings(): void {
     clearSettings();
     Object.assign(this.settings, loadSettings(this.firstSettings));
+    if (this.controls?.rolls) this.settings.levelHorizon = false;
     this.settingsChanged(Object.keys(this.settings));
   }
 
@@ -1332,7 +1353,7 @@ export class Tab2VR {
       version: this.version, url: origin + pathname, browser: this.win.navigator.userAgent,
       three: threeRevision(this.win), api: this.usesWebGpu ? 'WebGPU' : 'WebGL', xrGpuBinding: hasGpuBinding(this.win),
       webGpuSession: !!this.session?.enabledFeatures?.includes('webgpu'), gpu, renderers: this.views.length, direct: this.isDirect ? direct!.found : null, sceneFound: this.ready, inVr: this.presenting,
-      profile: this.own?.id ?? null, picture: this.auto && { mode: this.auto.mode, why: this.auto.why }, controls: this.controls && { channel: this.controls.channel, person: this.controls.person, arrows: this.controls.arrows, wheel: this.controls.wheel, turn: +this.controls.turn.toFixed(5), why: this.controls.why }, settings: this.settings, xr: this.xrInfo,
+      profile: this.own?.id ?? null, picture: this.auto && { mode: this.auto.mode, why: this.auto.why }, controls: this.controls && { channel: this.controls.channel, person: this.controls.person, arrows: this.controls.arrows, flies: this.controls.flies, words: String(this.controls.words), keys: this.controls.keys, wheel: this.controls.wheel, turn: +this.controls.turn.toFixed(5), why: this.controls.why }, settings: this.settings, xr: this.xrInfo,
       eyeDistanceMm: this.eyeDistance && +this.eyeDistance.toFixed(1),
       frames: { count: f.frames, intervalMs: +f.interval.toFixed(2), jsMs: +f.js.toFixed(2), headsetHz: hz, ...f.summary(hz) },
       menuScreen: { state: this.ui.state, texts: this.ui.texts, updateMs: +this.ui.cost.toFixed(1) },
@@ -1344,11 +1365,11 @@ export class Tab2VR {
 }
 
 /** Where the page itself has put its camera, and where that looks. */
-function placeOf(c: PerspectiveCamera): { pos: Vec; dir: Vec } {
+function placeOf(c: PerspectiveCamera): { pos: Vec; dir: Vec; roll: number } {
   const m = c.matrix.clone().compose(c.position, c.quaternion, c.scale);
   if (c.parent) m.premultiply(c.parent.matrixWorld);
   const e = m.elements, long = Math.hypot(e[8]!, e[9]!, e[10]!) || 1;
-  return { pos: [e[12]!, e[13]!, e[14]!], dir: [-e[8]! / long, -e[9]! / long, -e[10]! / long] };
+  return { pos: [e[12]!, e[13]!, e[14]!], dir: [-e[8]! / long, -e[9]! / long, -e[10]! / long], roll: Math.atan2(e[1]!, e[5]!) };
 }
 
 /** Has it ended? On its own, or the session would keep the renderer it was started with in memory, with all of that world. */

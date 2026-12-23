@@ -29,6 +29,7 @@ const PRESS = 0.45, RELEASE = 0.3; // apart, so that a stick held near the edge 
 const NAMED: Record<string, [key: string, keyCode: number]> = {
   Space: [' ', 32], Escape: ['Escape', 27], Enter: ['Enter', 13], Tab: ['Tab', 9],
   ArrowLeft: ['ArrowLeft', 37], ArrowUp: ['ArrowUp', 38], ArrowRight: ['ArrowRight', 39], ArrowDown: ['ArrowDown', 40],
+  Minus: ['-', 189], Equal: ['=', 187],
   PageUp: ['PageUp', 33], PageDown: ['PageDown', 34],
   ShiftLeft: ['Shift', 16], ShiftRight: ['Shift', 16], ControlLeft: ['Control', 17], ControlRight: ['Control', 17],
 };
@@ -48,9 +49,11 @@ export function steers(tilt: number, ms: number): boolean {
 /** The left stick steers and does nothing else: the profile has the gas on a trigger. */
 export function isWheel(map: KeyMap): boolean { return !!map['left-stick-left'] && !!map['left-stick-right'] && !map['left-stick-up'] && !map['left-stick-down']; }
 
+/** Which ways of the left stick turn something: half of the way is half of a turn. */
+export type Smooth = 'none' | 'sides' | 'both';
+
 export class KeySender {
-  /** The left stick turns wheels: half of its way is half of a turn. */
-  wheel = false;
+  smooth: Smooth = 'none';
   private readonly turning = new Map<string, number>();
   /** Pages without a profile: what a button of the mouse presses while the page has not caught it, px of the window. */
   under: (() => { el: Element; x: number; y: number } | null) | null = null;
@@ -105,7 +108,7 @@ export class KeySender {
     const pad = pads[hand];
     if (typeof what === 'number') return !!pad?.buttons[what]?.pressed && !gate.hides(hand, what);
     const [axis, sign] = AXES[what];
-    if (this.wheel && hand === 'left' && axis === 2) {
+    if (hand === 'left' && (this.smooth === 'both' || (this.smooth === 'sides' && axis === 2))) {
       const tilt = gate.hides(hand, 'stick') ? 0 : (pad?.axes[axis] ?? 0) * sign;
       if (tilt <= STEER.least) { this.turning.delete(control); return false; }
       if (!this.turning.has(control)) this.turning.set(control, now);

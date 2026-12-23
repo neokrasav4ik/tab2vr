@@ -3,7 +3,7 @@ import { button, enterVr, eyes, frames } from './helpers';
 
 // Pages without a profile: what plays them is found out from what they listen to and how their camera moves.
 interface Game { look: { yaw: number; pitch: number; shots: number }; keys: Set<string>; car: { speed: number; yaw: number; turns: number }; camera: { position: { toArray(): number[] } } }
-interface Report { controls: { channel: string | null; person: string; wheel: boolean; turn: number }; menuScreen: { state: string }; log: string[] }
+interface Report { controls: { channel: string | null; person: string; wheel: boolean; flies: boolean; turn: number }; menuScreen: { state: string }; log: string[] }
 const report = (page: Page) => page.evaluate(() => window.__tab2vr.report() as unknown as Report);
 const channel = (page: Page) => report(page).then((r) => r.controls.channel);
 const look = (page: Page) => page.evaluate(() => ({ ...(window.__fixture as unknown as Game).look }));
@@ -120,6 +120,28 @@ test('a car: the trigger is the gas, half of the stick turns less than all of it
   const all = await turned(1), half = await turned(0.5);
   expect(half).toBeGreaterThan(all * 0.25);
   expect(half).toBeLessThan(all * 0.75);
+});
+
+test('a ship: the page says what its keys do, the sticks steer it, the hand does not', async ({ page }) => {
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => document.body.insertAdjacentHTML('beforeend', '<p style="display:none">WASD/QE — fly · Space — fire · Shift — boost · G — torpedo · T — next target · Mouse — aim</p>')));
+  await open(page, 'mode=game&pad=off&drive=plane');
+  await page.evaluate(() => {
+    void document.querySelector<HTMLElement>('canvas[data-engine]')!.requestPointerLock();
+    const moved = { n: 0 };
+    (window as unknown as { __moved: typeof moved }).__moved = moved;
+    document.addEventListener('mousemove', () => moved.n++);
+  });
+  await expect.poll(() => report(page).then((r) => r.controls)).toMatchObject({ channel: 'mouse', flies: true });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { (window as unknown as { __moved: { n: number } }).__moved.n = 0; });
+  await point(page, 0.5);
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => (window as unknown as { __moved: { n: number } }).__moved.n)).toBe(0);
+  await button(page, 'trigger', 1);
+  await button(page, 'squeeze', 1);
+  await stick(page, 0, -1);
+  await expect.poll(async () => (await keys(page)).sort()).toEqual(['KeyG', 'KeyW', 'Space']);
+  expect(await page.evaluate(() => window.__tab2vr.settings.levelHorizon), 'it rolls').toBe(false);
 });
 
 test('the window is not in front any more: the game goes on in VR, and hears of it again after that', async ({ page }) => {

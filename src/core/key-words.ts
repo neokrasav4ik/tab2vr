@@ -1,0 +1,215 @@
+// Pages without a profile: what their keys do, in the page's own words: "R reload", "WSAD/QE — fly", "Press E to use", a list of
+// controls on a screen that is hidden now. Only the text is read, nothing is pressed.
+
+export type Act =
+  | 'move' | 'fire' | 'aim' | 'jump' | 'use' | 'reload' | 'sprint' | 'crouch' | 'melee' | 'throw' | 'swap' | 'heal' | 'light' | 'map' | 'items'
+  | 'gas' | 'brake' | 'handbrake' | 'boost' | 'respawn' | 'horn' | 'car' | 'camera'
+  | 'roll' | 'faster' | 'slower' | 'missile' | 'target' | 'shield' | 'gear'
+  | 'pause' | 'again' | 'other' | 'none';
+/** How a page is moved about in: with the keys that its own words name for that. */
+export type Way = 'walk' | 'drive' | 'fly';
+export interface Word { code: string; act: Act }
+
+const NAMES: Record<string, string> = {
+  space: 'Space', spacebar: 'Space', 'space bar': 'Space', пробел: 'Space', shift: 'ShiftLeft', 'left shift': 'ShiftLeft', 'l shift': 'ShiftLeft', ctrl: 'ControlLeft', control: 'ControlLeft', 'left ctrl': 'ControlLeft',
+  tab: 'Tab', enter: 'Enter', return: 'Enter', esc: 'Escape', escape: 'Escape', '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight',
+  lmb: 'Button0', click: 'Button0', 'left click': 'Button0', 'left mouse': 'Button0', 'left mouse button': 'Button0', лкм: 'Button0',
+  rmb: 'Button2', 'right click': 'Button2', 'right mouse': 'Button2', 'right mouse button': 'Button2', пкм: 'Button2',
+  wheel: 'Wheel', 'mouse wheel': 'Wheel', 'scroll wheel': 'Wheel', scroll: 'Wheel', mouse: 'Mouse', мышь: 'Mouse',
+};
+const ARROW_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+const LONG = Object.keys(NAMES).filter((n) => n.length > 1).sort((a, b) => b.length - a.length).join('|');
+/** The keys that go together are written together, too. */
+const TOGETHER = /^(?:[WASD]{4}|[ZQSD]{4}|WS|SW|AD|DA|QE|EQ|QD|ZS|RF|ZX|ZC)$/;
+const ONE = `(?:(?:${LONG}|arrow keys|arrows|стрелки)(?![\\p{L}\\d])|(?:[WASD]{4}|[ZQSD]{4}|WS|SW|AD|DA|QE|EQ|QD|ZS|RF|ZX|ZC|[A-Z])(?![\\p{L}\\d'’])|[↑↓←→])`;
+const KEY = `(?:\\[\\s*${ONE}\\s*\\]|${ONE})`;
+const KEYS = `${KEY}(?:\\s*(?:[/,+&]|\\bor\\b|\\band\\b|\\bили\\b)?\\s*(?:the\\s+)?${KEY})*`;
+const flags = (s: string) => s.replace(new RegExp(LONG, 'g'), (n) => [...n].map((c) => (/\p{L}/u.test(c) ? `[${c}${c.toUpperCase()}]` : c)).join('')); // letters alone must be capitals, words need not
+const [KEYS_FIRST, KEYS_LAST, KEYS_ONLY, KEYS_TOLD] = [
+  `^\\W*(?:(?:press|hold|tap|hit|use|нажми(?:те)?)\\s+(?:the\\s+)?)?(${KEYS})(?:\\s+keys?)?\\s*(?:[—–:=-]+>?|\\bto\\b|\\bfor(?: the| a)?\\b)?\\s+(.+)$`,
+  `^(.+?)\\s*(?:[—–:=-]+|\\bwith\\b)\\s*(${KEYS})\\W*$`, `^\\W*(${KEYS})\\W*$`,
+  `\\b(?:[Pp]ress|[Hh]old|[Tt]ap|[Hh]it|PRESS|HOLD|[Нн]ажми(?:те)?)\\s+(?:the\\s+)?(${KEYS})(?:\\s+key)?\\s+(?:to|for|чтобы)\\s+(.+)$`,
+].map((s) => new RegExp(flags(s), 'u')) as [RegExp, RegExp, RegExp, RegExp];
+const EACH = new RegExp(flags(ONE), 'gu');
+
+/** The first of these words in what a key is said to do. The order decides only between those that begin at the same place. */
+const ACTS: Array<[Act, RegExp]> = ([
+  ['again', 're-?start|try again|new (?:run|game|race|route)|start (?:race|over|again|the race)|retry|заново|рестарт'],
+  ['respawn', 'respawn|reset|recover|unstuck|back (?:on|to)(?: the)? (?:road|track)|flip (?:the )?(?:car|vehicle)|вернуть'],
+  ['none', 'mute|volume|music|sound|audio|chat|talk|score ?board|leaderboard|full ?screen|hide|debug|photo|screenshot|save|quit|exit(?: game| to)|fps|language|skip|close|back|cancel|confirm|demo|watch|weather|colou?r|settings|options|звук'],
+  ['handbrake', 'hand ?brake|e-?brake|drift|ручник'],
+  ['missile', 'missiles?|torpedo(?:es)?|rockets?|bombs?|secondary|special|ракет'],
+  ['target', '(?:cycle |next |lock(?: on)? )?targets?|lock(?: on)?|цель'],
+  ['shield', '(?:barrier )?shields?|block|parry|flares?|щит'],
+  ['roll', 'roll|bank|крен'],
+  ['faster', 'throttle up|speed up|thrust up|increase (?:throttle|speed|thrust)'],
+  ['slower', 'throttle down|slow(?: down)?|thrust down|decrease (?:throttle|speed|thrust)'],
+  ['gear', '(?:landing )?gear|flaps'],
+  ['reload', 'reload|перезаряд\\p{L}*'],
+  ['throw', 'grenades?|throw|гранат\\p{L}*'],
+  ['melee', 'melee|knife|punch|kick|claw|удар\\p{L}*'],
+  ['swap', '(?:next |switch |swap |change |cycle |other )?weapons?|swap|switch gun|оружие'],
+  ['heal', 'heal|med ?kit|bandage|лечи\\p{L}*'],
+  ['light', '(?:flash|head) ?lights?|lights?|lamp|torch|night.?vision|фонар\\p{L}*|фары'],
+  ['map', '(?:world )?(?:map|atlas)|карта'],
+  ['items', 'inventory|backpack|bag|craft|build|инвентарь'],
+  ['horn', 'horn|honk|гудок'],
+  ['car', '(?:enter|exit|get in|leave)(?:[ /]+(?:or |and )?(?:enter|exit|out|leave))?(?: of)?(?: the| a)? ?(?:car|vehicle)|car|vehicle'],
+  ['camera', 'cameras?|(?:change |next |switch )?view|cockpit|камера|вид'],
+  ['pause', 'pause|menu|пауза|меню'],
+  ['crouch', 'crouch|duck|slide|sneak|prone|присе\\p{L}*'],
+  ['jump', 'jump|hop|ollie|leap|прыж\\p{L}*|прыг\\p{L}*'],
+  ['boost', 'boost|turbo|nitro|after ?burner|ускор\\p{L}*'],
+  ['sprint', 'sprint|run|dash|бег\\p{L}*'],
+  ['fire', 'fire|shoot|attack|guns?|lasers?|огонь|стрел\\p{L}*'],
+  ['aim', 'aim|zoom|scope|sights?|прицел\\p{L}*'],
+  ['use', 'use|interact|pick ?up|open|grab|take|loot|buy|act(?:ion)?|enter|talk to|revive|board|действ\\p{L}*|взаимод\\p{L}*|использ\\p{L}*'],
+  ['brake', 'brakes?|reverse|тормоз'],
+  ['gas', 'accelerate|gas|throttle|thrust|газ'],
+  ['move', 'move(?:ment)?|walk|drive|steer(?:ing)?|fly|flight|pitch|yaw|turn|climb|dive|strafe|glide|ход\\p{L}*|движ\\p{L}*|рул\\p{L}*|пол[её]т|лет\\p{L}*'],
+] as Array<[Act, string]>).map(([act, words]) => [act, new RegExp(`(?<![\\p{L}])(?:${words})(?![\\p{L}])`, 'iu')]);
+const FLIES = /(?<!\p{L})(?:fly|flying|flight|pitch|yaw|roll|nose|(?:steer|turn|bank|control) (?:the |your )?(?:glider|plane|jet|ship|aircraft|spaceship)|пол[её]т|лет\p{L}*)(?!\p{L})/iu;
+const DRIVES = /(?<!\p{L})(?:drive|driving|steer|accelerate|gas|рул\p{L}*)(?!\p{L})/iu;
+const NEAR = 24; // letters: what stands further on belongs to something else
+
+export function actOf(text: string): Act {
+  let act: Act = 'other', at = NEAR;
+  for (const [a, words] of ACTS) { const i = text.search(words); if (i >= 0 && i < at) { at = i; act = a; } }
+  return act;
+}
+
+export function codesOf(text: string): string[] {
+  return (text.match(EACH) ?? []).flatMap((k) => {
+    const name = k.toLowerCase();
+    if (/^(?:arrow|стрелки)/.test(name)) return ARROW_KEYS;
+    if (NAMES[name]) return [NAMES[name]];
+    return k.length === 1 || TOGETHER.test(k) ? [...k].map((c) => 'Key' + c) : [];
+  });
+}
+
+/** A piece of the page: a key, a text, or the end of what belongs together. */
+type Piece = { keys: string[] } | { text: string } | null;
+interface Pair { keys: string[]; does: string; /** on a button of a menu, where the mouse does the same */ pressed?: boolean }
+
+export class KeyWords {
+  /** Each key once, in the order in which the page names them. */
+  readonly words: Word[] = [];
+  way: Way | null = null;
+  /** The keys for that are the arrows, and no letters are named for it. */
+  arrows = false;
+  /** Some keys roll it to the side: [left, right]. */
+  roll: [string, string] | null = null;
+
+  actOf(code: string): Act | undefined { return this.words.find((w) => w.code === code)?.act; }
+  codeOf(act: Act): string | undefined { return this.words.find((w) => w.act === act)?.code; }
+
+  toString(): string { return `${this.way ?? '?'}${this.arrows ? ' (arrows)' : ''}${this.roll ? ', roll ' + this.roll.join('/') : ''}: ${this.words.map((w) => w.code + ' ' + w.act).join(', ')}`; }
+
+  /** What the page says now; what it has said before stays. True: there is something new. */
+  read(root: Element): boolean {
+    const before = JSON.stringify(this), pairs: Pair[] = [];
+    this.last(root, pairs);
+    // A key alone with a word that nobody knows is only believed among others that are known.
+    const known = pairs.filter((p) => !/^(?:other|none)$/.test(actOf(p.does))).length;
+    for (const p of pairs) this.add(p, known >= 3 && !p.pressed);
+    return JSON.stringify(this) !== before;
+  }
+
+  private add({ keys, does }: Pair, list: boolean): void {
+    const act = actOf(does);
+    const letters = keys.filter((k) => /^Key[WASDZ]$/.test(k)), arrows = keys.filter((k) => ARROW_KEYS.includes(k)), rolls = ['KeyQ', 'KeyE'].filter((k) => keys.includes(k));
+    if (letters.length + arrows.length >= 2 && /^(?:move|gas|brake|roll|sprint|aim|other)$/.test(act)) {
+      const way: Way = FLIES.test(does) ? 'fly' : DRIVES.test(does) ? 'drive' : 'walk';
+      if (act !== 'other' && (!this.way || way === 'fly')) this.way = way;
+      if (act !== 'other') this.arrows = arrows.length > 0 && !letters.length;
+      if (act === 'roll' && way === 'fly' && letters.length === 2 && !rolls.length) this.roll = ['KeyA', 'KeyD'];
+      if (way === 'fly' && rolls.length === 2) this.roll = ['KeyQ', 'KeyE'];
+      return;
+    }
+    if (act === 'roll' && keys.length === 2) { this.roll = rolls.length === 2 ? ['KeyQ', 'KeyE'] : [keys[0]!, keys[1]!]; return; }
+    const what = act === 'move' ? 'other' : act; // "Shift to fly" is one more thing to press, no way to move about
+    if ((what === 'other' && !list) || keys.length > 3) return;
+    for (const code of keys) {
+      if (code === 'Mouse' || code === 'Escape' || /^Arrow|^Key[WASD]$/.test(code) || (what === 'other' && /^Button|^Wheel/.test(code))) continue;
+      const old = this.words.find((w) => w.code === code);
+      if (!old) this.words.push({ code, act: what });
+      else if (old.act === 'other') old.act = what;
+      if (what !== 'other' || !old) break; // "Q or right click": one of them will do
+    }
+  }
+
+  /** Pairs keys with what stands beside them, in the smallest part of the page that has both. Returns what is still alone. */
+  private last(el: Element, out: Pair[], inside = false): Piece[] {
+    const pressed = inside || /^(?:button|a)$/.test(el.localName);
+    let run: Piece[] = [];
+    const all: Piece[] = [];
+    const end = () => {
+      const found = pairUp(run);
+      if (found) { out.push(...found.map((p) => ({ ...p, pressed }))); all.push(null); } else all.push(...run);
+      run = [];
+    };
+    for (const node of el.childNodes) {
+      let pieces: Piece[] = [];
+      if (node.nodeType === 3) pieces = this.text((node as Text).data, out, pressed);
+      else if (node.nodeType === 1) {
+        const child = node as Element;
+        if (/^(?:script|style|noscript|template|svg|canvas|textarea|select|iframe|video)$/i.test(child.localName) || child.localName === 'tab2vr-panel') continue;
+        if (child.localName === 'br') pieces = [null];
+        else pieces = this.last(child, out, pressed);
+      }
+      for (const p of pieces) if (p) run.push(p); else end();
+    }
+    end();
+    return all.length > 12 ? [null] : all;
+  }
+
+  private text(raw: string, out: Pair[], pressed: boolean): Piece[] {
+    const text = raw.replace(/\s+/g, ' ').trim();
+    if (!text) return [];
+    const only = KEYS_ONLY.exec(text);
+    if (only) return [{ keys: codesOf(only[1]!) }];
+    if (!/[\p{L}]/u.test(text)) return /^[/+,&-]$/.test(text) ? [] : [null]; // a number: a compass, a score
+    const parts = text.split(/\s*[·•|;]\s*|[.]\s+|\s{2,}/u).flatMap(byCommas);
+    let found = 0;
+    for (const part of parts) {
+      const told = KEYS_TOLD.exec(part), first = told ?? KEYS_FIRST.exec(part), last = first ? null : KEYS_LAST.exec(part);
+      const pair = first ? { keys: codesOf(first[1]!), does: first[2]! } : last ? { keys: codesOf(last[2]!), does: last[1]! } : null;
+      if (!pair?.keys.length) continue;
+      // "A new game": a capital letter in a sentence is hardly a key.
+      const bare = !told && /^[A-Z] [^—–:=-]/.test(part) && !/^[A-Z] (?:to|for) /.test(part);
+      if (bare && parts.length < 3) continue;
+      if (!told && actOf(pair.does) === 'other' && parts.length < 3) continue;
+      out.push({ ...pair, pressed });
+      found++;
+    }
+    return found ? [null] : [{ text }];
+  }
+}
+
+/** Commas are between keys as well as between what they do. */
+function byCommas(text: string): string[] {
+  const out: string[] = [];
+  for (const part of text.split(/,\s+/)) {
+    const before = out.at(-1);
+    if (before !== undefined && (KEYS_ONLY.test(part) || KEYS_ONLY.test(before))) out[out.length - 1] = before + ', ' + part;
+    else out.push(part);
+  }
+  return out;
+}
+
+/** Keys and texts that take turns. Null: there is only one of the two. */
+function pairUp(run: Piece[]): Pair[] | null {
+  const row: Array<{ keys: string[] } | { text: string }> = [];
+  for (const p of run) {
+    const last = row.at(-1);
+    if (!p) continue;
+    if ('keys' in p && last && 'keys' in last) row[row.length - 1] = { keys: [...last.keys, ...p.keys] };
+    else if ('text' in p && last && 'text' in last) row[row.length - 1] = { text: last.text + ' ' + p.text };
+    else row.push(p);
+  }
+  if (!row.some((p) => 'keys' in p) || !row.some((p) => 'text' in p)) return null;
+  const beside = (way: 1 | -1) => row.flatMap((p, i) => { const other = row[i + way]; return 'keys' in p && other && 'text' in other ? [{ keys: p.keys, does: other.text }] : []; });
+  const score = (pairs: Pair[]) => pairs.filter((p) => actOf(p.does) !== 'other').length;
+  const [after, before] = [beside(1), beside(-1)];
+  return score(before) > score(after) || !after.length ? before : after;
+}

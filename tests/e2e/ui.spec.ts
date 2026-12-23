@@ -115,7 +115,8 @@ test('hints of the page name the buttons of the controllers, on the screen in VR
   });
   await open(page, 'ui=none');
   await page.evaluate(() => {
-    const { ui } = window.__tab2vr as unknown as { ui: { hints: { constructor: new (p: object) => unknown } } };
+    const { ui } = window.__tab2vr as unknown as { ui: { hints: { constructor: new (p: object) => unknown }; setControls: () => void } };
+    ui.setControls = () => {}; // the page has no profile: what is found out about it must not replace these
     ui.hints = new ui.hints.constructor({ keys: { a: 'KeyE', 'right-trigger': 'Mouse0', 'right-stick-up': 'Space' } }) as typeof ui.hints;
   });
   const before = await page.locator('#hints').innerHTML();

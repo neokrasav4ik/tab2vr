@@ -52,7 +52,7 @@ describe('KeySender', () => {
     expect(poll({ left: pad([], [0, 0, 0, -0.4]) })).toEqual([]);
   });
   it('a wheel: the key is down for as much of the time as the stick is tilted', () => {
-    keys.wheel = true;
+    keys.smooth = 'sides';
     const share = (tilt: number) => {
       let down = 0;
       for (let i = 0; i < 720; i++) { const p = { left: pad([], [0, 0, -tilt, 0]) }; gate.update(p); keys.poll(p, gate, i * (1000 / 72)); if (keys.holds('KeyA')) down++; }
