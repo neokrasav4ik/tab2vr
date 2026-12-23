@@ -614,7 +614,8 @@ export class EyeFrames {
   private apply(): void {
     const { camera: c, early } = this;
     // What the page hasn't touched is what it left there itself, not the head: or the head would push the camera away, frame by frame.
-    if (this.posed && c.position.equals(early.pos)) c.position.copy(this.pos);
+    // Each number for itself: a page that sets only `x` leaves the eye's `z` in there.
+    if (this.posed) for (const k of ['x', 'y', 'z'] as const) if (c.position[k] === early.pos[k]) c.position[k] = this.pos[k];
     if (this.posed && c.quaternion.equals(early.quat)) c.quaternion.copy(this.quat);
     this.pos.copy(c.position);
     this.quat.copy(c.quaternion);
