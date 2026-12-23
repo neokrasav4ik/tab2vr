@@ -58,6 +58,8 @@ export class Detail {
   private last = 0;
   /** The last change asked more of the card; `size` was fine. */
   private rise: { size: number; smooth: boolean; rate: number } | null = null;
+  /** Smooth edges have been tried once, whatever the ms promised: at worst that costs a moment, and they are worth a lot. */
+  private dared = false;
   /** This card raises its clock when it gets more to do. */
   private speedsUp = false;
 
@@ -118,7 +120,8 @@ export class Detail {
       this.rise = null;
       if (rise.smooth === this.smooth) this.speedsUp = rate < rise.rate * SPEEDS_UP;
     }
-    if (!this.smooth && this.canSmooth && (this.fixed || size >= SHARP) && awake && (room * AIM > SMOOTH || this.speedsUp)) {
+    if (!this.smooth && this.canSmooth && (this.fixed || size >= SHARP) && awake && (room * AIM > SMOOTH || this.speedsUp || !this.dared)) {
+      this.dared = true;
       this.rise = { size, smooth: false, rate };
       return this.edges(true, ms);
     }

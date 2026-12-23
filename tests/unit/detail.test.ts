@@ -166,7 +166,8 @@ describe('smooth edges', () => {
     return { d, changes, size };
   };
   it('come once there is time for them, before the picture gets larger than the eye', () => { const { d, size } = run(3, 1.3); expect(d.smooth).toBe(true); expect(size).toBeGreaterThan(1.1); });
-  it('do not come on a card with little to spare', () => { expect(run(8, 1.3).d.smooth).toBe(false); });
+  it('are tried once although the ms promise nothing: a card that idles along can do more than it seems', () => { expect(run(9, 1.3).d.smooth).toBe(true); });
+  it('are tried only once on a card that has nothing to spare', () => { const { d, changes } = run(12, 1.3, 72 * 200); expect(d.smooth).toBe(false); expect(changes).toBe(2); });
   it('go again first if they cost too much, and do not come back at once', () => { const { d, changes, size } = run(6, 2.5, 72 * 25); expect(d.smooth).toBe(false); expect(changes).toBe(2); expect(size).toBeGreaterThanOrEqual(1); });
   it('come to a page that always draws the same size', () => { expect(run(3, 1.3, 4000, true).d).toMatchObject({ smooth: true, fixed: true }); });
 });
