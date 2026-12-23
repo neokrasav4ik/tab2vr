@@ -56,6 +56,12 @@ test('the keys that a page lists in its scripts: each has a button or a place on
   await expect.poll(async () => (await buttons(page)).shown).toBe('hands');
 });
 
+test('the list is found after dozens of other scripts, too: a game in one file', async ({ page }) => {
+  const many = Array.from({ length: 40 }, (_, i) => `<script>window.n${i} = ${i}</script>`).join('');
+  await open(page, many + '<script>window.pad = { gamepad: { jump: 0, melee: 1, reload: 2, swap: 3, aim: 6, fire: 7, crouch: 11 } }</script>');
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as unknown as { log: string[] }).log.filter((l) => l.includes('the scripts name')).join()), { timeout: 15000 }).toMatch(/7 buttons of a gamepad/);
+});
+
 test('what the page says of a key for a moment is on its button for that moment', async ({ page }) => {
   await open(page, '<div id="hint" style="position:fixed;bottom:9px"><b>SHIFT</b> <span>Sprint</span></div>');
   const grip = async () => (await buttons(page)).rows.find((r) => r.startsWith('left grip'));

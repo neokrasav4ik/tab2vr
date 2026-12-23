@@ -20,7 +20,7 @@ export interface Said {
 }
 
 const PIECE = 1 << 18, OVERLAP = 2000; // letters
-const LARGEST = 24e6, MOST = 24;
+const LARGEST = 24e6, MOST = 24, WRITTEN = 400; // files to fetch; scripts in the page itself, where games in one file have dozens
 const CODE = /^(?:Key[A-Z]|Digit\d|Arrow(?:Up|Down|Left|Right)|Space|Tab|Enter|Escape|(?:Shift|Control)(?:Left|Right))$/;
 /** ['Seal suit','H'] or ['[H]','Seal suit'] */
 const PAIR = /\[\s*(["'`])([^"'`<>{}\\\n]{1,48})\1\s*,\s*(["'`])([^"'`<>{}\\\n]{1,48})\3\s*\]/g;
@@ -110,6 +110,30 @@ function settingsIn(text: string): Said['pad'] {
   return {};
 }
 
+const PAD_BUTTONS: Record<string, number> = { A: 0, B: 1, X: 2, Y: 3, LB: 4, L1: 4, RB: 5, R1: 5, LT: 6, L2: 6, RT: 7, R2: 7 };
+/** "Press A to pedal. Use LT for the front brake, RT for the rear or B for both." */
+const TOLD = /(?:\b(?:press|hold|use|tap|pull|squeeze)\s+(?:the\s+)?|[,;]\s+|\b(?:or|and)\s+)(A|B|X|Y|LB|RB|LT|RT|L1|R1|L2|R2)\s+(?:to|for)\s+(?:the\s+|your\s+)?([a-z][a-z' ]{1,40}?)(?=[.,;!<]|\s+(?:or|and)\s+(?:A|B|X|Y|[LR][BT12])\s|\s*$)/g;
+const SIDE = /^(?:front|rear|left|right)$/;
+/** What the page says of the buttons in the sentences of its help: the surest of all, if it speaks of several. */
+export function toldIn(source: string): Said['pad'] {
+  for (const [text] of source.matchAll(/[^<>`{}\\\n]{60,900}/g)) {
+    if (!/\b(?:[Pp]ress|[Hh]old|[Uu]se|[Tt]ap|[Pp]ull) (?:the )?(?:A|B|X|Y|[LR][BT12]) (?:to|for)\b/.test(text)) continue;
+    const pad: Said['pad'] = {};
+    let what = '';
+    for (const [, button, does] of text.matchAll(new RegExp(TOLD, 'gi'))) {
+      const b = PAD_BUTTONS[button!];
+      if (b === undefined || pad[b]) continue; // "a" is a word
+      // "LT for the front brake, RT for the rear or B for both"
+      const noun = what.split(' ').at(-1)!;
+      what = SIDE.test(does!) && noun ? `${does} ${noun}` : does === 'both' && noun ? noun : does!;
+      pad[b] = { name: what };
+    }
+    const all = Object.values(pad);
+    if (all.length >= 4 && all.filter((p) => !/^(?:other|none)$/.test(actOf(p.name!))).length >= 3) return pad;
+  }
+  return {};
+}
+
 const CALLS = /(?:\b\w{1,12}\(\s*(?:\w+\s*,\s*)?|buttons\[)(\d{1,2})[)\]](?:\??\.(?:pressed|value))?[^;{}\d]{0,24}?\)\s*(?:\w+\.)*([A-Za-z]\w{2,24})\s*(?:\(\s*(-?1)?\s*\)|=(?!=))/g;
 const GIVES = /(?:^|[;,{(\s.])([A-Za-z]\w{1,24})\s*=\s*(?:[\w.]+\()?[^;{}=]{0,32}?(?:\b\w{1,8}\(|buttons\[)(\d{1,2})[)\]]/g;
 /** `on(9, "toggleAssists")` */
@@ -154,20 +178,22 @@ export function readsIn(source: string): Said['pad'] {
 export function readSources(win: Window & typeof globalThis, done: (said: Said) => void): void {
   const { document: doc, location } = win, said: Said = { keys: [], pad: {} };
   const waits: Array<string | URL> = [];
-  for (const s of [...doc.scripts].slice(0, MOST)) {
+  let files = 0;
+  for (const s of [...doc.scripts].slice(0, WRITTEN)) {
     if (/json|importmap|shader/i.test(s.type)) continue;
     if (!s.src) { waits.push(s.textContent ?? ''); continue; }
     const url = new URL(s.src, location.href);
-    if (url.origin === location.origin) waits.push(url);
+    if (url.origin === location.origin && files++ < MOST) waits.push(url);
   }
   // What the scripts of the page have brought in themselves.
   const known = new Set(waits.map(String));
   for (const { name } of win.performance.getEntriesByType('resource')) {
-    if (known.has(name) || !name.startsWith(location.origin + '/') || !/\.m?js(?:$|\?)/.test(name) || known.size > MOST) continue;
+    if (known.has(name) || !name.startsWith(location.origin + '/') || !/\.m?js(?:$|\?)/.test(name) || files++ >= MOST) continue;
     known.add(name);
     waits.push(new URL(name));
   }
-  let reads: Said['pad'] = {};
+  let reads: Said['pad'] = {}, told: Said['pad'] | null = null;
+  const found = (p: Said['pad']) => (Object.keys(p).length ? p : null);
   const lines: string[] = [], translated = /^en/i.test(doc.documentElement.lang);
   const read = (text: string, at: number) => {
     if (at >= text.length || text.length > LARGEST) return void next();
@@ -180,7 +206,8 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
     said.flies ||= !!said.flyKey || TAKES_OFF.test(piece);
     if (lines.length < 400) for (const m of piece.matchAll(LINE)) lines.push(m[0]);
     if (!Object.keys(said.pad).length) said.pad = padIn(piece);
-    if (!Object.keys(reads).length) reads = readsIn(piece);
+    if (!told && (told = found(toldIn(piece)))) reads = told;
+    if (!told && !Object.keys(reads).length) reads = readsIn(piece);
     win.setTimeout(() => read(text, at + PIECE), 15);
   };
   const next = async (): Promise<void> => {

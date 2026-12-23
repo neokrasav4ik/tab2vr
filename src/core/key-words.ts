@@ -75,7 +75,7 @@ const ACTS: Array<[Act, RegExp]> = ([
   ['aim', 'aim|zoom|scope|sights?|прицел\\p{L}*'],
   ['use', 'use|interact|pick ?up|open|grab|take|loot|buy|act(?:ion)?|enter|talk to|revive|board|действ\\p{L}*|взаимод\\p{L}*|использ\\p{L}*'],
   ['brake', 'brakes?|reverse|тормоз'],
-  ['gas', 'accelerate|gas|throttle|thrust|газ'],
+  ['gas', 'accelerate|gas|throttle|thrust|pedal|газ'],
   ['move', 'move(?:ment)?|walk|drive|steer(?:ing)?|fly|flight|pitch|yaw|turn|climb|dive|swim(?:ming)?|strafe|glide|ход\\p{L}*|движ\\p{L}*|рул\\p{L}*|пол[её]т|лет\\p{L}*'],
 ] as Array<[Act, string]>).map(([act, words]) => [act, new RegExp(`(?<![\\p{L}])(?:${words})(?![\\p{L}])`, 'iu')]);
 const FLIES = /(?<!\p{L})(?:fly|flying|flight|pitch|yaw|roll|nose|(?:steer|turn|bank|control) (?:the |your )?(?:glider|plane|jet|ship|aircraft|spaceship)|пол[её]т|лет\p{L}*)(?!\p{L})/iu;

@@ -6,7 +6,7 @@ import type { Vec } from '../../src/core/flat-screen';
 import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
 import { KeyWords } from '../../src/core/key-words';
-import { flyKeyIn, hintsIn, menuIn, padIn, pairsIn, pauseKeyIn, readsIn } from '../../src/core/page-source';
+import { flyKeyIn, hintsIn, menuIn, padIn, pairsIn, pauseKeyIn, readsIn, toldIn } from '../../src/core/page-source';
 
 const LIST = "x=[['Move','W A S D'],['Sprint','SHIFT'],['Aim / discharge','RMB / LMB'],['Evade','SPACE'],['Recharge','R'],['Interact','E'],['Pulse','Q'],['Seal suit','H'],['Headlamp','F'],['Locate target','TAB'],['Free look','ALT'],['Hide HUD','V'],['Pause','ESC / P']]";
 const PAD = 'a={gamepad:{Space:0,evade:1,reloadOrSwap:2,KeyV:3,KeyQ:4,KeyE:5,aim:6,fire:7,ShiftLeft:10,KeyC:11,KeyG:13}}';
@@ -33,6 +33,14 @@ describe('flight and names of the buttons', () => {
     expect(words().words.map((w) => w.code)).toEqual(['ShiftLeft', 'Button2', 'Space', 'KeyR', 'KeyE', 'KeyQ', 'KeyH', 'KeyF', 'Tab', 'KeyV', 'KeyP']);
     expect(padIn(PAD)).toMatchObject({ 0: { code: 'Space' }, 2: { name: 'reload or swap' }, 10: { code: 'ShiftLeft' }, 13: { code: 'KeyG' } });
     expect(padIn('{aaa:0,bbb:1,ccc:2,ddd:3,eee:4,fff:5,ggg:6}')).toEqual({});
+  });
+  it('the buttons of a gamepad in the sentences of a help', () => {
+    const help = '<details><summary>Controller</summary><p>Lean the bike with the left stick and shift your weight with the right. Press A to pedal. Use LT for the front brake, RT for the rear or B for both. Hold X to bend your legs, then release to jump or pump. Press Start to pause.</p>';
+    expect(toldIn(help)).toEqual({ 0: { name: 'pedal' }, 1: { name: 'brake' }, 2: { name: 'bend your legs' }, 6: { name: 'front brake' }, 7: { name: 'rear brake' } });
+    const pad = new PadNames(); pad.take(toldIn(help));
+    const rows = rowsOf(state({ channel: 'gamepad', words: new KeyWords(), pad })).map((r) => r.hand + ' ' + r.part + ' ' + r.text);
+    expect(rows).toEqual(expect.arrayContaining(['right trigger Rear brake', 'left trigger Front brake', 'right lower Pedal']));
+    expect(toldIn('He gave a hand to the man, or a coin for the poor, and used a rope to climb. A long story to tell, a sad one for all of them.')).toEqual({});
   });
   it('a list with the keys first, for a bird', () => {
     const w = new KeyWords();
