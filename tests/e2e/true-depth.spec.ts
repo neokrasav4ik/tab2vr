@@ -46,3 +46,16 @@ for (const three of ['three', 'three-r150']) for (const [name, address] of [['on
     expect(errors).toEqual([]);
   });
 }
+
+for (const inside of [false, true]) test(`from a menu that goes through buffers to a game that is drawn straight to the screen, ${inside ? 'in' : 'before'} VR`, async ({ page }) => {
+  const errors = await open(page, '/?mode=composer');
+  const race = () => page.evaluate(() => { (window.__fixture as never as { race: boolean }).race = true; });
+  if (!inside) { await race(); await page.waitForTimeout(300); }
+  await enterVr(page);
+  if (inside) { await page.waitForTimeout(1000); await race(); }
+  await page.waitForTimeout(2500);
+  const depth = await measure(page), main = depth.worlds.find((w) => w.main)!;
+  expect(depth.worlds.filter((w) => !w.ok), JSON.stringify(depth.worlds.map((w) => [w.name, w.why, w.dots]))).toEqual([]);
+  expect(main.dots.length).toBeGreaterThan(5);
+  expect(errors).toEqual([]);
+});

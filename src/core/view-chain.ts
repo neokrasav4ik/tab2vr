@@ -11,6 +11,7 @@ interface Drawn extends Partial<Seen> { reads: readonly Texture[] | null; at: nu
 const FRESH = 400; // ms: drawn longer ago, it is no part of the picture any more
 const EVERY = 15; // draws to the screen between two looks
 const SURE = 4; // looks
+const OLD = 800; // ms: the page may have begun to draw its picture in another way, in a race and no longer in its menu
 const FEW = 4; // meshes: a step of a picture is one, rarely two or three
 const LIGHT = 0.1; // of the heaviest one: a sky reaches far, but there is little in it
 const LONGEST = 24;
@@ -48,6 +49,7 @@ export class ViewChain {
   private readonly drawn = new WeakMap<object, Map<object, Drawn>>();
   private readonly screen = new Map<object, Drawn>();
   private draws = 0;
+  private lookedAt = -Infinity;
   /** How many times another world has looked more like it. */
   private other = 0;
 
@@ -65,9 +67,11 @@ export class ViewChain {
     there.set(key, { ...(perspective && { scene: object as Scene, camera: camera as PerspectiveCamera, triangles: triangles || before?.triangles || 0 }), reads, at: now });
     if (there.size > LONGEST) for (const [k, d] of there) if (now - d.at > FRESH) there.delete(k);
     if (!target && !perspective && (!this.world || ++this.draws % EVERY === 0)) this.look(now, aspects);
+    else if (this.world && now - this.lookedAt > OLD) this.look(now, aspects);
   }
 
   private look(now: number, aspects: readonly number[]): void {
+    this.lookedAt = now;
     const found = new Map<object, Seen>(), visited = new Set<object>();
     const from = (there: Map<object, Drawn> | undefined, steps: number): void => {
       if (!there || visited.has(there) || steps > LONGEST) return;

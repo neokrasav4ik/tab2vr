@@ -39,6 +39,14 @@ describe('ViewChain: what the finished picture is made of', () => {
     c.note(step() as never, flat as never, null, 2, 0, [2]);
     expect(c.world).toBeNull();
   });
+  it('a page that stops to use buffers: what was known of them is over', () => {
+    const c = new ViewChain(), race = new PerspectiveCamera(60, 2, 0.1, 100);
+    frame(c, 0); frame(c, 16);
+    expect(c.world?.camera).toBe(eye);
+    for (let now = 32; now < 2000; now += 16) c.note(world as never, race as never, null, 1000, now, [2]);
+    expect(c.world).toBeNull();
+    expect(c.seen).toEqual([]);
+  });
   it('a sky reaches further, but there is little in it', () => {
     const s = (far: number, triangles: number) => ({ scene: world, camera: new PerspectiveCamera(60, 2, 0.1, far), triangles, at: 0 }) as never;
     const land = s(100, 1000);
