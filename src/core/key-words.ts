@@ -203,6 +203,9 @@ export class KeyWords {
     if (each.length === keys.length && each.length > 1 && !keys.some((k) => /^Key[WASD]$|^Arrow/.test(k))) { keys.forEach((k, i) => this.add({ keys: [k], does: each[i]!, held, unsure, pressed, told }, list)); return; }
     const what = act === 'move' ? 'other' : act; // "Shift to fly" is one more thing to press, no way to move about
     if (what === 'other' && list && keys.length === 1 && /^Button[02]$/.test(keys[0]!) && !pressed && does.length < 19 && !/mouse|start|continue|select|play|resume|lock|click/i.test(does) && !this.labels.has(keys[0]!)) this.labels.set(keys[0]!, labelFrom(does));
+    // The wheel zooms a map or a camera, it does not aim; and the right button is on the left trigger, whatever a game does with it.
+    if (what === 'aim' && keys.every((k) => k === 'Wheel')) return;
+    if (list && !pressed && keys.length === 1 && keys[0] === 'Button2' && /^(?:use|throw|melee|shield)$/.test(what)) { if (!this.labels.has('Button2')) this.labels.set('Button2', labelFrom(does)); return; }
     if ((what === 'other' && (!list || many)) || keys.length > 3) return;
     if (/^(?:up|down)$/.test(what) && keys.length === 2 && /up.*down|ascend.*descend|вверх.*вниз/i.test(does)) { // "Space / C: up / down"
       for (const [i, code] of keys.entries()) this.words.some((w) => w.code === code) || this.words.push({ code, act: i ? 'down' : 'up', held: true });

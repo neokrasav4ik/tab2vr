@@ -44,12 +44,14 @@ describe('flight and names of the buttons', () => {
     expect(keys['right-trigger']).toBe('Space');
   });
   it('hints that a page writes on a canvas, in the language that the page speaks', () => {
-    const text = `{"E   Lancer":"E   Throw","Clic gauche   Frapper     ·     Clic droit   Saisir":"Left click   Strike     ·     Right click   Grab","F   Sortir":"F   Draw staff     ·     R   Cyclone","x":"X   Uppercut     /     Shift   Dodge","a":"Space   Wall jump"}`;
+    const text = `{"E   Lancer":"E   Throw","Clic gauche   Frapper     ·     Clic droit   Saisir":"Left click   Strike     ·     Right click   Grab","F   Sortir":"F   Draw staff     ·     R   Cyclone","x":"X   Uppercut     /     Shift   Dodge","a":"Space   Wall jump","b":"Scroll   Zoom"}`;
     const w = new KeyWords(); w.readList(hintsIn(text, true));
     expect(['KeyE', 'KeyF', 'Space', 'Button0'].map((c) => w.labelOf(c))).toEqual(['Throw', 'Draw staff', 'Wall jump', 'Strike']);
     const keys = layoutOf('mouse', { words: w }), s = state({ words: w, keys }), there = [...Object.values(keys), ...choicesOf(s).map((c) => c.code)];
     for (const code of ['KeyE', 'KeyF', 'KeyR', 'Space']) expect(there).toContain(code);
     expect(rowsOf(s).find((r) => r.part === 'trigger' && r.hand === 'right')?.text).toBe('Strike');
+    expect(keys['left-trigger']).toBe('Button2');
+    expect(rowsOf(s).find((r) => r.part === 'trigger' && r.hand === 'left')?.text).toBe('Grab');
   });
   it('every key of the page is on a button or on the ring', () => {
     const w = words(), keys = layoutOf('mouse', { words: w }), s = state({ words: w, keys });
