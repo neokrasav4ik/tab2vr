@@ -59,6 +59,8 @@ import { SolidGlass } from './solid-glass';
 import { SolidPicture } from './solid-picture';
 import { threeRevision, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 import { GRAPHICS_BACK, GRAPHICS_LOST, isOutOfMemory, OUT_OF_MEMORY } from './trouble';
+import { reverseEyes } from './reversed-depth';
+import { QuietSession } from './quiet-session';
 import { HeadsetTarget, modernXr } from './old-three';
 import { NO_WEBXR, OtherEngines, refusal, startAdvice, watchWorkers, type StartState } from './start-advice';
 import { UiMirror } from './ui-mirror';
@@ -231,6 +233,7 @@ export class Tab2VR {
   private restoreXrLoop: (() => void) | null = null;
   /** for old versions of three.js, see there */
   private headsetTarget: HeadsetTarget | null = null;
+  private quiet: QuietSession | null = null;
   private oldTarget(v: View): WebGLRenderTarget | null {
     const layer = v.gpu ? null : this.session?.renderState.baseLayer;
     if (!layer || !v.sample) return null;
@@ -442,7 +445,7 @@ export class Tab2VR {
       const scenes = (args[0] as Scene)?.isScene ? 1 : 0;
       v.depth++;
       v.scenes += scenes;
-      try { self.onRender(v, args); } finally { v.depth--; v.scenes -= scenes; }
+      try { if (self.quiet && self.active === v) self.quiet.draw(() => self.onRender(v, args)); else self.onRender(v, args); } finally { v.depth--; v.scenes -= scenes; }
     };
     renderer.setAnimationLoop = (cb) => {
       v.pageLoop = cb;
@@ -765,7 +768,7 @@ export class Tab2VR {
       this.autoWatch = new AutoWatch();
       this.log.info(`picture: ${this.auto.mode}, ${this.auto.why}`);
     }
-    if (!v.gpu) this.restoreOldXr = modernXr(v.renderer, v.camera!);
+    if (!v.gpu) { const old = modernXr(v.renderer, v.camera!), lens = reverseEyes(v.renderer, v.camera!); this.restoreOldXr = () => { lens(); old(); }; }
     this.rig = new Rig(v.camera!, this.profile?.followPitch);
     this.orbit.forget();
     if (this.controls) this.rig.stand = (pos, look) => {
@@ -775,6 +778,7 @@ export class Tab2VR {
     if (!v.gpu) this.timer = new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, (ms, menu) => { stats.card(ms, menu); if (!menu || this.played) this.detail?.card(ms); this.sharpen(v, ms); });
     this.idleFrames = 0;
     this.failing = null;
+    this.quiet = new QuietSession(v.renderer.xr, () => this.log.info('the page stops drawing for a headset: it is not told of ours'));
     this.active = v;
     v.graphics.apply(v.selector.main!, this.settings);
     if (v.gpu && this.profile?.eyePipeline) {
@@ -1365,7 +1369,7 @@ export class Tab2VR {
   /** Gives the renderer and the page back what was changed for VR. */
   private disconnect(v: View): void {
     const { film, headCamera, eyeFrames, maps, patches, glass, reads, timer, solid, eyePipeline, frameSteps, copies, restoreXrLoop, restoreOldXr, threeEnd } = this;
-    this.headsetLayer = this.active = this.xrTarget = this.rig = this.laser = this.film = this.pageTarget = this.solid = this.threeEnd = null;
+    this.headsetLayer = this.quiet = this.active = this.xrTarget = this.rig = this.laser = this.film = this.pageTarget = this.solid = this.threeEnd = null;
     this.headCamera = this.detail = this.eyeFrames = this.maps = this.patches = this.glass = this.reads = this.timer = this.frameSteps = this.eyePipeline = this.copies = this.eyeSize = this.restoreXrLoop = this.restoreOldXr = this.headsetTarget = null;
     this.filmFailed = false;
     if (threeEnd && this.session) this.attempt('three.js', () => threeEnd.tell()); // the session goes on without this renderer
@@ -1470,6 +1474,7 @@ export class Tab2VR {
       const ran = this.eyeFrames && this.xrTarget ? this.eyeFrames.run(this.xrTarget, this.eyeRuns(v, time)) : this.runSteps(v, time);
       this.ui.pageEnds();
       this.copies?.pause();
+      this.quiet?.frame(ran, this.stats.main + this.stats.aux + this.stats.post);
       this.watchPicture(false);
       this.idleFrames = ran ? 0 : this.idleFrames + 1;
       if (this.idleFrames === 120) this.log.info('the page has stopped drawing frames: it is loading, or it started before tab2vr');
@@ -1584,7 +1589,7 @@ export class Tab2VR {
 
   /** The page's own frame. Returns how many of its callbacks ran. */
   private runPage(v: View, time: number): number {
-    let ran = this.frames.flush(time);
+    let ran = this.quiet ? this.quiet.page(() => this.frames.flush(time)) : this.frames.flush(time);
     if (v.pageLoop) {
       ran++;
       try { v.pageLoop(time, undefined as unknown as XRFrame); } catch (e) { this.log.error('page frame error', e); }

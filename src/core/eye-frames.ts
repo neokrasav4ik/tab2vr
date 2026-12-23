@@ -1,6 +1,7 @@
 // WebGL pages that finish their picture themselves (sky, clouds, haze, glow, colours): the page's whole frame runs
 // once for each eye, straight into that eye's half of the headset's picture. The page's own camera stands in for the eye.
 // Both runs get the same time, so the second one moves nothing: the page must count its steps from the time of the frame.
+import { isReversed, reverseLens } from './reversed-depth';
 import type { Matrix4, Quaternion, Vector2, Vector3 } from 'three';
 import { unround, withoutLimits, type Detail, type Told } from './detail';
 import { withSize } from './eye-pipeline';
@@ -333,7 +334,8 @@ export class EyeFrames {
   run(target: WebGLRenderTarget, page: (n: number) => number): number {
     const real = this.renderer.xr.getCamera().cameras as EyeCamera[];
     if (!real.length || !real[0]!.viewport) return page(0);
-    const { strength = 0 } = this.bend ?? {}, eyes = strength ? real.map((e) => roundEye(e, strength)) : real;
+    const { strength = 0 } = this.bend ?? {}, round = strength ? real.map((e) => roundEye(e, strength)) : real;
+    const eyes = isReversed(this.renderer, this.camera) ? round.map(({ matrixWorld, viewport, projectionMatrix }) => ({ matrixWorld, viewport, projectionMatrix: reverseLens(projectionMatrix.clone()) }) as EyeCamera) : round;
     const { viewport, scissor, scissorTest } = target;
     const full = viewport.clone(), cut = scissor.clone();
     const { shadowMap, xr } = this.renderer;
