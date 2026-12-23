@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FrameStats } from '../../src/core/diag';
-import { Detail, unround, withoutLimits } from '../../src/core/detail';
+import { Detail, shared, unround, withAreaLimit, withoutLimits } from '../../src/core/detail';
 
 const PERIOD = 1000 / 72;
 
@@ -179,6 +179,26 @@ describe('limits of a page', () => {
     expect(inside(() => Math.min(2880, 300))).toBe(300);
     expect(inside(() => Math.min(1920, 5000))).toBe(1920);
     expect(inside(() => Math.min(2880, 1920, 300))).toBe(300);
+  });
+  const W2 = unround(2688), H2 = unround(2880), root = () => Math.min(1, Math.max(0.5, Math.sqrt(11e5 / (W2 * H2))));
+  it('do not hide in a least share either', () => {
+    let n = 0;
+    withoutLimits(Math, [W2, H2], () => { n = root(); });
+    expect(n).toBe(1);
+    withoutLimits(Math, [W2, H2], () => { n = root(); }, 0.7);
+    expect(n).toBe(0.7);
+  });
+  it('are noticed without being lifted, and other roots are left alone', () => {
+    let n = 0;
+    expect(withAreaLimit(Math, W2 * H2, null, () => { n = root(); })).toBe(true);
+    expect(n).toBe(0.5);
+    for (const x of [0.25, 0.5, 2, 1 / 3, 0.123]) expect(withAreaLimit(Math, W2 * H2, 1, () => { n = Math.sqrt(x); })).toBe(false);
+    expect(n).toBe(Math.sqrt(0.123));
+  });
+  it('of the world only: the rest of the picture stays as large as the eye while that is enough', () => {
+    expect(shared(1.2, 0.5)).toEqual({ size: 1.2, share: 1 });
+    expect(shared(0.7, 0.5)).toEqual({ size: 1, share: 0.7 });
+    expect(shared(0.4, 0.5)).toEqual({ size: 0.8, share: 0.5 });
   });
   it('are back afterwards, also after an error', () => {
     const { min } = Math;

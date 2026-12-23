@@ -171,6 +171,79 @@ for (const [how, query] of [['', ''], [', shown one frame later', '&pairs']] as 
   expect(errors).toEqual([]);
 });
 
+interface Tuned { card(ms: number): void; frame(size: number, shape: number, period: number, now: number): boolean }
+interface Vr { detail: Tuned | null; mainDrawn: boolean; frameStats: { end(now: number): void }; plain(): void; report(): { frames: { play: { gpuMs: number | null } | null; menu: { gpuMs: number | null } | null } } }
+/** The card seems to need this many ms for a world as sharp as the eye. Counts the frames without a picture. */
+const card = (page: Page, full: number, eye: number) => page.evaluate(([full, eye]) => {
+  const w = window as unknown as { __world(): number[]; __black: number }, vr = window.__tab2vr as unknown as Vr, all = Object.getPrototypeOf(vr.detail) as Tuned, { card, frame } = all, { end } = vr.frameStats;
+  const ms = () => { const [x, y] = w.__world(); return (full! * x! * y!) / eye!; };
+  vr.plain(); // what the real card has done so far doesn't count
+  let t = performance.now();
+  all.card = () => {};
+  all.frame = function (size, shape) { const n = ms(); card.call(this, n); return frame.call(this, size, shape, 14, t += 14 * Math.max(1, Math.ceil(n / 14))); };
+  w.__black = 0;
+  vr.frameStats.end = function (now) { if (!vr.mainDrawn) w.__black++; end.call(this, now); };
+}, [full, eye]);
+const world = (page: Page) => page.evaluate(() => (window as unknown as { __world(): number[] }).__world());
+const EYE = 640 * 720;
+
+for (const [how, query] of [['', ''], [', shown one frame later', '&pairs']] as const) test(`a page that limits the pixels of its world draws it as sharp as the eye when the card is quick${how}`, async ({ page }, info) => {
+  const errors = await open(page, 'mode=steps&limit=130000' + query);
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], frameSteps: true }; });
+  await enterVr(page);
+  await expect.poll(async () => (await world(page))[1]).toBe(382);
+  await card(page, 2, EYE);
+  await expect.poll(async () => (await world(page))[1], { timeout: 40_000 }).toBeGreaterThan(720 * 1.1);
+  await page.waitForTimeout(1500);
+  await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
+  const red = await eyes(page, 'red');
+  expect(Math.min(red.left.count, red.right.count)).toBeGreaterThan(100);
+  expect(red.left.x - red.right.x, 'depth').toBeGreaterThan(0.01);
+  expect(await page.evaluate(() => (window as unknown as { __black: number }).__black), 'frames without a picture').toBe(0);
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  await page.evaluate(() => { (window.__tab2vr as unknown as { change(s: object): void }).change({ autoSharp: false }); });
+  await expect.poll(() => world(page), { message: 'as the page draws by itself', timeout: 20_000 }).toEqual([340, 382, 640, 720]);
+  expect(errors).toEqual([]);
+});
+
+test('a page that limits the pixels of its world: on a usual card only the world gets sharper', async ({ page }) => {
+  await open(page, 'mode=steps&limit=130000');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], frameSteps: true }; });
+  await enterVr(page);
+  await card(page, 16, EYE);
+  await expect.poll(async () => (await world(page))[1], { timeout: 40_000 }).toBeGreaterThan(500);
+  const [, high, , rest] = await world(page);
+  expect(high).toBeLessThan(680);
+  expect(Math.abs(rest! - 720)).toBeLessThan(5);
+  await page.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+});
+
+test('the time that the graphics card needs is known with WebGPU too', async ({ page }) => {
+  await open(page, 'mode=pipeline');
+  await enterVr(page);
+  await expect.poll(() => page.evaluate(() => { const { play, menu } = (window.__tab2vr as unknown as Vr).report().frames; return play?.gpuMs ?? menu?.gpuMs ?? 0; }), { timeout: 30_000 }).toBeGreaterThan(0);
+});
+
+test('a page with its own pipeline is drawn sharper by a quick card and less sharp by a slow one', async ({ page }) => {
+  const errors = await open(page, 'mode=closed');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  const feed = (ms: number) => page.evaluate((ms) => {
+    const vr = window.__tab2vr as unknown as Vr, own = vr.detail!, { card, frame } = Object.getPrototypeOf(own) as Tuned, w = window as unknown as { __t?: number };
+    own.card = () => {};
+    own.frame = (size, shape) => { card.call(own, ms); return frame.call(own, size, shape, 14, w.__t = (w.__t ?? performance.now()) + 14 * Math.max(1, Math.ceil(ms / 14))); };
+  }, ms);
+  const told = () => page.evaluate(() => (window.__tab2vr as unknown as { detail: { told: { scale: number } } }).detail.told.scale);
+  await feed(2);
+  await expect.poll(told, { timeout: 30_000 }).toBeCloseTo(1.2, 2);
+  const red = await eyes(page, 'red');
+  expect(Math.min(red.left.count, red.right.count)).toBeGreaterThan(100);
+  await feed(60);
+  await expect.poll(told, { timeout: 40_000 }).toBeLessThan(0.7);
+  expect(errors).toEqual([]);
+});
+
 for (const [mode, picture] of [['raf', 'simple'], ['pipeline', 'full'], ['steps', 'full']] as const) test(`${mode}, without a profile: ${picture} picture`, async ({ page }) => {
   const errors = await open(page, 'mode=' + mode);
   await enterVr(page);

@@ -5,6 +5,7 @@
 //       hands its loop to renderer.xr when a session starts, and keeps the usual one; ball: the pipeline draws a ball
 //       over the red box itself, with matrices of the camera that the page copies once a frame; steps: no pipeline, the page draws
 //       the world into a buffer, smooths it with its last pictures, measures how bright it is, and finishes it, with a quad for each step
+//   ?limit=1000000                     with steps: the world has at most so many pixels, but at least half as many along a side as the rest of the picture
 //   ?pairs                              with steps: like a slow page, draws the world in one frame, after the picture before, and shows it in the next
 //   ?fire                               the red box leaves a transparent hole in the picture, as fire may do
 //   ?camera=copied                      the page has another camera for its own use, and copies it to the one that draws in every frame
@@ -96,7 +97,13 @@ if (mode === 'steps') {
   const measure = quad(Fn(() => lightBefore.sample(vec2(0.5)).add(0.2).min(1))());
   const finish = quad(Fn(() => vec4(picture.sample(uv()).rgb.mul(light.sample(vec2(0.5)).r), 1))());
   let turn = 0;
-  const size = () => { const { x, y } = renderer.getDrawingBufferSize(new THREE.Vector2()); for (const t of [world, ...pictures]) t.setSize(x, y); };
+  const limit = Number(params.get('limit') ?? Infinity);
+  const size = () => {
+    const { x, y } = renderer.getDrawingBufferSize(new THREE.Vector2()), share = Math.min(1, Math.max(0.5, Math.sqrt(limit / (x * y))));
+    world.setSize(Math.round(x * share), Math.round(y * share));
+    for (const t of pictures) t.setSize(x, y);
+  };
+  Object.assign(window, { __world: () => [world.width, world.height, pictures[0]!.width, pictures[0]!.height] });
   addEventListener('resize', size);
   size();
   const draw = (q: THREE.QuadMesh, to: THREE.RenderTarget | null) => { renderer.setRenderTarget(to); q.render(renderer); };

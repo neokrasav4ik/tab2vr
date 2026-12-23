@@ -225,16 +225,40 @@ export function unround(size: number): number {
 /**
  * While `run` runs, a limit for the size of a picture doesn't limit what the page has just been told: `sizes` (of `unround`), at one pixel
  * to a px. The usual ways to write one: `min(1920, width)`, `min(devicePixelRatio, 2200 / width)`, `min(1, sqrt(2e6 / (width * height)))`.
+ * The last one often has a least share around it, `max(0.5, sqrt(…))`, so it is already the root that doesn't tell the limit. `share`: what it tells instead.
  */
-export function withoutLimits(math: Pick<Math, 'min'>, sizes: readonly [number, number], run: () => void): void {
+export function withoutLimits(math: Pick<Math, 'min' | 'sqrt'>, sizes: readonly [number, number], run: () => void, share = 1): void {
   const { min } = math, area = sizes[0] * sizes[1], told = (n: number) => sizes.some((s) => Math.abs(s - n) < 1);
   const limitsSize = (n: number) => n >= 480 && n < Math.max(...sizes) && !told(n);
-  const limitsShare = (n: number) => n > 0.1 && n < 1 && !chosen(n) && (sizes.some((s) => n * s >= 480 && round(n * s, 10)) || round(n * n * area, 100));
+  const limitsShare = (n: number) => n > 0.1 && n < 1 && n !== share && !chosen(n) && (sizes.some((s) => n * s >= 480 && round(n * s, 10)) || round(n * n * area, 100));
   math.min = (...n) => {
     const least = min(...n);
     if (n.length < 2 || !(n.some(told) ? limitsSize(least) : limitsShare(least))) return least;
     const rest = n.some(told) ? n.filter((x) => !limitsSize(x)) : [1, ...n.filter((x) => !limitsShare(x))];
     return min(...rest);
   };
-  try { run(); } finally { math.min = min; }
+  try { withAreaLimit(math, area, share, run); } finally { math.min = min; }
+}
+
+/** Runs `run`. True: the page has worked out in it which share of `area` a limit in pixels leaves. `share`: what it finds instead. */
+export function withAreaLimit(math: Pick<Math, 'sqrt'>, area: number, share: number | null, run: () => void): boolean {
+  const { sqrt } = math;
+  let met = false;
+  math.sqrt = (x) => {
+    const n = sqrt(x), pixels = x * area;
+    if (!(x > 0.01 && x < 1) || chosen(x) || pixels < 480 * 270 || Math.abs(pixels - 100 * Math.round(pixels / 100)) > 1e-3) return n;
+    met = true;
+    return share ?? n;
+  };
+  try { run(); } finally { math.sqrt = sqrt; }
+  return met;
+}
+
+/**
+ * Pages with such a share draw only their world smaller, and everything after it at the full size. `scale`: how sharp the world is to be, `own`: how sharp the
+ * page makes it by itself. The full size stays as long as the share alone can do it.
+ */
+export function shared(scale: number, own: number): { size: number; share: number } {
+  if (scale >= 1) return { size: scale, share: 1 };
+  return scale >= own ? { size: 1, share: +scale.toFixed(3) } : { size: scale / own, share: own };
 }
