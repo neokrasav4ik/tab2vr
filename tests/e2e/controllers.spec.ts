@@ -193,8 +193,8 @@ test('settings size and distance: the screen waits until the slider is let go', 
   await pull(page);
   await expect.poll(async () => (await shape()).width).toBeCloseTo(before.width);
   await button(page, 'b-button', 1);
-  await button(page, 'b-button', 0);
   await expect.poll(async () => (await shape()).view.w).toBe(1);
+  await button(page, 'b-button', 0);
   expect((await shape()).width).toBeCloseTo(2.4);
   await aimAt(page, page.locator('#start'));
   await info.attach('menu', { body: await page.screenshot(), contentType: 'image/png' });
