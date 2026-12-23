@@ -288,6 +288,9 @@ const cabin = mode === 'cockpit' ? (() => {
 })() : null;
 
 const state = mountPage(params);
+// `race`: composer only. Its menu goes through buffers, the game itself straight to the screen, with another camera.
+const chase = new THREE.PerspectiveCamera(66, innerWidth / innerHeight, 0.1, 100);
+chase.position.set(0.4, 1.5, 1);
 if (cabin) Object.assign(state, { cabin });
 
 // What a game does with its camera and its window.
@@ -404,6 +407,7 @@ function frame(time = 0): void {
   spinner.rotation.y += 0.02;
   if (cabin) cabin.render();
   else if (engine) engine.render();
+  else if (composer && (state as { race?: boolean }).race) renderer.render(scene, chase);
   else if (composer) {
     composer.renderToScreen = !state.astray;
     composer.render();
