@@ -14,6 +14,7 @@ const METHODS = ['beginPath', 'moveTo', 'lineTo', 'arcTo', 'arc', 'roundRect', '
 const GAP = /(\s{3,})/;
 /** "Shift   Sprint     ·     C   Slow time" */
 const BETWEEN = /(\s{2,}[·•|/]\s{2,})/;
+const SQUEEZE = 0.72; // of the usual width
 const LINES = 200; // of text, kept with the names in them
 
 /** Returns what undoes it. */
@@ -98,6 +99,7 @@ export function renameKeyCaps(canvas: HTMLCanvasElement, hintsNow: () => Pick<Hi
     if (!p?.round || r > size * 2 || Math.hypot(x - (p.l + r), y - (p.t + r)) > r * 0.5 || ctx.textAlign !== 'center' || !isLikelyKey(s, 'maybe')) return false;
     const name = hintsNow().cap(s)?.toUpperCase();
     if (!name) return false;
+    if (now.length <= 300) now.push({ l: p.l, t: p.t, r: p.r, b: p.b });
     const words = name.split(' '), widest = Math.max(...words.map((w) => page.measureText.call(ctx, w).width));
     const by = Math.min(1, (r * 1.75) / widest, (r * 1.6) / (words.length * size));
     ctx.save();
@@ -141,6 +143,21 @@ export function renameKeyCaps(canvas: HTMLCanvasElement, hintsNow: () => Pick<Hi
     ctx.restore();
   };
 
+  /** How wide a line with longer names may be: up to what stands beside it. Letters that are squeezed too much nobody can read. */
+  const roomFor = (was: string, is: string, x: number, y: number): number => {
+    const [w, wide] = [was, is].map((s) => page.measureText.call(ctx, s).width) as [number, number], h = sizeNow() / 2;
+    if (wide <= w) return Infinity;
+    const align = ctx.textAlign, end = align === 'right' || align === 'end', middle = align === 'center';
+    const l = end ? x - w : middle ? x - w / 2 : x, r = l + w, grows = middle ? (wide - w) / 2 : wide - w;
+    let free = grows;
+    for (const i of [...now, ...before]) {
+      if (i.t > y + h || i.b < y - h) continue;
+      if ((end || middle) && i.r <= l + 1) free = Math.min(free, l - i.r - h);
+      if (!end && i.l >= r - 1) free = Math.min(free, i.l - r - h);
+    }
+    return free >= grows ? Infinity : Math.max(wide * SQUEEZE, w + Math.max(0, free) * (middle ? 2 : 1));
+  };
+
   const text = (fill: boolean) => function (this: Ctx, s: string, x: number, y: number, max?: number) {
     if (fill && inCircle(s, x, y)) return;
     if (path?.sharp) { // its name comes in one piece, and nothing else is held back: many things stand in plain boxes
@@ -159,9 +176,9 @@ export function renameKeyCaps(canvas: HTMLCanvasElement, hintsNow: () => Pick<Hi
     }
     flush();
     // What was held back may have moved this one, too.
-    const args = [listed(s), moved(x, y), y] as const;
+    const said = listed(s), args = [said, moved(x, y), y] as const, most = said === s ? max : Math.min(max ?? Infinity, roomFor(s, said, x, y));
     if (fill) note(s, x, y);
-    (fill ? page.fillText : page.strokeText).apply(ctx, max === undefined ? [...args] : [...args, max]);
+    (fill ? page.fillText : page.strokeText).apply(ctx, most === undefined || most === Infinity ? [...args] : [...args, most]);
   };
   Object.assign(ctx, {
     beginPath() { flush(); path = null; page.beginPath.call(ctx); },

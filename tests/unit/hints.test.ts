@@ -213,6 +213,19 @@ describe('keys on a canvas', () => {
     expect(ring('2.3')).toEqual(['fillText 2.3 100 100']);
     expect(ring('A')).toEqual(['fillText A 100 100']);
   });
+  it('a line that gets longer is squeezed where something stands beside it', () => {
+    const { ctx } = setup(), given: Array<[string, number | undefined]> = [];
+    const canvas = { width: 500, getContext: () => ctx2 }, ctx2 = Object.assign(Object.create(null), { ...ctx, font: '10px Arial', textAlign: 'right', measureText: (s: string) => ({ width: s.length * 6 }), fillText: (s: string, _x: number, _y: number, max?: number) => { given.push([s, max]); }, beginPath() {}, arc() {}, clearRect() {}, save() {}, restore() {} });
+    const pending: Array<() => void> = [];
+    renameKeyCaps(canvas as unknown as HTMLCanvasElement, () => new Hints({ keys: { 'right-grip': 'KeyR', a: 'KeyE' } }), (f) => pending.push(f));
+    ctx2.fillText('R   SWITCH', 400, 100); // 60 px, 54 more
+    expect(given.at(-1)).toEqual(['RIGHT GRIP   SWITCH', undefined]);
+    Object.assign(ctx2, { textAlign: 'center' }); ctx2.beginPath(); ctx2.arc(300, 100, 14, 0, 6); ctx2.fillText('R', 300, 100); // up to 314
+    Object.assign(ctx2, { textAlign: 'right', font: '10px Arial' }); ctx2.fillText('R   SWITCH', 400, 100);
+    expect(given.at(-1)![1]).toBeCloseTo(114 * 0.72, 5);
+    ctx2.fillText('R   SWITCH', 425, 100);
+    expect(given.at(-1)![1], 'up to it').toBeCloseTo(425 - 314 - 5, 5);
+  });
   it('other boxes keep their text, and all of it can be undone', () => {
     const { log, ctx, cap, pending, undo } = setup();
     cap(100, 30, 'OK');
