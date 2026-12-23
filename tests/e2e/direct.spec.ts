@@ -162,6 +162,25 @@ test('HUD during play', async ({ page }, info) => {
   expect(errors).toEqual([]);
 });
 
+test('a menu that the page scales to its window stays as it is, while the picture gets the size of an eye', async ({ page }) => {
+  const errors = await open(page);
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<div id="fits" style="position:fixed;width:100px;height:100px;transform-origin:0 0"></div>');
+    const fit = () => { document.querySelector<HTMLElement>('#fits')!.style.transform = `scale(${innerWidth / 100},${innerHeight / 100})`; };
+    addEventListener('resize', fit);
+    fit();
+  });
+  const box = () => page.evaluate(() => { const { width, height } = document.querySelector('#fits')!.getBoundingClientRect(); return [width, height, innerWidth, innerHeight].map(Math.round); });
+  const before = await box(), size = await canvas(page);
+  expect(before.slice(0, 2)).toEqual(before.slice(2));
+  await enterVr(page);
+  await expect.poll(async () => (await canvas(page))[0], 'the picture').not.toBe(size[0]);
+  expect(await box(), 'the menu').toEqual(before);
+  await page.evaluate(() => { dispatchEvent(new Event('resize')); });
+  expect(await box(), 'when the window really changes').toEqual(before);
+  expect(errors).toEqual([]);
+});
+
 test('in and out ten times', async ({ page }) => {
   test.setTimeout(180_000);
   const errors = await open(page);
