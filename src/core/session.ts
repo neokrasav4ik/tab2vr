@@ -1,4 +1,5 @@
 // Starting an XR session on the page's own renderer.
+import type { HeadsetLayer } from './headset-layer';
 import type { Log } from './log';
 import type { Settings } from './settings';
 import type { WebGLRenderer } from './three';
@@ -34,7 +35,7 @@ export function sessionOptions(gpu: boolean): XRSessionInit {
 }
 
 /** Hands the session to three.js. Throws if three.js refuses it. */
-export async function bindSession(win: Window, renderer: WebGLRenderer, session: XRSession, s: Settings, log: Log): Promise<XrInfo> {
+export async function bindSession(win: Window, renderer: WebGLRenderer, session: XRSession, s: Settings, log: Log, made: HeadsetLayer | null = null): Promise<XrInfo> {
   const xr = renderer.xr;
   xr.enabled = true;
   xr.cameraAutoUpdate = true;
@@ -44,7 +45,8 @@ export async function bindSession(win: Window, renderer: WebGLRenderer, session:
   const gpu = asGpu(renderer), scale = gpu ? 1 : s.framebufferScale;
   xr.setFramebufferScaleFactor(scale);
   const restore = !gpu && (s.hideLayers || !hasLayers(win)) ? hideLayers(win, log) : () => {};
-  try { await xr.setSession(session); } finally { restore(); }
+  const heard = made?.listen(win);
+  try { await xr.setSession(session); } finally { heard?.(); restore(); }
   const l = xr.getBaseLayer?.() as (XRWebGLLayer & Partial<XRProjectionLayer>) | null | undefined;
   const width = l?.framebufferWidth ?? l?.textureWidth ?? 0;
   const height = l?.framebufferHeight ?? l?.textureHeight ?? 0;

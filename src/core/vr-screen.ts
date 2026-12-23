@@ -127,14 +127,18 @@ export class VrScreen extends FlatScreen<MeshTile> {
   }
 
   protected resized(w: number, h: number): void {
-    const [l, r, b, a] = [1 / (w + 2), (w + 1) / (w + 2), 1 / (h + 2), (h + 1) / (h + 2)];
-    for (const t of this.tiles) {
-      const uv = t.mesh.geometry.attributes['uv'] as BufferAttribute;
-      [[l, a], [r, a], [l, b], [r, b]].forEach(([x, y], n) => uv.setXY(n, x!, y!));
-      uv.needsUpdate = true;
+    this.tiles.forEach((t, i) => {
+      // At the edges of the whole picture the empty pixel around it is shown as well.
+      const col = i % TILES, row = Math.floor(i / TILES), left = col ? 0 : 1, right = col < TILES - 1 ? 0 : 1, top = row ? 0 : 1, bottom = row < TILES - 1 ? 0 : 1;
+      const uv = t.mesh.geometry.attributes['uv'] as BufferAttribute, at = t.mesh.geometry.attributes['position'] as BufferAttribute;
+      [[-left, -top], [w + right, -top], [-left, h + bottom], [w + right, h + bottom]].forEach(([x, y], n) => {
+        uv.setXY(n, (x! + 1) / (w + 2), 1 - (y! + 1) / (h + 2));
+        at.setXY(n, x! / w - 0.5, 0.5 - y! / h);
+      });
+      uv.needsUpdate = at.needsUpdate = true;
       t.texture.dispose(); // GPU textures can't change their size
       t.mesh.visible = false;
-    }
+    });
   }
 
   protected clear(t: MeshTile): void { t.mesh.visible = false; }

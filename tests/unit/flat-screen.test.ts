@@ -4,7 +4,7 @@ import { premultiply } from '../../src/core/gpu-screen';
 
 class Screen extends FlatScreen {
   protected readonly pos = { x: 0, y: 0, z: 0 };
-  constructor(n: number) { super(); for (let i = 0; i < n; i++) this.tiles.push({ ctx: {} as never, part: { x: i, y: 0, w: 1, h: 1 }, key: null, waiting: false }); }
+  constructor(n: number) { super(); for (let i = 0; i < n; i++) this.tiles.push({ ctx: { setTransform() {}, clearRect() {} } as never, part: { x: i, y: 0, w: 1, h: 1 }, key: null, waiting: false }); }
   protected resized(): void {}
   protected clear(t: Tile): void { t.waiting = true; }
   handOver(): number[] { return this.next().map((t) => t.part.x); }

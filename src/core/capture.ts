@@ -1,6 +1,7 @@
 // Finds the page's WebGLRenderer(s) and WebGPURenderer(s) through three.js's own devtools hook.
 // Fallback for a late start: catch scenes in WeakMap.get, then the renderer in scene.onBeforeRender.
 import { noteCanvas } from './page-canvases';
+import { noteTextures } from './slanted';
 import type { Scene, WebGLRenderer } from './three';
 
 export interface CaptureOptions {
@@ -34,7 +35,9 @@ export function installCapture({ win, antialias, onRenderer, onScene }: CaptureO
       noteCanvas(this, type, context);
       return context;
     }
-    return origGetContext.call(this, type, { ...attrs, xrCompatible: true, ...(antialias ? { antialias: true } : {}) });
+    const gl = origGetContext.call(this, type, { ...attrs, xrCompatible: true, ...(antialias ? { antialias: true } : {}) });
+    noteTextures(gl);
+    return gl;
   } as typeof proto.getContext;
 
   let attempts = 0;

@@ -2,12 +2,14 @@
 // once for each eye, straight into that eye's half of the headset's picture. The page's own camera stands in for the eye.
 // Both runs get the same time, so the second one moves nothing: the page must count its steps from the time of the frame.
 import type { Matrix4, Quaternion, Vector2, Vector3 } from 'three';
+import { unround, withoutLimits, type Detail } from './detail';
 import { withSize } from './eye-pipeline';
 import type { EyeNumbers } from './eye-numbers';
 import type { FinishPass } from './page-finish';
 import type { LastPicture } from './last-picture';
 import { drawAim, drawMarks, type Mark } from './marks';
 import type { V3 } from './orbit';
+import { SmoothEdges } from './smooth-edges';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
 import { lensFor, put, SideView, surrounds } from './side-views';
@@ -196,6 +198,11 @@ export class EyeFrames {
   numbers: EyeNumbers | null = null;
   /** The page's last step bends the picture like a lens. It does so around the middle, and for the uneven lenses of a headset that is another direction for each eye. */
   bend: LensCheck | null = null;
+  /** How sharp the page draws. Null: as it does by itself at the size of the eye. */
+  detail: Detail | null = null;
+  readonly edges = new SmoothEdges();
+  /** pixels of the largest picture of the world in this frame */
+  private world: readonly [number, number] = [0, 0];
   private sides: SideView[] = [];
   /** Where the page's camera was when the eyes were placed around it. */
   private readonly at: Matrix4;
@@ -311,6 +318,8 @@ export class EyeFrames {
     this.width = eyes[0]!.viewport!.z;
     this.height = eyes[0]!.viewport!.w;
     this.firstLens = eyes[0]!.projectionMatrix;
+    this.world = [0, 0];
+    this.edges.turn(!!this.detail?.smooth);
     this.target = target;
     this.placed = false;
     this.raise();
@@ -320,7 +329,7 @@ export class EyeFrames {
     xr.enabled = false; // for the page these are usual flat pictures
     let ran = 0;
     try {
-      withSize(this.renderer as never, this.width, this.height, () => {
+      withSize(this.renderer as never, ...this.told, () => {
         if (!this.sized) this.resize();
         if (this.later.length) this.asEyeSized(() => { for (const f of this.later.splice(0)) f(); });
         let runs = 0, skipped = false;
@@ -348,6 +357,7 @@ export class EyeFrames {
               if (!i && this.applied) this.look(this.camera);
               if (!runs++) ran = n;
               this.last?.end(this.drawn);
+              if (!i && this.drawn) this.edges.endEye();
             }
             if (!this.drawn && tries > 1) this.rest = this.win.performance.now() + REST;
             if (!this.drawn) this.last?.missed(this.win.performance.now());
@@ -501,6 +511,9 @@ export class EyeFrames {
     }));
   }
 
+  /** Draws for the first eye, into buffers of the page. */
+  noteDraw(target: WebGLRenderTarget, world: boolean): void { if (!this.index && this.drawing) this.edges.note(target, world); }
+
   /** The page itself is drawing, not `last`. */
   private get drawing(): boolean { return !this.last?.isPlaying; }
 
@@ -602,6 +615,7 @@ export class EyeFrames {
   dispose(): void {
     this.restore();
     for (const s of this.sides) s.dispose();
+    this.edges.dispose();
     this.bend?.dispose();
     this.last?.dispose();
     this.finish?.dispose();
@@ -741,15 +755,35 @@ export class EyeFrames {
     this.sized = true;
   }
 
+  /** Pixels that the page is to draw for an eye. */
+  private get told(): [number, number] {
+    const { scale = 1, free = false } = this.detail?.told ?? {}, size = [this.width * scale, this.height * scale] as const;
+    return size.map(free ? unround : Math.round) as [number, number];
+  }
+
+  /** The page has drawn its world into this. */
+  drewWorld({ width, height }: WebGLRenderTarget): void { if (width * height > this.world[0] * this.world[1]) this.world = [width, height]; }
+
+  /** After a frame: the page may have to draw larger or smaller from the next one on. */
+  tune(period: number, now: number): void {
+    const [w, h] = this.world;
+    if (this.detail) this.detail.canSmooth = this.edges.possible;
+    if (this.detail?.frame(Math.sqrt((w * h) / (this.width * this.height)), h && (w / h) * (this.height / this.width), period, now)) this.sized = false;
+  }
+
+  /** From the next frame on `detail` says how large. */
+  retell(detail: Detail): void { this.detail = detail; this.sized = false; }
+
   private asEyeSized(run: () => void): void {
     const { win, renderer, density } = this;
-    const [width, height] = [this.width / density, this.height / density];
+    const [width, height] = this.told.map((n) => n / density) as [number, number];
     const { getSize, getPixelRatio } = renderer; // of withSize
     if (density !== 1) {
       renderer.getSize = (size) => size.set(width, height);
       renderer.getPixelRatio = () => density;
     }
-    try { withWindow(win, width, height, 1, () => withBox(this.boxes, width, height, run)); } finally {
+    const limited = this.detail?.told.free ? () => withoutLimits(win.Math, [width, height], run) : run;
+    try { withWindow(win, width, height, 1, () => withBox(this.boxes, width, height, limited)); } finally {
       Object.assign(renderer, { getSize, getPixelRatio });
     }
   }

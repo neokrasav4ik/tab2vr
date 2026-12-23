@@ -1,0 +1,102 @@
+import { expect, test, type Page } from '@playwright/test';
+import { enterVr, eyes, frames } from './helpers';
+
+// How sharp a page draws its picture for each eye, and what the graphics card has to do with it.
+interface Inside { cabin: { outside: { width: number; height: number; samples: number }; fit(): void } }
+interface Card { card(ms: number): void; frame(size: number, shape: number, period: number, now: number): boolean }
+interface Vr { detail: Card | null; eyeFrames: { width: number; height: number } | null; report(): { sharpness: object | null; log: string[] } }
+
+async function open(page: Page, query: string, mode = 'cockpit'): Promise<void> {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto(`/?three=three&mode=${mode}&${query}`);
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+}
+/** The card seems to need this many ms for a picture as sharp as the eye. */
+const card = (page: Page, full: number) => page.evaluate((full) => {
+  const vr = window.__tab2vr as unknown as Vr, all = Object.getPrototypeOf(vr.detail) as Card, { card, frame } = all;
+  const { cabin } = (window as unknown as { __fixture: Inside }).__fixture;
+  const ms = () => (full * cabin.outside.width * cabin.outside.height) / (vr.eyeFrames!.width * vr.eyeFrames!.height);
+  let t = performance.now();
+  all.card = () => {};
+  all.frame = function (size, shape) { return frame.call(this, size, shape, 14, t += 14 * Math.max(1, Math.ceil(ms() / 14))); }; // late frames for a slow card
+  setInterval(() => { if (vr.detail && vr.eyeFrames) card.call(vr.detail, ms()); }, 20);
+}, full);
+const sharp = (page: Page) => page.evaluate(() => {
+  const { width, height } = (window as unknown as { __fixture: Inside }).__fixture.cabin.outside, eye = (window.__tab2vr as unknown as Vr).eyeFrames!;
+  return { x: width / eye.width, y: height / eye.height };
+});
+
+test('a page with a limit for a monitor draws as sharp as the eye when the card is quick', async ({ page }) => {
+  await open(page, 'limit=500');
+  await page.waitForTimeout(300);
+  expect((await sharp(page)).y).toBeLessThan(0.75);
+  await card(page, 2);
+  await expect.poll(async () => (await sharp(page)).y, { timeout: 12_000 }).toBeGreaterThan(1.1);
+  const { x, y } = await sharp(page);
+  expect(Math.abs(x / y - 1), 'the shape of the eye').toBeLessThan(0.02);
+  const { left, right } = await eyes(page, 'red');
+  expect(Math.min(left.count, right.count)).toBeGreaterThan(100);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __fixture: Inside }).__fixture.cabin.outside.samples), { message: 'smooth edges', timeout: 12_000 }).toBe(4);
+  const { log } = await page.evaluate(() => (window.__tab2vr as unknown as Vr).report());
+  expect(log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
+  await page.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(() => page.evaluate(() => { const { width, height } = (window as unknown as { __fixture: Inside }).__fixture.cabin.outside; return width / height; }), 'the page has its window again').toBeCloseTo(1280 / 720, 1);
+});
+
+test('what looks like a menu in the middle of the game does not keep the picture from getting sharp', async ({ page }) => {
+  await open(page, 'limit=500');
+  const menu = () => page.evaluate(() => (window.__tab2vr as unknown as { frameStats: { menu: boolean } }).frameStats.menu);
+  await expect.poll(menu).toBe(false);
+  await page.evaluate(() => {
+    const d = document.createElement('div');
+    d.setAttribute('role', 'dialog');
+    d.textContent = 'Buy a lamp?';
+    d.style.cssText = 'position:fixed;left:30%;top:30%;width:40%;height:40%;z-index:9;background:#222;color:#fff';
+    document.body.append(d);
+  });
+  await expect.poll(menu).toBe(true);
+  await card(page, 2);
+  await expect.poll(async () => (await sharp(page)).y, { timeout: 12_000 }).toBeGreaterThan(1.1);
+  expect(await menu()).toBe(true);
+});
+
+test('a slow card gets a smaller picture', async ({ page }) => {
+  await open(page, '');
+  await card(page, 40);
+  await expect.poll(async () => (await sharp(page)).y, { timeout: 12_000 }).toBeLessThan(0.65);
+  expect((await sharp(page)).y).toBeGreaterThan(0.55);
+});
+
+test('a page that takes the size of its window by itself in the middle of the game gets the eye\'s again', async ({ page }) => {
+  await open(page, '');
+  await card(page, 9);
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { (window as unknown as { __fixture: Inside }).__fixture.cabin.fit(); });
+  await expect.poll(async () => { const { x, y } = await sharp(page); return Math.abs(x / y - 1); }, { timeout: 8000 }).toBeLessThan(0.02);
+});
+
+test('a world that is drawn straight into the headset\'s buffer gets larger on a quick card, smaller on a slow one, and as it was when that is switched off', async ({ page }) => {
+  await open(page, '', 'raf');
+  const layer = () => page.evaluate(() => { const l = window.__tab2vr.session!.renderState.baseLayer!; return { width: l.framebufferWidth, smooth: l.antialias, seen: (window.__tab2vr as unknown as { headsetLayer: { now: { scale: number } } }).headsetLayer.now.scale }; });
+  const feed = (ms: number) => page.evaluate((ms) => {
+    const w = window as unknown as { __feed?: number; __t?: number }, vr = window.__tab2vr as unknown as Vr, { card, frame } = Object.getPrototypeOf(vr.detail) as Card, own = vr.detail!;
+    own.card = () => {};
+    own.frame = (size, shape) => frame.call(own, size, shape, 14, w.__t = (w.__t ?? performance.now()) + 14 * Math.max(1, Math.ceil(ms / 14)));
+    clearInterval(w.__feed);
+    w.__feed = window.setInterval(() => { if (vr.detail) card.call(vr.detail, ms); }, 20);
+  }, ms);
+  const before = await layer();
+  await feed(2);
+  await expect.poll(async () => (await layer()).seen, { timeout: 8000 }).toBeCloseTo(1.2, 2);
+  const { left, right } = await eyes(page, 'red');
+  expect(Math.min(left.count, right.count)).toBeGreaterThan(100);
+  await feed(60);
+  await expect.poll(async () => (await layer()).seen, { timeout: 12_000 }).toBeLessThan(0.7);
+  expect((await layer()).smooth, 'the samples that the page has asked for stay').toBe(before.smooth);
+  await page.evaluate(() => { (window.__tab2vr as unknown as { change(s: object): void }).change({ autoSharp: false }); });
+  await expect.poll(async () => { const { seen, smooth } = await layer(); return [seen, smooth]; }).toEqual([1, before.smooth]);
+  const { log } = await page.evaluate(() => (window.__tab2vr as unknown as Vr).report());
+  expect(log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
+});

@@ -1,3 +1,5 @@
+import { Detail, FREE } from './detail';
+import { texturesOf } from './slanted';
 import { CameraCopies } from './camera-copies';
 import { installCapture } from './capture';
 import { FrameStats, gpuName, hints, takeGlError } from './diag';
@@ -40,6 +42,7 @@ import { stayAwake } from './stay-awake';
 import { anglesOf, anglesOfRay, MouseAim, PointerLock, Probe, StickLook, type MouseLook } from './mouse-look';
 import { AimTrace } from './aim-trace';
 import { LensMask } from './lens-mask';
+import { HeadsetLayer, onlyCovers } from './headset-layer';
 import { Panel } from './panel';
 import { CameraSelector, classifyPass, isViewSized, SceneSelector, type PassKind } from './passes';
 import { AutoWatch, choosePicture, type Choice } from './auto-mode';
@@ -64,6 +67,7 @@ import { WorldMaps, type MapCamera } from './world-maps';
 import { asGpu, deviceDescription, gpuDescription, GpuDevices, gpuProblem, hasGpuBinding, keepPicture, ScenePasses, withOnePicture, withoutHeadset, type GpuRenderer } from './webgpu';
 
 // By now the page and the browser are known to be fine: whatever is missing is on the headset's side.
+const QUICK = 9; // measured frames
 const NO_SESSION = 'the headset did not let the page in: check that it is on and connected to the PC, wait a few seconds and press Enter VR again. If it keeps failing, restart the browser and the headset\'s link';
 const STUCK = 'The headset does not let go of the page: press Exit VR again, or reload the page';
 const CONTROLS_KEY = 'tab2vr.controls';
@@ -198,6 +202,8 @@ export class Tab2VR {
   /** the headset's buffer that the page's pipeline draws to */
   private eyeSize: WebGLRenderTarget | null = null;
   private eyeFrames: EyeFrames | null = null;
+  /** WebGL, the full picture: how sharp it is */
+  private detail: Detail | null = null;
   private finish: Finish | null = null;
   private maps: WorldMaps | null = null;
   private frameSteps: FrameSteps | null = null;
@@ -234,6 +240,8 @@ export class Tab2VR {
   /** Distance between the eyes as the headset reports it, mm. */
   eyeDistance: number | null = null;
   private readonly lensMask: LensMask;
+  /** the headset's buffer without samples, or null: it is as three.js makes it */
+  private headsetLayer: HeadsetLayer | null = null;
   private inXrFrame = false;
   private mainDrawn = false;
   private idleFrames = 0;
@@ -515,10 +523,13 @@ export class Tab2VR {
     }, drawn = () => { if (v.depth === 1) eyeFrames!.withNumbers(v.selector.main, draw, args[1] as PerspectiveCamera); else draw(); };
     this.stats[main ? 'main' : toScreen ? 'post' : 'aux']++;
     const fire = main && this.aimDepth && v.depth === 1 ? () => eyeFrames!.fire : null;
+    if (main && !toScreen && !eyeFrames!.last?.isPlaying) eyeFrames!.drewWorld(target!);
+    if (!toScreen && v.depth === 1) eyeFrames!.noteDraw(target!, main);
     eyeFrames!.numbers?.leave(args[1] as PerspectiveCamera);
     eyeFrames!.draws(args[1] as PerspectiveCamera);
     if (this.profile?.mirrors && !main) eyeFrames!.mirror(args[1] as PerspectiveCamera);
     if (this.patches && !(args[1] as PerspectiveCamera).isPerspectiveCamera) this.patches.apply(args[0] as Scene); // the page's full-screen shaders
+    if (toScreen && this.headsetLayer?.isFlat && ((args[1] as PerspectiveCamera).isPerspectiveCamera || !onlyCovers(args[0] as Scene, args[1] as PerspectiveCamera))) this.needSmooth('the page draws more than its finished picture');
     if (toScreen) { r.setRenderTarget(eyeFrames!.target); this.mainDrawn = eyeFrames!.drawn = true; }
     const world = () => { v.graphics.draw(this.frameStats.frames, this.settings, drawn); }, line = fire?.(), into = r.getRenderTarget() as WebGLRenderTarget | null;
     try {
@@ -526,6 +537,13 @@ export class Tab2VR {
       else if (main) world();
       else drawn();
     } finally { if (toScreen) r.setRenderTarget(target); }
+  }
+
+  /** Something with edges of its own goes straight into the headset's buffer. */
+  private needSmooth(why: string): void {
+    if (!this.headsetLayer?.isFlat) return; // it was made without samples only because of the finished picture
+    this.log.info('smooth edges for the headset\'s buffer: ' + why);
+    this.attempt('smooth edges', () => this.headsetLayer!.smooth());
   }
 
   /** The world from above, or from the sun. */
@@ -690,7 +708,7 @@ export class Tab2VR {
       if (this.mouseAim) pos.set(...this.orbit.place([pos.x, pos.y, pos.z], anglesOf(look), this.rig!.heading!, this.mouseAim.level ?? 0, !!this.controls?.stands, this.win.performance.now()));
     };
     const stats = this.frameStats = new FrameStats();
-    if (!v.gpu) this.timer = new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, (ms, menu) => stats.card(ms, menu));
+    if (!v.gpu) this.timer = new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, (ms, menu) => { stats.card(ms, menu); if (!menu || this.played) this.detail?.card(ms); this.sharpen(v, ms); });
     this.idleFrames = 0;
     this.active = v;
     v.graphics.apply(v.selector.main!, this.settings);
@@ -719,15 +737,52 @@ export class Tab2VR {
     this.patchShaders(v.selector.main!);
     v.setAnimationLoop.call(v.renderer, (t, f) => this.onFrame(v, t, f));
     this.restoreXrLoop = takeXrLoop(v.renderer, (cb) => { v.xrLoop = cb; });
+    this.headsetLayer = v.gpu ? null : new HeadsetLayer(!!this.eyeFrames && v.buffered);
+    if (!v.gpu && !this.detail) this.detail = new Detail((text) => this.log.note(text));
     let over = false;
     const release = stopLateStart(session, () => over || ended());
     try {
       this.threeEnd = new EndListeners(session);
-      this.xrInfo = await entry.wait(bindSession(this.win, v.renderer, session, this.settings, this.log), limits.connect, `three.js could not connect in ${limits.connect / 1000} s`);
+      this.xrInfo = await entry.wait(bindSession(this.win, v.renderer, session, this.settings, this.log, this.headsetLayer), limits.connect, `three.js could not connect in ${limits.connect / 1000} s`);
     } catch (e) { over = true; throw e; } finally { this.threeEnd?.stop(); }
     release();
     const { layer, width, height } = this.xrInfo;
     this.log.info('step 3/4: connected, ' + (v.gpu ? 'WebGPU ' : '') + layer + ' ' + width + 'x' + height);
+  }
+
+  /** in a row that the graphics card was quick enough for */
+  private quick = 0;
+  /** Once there is some time to spare, textures get clear at a slant as well. */
+  private sharpen(v: View, ms: number): void {
+    const textures = texturesOf(v.renderer.getContext()), period = this.frameStats.period(this.session?.frameRate);
+    if (!textures || textures.isOn || !period) return;
+    this.quick = ms < period * FREE || this.detail?.calm ? this.quick + 1 : 0;
+    if (this.quick === QUICK) this.log.note(`sharpness: ${textures.turn(true)} textures are clear at a slant`);
+  }
+
+  /** As sharp as the page draws by itself. */
+  private plain(): void {
+    if (!this.detail) return;
+    this.detail = new Detail((text) => this.log.note(text));
+    if (this.eyeFrames) this.eyeFrames.retell(this.detail); else this.headsetLayer?.asMade(this.settings.framebufferScale);
+  }
+
+  /** The first menu often has a lighter world behind it than the game. Later ones have the game itself, or are a HUD taken for a menu. */
+  private played = false;
+
+  /** After the page's frame: the picture may be made sharper or not so sharp from the next one on. */
+  private tune(v: View, now: number): void {
+    const { detail, eyeFrames, headsetLayer: layer, settings } = this;
+    if (!detail || !settings.autoSharp) return;
+    this.played ||= !this.frameStats.menu;
+    if (!this.played) return;
+    const period = this.frameStats.period(this.session?.frameRate) ?? 0;
+    if (eyeFrames) return eyeFrames.tune(period, now);
+    // The world goes straight into the headset's buffer, so that is what changes.
+    if (!layer?.canChange || this.film || settings.filmColors || !this.mainDrawn) return;
+    detail.canSmooth = detail.smooth || !layer.now.smooth;
+    const { smooth } = detail, tell = detail.frame(layer.now.scale / settings.framebufferScale, 1, period, now);
+    if (tell || smooth !== detail.smooth) this.attempt('sharpness', () => layer.change({ ...(tell && { scale: detail.told.scale * settings.framebufferScale }), ...(smooth !== detail.smooth && { smooth: detail.smooth }) }));
   }
 
   /** What turns the page's view, if it plays with the mouse. */
@@ -848,6 +903,7 @@ export class Tab2VR {
     this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig!, this.settings, p.marks ?? [], p.drawsEvery, p.redraws, p.eyeLens, p.eyeTurn, p.eyeDensity);
     this.eyeFrames.last = new LastPicture(v.renderer, v.camera!, () => v.depth > 0);
     this.eyeFrames.once = !!p.eyeOnce;
+    this.eyeFrames.detail = this.detail = new Detail((text) => this.log.note(text)); // what is known is about another way to draw
     if (!this.own && this.finish) this.eyeFrames.finish = new FinishPass(v.renderer, this.finish);
     if (this.controls) this.eyeFrames.poses = this.controls.channel === 'mouse' ? 'none' : 'matrices';
     if (!this.own) {
@@ -1065,6 +1121,7 @@ export class Tab2VR {
   private settingsChanged(keys: string[]): void {
     const v = this.active;
     if (v?.selector.main && keys.some((k) => /shadow/i.test(k))) v.graphics.apply(v.selector.main, this.settings);
+    if (v && !this.settings.autoSharp && keys.includes('autoSharp')) this.attempt('sharpness', () => this.plain());
     if (keys.includes('frameRate')) this.applyFrameRate();
     this.panel.refresh();
   }
@@ -1219,8 +1276,8 @@ export class Tab2VR {
   /** Gives the renderer and the page back what was changed for VR. */
   private disconnect(v: View): void {
     const { film, headCamera, eyeFrames, maps, patches, glass, reads, timer, solid, eyePipeline, frameSteps, copies, restoreXrLoop, threeEnd } = this;
-    this.active = this.xrTarget = this.rig = this.laser = this.film = this.pageTarget = this.solid = this.threeEnd = null;
-    this.headCamera = this.eyeFrames = this.maps = this.patches = this.glass = this.reads = this.timer = this.frameSteps = this.eyePipeline = this.copies = this.eyeSize = this.restoreXrLoop = null;
+    this.headsetLayer = this.active = this.xrTarget = this.rig = this.laser = this.film = this.pageTarget = this.solid = this.threeEnd = null;
+    this.headCamera = this.detail = this.eyeFrames = this.maps = this.patches = this.glass = this.reads = this.timer = this.frameSteps = this.eyePipeline = this.copies = this.eyeSize = this.restoreXrLoop = null;
     this.filmFailed = false;
     if (threeEnd && this.session) this.attempt('three.js', () => threeEnd.tell()); // the session goes on without this renderer
     this.attempt('pointer', () => this.pointer.reset());
@@ -1247,6 +1304,8 @@ export class Tab2VR {
     this.attempt('menu screen', () => this.ui.stop());
     this.attempt('buttons', () => this.help?.end());
     this.attempt('graphics', () => v.graphics.restore());
+    this.quick = 0;
+    this.attempt('textures', () => { texturesOf(v.renderer.getContext())?.turn(false); });
     this.attempt('xr', () => { v.renderer.xr.enabled = false; });
     this.attempt('xr loop', () => restoreXrLoop?.());
     v.xrLoop = null;
@@ -1337,6 +1396,7 @@ export class Tab2VR {
         if (this.pipelineLayers) v.renderer.autoClear = true; // as in the pipeline, whatever the page set for its own draws
         try { this.drawXr(v, v.selector.main, v.camera, this.pipelineLayers || this.parts.all(v.camera.layers.mask)); } finally { v.renderer.autoClear = autoClear; }
       }
+      this.tune(v, this.frameStats.began);
       const drawn = now();
       if (this.mainDrawn) { this.drawSight(v); this.drawScreen(v); }
       this.frameStats.part('screen', now() - drawn);
@@ -1474,6 +1534,7 @@ export class Tab2VR {
 
   private drawXr(v: View, scene: Scene, camera: PerspectiveCamera, layers: number): void {
     if (!this.inXrFrame || !this.rig) return;
+    this.needSmooth('the world comes without the page\'s picture');
     this.recenterIfAsked();
     const { rig, settings } = this;
     this.followPage(camera);
@@ -1575,7 +1636,8 @@ export class Tab2VR {
       version: this.version, url: origin + pathname, browser: this.win.navigator.userAgent,
       three: threeRevision(this.win), api: this.usesWebGpu ? 'WebGPU' : 'WebGL', xrGpuBinding: hasGpuBinding(this.win),
       webGpuSession: !!this.session?.enabledFeatures?.includes('webgpu'), gpu, renderers: this.views.length, direct: this.isDirect ? direct!.found : null, sceneFound: this.ready, inVr: this.presenting, frame: this.framed.report,
-      profile: this.own?.id ?? null, picture: this.auto && { mode: this.auto.mode, why: this.auto.why }, buttons: this.help?.report, controls: this.controls && { channel: this.controls.channel, person: this.controls.person, arrows: this.controls.arrows, flies: this.controls.flies, words: String(this.controls.words), keys: this.controls.keys, wheel: this.controls.wheel, turn: +this.controls.turn.toFixed(5), why: this.controls.why }, settings: this.settings, xr: this.xrInfo,
+      profile: this.own?.id ?? null, picture: this.auto && { mode: this.auto.mode, why: this.auto.why }, buttons: this.help?.report, controls: this.controls && { channel: this.controls.channel, person: this.controls.person, arrows: this.controls.arrows, flies: this.controls.flies, words: String(this.controls.words), keys: this.controls.keys, wheel: this.controls.wheel, turn: +this.controls.turn.toFixed(5), why: this.controls.why }, settings: this.settings, xr: this.xrInfo && { ...this.xrInfo, ...this.headsetLayer?.now, samples: this.headsetLayer?.now.smooth ? 'yes' : 'no' },
+      sharpness: this.detail && { now: +this.detail.now.toFixed(2), own: +this.detail.own.toFixed(2), told: +this.detail.told.scale.toFixed(2), smooth: this.detail.smooth, canSmooth: this.detail.canSmooth, fixed: this.detail.fixed },
       eyeDistanceMm: this.eyeDistance && +this.eyeDistance.toFixed(1), lensMask: this.lensMask.report,
       frames: { count: f.frames, intervalMs: +f.interval.toFixed(2), jsMs: +f.js.toFixed(2), headsetHz: hz, ...f.summary(hz) },
       menuScreen: { state: this.ui.state, texts: this.ui.texts, updateMs: +this.ui.cost.toFixed(1) },

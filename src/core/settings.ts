@@ -5,6 +5,8 @@ export interface Settings {
   fullPicture: boolean;
   /** Resolution multiplier. WebGL: of the XR buffer, applied on the next VR entry. WebGPU: of the page's own pipeline, at once. */
   framebufferScale: number;
+  /** The graphics card decides how sharp the picture is, around that resolution. WebGL. */
+  autoSharp: boolean;
   /** Headset frame rate, Hz. 0 = whatever the headset starts with. */
   frameRate: number;
   /** Hide WebXR Layers from three.js: on Windows/Chromium that path may deliver no frames. */
@@ -56,7 +58,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
-  fullPicture: true, framebufferScale: 1, frameRate: 0, hideLayers: true, antialias: false,
+  fullPicture: true, framebufferScale: 1, autoSharp: true, frameRate: 0, hideLayers: true, antialias: false,
   shadows: true, softShadows: true, shadowSize: 0, shadowEvery: 1, drawDistance: 0, exposure: 1, filmColors: false,
   levelHorizon: true, forward: 0, up: 0, worldScale: 1, chase: false, chaseBack: 2.6, chaseUp: 0.9, steadyAim: 1, weaponParallax: 0.35, weaponSize: 0.8,
   menuScreen: true, menuWidth: 2.4, settingsWidth: 1.5, menuDistance: 1.6, hud: false,

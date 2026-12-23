@@ -1,0 +1,230 @@
+// How sharp a page draws its picture in VR. Pages have limits of their own, made for a monitor: at most 1920 pixels, 80 % of the window. An eye
+// of a headset shows far more, so such a picture looks washed out there. The graphics card decides instead: while it has time to spare,
+// the picture gets as sharp as the eye can see, and a little more, which smooths its edges; when it runs late, the picture gets smaller.
+// How long the card works tells only half of it: a strong one that has little to do slows its clock down, and then seems as busy as a weak one.
+// So the picture gets smaller only when frames really come late, and while none does, a somewhat larger one is tried: a strong card just speeds up.
+const FULL = 1.2; // times the pixels of the eye, along a side: more shows no more
+const LEAST = 0.6;
+export const FREE = 0.6; // of the time of a frame: below that there is room for more
+const AIM = 0.72; // what a change aims at
+const LATE = 0.88; // above that frames are about to be late
+const SAMPLES = 9; // about a second of the game
+const FEW = 3, HOPELESS = 1.4; // so many samples do when all of them take so many times a frame: at 15 fps a second of samples would take six
+const SKIP = 2; // samples after a change: buffers are being made
+const STEP = 0.06; // smaller changes aren't worth the hitch
+const REST = 30_000; // ms after more was too much, twice as long each time
+const BRIEF = 12_000; // ms after running late for the first time: that may have been a hitch
+const LOOK = 6, WAIT = 500; // frames and ms until the page draws at a new size: many wait for the window to come to rest first
+const SMOOTH = 1.4; // times the work, at most, with several samples on every edge
+const SHARP = 0.95; // from here on edges are what is missing most
+const TRY = 1.15; // times the size, when the ms alone don't promise that there is room
+const LATE_FRAME = 1.4; // times a frame
+const MEMORY = 0.03; // of a frame in the share of late ones: that is about the last half second
+const CALM_SHARE = 0.02, LATE_SHARE = 0.12, BAD_SHARE = 0.3;
+const SPEEDS_UP = 0.93; // ms for a pixel, against before: the card has raised its clock
+const TRIES = 3;
+const OTHER = 0.04;
+const CALM = 1500; // ms of the right shape
+const AGAIN = 10_000; // ms until the next try with a page that insists
+
+export interface Told { /** times the size of the eye */ scale: number; /** the page's own limits don't count */ free: boolean }
+
+/** The page's world is so sharp: 1 as the eye, 0.5 half as many pixels along a side. */
+export class Detail {
+  told: Told = { scale: 1, free: false };
+  /** what the page draws by itself at the size of the eye, and what it draws now */
+  own = 0;
+  now = 0;
+  /** Several samples on the edges of the world. `canSmooth`: the page's own buffer for it can have them, and has none yet. */
+  smooth = false;
+  canSmooth = false;
+  /** The page does not care what it is told. */
+  fixed = false;
+  private want = 0;
+  private samples: number[] = [];
+  private frames = 0;
+  private since = 0;
+  private tries = 0;
+  private odd = 0;
+  private oddAt = 0;
+  /** The shape was right when last seen, or at least once. */
+  private right = false;
+  private known = false;
+  private top = FULL;
+  private rest = 0;
+  private restUntil = -Infinity;
+  /** share of late frames lately */
+  private late = 0;
+  private last = 0;
+  /** The last change asked more of the card; `size` was fine. */
+  private rise: { size: number; smooth: boolean; rate: number } | null = null;
+  /** Smooth edges have been tried once, whatever the ms promised: at worst that costs a moment, and they are worth a lot. */
+  private dared = false;
+  /** This card raises its clock when it gets more to do. */
+  private speedsUp = false;
+
+  /** `free`: may it be changed at all. */
+  constructor(private readonly note: (text: string) => void) {}
+
+  /** The page has been told a size, or has begun anew. */
+  begin(): void { this.frames = 0; this.samples = []; this.late = 0; }
+
+  /** Frames have been in time for a while. */
+  get calm(): boolean { return this.frames > 40 && this.late < CALM_SHARE; }
+
+  /** ms of the graphics card for a frame of the game (not of a menu). */
+  card(ms: number): void {
+    this.samples.push(ms);
+    if (this.samples.length > SAMPLES + SKIP) this.samples.splice(SKIP, 1);
+  }
+
+  /**
+   * After each frame, `now`: when it began. `size`: of the picture of the world, times the eye's; `shape`: how much wider it is than the eye's; `period`: ms between
+   * two frames of the headset. True: tell the page.
+   */
+  frame(size: number, shape: number, period: number, now: number): boolean {
+    if (!size) return false;
+    const took = now - this.last;
+    this.last = now;
+    if (!this.frames++) this.since = now;
+    // Pages that find themselves too slow, or quick again, change their size on their own, and take it from the real window. That is seen at
+    // once, and must not last. Those that do it again and again within moments are asked less often.
+    const other = Math.abs(shape - 1) > OTHER;
+    if (!(other && this.right) && (this.frames < LOOK || now - this.since < WAIT)) return false;
+    if (other) {
+      if (this.odd >= TRIES && (!this.known || now - this.oddAt < AGAIN)) return false;
+      this.odd++;
+      this.oddAt = now;
+      this.right = false;
+      this.begin();
+      return true;
+    }
+    this.right = this.known = true;
+    if (period && took < 1000) this.late += MEMORY * (+(took > period * LATE_FRAME) - this.late);
+    if (now - this.oddAt > CALM) this.odd = 0;
+    const before = this.now;
+    this.now = size;
+    if (!this.own) { this.own = this.want = size; return false; }
+    if (!this.fixed && this.want && Math.abs(size / this.want - 1) > STEP) return this.correct(before, now);
+    this.tries = 0;
+    if (now >= this.restUntil) this.top = FULL;
+    // More than the card can do shows within moments.
+    if (this.rise && this.late > BAD_SHARE) return this.fall(now, this.rise.size, 0);
+    const last = this.samples.slice(SKIP).sort((a, b) => a - b), ms = last[Math.floor(last.length * 0.8)];
+    const hopeless = last.length >= FEW && last[0]! > period * HOPELESS;
+    if ((last.length < SAMPLES && !hopeless) || !ms || !period) return false;
+    const { rise } = this, room = period / ms, rate = ms / size ** 2, awake = now >= this.restUntil;
+    if (this.late > LATE_SHARE) return room * LATE < 1 && this.fall(now, Math.max(rise?.size ?? 0, size * Math.sqrt(AIM * room)), ms);
+    if (!this.calm) return false;
+    if (rise) { // it went well
+      this.rise = null;
+      if (rise.smooth === this.smooth) this.speedsUp = rate < rise.rate * SPEEDS_UP;
+    }
+    if (!this.smooth && this.canSmooth && (this.fixed || size >= SHARP) && awake && (room * AIM > SMOOTH || this.speedsUp || !this.dared)) {
+      this.dared = true;
+      this.rise = { size, smooth: false, rate };
+      return this.edges(true, ms);
+    }
+    if (this.fixed) return false;
+    const sure = room * FREE > 1 ? size * Math.sqrt(AIM * room) : 0;
+    // Not sure at all: one step, and only on if the card has sped up for it. Beyond the pixels of the eye that isn't worth it.
+    if (!sure && (size >= SHARP || !awake)) return false;
+    if (!sure && rise && !this.speedsUp) { this.wait(now); return false; }
+    const next = Math.min(this.top, sure || Math.min(1, size * TRY));
+    if (next <= size * (1 + STEP)) return false;
+    this.rise = { size, smooth: this.smooth, rate };
+    return this.go(next, ms);
+  }
+
+  /** Frames come late: less work for the card, `next` at least. */
+  private fall(now: number, next: number, ms: number): boolean {
+    const { rise } = this, size = this.now;
+    this.rise = null;
+    if (this.smooth && (!rise || !rise.smooth)) { this.wait(now, BRIEF); return this.edges(false, ms); }
+    next = Math.max(Math.min(LEAST, this.own), next);
+    if (this.fixed || next > size * (1 - STEP)) return false;
+    this.wait(now, rise ? REST : BRIEF);
+    this.top = next;
+    return this.go(next, ms);
+  }
+
+  /** No larger picture for a while, longer each time. */
+  private wait(now: number, least = REST): void {
+    this.rest = Math.max(this.rest * 2, least);
+    this.restUntil = now + this.rest;
+  }
+
+  /** No news for the page: its buffer changes behind its back. */
+  private edges(smooth: boolean, ms: number): false {
+    this.smooth = smooth;
+    this.note(`sharpness: ${smooth ? 'smooth edges' : 'no smooth edges any more'}, ${needs(ms)}`);
+    this.begin();
+    return false;
+  }
+
+  private go(next: number, ms: number): boolean {
+    this.note(`sharpness: ${percent(this.now)} → ${percent(next)} of the eye, ${needs(ms)}`);
+    const scale = (this.told.scale * next) / this.now, free = this.told.free || next > this.own || scale > 1; // it may have come down with its own limits meanwhile
+    // Without its limits a page may draw as large as it is told: the first time that must not be too much.
+    this.told = { scale: free && !this.told.free ? Math.min(scale, next) : scale, free };
+    this.want = next;
+    this.begin();
+    return true;
+  }
+
+  /** The page has made something else of it: a part of what it was told, or what it always makes. */
+  private correct(before: number, time: number): boolean {
+    const { now, want, told } = this;
+    // It draws less because it finds itself late, and rightly so. More will be tried when there is time again.
+    if (!this.tries && now < before && this.late > LATE_SHARE) { this.want = now; this.begin(); return false; }
+    // The first answer may be the same size by chance: its limit is gone, but so far it was told less than it needs.
+    if (++this.tries > TRIES || (this.tries > 1 && Math.abs(now / before - 1) < 0.01)) {
+      if (Math.abs(now / this.own - 1) < 0.01) {
+        this.fixed = true;
+        this.note(`sharpness: the page always draws ${percent(now)} of the eye`);
+        this.told = { scale: 1, free: false };
+        return told.scale !== 1;
+      }
+      this.want = now; // the best it can do
+      this.top = Math.min(this.top, now);
+      this.wait(time); // asking again at once would only cost another hitch
+      this.tries = 0;
+      return false;
+    }
+    const scale = Math.min(4, Math.max(0.25, (told.scale * want) / now)), free = told.free || now < want; // a lower limit of its own, maybe
+    this.told = { scale: free && !told.free ? Math.min(scale, Math.max(want, told.scale)) : scale, free };
+    this.begin();
+    return true;
+  }
+}
+
+const needs = (ms: number): string => (ms ? `the graphics card needs ${ms.toFixed(1)} ms` : 'frames came late at once');
+const percent = (k: number): string => Math.round(k * 100) + ' %';
+
+const round = (n: number, to: number): boolean => Math.abs(n - to * Math.round(n / to)) < 1e-3 * to;
+/** 0.5 or 0.525 is a share that somebody has chosen, 1920 / 2689 isn't. */
+const chosen = (n: number): boolean => round(n * 1000, 1);
+
+/** `size` or a little more, so that no share of it that a page may calculate looks like a limit. */
+export function unround(size: number): number {
+  let n = Math.round(size);
+  while (!(n % 2 && n % 3 && n % 5)) n++;
+  return n;
+}
+
+/**
+ * While `run` runs, a limit for the size of a picture doesn't limit what the page has just been told: `sizes` (of `unround`), at one pixel
+ * to a px. The usual ways to write one: `min(1920, width)`, `min(devicePixelRatio, 2200 / width)`, `min(1, sqrt(2e6 / (width * height)))`.
+ */
+export function withoutLimits(math: Pick<Math, 'min'>, sizes: readonly [number, number], run: () => void): void {
+  const { min } = math, area = sizes[0] * sizes[1], told = (n: number) => sizes.some((s) => Math.abs(s - n) < 1);
+  const limitsSize = (n: number) => n >= 480 && n < Math.max(...sizes) && !told(n);
+  const limitsShare = (n: number) => n > 0.1 && n < 1 && !chosen(n) && (sizes.some((s) => n * s >= 480 && round(n * s, 10)) || round(n * n * area, 100));
+  math.min = (...n) => {
+    const least = min(...n);
+    if (n.length < 2 || !(n.some(told) ? limitsSize(least) : limitsShare(least))) return least;
+    const rest = n.some(told) ? n.filter((x) => !limitsSize(x)) : [1, ...n.filter((x) => !limitsShare(x))];
+    return min(...rest);
+  };
+  try { run(); } finally { math.min = min; }
+}
