@@ -66,6 +66,17 @@ export class CameraSelector<C extends object> {
   reset(): void { this.main = null; this.width = 0; }
 }
 
+interface Standing { matrixWorld: { elements: ArrayLike<number> } }
+
+/** Does this camera draw what the water or the floor shows to the other one? It stands as far below the surface and looks up as steeply. */
+export function reflectsBelow(camera: Standing, player: Standing): boolean {
+  const { elements: a } = camera.matrixWorld, { elements: b } = player.matrixWorld;
+  const low = b[13]! - a[13]!, near = (x: number, y: number) => Math.abs(x - y) < 0.005;
+  if (low < 0.05 || Math.hypot(a[12]! - b[12]!, a[14]! - b[14]!) > low * 0.01) return false;
+  if (Math.abs(b[9]!) < 0.01) return false; // looking straight ahead, any camera below him would seem to be one
+  return near(a[8]!, b[8]!) && near(a[9]!, -b[9]!) && near(a[10]!, b[10]!);
+}
+
 /** Picks the main scene among the perspective scenes the page draws. */
 export class SceneSelector<S extends object> {
   main: S | null = null;

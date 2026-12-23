@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { needsFilm } from '../../src/core/film';
-import { CameraSelector, classifyPass, isViewSized, isViewSizedIn, SceneSelector, type PassInfo } from '../../src/core/passes';
+import { CameraSelector, classifyPass, isViewSized, isViewSizedIn, reflectsBelow, SceneSelector, type PassInfo } from '../../src/core/passes';
 
 const pass = (p: Partial<PassInfo>): PassInfo => ({
   isScene: true, isPerspective: true, isMainScene: false, nested: false, toScreen: false, viewSized: true, afterMain: false, ...p,
@@ -93,4 +93,28 @@ it('needsFilm: only an HDR buffer the page tone-maps itself', () => {
   expect(needsFilm(target(1009), 0), '8 bits').toBe(false);
   expect(needsFilm(target(1016), 4), 'three.js tone mapping').toBe(false);
   expect(needsFilm(null, 0), 'straight to the screen').toBe(false);
+});
+
+describe('reflectsBelow', () => {
+  /** A camera at this place that looks down by `pitch`, turned by `yaw`. */
+  const at = (x: number, y: number, z: number, yaw: number, pitch: number) => {
+    const elements = new Array<number>(16).fill(0);
+    [elements[8], elements[9], elements[10]] = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
+    [elements[12], elements[13], elements[14]] = [x, y, z];
+    return { matrixWorld: { elements } };
+  };
+  const player = at(5, 1.7, -3, 0.6, 0.2);
+
+  it('knows the camera of the water by its place and where it looks', () => {
+    expect(reflectsBelow(at(5, -18.1, -3, 0.6, -0.2), player)).toBe(true);
+    expect(reflectsBelow(player, at(5, -18.1, -3, 0.6, -0.2))).toBe(false);
+  });
+
+  it('takes no other camera for it: a second player, a map from above, the same place', () => {
+    expect(reflectsBelow(at(5, 0.7, -3, 0.6, 0.2), player)).toBe(false);
+    expect(reflectsBelow(at(9, -2, -3, 0.6, -0.2), player)).toBe(false);
+    expect(reflectsBelow(at(5, 30, -3, 0.6, 1.5), player)).toBe(false);
+    expect(reflectsBelow(player, player)).toBe(false);
+    expect(reflectsBelow(at(5, 0.4, -3, 0.6, 0), at(5, 1.7, -3, 0.6, 0))).toBe(false);
+  });
 });

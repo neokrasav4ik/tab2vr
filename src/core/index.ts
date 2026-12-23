@@ -46,7 +46,7 @@ import { AimTrace } from './aim-trace';
 import { LensMask } from './lens-mask';
 import { HeadsetLayer, onlyCovers } from './headset-layer';
 import { Panel } from './panel';
-import { CameraSelector, classifyPass, isViewSized, isViewSizedIn, SceneSelector, type PassKind } from './passes';
+import { CameraSelector, classifyPass, isViewSized, isViewSizedIn, reflectsBelow, SceneSelector, type PassKind } from './passes';
 import { AutoWatch, choosePicture, type Choice } from './auto-mode';
 import { FinishPass, PageFinish, type Finish } from './page-finish';
 import { PauseKey, type Shown } from './pause';
@@ -107,6 +107,8 @@ interface View {
   /** scenes that the page draws with their own materials */
   plain: WeakSet<Scene>;
   cameras: CameraSelector<PerspectiveCamera>;
+  /** cameras that draw what the water shows */
+  reflections: WeakSet<object>;
   camera: PerspectiveCamera | null;
   /** canvas width outside VR (three.js resizes the canvas during a session) */
   canvasWidth: number;
@@ -418,7 +420,7 @@ export class Tab2VR {
     const gpu = asGpu(renderer);
     const v: View = {
       renderer, gpu, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
-      pageLoop: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), camera: null,
+      pageLoop: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), reflections: new WeakSet(), camera: null,
       canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
@@ -666,6 +668,12 @@ export class Tab2VR {
     const isMain = v.selector.seen(scene, this.win.performance.now(), triangles);
     if (!isMain) return false;
     if (prev !== scene) v.cameras.reset();
+    // The picture of the water may be larger than the player's: pages with a slow graphics card make only their own smaller.
+    else if (v.camera && camera !== v.camera) {
+      if (reflectsBelow(camera, v.camera)) v.reflections.add(camera);
+      else if (reflectsBelow(v.camera, camera)) { v.reflections.add(v.camera); v.cameras.reset(); }
+    }
+    if (v.reflections.has(camera)) return false;
     if (!v.cameras.seen(camera, width, this.win.performance.now())) return false;
     v.camera = camera;
     v.drawnAt = this.win.performance.now();
