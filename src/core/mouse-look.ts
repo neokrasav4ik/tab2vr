@@ -16,6 +16,11 @@ export interface MouseLook {
   /** With `look`: the stick steers what flies. Up is up, as fast as to the sides. */
   flies?: boolean;
   /**
+   * With `look`: as on a monitor, shots go where the page's own camera looks, and the stick is the mouse: up looks up. The crosshair is
+   * always there, on the point where they go: the player's view stays level and would not show how high the page's camera looks.
+   */
+  aims?: boolean;
+  /**
    * The code of `keys` that takes aim. First person: while it is held, the hand is steadied more, and with `handCamera` the sight
    * of the weapon stands before each eye, on the point where shots go. With `look`: the crosshair is shown while it is held.
    */
@@ -81,9 +86,29 @@ export class SteadyHand {
 /** How much of the way to the new value a low-pass filter goes in `dt`. */
 function share(hz: number, dt: number): number { return 1 - Math.exp(-2 * Math.PI * hz * dt); }
 
+const PROBE = 900; // ms at most
+const PROBE_TURN = 0.15; // radians to each side
+const PROBE_STEP = 70; // ms
+
+/**
+ * Where the page has to look while it is found out whether it shows its hero: a little to the left and to the right. The player's view does
+ * not turn with it. Until then the hand must not aim: held low, as people do, it would take the camera behind a hero up to the ceiling.
+ */
+export class Probe {
+  private from: number | null = null;
+  /** Null: the hand may aim. `sure`: it is known; `pitch`: how high the page looked before. */
+  poll(sure: boolean, pitch: number, now: number): Angles | null {
+    const t = now - (this.from ??= now);
+    if (sure || t > PROBE) { this.from = -Infinity; return null; }
+    return { yaw: Math.floor(t / PROBE_STEP) % 2 ? -PROBE_TURN : PROBE_TURN, pitch };
+  }
+}
+
 export class MouseAim {
   /** Where the player's body faces in the scene, radians; null: where the page's camera does. */
   heading: number | null = null;
+  /** How high the page looked before the hand aimed. */
+  level: number | null = null;
   private frames = 0;
   /** the page's view when it last had the mouse */
   private last = 0;
@@ -110,6 +135,7 @@ export class MouseAim {
     }
     if (++this.frames <= SETTLE) return;
     if (this.heading === null || (this.frames === SETTLE + 1 && Math.abs(wrap(view.yaw - this.last)) > JUMP)) this.heading = view.yaw;
+    this.level ??= view.pitch;
     this.last = view.yaw;
     this.turn(stick);
     if (!ray) return this.letGo();
@@ -153,12 +179,15 @@ export class StickLook {
 
   constructor(readonly options: MouseLook, private readonly move: (x: number, y: number) => void) {}
 
+  /** Turns the page's view back to where it looked before a hand aimed with it. */
+  back(from: Angles, to: Angles): void { this.move(-wrap(to.yaw - from.yaw) / this.options.turn, -(to.pitch - from.pitch) / this.options.turn); }
+
   /** Once per headset frame, before the page's. `now`: ms. */
   poll(stick: { x: number; y: number }, now: number): void {
     const dt = this.last === null ? 0 : Math.min(LONGEST, (now - this.last) / 1000);
     this.last = now;
     const way = (dt * (this.options.look ?? 0)) / this.options.turn;
-    const x = this.rest.x + curve(stick.x) * way, y = this.rest.y + curve(stick.y) * way * (this.options.flies ? 1 : -RISE); // up: the camera rises and looks down
+    const x = this.rest.x + curve(stick.x) * way, y = this.rest.y + curve(stick.y) * way * (this.options.flies ? 1 : this.options.aims ? RISE : -RISE); // without a crosshair up means: the camera rises and looks down
     const [px, py] = [Math.round(x), Math.round(y)];
     this.rest = { x: x - px, y: y - py };
     if (px || py) this.move(px, py);
