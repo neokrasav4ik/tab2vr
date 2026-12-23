@@ -71,6 +71,22 @@ test('a HUD that the page draws on a canvas is on the screen in VR, its backgrou
   expect(errors).toEqual([]);
 });
 
+test('a ring that the page draws with SVG and a bar that is only a colour are on the screen in VR, a shade over the window is not', async ({ page }) => {
+  const errors = await open(page, 'mode=composer&ui=drawings');
+  await enterVr(page);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, 'both eyes').toBeGreaterThan(100);
+  const content = () => page.evaluate(() => {
+    const { last } = (window.__tab2vr as unknown as { ui: { last: { drawings?: Array<{ x: number; shapes: Array<{ line?: string; fill?: string }> }>; boxes: Array<{ kind: string; own: boolean; x: number; w: number }> } } }).ui;
+    return { drawings: last.drawings?.map((d) => ({ x: d.x, shapes: d.shapes.map((s) => [s.line, s.fill]) })), plates: last.boxes.filter((b) => b.kind === 'plate' && !b.own).map((b) => [b.x, b.w]) };
+  });
+  expect(await content()).toEqual({ drawings: [{ x: 300, shapes: [['rgb(0, 255, 255)', undefined]] }], plates: [[800, 100]] });
+  const { left, right } = await eyes(page, 'magenta');
+  expect(left.count + right.count).toBeLessThan(20_000);
+  await page.evaluate(() => { document.querySelector<SVGElement>('.gauge')!.style.display = 'none'; });
+  await expect.poll(async () => (await content()).drawings, 'gone with the page').toBeUndefined();
+  expect(errors).toEqual([]);
+});
+
 test('a canvas is read without waiting for the graphics card, and what is read is the same', async ({ page }) => {
   await open(page, 'mode=composer&ui=canvas');
   await enterVr(page);
