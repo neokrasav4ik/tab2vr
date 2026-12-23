@@ -381,7 +381,9 @@ export function wrong(s: Strand): string {
   const found = s.looks.filter(bad), n = found.length, all = s.looks.length + s.single + s.hidden;
   // A leaf or a snowflake over half of a dot moves its middle, by less than its size and now to this side, now to that. An eye that is late does it more often.
   const one = (k: 'across' | 'up') => Math.abs(found.reduce((sum, l) => sum + Math.sign(l[k]), 0)) >= n * 0.8, half = found.every((l) => Math.hypot(l.across, l.up) < SIZE * DEG);
-  const often = half && !one('across') && !one('up') ? 0.15 : 0.05;
+  // In the landscape one eye may have the dot behind a pillar, and what is found for it far away is something else.
+  const other = s.main && found.every((l) => Math.hypot(l.across, l.up) > 8);
+  const often = other || half && !one('across') && !one('up') ? 0.15 : 0.05;
   // Nothing of its own world is ever before a dot. In the landscape a part of the car may be.
   if (s.around && s.looks.length >= 5 && s.single > 2 && s.single / all > 0.05) return `only one eye has it in ${Math.round((s.single / all) * 100)} % of the frames`;
   if (s.looks.length < 10 || n / s.looks.length < often || n < 3) return '';

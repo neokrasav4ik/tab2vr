@@ -164,7 +164,8 @@ export class LensCheck {
     if (strength === null) return; // nothing to be seen: another try
     const certain = Math.abs(strength - this.strength) >= CERTAIN, near = !certain && Math.abs(strength - this.strength) >= 0.01;
     if (certain) this.close.length = 0;
-    else if (near || this.close.length) this.close.push(strength);
+    // Later on only the page's own slider is a reason to doubt a small difference: water on the glass comes and goes.
+    else if (this.close.length || near && [...this.suspects].some((n) => n.lens)) this.close.push(strength);
     for (const n of this.suspects) {
       n.useless = certain ? 0 : n.useless + 1;
       if (certain) n.lens = true;
