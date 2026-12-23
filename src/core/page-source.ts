@@ -145,6 +145,8 @@ export function toldIn(source: string): Said['pad'] {
 
 const CALLS = /(?:\b\w{1,12}\(\s*(?:\w+\s*,\s*)?|buttons\[)(\d{1,2})[)\]](?:\??\.(?:pressed|value))?[^;{}\d]{0,24}?\)\s*(?:\w+\.)*([A-Za-z]\w{2,24})\s*(?:\(\s*(-?1)?\s*\)|=(?!=))/g;
 const GIVES = /(?:^|[;,{(\s.])([A-Za-z]\w{1,24})\s*=\s*(?:[\w.]+\()?[^;{}=]{0,32}?(?:\b\w{1,8}\(|buttons\[)(\d{1,2})[)\]]/g;
+/** `{ handbrake: b(0) ? 1 : 0, horn: b(11) }` */
+const HOLDS = /[{,]\s*([A-Za-z]\w{2,24})\s*:\s*!{0,2}(?:\w{1,12}\(|(?:\w+\.)?buttons\[)(\d{1,2})[)\]](?:\??\.(?:pressed|value))?(?:\s*\?[^,{}:]{1,8}:[^,{}]{1,8})?\s*(?=[,}])/g;
 /** `on(9, "toggleAssists")` */
 const NAMED = /\(\s*(\d{1,2})\s*,\s*(["'`])([A-Za-z]\w{2,24})\2\s*\)/g;
 /** `[[0,'hand'],[1,'reset'],[2,'cam'],[9,'pause']]` */
@@ -168,14 +170,14 @@ export function readsIn(source: string): Said['pad'] {
     const near = text.slice(at, at + 1500), pad: Said['pad'] = {};
     const put = (button: number, name: string, way?: string) => {
       const step = /^(?:shift|gear)_?(up|down)$/i.exec(name)?.[1];
-      const said = step ? 'gear ' + step.toLowerCase() : /shift|gear/i.test(name) && way ? (way === '1' ? 'gear up' : 'gear down') : spoken(name).split(' ').map((w) => SHORT[w] ?? w).join(' ');
+      const said = step ? 'gear ' + step.toLowerCase() : /shift|gear/i.test(name) && way ? (way === '1' ? 'gear up' : 'gear down') : spoken(name).split(' ').map((w) => SHORT[w] ?? w).join(' ').replace(/^(?:pad|btn|button) (?=\w)/, '').replace(/^back$/, 'look back');
       if (button < 16 && !pad[button]) pad[button] = { name: { up: 'gas', down: 'brake' }[said] && button > 5 && button < 8 ? (said === 'up' ? 'gas' : 'brake') : said };
     };
     const listed = new Set<string>(); // on purpose, and not only what is called there
     for (const [, button, name] of (ROW.exec(near)?.[0] ?? '').matchAll(/(\d{1,2})\s*,\s*["'`](\w+)/g)) if (!/^(?:up|down|left|right)$/i.test(name!)) { listed.add(button!); put(Number(button), name!); }
     for (const [, button, , name] of near.matchAll(NAMED)) put(Number(button), name!);
     for (const [, button, name, way] of near.matchAll(CALLS)) put(Number(button), name!, way);
-    for (const [, name, button] of near.matchAll(GIVES)) put(Number(button), name!);
+    for (const give of [GIVES, HOLDS]) for (const [, name, button] of near.matchAll(give)) put(Number(button), name!);
     const all = Object.entries(pad), sure = all.filter(([, p]) => !/^(?:other|none|move)$/.test(actOf(p.name!)));
     // Names that nobody can read are left out: of short ones there are too many.
     if (sure.length >= 4) return Object.fromEntries(sure.concat(all.filter((p) => !sure.includes(p) && (listed.has(p[0]) || p[1].name!.includes(' ')))));

@@ -181,16 +181,16 @@ describe('flight and names of the buttons', () => {
     expect(names()).toContain('Swap');
   });
   it('what a page does with the buttons where it reads them, if it names nothing', () => {
-    const samir = "for (const p of navigator.getGamepads?.() || []) if (p?.connected) { k.up = Math.max(k.up, p.buttons[7]?.value || 0); k.down = Math.max(k.down, p.buttons[6]?.value || 0); if (p.buttons[0]?.pressed) k.hand = 1; if (G.mode !== 'menu') { if (press(p, 3)) recover(); if (press(p, 2)) cycleCam(); if (press(p, 1)) shut(); if (press(p, 5) && !c.auto) c.shift(1); if (press(p, 4) && !c.auto) c.shift(-1); }";
-    expect(readsIn(samir)).toEqual({ 0: { name: 'handbrake' }, 2: { name: 'cycle camera' }, 3: { name: 'recover' }, 4: { name: 'gear down' }, 5: { name: 'gear up' }, 6: { name: 'brake' }, 7: { name: 'gas' } });
+    const samir = "for (const p of navigator.getGamepads?.() || []) if (p?.connected) { k.up = Math.max(k.up, p.buttons[7]?.value || 0); k.down = Math.max(k.down, p.buttons[6]?.value || 0); if (p.buttons[0]?.pressed) k.hand = 1; if (G.mode !== 'menu') { if (press(p, 3)) recover(); if (press(p, 2)) cycleCam(); if (press(p, 1)) shut(); G.padBack = !!p.buttons[11]?.pressed; if (press(p, 5) && !c.auto) c.shift(1); if (press(p, 4) && !c.auto) c.shift(-1); }";
+    expect(readsIn(samir)).toEqual({ 0: { name: 'handbrake' }, 2: { name: 'cycle camera' }, 3: { name: 'recover' }, 4: { name: 'gear down' }, 5: { name: 'gear up' }, 6: { name: 'brake' }, 7: { name: 'gas' }, 11: { name: 'look back' } });
     const shuto = "const pad=navigator.getGamepads?.()[0];const b=i=>pad?.buttons[i]?.value||0;if(pad){for(const [i,name] of [[0,'hand'],[1,'reset'],[2,'cam'],[3,'race'],[9,'pause'],[12,'up'],[13,'down']]){const hit=b(i)>.5;if(hit)action(name)}}controls.gas=Math.max(+held('KeyW','ArrowUp'),b(7));controls.brake=Math.max(+held('KeyS','ArrowDown'),b(6));controls.handbrake=Math.max(+keys.has('Space'),b(0));";
     expect(readsIn(shuto)).toEqual({ 0: { name: 'handbrake' }, 1: { name: 'reset' }, 2: { name: 'camera' }, 3: { name: 'race' }, 6: { name: 'brake' }, 7: { name: 'gas' }, 9: { name: 'pause' } });
     expect(readsIn('navigator.getGamepads();a=b(1);c=d(2);if(e(3))f();g=h(4)')).toEqual({});
   });
   it('Start is for something else, and the pause is on the keyboard: it is not pressed for a pause', () => {
-    const pad = (start: string) => `pi={A:0,B:1,X:2,Y:3,LB:4,RB:5,LT:6,RT:7,BACK:8,START:9,L3:10,R3:11};function f(){const w=navigator.getGamepads()[0];E(pi.RB,"shiftUp"),E(pi.LB,"shiftDown"),E(pi.Y,"camera"),E(pi.BACK,"reset"),E(pi.START,"${start}"),E(pi.B,"exitVehicle")}`;
+    const pad = (start: string) => `pi={A:0,B:1,X:2,Y:3,LB:4,RB:5,LT:6,RT:7,BACK:8,START:9,L3:10,R3:11};function f(){const w=navigator.getGamepads()[0];E(pi.RB,"shiftUp"),E(pi.LB,"shiftDown"),E(pi.Y,"camera"),E(pi.BACK,"reset"),E(pi.START,"${start}"),E(pi.B,"exitVehicle");return{steer:C,throttle:Math.max(M,S(pi.L3)?1:0),brake:R,handbrake:S(pi.A)?1:0,nitro:S(pi.L3)?1:0,lookBack:S(pi.X),horn:S(pi.R3),lookX:Math.abs(B)>.15?B:0}}`;
     const names = (start: string) => { const n = new PadNames(); n.take(readsIn(pad(start))); return n; }, w = new KeyWords();
-    expect(readsIn(pad('toggleAssists'))).toMatchObject({ 3: { name: 'camera' }, 4: { name: 'gear down' }, 5: { name: 'gear up' }, 8: { name: 'reset' }, 9: { name: 'toggle assists' } });
+    expect(readsIn(pad('toggleAssists'))).toMatchObject({ 0: { name: 'handbrake' }, 2: { name: 'look back' }, 10: { name: 'nitro' }, 11: { name: 'horn' }, 3: { name: 'camera' }, 4: { name: 'gear down' }, 5: { name: 'gear up' }, 8: { name: 'reset' }, 9: { name: 'toggle assists' } });
     expect(names('toggleAssists').startIsOther(w)).toBe(true);
     w.readList([{ keys: 'Tab / Esc', does: 'City map · pause' }, { keys: 'M', does: 'Radio · pause' }]);
     expect([w.escapes, w.actOf('KeyM'), w.actOf('Tab')]).toEqual([true, 'other', 'map']);
