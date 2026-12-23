@@ -82,6 +82,10 @@ test('a ring that the page draws with SVG and a bar that is only a colour are on
   expect(await content()).toEqual({ drawings: [{ x: 300, shapes: [['rgb(0, 255, 255)', undefined]] }], plates: [[800, 100]] });
   const { left, right } = await eyes(page, 'magenta');
   expect(left.count + right.count).toBeLessThan(20_000);
+  // Somebody shouts across the window, in two lines: that is still no menu.
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="shout" style="position:fixed;left:340px;top:200px;width:600px;font-size:90px;pointer-events:none">Do not tell me how I have to drive</div>'));
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { items: Array<{ text: string }> } } }).ui.last.items.some((i) => i.text === 'drive'))).toBe(true);
+  expect(await page.evaluate(() => window.__tab2vr.report())).toMatchObject({ menuScreen: { state: 'hud' } });
   await page.evaluate(() => { document.querySelector<SVGElement>('.gauge')!.style.display = 'none'; });
   await expect.poll(async () => (await content()).drawings, 'gone with the page').toBeUndefined();
   expect(errors).toEqual([]);

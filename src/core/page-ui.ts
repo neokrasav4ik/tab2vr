@@ -541,7 +541,8 @@ export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean |
   if (covered[0] || n >= 4) return true;
   if (hasPanel(win, width, height)) return true;
   if (!games) return undefined;
-  return l.items.filter((i) => !i.own && middle(i)).length > 5; // it lets the mouse through, but nobody could play behind it
+  // It lets the mouse through, but nobody could play behind it. A text of several lines comes in words: one shout across the window is no menu.
+  return l.items.reduce((n, i) => n + (i.own || !middle(i) ? 0 : i.backed ? 0.25 : 1), 0) > 5;
 }
 
 /** Is the page showing a menu, or is it the HUD during play? `menu`: the site's profile knows, no need to guess. `pictures`: the HUD has some, even if there is no text. */
