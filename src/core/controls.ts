@@ -94,9 +94,7 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   }
   // The gas stays on its trigger whatever the page says about other keys.
   if (slots === ANY) { map[TRIGGER] = 'Button0+KeyW'; map['left-trigger'] = 'KeyS'; }
-  // "Enter  Select" is about the menu: the ray does that, and on the road the key opens what nobody asked for.
-  const ofMenu = (code: string) => !!words?.car && code === 'Enter' && /^(?:select|choose|confirm|ok)$/i.test(words.labelOf(code) ?? '');
-  const more = (words?.words ?? []).filter((w) => !ofMenu(w.code) && !taken.has(w.code) && !/^(?:none|pause|again)$/.test(w.act) && !/^(?:Button|Wheel)/.test(w.code) && (!w.code.startsWith('Arrow') || words!.spareArrows.includes(w)) && !(w.act !== 'other' && [...acts.values()].includes(w.act)));
+  const more = (words?.words ?? []).filter((w) => !words!.ofMenu(w.code) && !taken.has(w.code) && !/^(?:none|pause|again)$/.test(w.act) && !/^(?:Button|Wheel)/.test(w.code) && (!w.code.startsWith('Arrow') || words!.spareArrows.includes(w)) && !(w.act !== 'other' && [...acts.values()].includes(w.act)));
   more.sort((a, b) => +(a.act === 'other') - +(b.act === 'other'));
   const lot = (words?.words.filter((w) => !/^(?:other|none)$/.test(w.act)).length ?? 0) >= SAYS_A_LOT;
   const timed = (c: Control, kind: 'tap' | 'hold') => `${c}-${kind}` as Control;

@@ -162,6 +162,7 @@ describe('flight and names of the buttons', () => {
     w.readList([{ keys: 'WASD', does: 'Drive' }, { keys: 'SPACE', does: 'Drift' }, { keys: 'SHIFT', does: 'Boost' }, { keys: 'ENTER', does: 'Select' }]);
     expect(w.car).toBe(true);
     w.scripted = { uses: ['KeyC'] };
+    expect(choicesOf(state({ channel: 'keys', words: w })).map((c) => c.text)).not.toContain('Select');
     const keys = layoutOf('keys', { words: w }), rows = rowsOf(state({ channel: 'keys', aims: false, drives: true, words: w, keys })).map((r) => `${r.hand} ${r.part} ${r.text}`);
     expect(Object.values(keys)).not.toContain('KeyE');
     expect(Object.values(keys), 'a word about its menu').not.toContain('Enter');

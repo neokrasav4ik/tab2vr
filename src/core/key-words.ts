@@ -149,6 +149,8 @@ export class KeyWords {
   private readonly unseen = new Set<string>();
   private readonly labels = new Map<string, string>();
   labelOf(code: string): string | undefined { return this.labels.get(code); }
+  /** "Enter  Select" is about the menu: the ray does that, and on the road the key opens what nobody asked for. */
+  ofMenu(code: string): boolean { return code === 'Enter' && this.car && /^(?:select|choose|confirm|ok)$/i.test(this.labels.get(code) ?? ''); }
   /** What the page says beside a key at this moment, where that is not what the key is called: "Shift: Fly" while he is in the air. */
   readonly now = new Map<string, string>();
   /** the parts of the page that have said something about keys, with their last text */
