@@ -31,7 +31,7 @@
 //   ?drive=walk | steps | car | plane       game: W, A, S and D walk, drive a car, or steer what flies by itself
 //   ?cull=own                           looks up, and leaves out the red box itself when that is not in view
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
-//   ?ui=menu | hud | form | list | column | tools | result | map | canvas | eye-hud | picture               HTML interface over the canvas
+//   ?ui=menu | hud | form | list | column | tools | result | map | canvas | eye-hud | picture | dash | beside      HTML interface over the canvas
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { AfterimagePass } from 'three/examples/jsm/postprocessing/AfterimagePass.js';
@@ -529,8 +529,23 @@ function frame(time = 0): void {
   renderer.autoClear = false;
   renderer.render(hud, hudCamera);
   renderer.autoClear = true;
+  beside?.();
   if (!copy || !renderer.xr.isPresenting) finish?.drawImage(renderer.domElement, 0, 0); // slow without a graphics card
   if (copy && cabin!.asked() > (Number(copy) || renderer.domElement.height)) throw new Error('Copy rect is out of bounds of external image');
+}
+
+// Like the cards of a menu, or a map: drawn by a second renderer, on a canvas of its own over the game.
+let beside: (() => void) | null = null;
+if (params.get('ui') === 'beside') {
+  const second = new THREE.WebGLRenderer({ alpha: true }), world = new THREE.Scene(), eye = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 10);
+  second.setPixelRatio(1.5); // sharper than the game
+  second.setSize(innerWidth, innerHeight);
+  Object.assign(second.domElement.style, { position: 'fixed', inset: '0', pointerEvents: 'none' });
+  document.body.append(second.domElement);
+  const card = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.5), new THREE.MeshBasicMaterial({ color: 0x00ffff }));
+  card.position.set(-0.8, 0.3, -3);
+  world.add(card);
+  beside = () => second.render(world, eye);
 }
 
 // Like a game that makes a new renderer for each of its worlds: this one is over.

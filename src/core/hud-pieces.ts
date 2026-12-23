@@ -2,7 +2,7 @@
 // In VR the page lays it out for the shape of an eye, thousands of pixels high, and on our screen its letters would be too small to
 // read. So what is on it is found, and each piece is shown larger, at the same edge or corner of the screen.
 import type { Rect } from './page-ui';
-import type { CanvasReader } from './small-copy';
+import { pictureOf, type CanvasReader } from './small-copy';
 
 const GRID = 96; // cells in a row, and as many rows: where there is something
 const GAP = 3; // cells: what is closer than this belongs together
@@ -197,7 +197,10 @@ export class HudPieces {
     try {
       there.clearRect(0, 0, sheet.w, sheet.h);
       there.imageSmoothingQuality = 'high';
-      parts.forEach(({ canvas, from: f }, i) => there.drawImage(canvas, f.x, f.y, f.w, f.h, at[i]!.x, at[i]!.y, boxes[i]!.w, boxes[i]!.h));
+      parts.forEach(({ canvas, from: f }, i) => {
+        const c = pictureOf(canvas), [kx, ky] = [c.width / canvas.width, c.height / canvas.height]; // the page may have changed its size since
+        there.drawImage(c, f.x * kx, f.y * ky, f.w * kx, f.h * ky, at[i]!.x, at[i]!.y, boxes[i]!.w, boxes[i]!.h);
+      });
       const read = yield* this.reader.part(there.canvas, sheet.w, sheet.h);
       if (!read) { this.sheets = null; return null; }
       const image = new ImageData(read, sheet.w, sheet.h), pixels = new Uint32Array(read.buffer), pieces: Array<Placed & { version: number }> = [];

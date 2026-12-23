@@ -27,6 +27,13 @@ export function mountPage(params: URLSearchParams): PageState {
       + '<div style="position:fixed;left:800px;top:220px;width:200px;height:30px;pointer-events:none"><i style="display:block;height:100%;background:#0ff;transform-origin:0 0;transform:scaleX(.5)"></i></div>'
       + '<div style="position:fixed;inset:0;background:#f0f;opacity:.6;z-index:-1;pointer-events:none"></div>');
   }
+  if (params.get('ui') === 'dash') {
+    // A dashboard that is a picture, with a hand that turns, and a picture under the game that nobody sees. The emulator puts the game over the page: so high up.
+    const image = (color: string) => { const c = Object.assign(document.createElement('canvas'), { width: 64, height: 32 }), g = c.getContext('2d')!; g.fillStyle = color; g.fillRect(0, 0, 64, 32); return c.toDataURL(); };
+    document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;left:440px;bottom:80px;width:400px;height:160px;pointer-events:none;z-index:1000"><img src="${image('#0ff')}" style="width:100%;height:100%;display:block">`
+      + '<b class="hand" style="position:absolute;left:150px;bottom:20px;width:16px;height:120px;background:#ff0;transform-origin:50% 100%;transform:rotate(60deg)"></b></div>'
+      + `<img src="${image('#f0f')}" style="position:fixed;left:200px;top:100px;width:300px;height:200px;z-index:-1;pointer-events:none">`);
+  }
   if (params.get('ui') === 'canvas') {
     // A HUD on a canvas over the whole window, and a picture behind everything that is not one.
     for (const hud of [false, true]) {

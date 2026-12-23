@@ -93,6 +93,10 @@ export class UiMirror {
   guess: ((l: Layout) => boolean | undefined) | null = null;
   /** Pages without a profile: is the game itself drawn on this canvas? With this, the page's other canvases are looked for. */
   game: ((c: HTMLCanvasElement) => boolean) | null = null;
+  /** … and which one is it? */
+  gameCanvas: (() => HTMLCanvasElement | null) | null = null;
+  /** … and on this one something else, by another renderer of the page? */
+  other: ((c: HTMLCanvasElement) => boolean) | null = null;
   /** … a part of the middle of a large one that is left out: our own crosshair is in the world. */
   hole = 0;
   readonly aim = new OwnAim();
@@ -122,7 +126,7 @@ export class UiMirror {
     this.art = new PageArt(win);
     this.reader = new CanvasReader(win);
     this.drawings = new PageDrawings(win, this.art, (text) => applyEdits(text, this.hints.edits(text)));
-    this.canvases = new PageCanvases(win, this.reader);
+    this.canvases = new PageCanvases(win, this.reader, (c) => !!this.other?.(c));
     this.pieces = new HudPieces(win, this.reader);
     this.ofMenus = new MenuPictures(win);
     this.fitter = new MenuFitter(win);
@@ -175,6 +179,7 @@ export class UiMirror {
     for (const changed of [this.renamed, this.bare]) { for (const undo of changed.values()) undo(); changed.clear(); }
     this.behind = null;
     this.pieces.release();
+    this.canvases.release();
     this.reader.release();
   }
 
@@ -198,7 +203,9 @@ export class UiMirror {
 
   /** The page's frame begins and ends: its canvases are drawn only if they are about to be shown. */
   pageBegins(): void { this.gate.begin(); }
-  pageEnds(): void { this.gate.end(); }
+  pageEnds(): void { this.gate.end(); this.canvases.frameEnds(); }
+  /** Another renderer of the page than the game's has drawn on its canvas. */
+  drewBeside(c: HTMLCanvasElement): void { this.canvases.drew(c); }
 
   /** Call once per headset frame, after the scene has been drawn. */
   draw<S extends FlatScreen>(host: ScreenHost<S>): void {
@@ -307,7 +314,19 @@ export class UiMirror {
       const { drawings, pictures } = yield* this.drawings.reading(world, layout.panels);
       if (drawings.length) content.drawings = drawings;
       if (pictures.length) content.pictures = [...(content.pictures ?? []), ...pictures];
-      if (content.state === 'empty' && (drawings.length || pictures.length)) Object.assign(content, { state: 'hud', boxes: layout.boxes.filter((b) => !b.own) });
+      const canvas = content.state === 'menu' ? null : this.gameCanvas?.();
+      if (canvas) {
+        const own = yield* this.ofMenus.overGame(canvas, layout.panels ?? []);
+        if (own.length) {
+          content.pictures = [...(yield* readingPictures(this.win.document, own, undefined, undefined, this.art)), ...(content.pictures ?? [])];
+          const hands = yield* this.ofMenus.hands(own);
+          if (hands.length) {
+            content.drawings = [...(content.drawings ?? []), ...hands];
+            content.boxes = content.boxes.filter((b) => b.own || !hands.some((h) => Math.abs(h.x - b.x) < 2 && Math.abs(h.y - b.y) < 2 && Math.abs(h.w - b.w) < 3 && Math.abs(h.h - b.h) < 3)); // not once more as if they stood straight
+          }
+        }
+      }
+      if (content.state === 'empty' && (content.drawings?.length || content.pictures?.length)) Object.assign(content, { state: 'hud', boxes: layout.boxes.filter((b) => !b.own) });
     }
     if (this.hole && !this.page.pictures && content.state === 'hud') content = this.aim.without(content, layout, this.hole, this.now());
     this.far = world.length && content.state !== 'menu' && !settingsOpen && settings.hud ? yield* this.drawings.marks(world) : [];

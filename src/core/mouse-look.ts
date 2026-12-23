@@ -233,7 +233,8 @@ function curve(v: number): number {
 export class PointerLock {
   /** What has the mouse during a session. */
   element: Element | null = null;
-  private readonly native: () => Element | null;
+  /** Gives the page its own functions back. */
+  private restore: (() => void) | null = null;
   private active = false;
   /** The page had it during this session. */
   had = false;
@@ -246,8 +247,8 @@ export class PointerLock {
   /** `pointer`: the page is told about its moves as a browser does it, with events of the pointer, too. */
   constructor(private readonly win: Window & typeof globalThis, private readonly pointer = false) {
     const { document: doc, Element, Document } = win;
-    const getter = Object.getOwnPropertyDescriptor(Document.prototype, 'pointerLockElement')?.get;
-    this.native = () => (getter?.call(doc) as Element | null | undefined) ?? null;
+    // The page may put something of its own there later: a game that has put itself into a frame hands the mouse of the window on to it.
+    const theirs = () => Object.getOwnPropertyDescriptor(Document.prototype, 'pointerLockElement')?.get, browsers = theirs();
     const self = this;
     const listen = doc.addEventListener;
     doc.addEventListener = function (this: Document, type: string, ...rest: [never, never]) {
@@ -261,24 +262,41 @@ export class PointerLock {
       self.set(this);
       return Promise.resolve();
     } as typeof request;
-    doc.exitPointerLock = () => { if (self.active) self.set(null); else exit.call(doc); };
-    Object.defineProperty(doc, 'pointerLockElement', { configurable: true, get: () => (self.active ? self.element : self.native()) });
+    const leave = () => { if (self.active) self.set(null); else (Document.prototype.exitPointerLock ?? exit).call(win.document); };
+    doc.exitPointerLock = this.leave = leave;
+    const get = () => (self.active ? self.element : ((theirs()?.call(win.document) as Element | null | undefined) ?? null));
+    Object.defineProperty(doc, 'pointerLockElement', { configurable: true, get });
+    const ask = Element.prototype.requestPointerLock;
+    this.takeOver = () => {
+      const { document: doc } = win; // a frame may have got another one since, in the same window
+      if (theirs() === browsers && Object.getOwnPropertyDescriptor(doc, 'pointerLockElement')?.get === get) return null; // a page that only wraps the request still ends up here
+      const places = [[Element.prototype, 'requestPointerLock', { configurable: true, writable: true, value: ask }], [doc, 'exitPointerLock', { configurable: true, writable: true, value: leave }], [doc, 'pointerLockElement', { configurable: true, get }]] as const;
+      const before = places.map(([o, k]) => Object.getOwnPropertyDescriptor(o, k));
+      for (const [o, k, d] of places) Object.defineProperty(o, k, d);
+      return () => places.forEach(([o, k], i) => { const d = before[i]; if (d) Object.defineProperty(o, k, d); else delete (o as unknown as Record<string, unknown>)[k]; });
+    };
   }
+  /** Puts ours in the place of what the page has put there. */
+  private readonly leave: () => void;
+  private readonly takeOver: () => (() => void) | null;
 
   /** `takes`: what gets the mouse if nothing has it yet. */
   start(takes?: string): void {
-    const own = this.native();
-    this.element = own ?? (takes ? this.win.document.querySelector(takes) : null);
+    const { document: doc } = this.win, own = doc.pointerLockElement, exit = Object.getOwnPropertyDescriptor(doc, 'exitPointerLock')?.value === this.leave ? this.win.Document.prototype.exitPointerLock : doc.exitPointerLock;
+    this.restore = this.takeOver();
+    this.element = own ?? (takes ? doc.querySelector(takes) : null);
     this.active = true;
     this.had = !!this.element;
     if (this.element && !own) this.tell();
-    if (own) this.win.Document.prototype.exitPointerLock.call(this.win.document); // the page keeps it, the mouse is free
+    if (own) exit.call(doc); // the page keeps it, the mouse is free
   }
 
   /** The page learns that it has lost the mouse, as after Escape. */
   stop(): void {
     if (!this.active) return;
     this.active = false;
+    this.restore?.();
+    this.restore = null;
     const had = this.element;
     this.element = null;
     if (had) this.tell();

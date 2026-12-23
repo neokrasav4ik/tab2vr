@@ -104,6 +104,35 @@ test('a HUD that the page draws on a canvas is on the screen in VR, its backgrou
   expect(errors).toEqual([]);
 });
 
+test('what a second renderer of the page draws on a canvas over the game is on the screen in VR', async ({ page }) => {
+  test.setTimeout(60_000);
+  const errors = await open(page, 'mode=composer&ui=beside');
+  await enterVr(page);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, { message: 'both eyes', timeout: SLOW }).toBeGreaterThan(100);
+  // The canvas over the game has more pixels, and is still not where the world is.
+  expect(await page.evaluate(() => (window.__tab2vr as unknown as { active: { renderer: { domElement: HTMLCanvasElement } } }).active.renderer.domElement.style.pointerEvents)).toBe('');
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { pictures?: unknown[] } } }).ui.last.pictures?.length ?? 0), { timeout: SLOW }).toBe(1);
+  await page.waitForTimeout(3000);
+  expect((await eyes(page, 'cyan')).left.count, 'it stays').toBeGreaterThan(100);
+  await stereo(page);
+  expect(errors).toEqual([]);
+});
+
+test('a dashboard that is a picture is on the screen in VR with its hand, one under the game is not', async ({ page }) => {
+  const errors = await open(page, 'mode=composer&ui=dash');
+  await enterVr(page);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, { message: 'both eyes', timeout: SLOW }).toBeGreaterThan(300);
+  // For a moment after the click on Enter VR the mouse is in use, and the page counts as a menu.
+  await expect.poll(() => page.evaluate(() => {
+    const { last } = (window.__tab2vr as unknown as { ui: { last: { pictures?: Array<{ x: number; w: number }>; drawings?: Array<{ w: number; h: number; shapes: Array<{ m: number[]; fill: string }> }> } } }).ui;
+    return { pictures: last.pictures?.map((p) => [p.x, p.w]), hands: last.drawings?.map(({ w, h, shapes }) => [w > h, shapes[0]!.fill, shapes[0]!.m.slice(0, 4)]) };
+  }), { timeout: SLOW }).toEqual({ pictures: [[440, 400]], hands: [[true, 'rgb(255, 255, 0)', [0.5, 0.87, -0.87, 0.5]]] });
+  const { left, right } = await eyes(page, 'magenta');
+  expect(left.count + right.count, 'under the game').toBe(0);
+  await stereo(page);
+  expect(errors).toEqual([]);
+});
+
 test('a ring that the page draws with SVG and a bar that is only a colour are on the screen in VR, a shade over the window is not', async ({ page }) => {
   const errors = await open(page, 'mode=composer&ui=drawings');
   await enterVr(page);

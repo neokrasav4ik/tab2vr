@@ -1,7 +1,7 @@
 // Pages without a profile: many draw their HUD (map, speed, ammunition) on a 2D canvas of their own. The headset shows only the picture of
 // three.js, so these go to the screen in VR together with the texts. Which ones is seen from what is on them.
 import { alphaOf, shownOf } from './page-ui';
-import type { CanvasReader } from './small-copy';
+import { forget, isKept, keep, type CanvasReader } from './small-copy';
 
 /** 2D canvases that the page has asked for since it began. To ask a canvas itself would give it a context that the page may not want. */
 const flat = new WeakSet<HTMLCanvasElement>();
@@ -29,7 +29,26 @@ export class PageCanvases {
   private beside = new WeakSet<HTMLCanvasElement>();
   private readonly seen = new WeakMap<HTMLCanvasElement, { look: Look; until: number }>();
 
-  constructor(private readonly win: Window & typeof globalThis, private readonly reader: CanvasReader) {}
+  /** Drawn by another renderer of the page than the game's (cards of a menu, a map, a car to choose): those that are wanted, and those that have something new. */
+  private readonly wanted = new Set<HTMLCanvasElement>();
+  private readonly fresh = new Set<HTMLCanvasElement>();
+  private readonly copied = new Set<HTMLCanvasElement>();
+
+  constructor(private readonly win: Window & typeof globalThis, private readonly reader: CanvasReader, private readonly other: (c: HTMLCanvasElement) => boolean = () => false) {}
+
+  /** Another renderer of the page has drawn on its canvas. */
+  drew(c: HTMLCanvasElement): void { if (this.wanted.has(c)) this.fresh.add(c); }
+
+  /** The page's frame is over, and what it has drawn is still there. */
+  frameEnds(): void {
+    for (const c of this.fresh) { keep(c); this.copied.add(c); this.wanted.delete(c); }
+    this.fresh.clear();
+  }
+
+  release(): void {
+    for (const c of this.copied) forget(c);
+    for (const all of [this.wanted, this.fresh, this.copied]) all.clear();
+  }
 
   /** Those with a HUD, as the page has them now. `skip`: what the game itself is drawn on. */
   *finding(skip: (c: HTMLCanvasElement) => boolean): Generator<true | void, HTMLCanvasElement[]> {
@@ -37,15 +56,19 @@ export class PageCanvases {
     this.sheet = yield* this.findSheet(skip);
     if (this.sheet) return [this.sheet];
     for (const c of win.document.querySelectorAll('canvas')) {
-      if (!flat.has(c) || skip(c) || !c.width || !c.height || !c.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      const other = this.other(c);
+      if (!(flat.has(c) || other) || skip(c) || !c.width || !c.height || !c.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
       const { width, height } = c.getBoundingClientRect();
       if (width < SMALL || height < SMALL || shownOf(c) < FAINT) continue;
-      const known = this.seen.get(c), now = win.performance.now();
-      if (known && now < known.until) { if (known.look === 'hud') out.push(c); continue; }
+      const known = this.seen.get(c), now = win.performance.now(), told = known && now < known.until;
+      if (told && known.look !== 'hud') continue;
+      if (other) { this.wanted.add(c); if (!isKept(c)) continue; }
+      if (told) { out.push(c); continue; }
       yield;
       const look = yield* this.look(c, this.isLarge(width, height));
       this.seen.set(c, { look, until: look === 'hud' ? Infinity : now + AGAIN });
       if (look === 'hud') out.push(c);
+      else if (other) forget(c); // it is looked at again as it is then
     }
     return out;
   }
