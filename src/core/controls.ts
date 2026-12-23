@@ -141,16 +141,25 @@ export class DeafWatch {
   private from: Vec | null = null;
   private ms = 0;
   private heard = false;
+  private last: Vec | null = null;
+  /** all of the camera's way, there and back */
+  private way = 0;
+  private uses = 0;
   constructor(private readonly patience: number) {}
-  /** True once, when that has gone on for too long. */
-  poll(asks: boolean, pos: Vec, dt: number): boolean {
-    if (!asks || this.heard) { this.from = null; return false; } // the time of several tries adds up
+  /** True once, when that has gone on for too long. `used`: the page has taken in what the player asks for. */
+  poll(asks: boolean, pos: Vec, dt: number, used = false): boolean {
+    if (!asks || this.heard) { this.from = this.last = null; return false; } // the time of several tries adds up
     this.from ??= pos;
     if (distance(pos, this.from) > 0.3) this.heard = true;
+    this.way += distance(pos, this.last ?? pos);
+    this.last = pos;
+    if (used) this.uses++;
     this.ms += dt;
     if (this.heard || this.ms < this.patience) return false;
-    this.ms = 0;
-    this.from = null;
+    // Some pages move the world round a camera that stays: it only shakes in its cockpit.
+    if (this.uses >= 12 && this.way > 0.05) { this.heard = true; return false; }
+    this.ms = this.way = this.uses = 0;
+    this.from = this.last = null;
     return true;
   }
 }
@@ -228,6 +237,8 @@ export interface InputFacts {
   wanted: boolean;
   /** how often the page has read the gamepad since the last time */
   padReads: number;
+  /** it has looked at the sticks as well */
+  padSticks: boolean;
   menu: boolean;
   /** the page's own camera */
   pos: Vec;
@@ -361,7 +372,7 @@ export class ControlChoice {
 
   private chooseChannel(f: InputFacts, dt: number): void {
     const set = (channel: Channel, why: string) => { if (this.channel !== channel) { this.channel = channel; this.why = why; } };
-    if (this.channel === 'gamepad' && this.noPad.poll(!f.menu && (f.walks || f.drives), f.pos, dt)) {
+    if (this.channel === 'gamepad' && this.noPad.poll(!f.menu && (f.walks || f.drives), f.pos, dt, f.padSticks)) {
       this.padDeaf = true;
       return set(f.locked ? 'mouse' : 'keys', 'the page reads a gamepad, but nothing moves');
     }

@@ -84,6 +84,7 @@ export class VirtualGamepad {
   /** Nothing that may start the game again goes with a single button. */
   careful = false;
   private reads = 0;
+  private sticks = false;
   /** Y was pressed; null: it is not, or it was meant for something else */
   private ySince: number | null = null;
   private yUp = true;
@@ -98,11 +99,16 @@ export class VirtualGamepad {
       if (!this.session()) return native();
       this.reads++;
       if (this.pause) this.pause.seen++;
-      return [this.silent ? null : this.read(), null, null, null];
+      if (this.silent) return [null, null, null, null];
+      const pad = this.read(), { axes } = pad;
+      Object.defineProperty(pad, 'axes', { enumerable: true, get: () => { this.sticks = true; return axes; } });
+      return [pad, null, null, null];
     };
   }
   /** How often the page has asked since the last time. */
   takeReads(): number { const n = this.reads; this.reads = 0; return n; }
+  /** Whether it has looked at the sticks since the last time. */
+  takeSticks(): boolean { const used = this.sticks; this.sticks = false; return used; }
   /** Once per headset frame, after the pointer has taken what is meant for the screen in VR. */
   poll({ left }: Pads, now: number): void {
     if (!this.careful) return;

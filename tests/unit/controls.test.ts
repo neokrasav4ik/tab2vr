@@ -6,7 +6,7 @@ const ahead = (yaw: number): Vec => [-Math.sin(yaw), 0, -Math.cos(yaw)];
 function game(saved = {}) {
   const c = new ControlChoice(saved);
   let now = 0;
-  const f: InputFacts = { now, locked: false, wanted: false, padReads: 0, menu: false, pos: [0, 1.6, 0], dir: ahead(0), yaw: 0, walks: false, forward: false, side: 0, drives: false, ahead: 0, roll: 0 };
+  const f: InputFacts = { now, locked: false, wanted: false, padReads: 0, padSticks: false, menu: false, pos: [0, 1.6, 0], dir: ahead(0), yaw: 0, walks: false, forward: false, side: 0, drives: false, ahead: 0, roll: 0 };
   const run = (frames: number, more: Partial<InputFacts> = {}, each?: (i: number) => Partial<InputFacts>) => {
     Object.assign(f, more);
     for (let i = 0; i < frames; i++) c.poll(Object.assign(f, { now: (now += 1000 / 72) }, each?.(i)));
@@ -48,6 +48,15 @@ describe('what a page is played with', () => {
     fine.run(60, { drives: true }, (i) => ({ pos: [i * 0.1, 1.6, 0] }));
     fine.run(1000);
     expect(fine.c.channel).toBe('gamepad');
+  });
+  it('a car in a world that moves round it keeps its gamepad: the page reads the sticks, and the cockpit shakes', () => {
+    const shakes = (i: number): Partial<InputFacts> => ({ pos: [(i % 2) * 0.002, 1.6, 0] });
+    const car = game(), still = game(), blind = game();
+    for (const g of [car, still, blind]) g.run(120, { padReads: 1, padSticks: g !== blind });
+    car.run(1000, { drives: true }, shakes);
+    still.run(500, { drives: true });
+    blind.run(500, { drives: true }, shakes);
+    expect([car, still, blind].map((g) => g.c.channel)).toEqual(['gamepad', 'keys', 'keys']);
   });
   it('the arrows, if the letters move nothing', () => {
     const { c, run } = game();
