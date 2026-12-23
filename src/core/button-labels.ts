@@ -122,6 +122,8 @@ export function choicesOf(s: State): Choice[] {
     names.add(text);
     out.push({ code, icon, text });
   }
+  const beside = words.besidePause;
+  if (beside && !there.has(beside.code)) out.splice(MOST - 1, 0, { code: beside.code, icon: beside.menu ? '☰' : '⏸️', text: beside.menu ? 'Menu' : 'Pause' });
   return [...out, ...maybe].slice(0, MOST);
 }
 const MOST = 8;

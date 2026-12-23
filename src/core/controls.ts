@@ -108,8 +108,7 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   }
   // Two uses of one button: the short one must not come with the long one.
   for (const c of SECOND) if (map[c] && map[timed(c, 'hold')]) { map[timed(c, 'tap')] = map[c]!; delete map[c]; }
-  const pause = words?.codeOf('pause');
-  map['y-tap'] = pause && !mouse && !words!.escapes ? pause : 'Pause';
+  map['y-tap'] = (!mouse && words?.pauseKey) || 'Pause';
   if (menu) map[TRIGGER] = 'Button0';
   return arrows ? Object.fromEntries(Object.entries(map).map(([c, codes]) => [c, codes.replace(/Key[WASD]/, (k) => ARROWS[k]!)])) : map;
 }

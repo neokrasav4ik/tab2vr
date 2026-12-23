@@ -313,3 +313,15 @@ for (const [ui, is] of [['list', 'menu'], ['tools', 'hud']] as const) test(`a sh
   await page.waitForTimeout(4000); // the mouse has just been used
   expect((await page.evaluate(() => window.__tab2vr.report() as unknown as { menuScreen: { state: string } })).menuScreen.state).toBe(is);
 });
+
+test('the result of a run in a corner is a menu, the buttons during play are none', async ({ page }) => {
+  await open(page, 'mode=composer&ui=result');
+  await enterVr(page);
+  await page.waitForTimeout(4000); // the mouse has just been used
+  const state = () => page.evaluate(() => (window.__tab2vr.report() as unknown as { menuScreen: { state: string } }).menuScreen.state);
+  expect(await state()).toBe('hud');
+  await page.evaluate(() => { document.getElementById('result')!.hidden = false; });
+  await expect.poll(state).toBe('menu');
+  await page.evaluate(() => { document.getElementById('result')!.hidden = true; });
+  await expect.poll(state).toBe('hud');
+});

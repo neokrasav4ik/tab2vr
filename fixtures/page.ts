@@ -94,6 +94,11 @@ export function mountPage(params: URLSearchParams): PageState {
     menu.innerHTML = ['Carbine', 'Shotgun', 'Pistol'].map((t, i) => `<button style="position:absolute;${rows ? `right:20px;top:${80 + i * 80}px;width:380px;height:70px` : `right:${20 + i * 90}px;top:10px;width:80px;height:30px`}">${t}</button>`).join('');
     document.body.append(menu);
   }
+  if (params.get('ui') === 'result') {
+    // The run is over: a panel in the corner. The buttons at the bottom have been there all the time.
+    document.body.insertAdjacentHTML('beforeend', `<div id="result" hidden style="position:fixed;right:18px;top:18px;z-index:1000;width:330px;background:#0d1012e0"><p>Co-driver anxiety</p><b>87</b><p>He got out and walked home</p><button style="width:200px;height:46px">Again, Samir</button></div>
+      <nav style="position:fixed;left:18px;bottom:18px;z-index:1000;background:#0d1012e0"><button>Repair</button><button>Camera</button><button>Restart</button></nav>`);
+  }
   if (params.get('ui') === 'form') {
     // A menu that knows only the mouse. Above the emulator, which covers the page with its own layer.
     ui.style.zIndex = '1000';

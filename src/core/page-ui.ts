@@ -490,6 +490,16 @@ const BACK = /^\s*(?:[×✕✖⨯]|(?:close|back|done|return|cancel|apply|save|o
 
 const GO = /^\s*(?:start|play|resume|continue|new game|begin|enter|deploy|старт|начать|играть|продолжить|новая игра|в игру|spielen|starten|weiter|fortsetzen|jouer|commencer|continuer|reprendre|jugar|empezar|comenzar|continuar|iniciar|jogar)(?![\p{L}])/iu;
 const WORD = /\p{L}{2}/u;
+const AGAIN = /(?<!\p{L})(?:again|re-?start|retry|rematch|next (?:level|race|round|stage|track|mission|lap)|new (?:game|run|race)|ещ[её] раз|заново|nochmal|rejouer|otra vez|de novo)(?!\p{L})/iu;
+/** The result, somewhere at the side: a panel with something to read, and a button to go on with. */
+function isResult(win: Window & typeof globalThis, button: Element, width: number, height: number): boolean {
+  for (let el = button.parentElement; el && el !== win.document.body; el = el.parentElement) {
+    if (alphaOf(win.getComputedStyle(el).backgroundColor) < 0.5) continue;
+    const r = el.getBoundingClientRect(), pressed = [...el.querySelectorAll('button,a[href],[role="button"]')].reduce((n, b) => n + (b.textContent ?? '').trim().length, 0);
+    return r.width * r.height > width * height * 0.03 && r.height > button.getBoundingClientRect().height * 2.5 && (el.textContent ?? '').trim().length - pressed > 20;
+  }
+  return false;
+}
 
 const ROWS = 0.04; // of the window: a row of small buttons at the edge of a game takes less
 /** What lies over all of the game, seen or not, and keeps the mouse from it. */
@@ -521,6 +531,7 @@ function hasPanel(win: Window & typeof globalThis, width: number, height: number
     let n = 0;
     for (const b of texts) if (usable(b) && ++n > 2) return true;
   }
+  if (texts.some((b) => AGAIN.test(b.textContent!) && usable(b) && isResult(win, b, width, height))) return true;
   const sheet = sheetOf(win, width, height);
   if (sheet) {
     let n = 0, area = 0;

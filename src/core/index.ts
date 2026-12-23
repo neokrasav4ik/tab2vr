@@ -887,9 +887,8 @@ export class Tab2VR {
 
   /** The page is played with a gamepad, but its pause is on the keyboard. */
   private pressPause(): void {
-    const { words } = this.controls!, code = words.codeOf('pause');
     this.log.note('controls: the page does not know the pause of a gamepad: a key is pressed');
-    this.keys.tap(code && !words.escapes ? code : 'Pause');
+    this.keys.tap(this.controls!.words.pauseKey ?? 'Pause');
   }
 
   /** What flies here turns over in every way, and a level horizon would tear the player away from it. Once for a page: then the player's own choice counts. */
