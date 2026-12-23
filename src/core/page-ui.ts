@@ -22,9 +22,12 @@ export interface TextItem extends Rect {
   key?: string;
   /** part of a paragraph: how far to the right that goes */
   edge?: number;
+  /** one backing for all of its paragraph: a box of the kind `text` */
+  backed?: boolean;
 }
 export interface Box extends Rect {
-  kind: 'plate' | 'button' | 'selected' | 'check' | 'range' | 'bar';
+  /** text: the backing of a paragraph */
+  kind: 'text' | 'plate' | 'button' | 'selected' | 'check' | 'range' | 'bar';
   own: boolean;
   color?: string;
   /** plate: how round its corners are, px, and the colour of its edge */
@@ -86,6 +89,16 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   };
   const rect = (r: DOMRect): Rect => ({ x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) });
 
+  /** Texts of the same paragraph, and whether it takes more than one line. */
+  const paragraphs = new Map<Element, { items: TextItem[]; wrapped: boolean }>();
+  const paragraphOf = (el: Element): { items: TextItem[]; wrapped: boolean } => {
+    let block = el;
+    while (block.parentElement && block !== doc.body && win.getComputedStyle(block).display === 'inline') block = block.parentElement;
+    let p = paragraphs.get(block);
+    if (!p) paragraphs.set(block, (p = { items: [], wrapped: false }));
+    return p;
+  };
+
   const addText = (r: DOMRect, text: string, cs: CSSStyleDeclaration, opacity: number, own: boolean, zoom: number) => {
     // Gradient text is transparent text over a background: show it white.
     const fill = cs.getPropertyValue('-webkit-text-fill-color') || cs.color;
@@ -125,15 +138,18 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     const cs = win.getComputedStyle(el);
     const { opacity, clip } = inherited(el);
     if (cs.visibility !== 'visible' || opacity < MIN_OPACITY) return;
-    const edits = own || !hints ? [] : editsOf(raw, el);
+    const edits = own || !hints ? [] : editsOf(raw, el), paragraph = paragraphOf(el), before = out.items.length;
+    const together = () => { paragraph.items.push(...out.items.slice(before)); };
     if (rects.length === 1) {
       if (!shown(rects[0]!, clip)) return;
       const text = tidy(raw);
       addText(rects[0]!, text, cs, opacity, own, zoomOf(el));
       if (edits.length) reword(text, tidy(applyEdits(raw, edits)), cs, hints!.lists(el));
+      together();
       return;
     }
     // Wrapped text: word by word.
+    paragraph.wrapped = true;
     const edge = Math.max(...[...rects].map((r) => r.right));
     for (const m of raw.matchAll(/\S+/g)) {
       range.setStart(node, m.index);
@@ -156,6 +172,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       item.grown = item.w - Math.round(range.getClientRects()[0]?.width ?? r.width); // the words it replaces on this line
       item.edge = edge;
     }
+    together();
   };
 
   const readElement = (el: Element, own: boolean) => {
@@ -221,7 +238,17 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   for (const el of covers.length ? [...covers, ...doc.getElementsByTagName(PANEL_TAG)] : [modal ?? doc.body]) yield* walk(el, false);
   if (hints) out.items = joinSticks(out.items, hints);
   makeRoom(out.items, width);
+  for (const { items, wrapped } of paragraphs.values()) if (wrapped) backTogether(items.filter((i) => out.items.includes(i)), out.boxes);
   return out;
+}
+
+/** A backing behind each word makes a long text hard to read. */
+export function backTogether(items: TextItem[], boxes: Box[]): void {
+  const [first] = items;
+  if (items.length < 2 || !first) return;
+  const x = Math.min(...items.map((i) => i.x)), y = Math.min(...items.map((i) => i.y));
+  boxes.push({ kind: 'text', own: first.own, color: first.color, x, y, w: Math.max(...items.map((i) => i.x + i.w)) - x, h: Math.max(...items.map((i) => i.y + i.h)) - y });
+  for (const i of items) i.backed = true;
 }
 
 /** Four pictures of keys in a row, W A S D, are one stick. */
@@ -281,7 +308,7 @@ function isDark(color: string): boolean {
 export type ScreenState = 'menu' | 'hud' | 'empty';
 /** `clip`: the part of it that shows, when it doesn't fit its scrolling container. `src`: of an image, which looks the same until that changes.
  * `hole`: a square in the middle of a canvas that is left out, a fraction of its height. */
-export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number; /** the part of the image that shows, its own pixels */ from?: Rect; /** its corners, px */ round?: number; /** the only colour of an icon */ ink?: string; /** the page's colour behind it */ back?: string }
+export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number; /** parts of the page where it is not shown */ without?: Rect[]; /** the part of the image that shows, its own pixels */ from?: Rect; /** its corners, px */ round?: number; /** a colour over it */ shade?: string; /** a background: under everything else */ behind?: boolean; /** the only colour of an icon */ ink?: string; /** the page's colour behind it */ back?: string }
 export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[]; pictures?: Picture[] }
 
 const VIEW_PAD = 12;
@@ -516,17 +543,18 @@ export function drawPageUi(
       ctx.save();
       if (p.round) { shape(p.x * s, p.y * s, p.w * s, p.h * s, p.round * s); ctx.clip(); }
       if (p.clip) { ctx.beginPath(); ctx.rect(p.clip.x * s, p.clip.y * s, p.clip.w * s, p.clip.h * s); ctx.clip(); }
-      if (p.hole) {
-        const a = p.h * p.hole;
-        ctx.beginPath(); ctx.rect(p.x * s, p.y * s, p.w * s, p.h * s); ctx.rect((p.x + (p.w - a) / 2) * s, (p.y + (p.h - a) / 2) * s, a * s, a * s); ctx.clip('evenodd');
+      const a = p.h * (p.hole ?? 0);
+      for (const r of [...(a ? [{ x: p.x + (p.w - a) / 2, y: p.y + (p.h - a) / 2, w: a, h: a }] : []), ...(p.without ?? [])]) {
+        ctx.beginPath(); ctx.rect(p.x * s, p.y * s, p.w * s, p.h * s); ctx.rect(r.x * s, r.y * s, r.w * s, r.h * s); ctx.clip('evenodd');
       }
       if (p.back) { ctx.fillStyle = p.back; ctx.fillRect(p.x * s, p.y * s, p.w * s, p.h * s); }
       if (p.from) ctx.drawImage(p.canvas, p.from.x, p.from.y, p.from.w, p.from.h, p.x * s, p.y * s, p.w * s, p.h * s);
       else ctx.drawImage(p.canvas, p.x * s, p.y * s, p.w * s, p.h * s);
+      if (p.shade) { ctx.fillStyle = p.shade; ctx.fillRect(p.x * s, p.y * s, p.w * s, p.h * s); }
       ctx.restore();
     }
   };
-  const plates = content.boxes.filter((b) => b.kind === 'plate');
+  const plates = content.boxes.filter((b) => b.kind === 'plate'), front = content.pictures?.filter((p) => !p.behind);
   toPicture();
   ctx.globalAlpha = 1;
   ctx.clearRect(0, 0, width, height);
@@ -537,12 +565,13 @@ export function drawPageUi(
       shape(2, 2, width - 4, height - 4, 20); ctx.fill(); ctx.stroke();
     }
     toView();
+    paint(content.pictures?.filter((p) => p.behind));
     for (const b of plates) {
       shape(b.x * s, b.y * s, b.w * s, b.h * s, Math.min(b.round ?? 0, b.h / 2) * s);
       if (b.color) { ctx.fillStyle = b.color; ctx.fill(); }
       if (b.edge) { ctx.strokeStyle = b.edge; ctx.lineWidth = 2 * s; ctx.stroke(); }
     }
-    paint(content.pictures?.filter((p) => !p.src));
+    paint(front?.filter((p) => !p.src));
     const onPlate = (i: Rect) => plates.some((b) => alphaOf(b.color ?? 'transparent') > 0.6 && i.x >= b.x - 2 && i.y >= b.y - 2 && i.x + i.w <= b.x + b.w + 2 && i.y + i.h <= b.y + b.h + 2);
     for (const p of content.pictures ?? []) { // a dark icon of a light tab can't be seen against a night
       if (!p.ink || p.clip || !isDark(p.ink) || onPlate(p)) continue;
@@ -551,16 +580,16 @@ export function drawPageUi(
       ctx.fill();
     }
     // A backing behind each text, like subtitles. One big backing would turn a HUD in the corners into a grey window.
-    for (const i of content.items) {
+    for (const i of [...content.boxes.filter((b) => b.kind === 'text'), ...content.items.filter((t) => !t.backed)]) {
       if (onPlate(i)) continue;
-      ctx.fillStyle = isDark(i.color) ? LIGHT : 'rgba(0,0,0,0.55)';
+      ctx.fillStyle = isDark(i.color ?? '') ? LIGHT : 'rgba(0,0,0,0.55)';
       shape(i.x * s - pad, i.y * s - pad / 2, i.w * s + pad * 2, i.h * s + pad, 12);
       ctx.fill();
     }
   }
   toView();
   const order: Box['kind'][] = ['button', 'bar', 'range', 'selected', 'check'];
-  for (const b of content.boxes.filter((o) => o.kind !== 'plate').sort((a, c) => order.indexOf(a.kind) - order.indexOf(c.kind))) {
+  for (const b of content.boxes.filter((o) => o.kind !== 'plate' && o.kind !== 'text').sort((a, c) => order.indexOf(a.kind) - order.indexOf(c.kind))) {
     const [x, y, w, h] = [b.x * s, b.y * s, b.w * s, b.h * s];
     const value = Math.max(0, Math.min(1, b.value ?? 0));
     if (b.kind === 'button') { ctx.fillStyle = b.color ?? '#444'; shape(x, y, w, h, 8); ctx.fill(); }
@@ -582,7 +611,7 @@ export function drawPageUi(
       if (value) { ctx.fillStyle = '#ffc85a'; shape(x + w * 0.2, y + h * 0.2, w * 0.6, h * 0.6, 4); ctx.fill(); }
     }
   }
-  paint(content.pictures?.filter((p) => p.src)); // icons are often inside buttons
+  paint(front?.filter((p) => p.src)); // icons are often inside buttons
   ctx.textBaseline = 'middle';
   for (const i of content.items) {
     ctx.globalAlpha = Math.min(1, i.opacity);

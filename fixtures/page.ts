@@ -28,8 +28,38 @@ export function mountPage(params: URLSearchParams): PageState {
       c.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:' + (hud ? 1 : -1);
       ctx.fillStyle = hud ? '#0ff' : '#f0f';
       if (hud) ctx.fillRect(300, 200, 150, 40); else ctx.fillRect(0, 0, c.width, c.height);
+      Object.assign(c, { __reactFiber$test: { stateNode: c } }); // as React does
       document.body.append(c);
     }
+  }
+  if (params.get('ui') === 'eye-hud') {
+    // It is made as large as the window is said to be, and its letters are not.
+    const c = document.createElement('canvas'), ctx = c.getContext('2d')!;
+    c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1';
+    const size = () => Object.assign(c, { width: innerWidth, height: innerHeight });
+    size();
+    addEventListener('resize', size);
+    const draw = () => {
+      requestAnimationFrame(draw);
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.fillStyle = '#0ff';
+      ctx.fillRect(20, c.height - 50, 60, 30);
+      ctx.font = '6px monospace';
+      ctx.fillText('SPEED', 20, c.height - 52);
+    };
+    draw();
+    document.body.append(c);
+  }
+  if (params.get('ui') === 'picture') {
+    // A menu with a picture behind it, over the game.
+    const c = document.createElement('canvas'), ctx = c.getContext('2d')!;
+    Object.assign(c, { width: 64, height: 36 });
+    ctx.fillStyle = '#0ff';
+    ctx.fillRect(0, 0, 64, 36);
+    const menu = document.createElement('div');
+    menu.style.cssText = `position:fixed;inset:0;z-index:1000;background:linear-gradient(rgba(0,0,0,0),rgba(0,0,0,0)),url(${c.toDataURL()}) center/cover`;
+    menu.innerHTML = '<button style="position:absolute;left:500px;top:300px">Start</button>';
+    document.body.append(menu);
   }
   if (params.get('ui') === 'form') {
     // A menu that knows only the mouse. Above the emulator, which covers the page with its own layer.
@@ -52,8 +82,13 @@ export function mountPage(params: URLSearchParams): PageState {
   return state;
 }
 
-export function readPad(state: PageState): void {
+export function readPad(state: PageState, onlyKeys = false): void {
   const pad = navigator.getGamepads()[0];
+  if (onlyKeys) { // it knows no pause on a gamepad
+    state.pressed = pad ? [0, 1, 7].filter((i) => pad.buttons[i]!.pressed) : [];
+    state.axes = pad ? [...pad.axes] : [];
+    return;
+  }
   state.pressed = pad ? pad.buttons.flatMap((b, i) => (b.pressed ? [i] : [])) : [];
   state.axes = pad ? [...pad.axes] : [];
 }

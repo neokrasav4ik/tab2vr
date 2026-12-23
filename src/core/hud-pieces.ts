@@ -1,0 +1,193 @@
+// A HUD that the page draws on one canvas over its whole window: a map in one corner, the speed in another, and nothing in between.
+// In VR the page lays it out for the shape of an eye, thousands of pixels high, and on our screen its letters would be too small to
+// read. So what is on it is found, and each piece is shown larger, at the same edge or corner of the screen.
+import type { Rect } from './page-ui';
+
+const GRID = 96; // cells in a row, and as many rows: where there is something
+const GAP = 3; // cells: what is closer than this belongs together
+const EDGE = 0.2; // of the canvas: a piece that begins closer to an edge hangs on it
+const READABLE = 14; // px: how large letters have to be, in a window of the usual width
+const USUAL = 1280;
+const BLIND = 2; // times larger at most, when it is not known how large the letters are
+const LARGEST = { w: 0.36, h: 0.5, across: 0.92 }; // parts of the screen: a piece at one side, or one in the middle of an edge
+const WORTH = 1.1; // times: less is no difference
+const STEPS = 12;
+const SMALLER_AFTER = 600, LARGER_AFTER = 3000, LETTERS_FOR = 5000; // ms
+
+interface Size { w: number; h: number }
+/** `from`: pixels of the canvas; `to`: px of the page. */
+export interface Placed { from: Rect; to: Rect }
+
+/** What is there, in cells: `filled` has GRID x GRID of them. */
+export function piecesOf(filled: ArrayLike<unknown>, size = GRID): Rect[] {
+  const seen = new Uint8Array(size * size), found: Rect[] = [];
+  for (let i = 0; i < size * size; i++) {
+    if (!filled[i] || seen[i]) continue;
+    let [l, t, r, b] = [size, size, 0, 0];
+    const next = [i];
+    seen[i] = 1;
+    for (let at = next.pop(); at !== undefined; at = next.pop()) {
+      const x = at % size, y = (at - x) / size;
+      l = Math.min(l, x); r = Math.max(r, x + 1); t = Math.min(t, y); b = Math.max(b, y + 1);
+      for (let v = Math.max(0, y - GAP); v <= Math.min(size - 1, y + GAP); v++) for (let u = Math.max(0, x - GAP); u <= Math.min(size - 1, x + GAP); u++) {
+        const n = v * size + u;
+        if (filled[n] && !seen[n]) { seen[n] = 1; next.push(n); }
+      }
+    }
+    found.push({ x: l, y: t, w: r - l, h: b - t });
+  }
+  return joined(found);
+}
+
+export const overlap = (a: Rect, b: Rect): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** One inside the bend of another one is a part of it: they are cut out as rectangles. */
+function joined(list: Rect[]): Rect[] {
+  const out: Rect[] = [];
+  for (let r of list) {
+    for (let i = out.findIndex((o) => overlap(o, r)); i >= 0; i = out.findIndex((o) => overlap(o, r))) {
+      const [o] = out.splice(i, 1) as [Rect], x = Math.min(o.x, r.x), y = Math.min(o.y, r.y);
+      r = { x, y, w: Math.max(o.x + o.w, r.x + r.w) - x, h: Math.max(o.y + o.h, r.y + r.h) - y };
+    }
+    out.push(r);
+  }
+  return out;
+}
+
+/** Which edge it hangs on: -1 the first one, 1 the other one, 0 none, or both. */
+function side(at: number, long: number, whole: number): number {
+  const first = at < whole * EDGE, other = at + long > whole * (1 - EDGE);
+  return first === other ? 0 : first ? -1 : 1;
+}
+export const hangs = (p: Rect, canvas: Size): boolean => side(p.x, p.w, canvas.w) !== 0 || side(p.y, p.h, canvas.h) !== 0;
+
+/** Where a pixel of the canvas gets to, with `s` px of the page for each: edges stay edges, and the middle stays the middle. */
+const along = (at: number, edge: number, whole: number, page: number, s: number): number => (edge < 0 ? at * s : edge > 0 ? page - (whole - at) * s : page / 2 + (at - whole / 2) * s);
+
+export function place(p: Rect, canvas: Size, page: Size, s: number): Rect {
+  return { x: along(p.x, side(p.x, p.w, canvas.w), canvas.w, page.w, s), y: along(p.y, side(p.y, p.h, canvas.h), canvas.h, page.h, s), w: p.w * s, h: p.h * s };
+}
+
+/** With the canvas `s` px of the page for each of its pixels: do they all have room? `others`: what else is on the screen. */
+function fits(pieces: readonly Rect[], canvas: Size, page: Size, s: number, others: readonly Rect[]): boolean {
+  const placed = pieces.map((p) => place(p, canvas, page, s));
+  return placed.every((r, i) => {
+    const across = !side(pieces[i]!.x, pieces[i]!.w, canvas.w);
+    return r.w <= page.w * (across ? LARGEST.across : LARGEST.w) && r.h <= page.h * LARGEST.h && r.x >= -1 && r.y >= -1 && r.x + r.w <= page.w + 1 && r.y + r.h <= page.h + 1 &&
+      !others.some((o) => overlap(o, r)) && !placed.some((o, k) => k > i && overlap(o, r));
+  });
+}
+
+/** How many times larger they can be. `now`: px of the page for a pixel of the canvas; `letters`: the smallest ones, pixels of the canvas; 0: not known. */
+export function enlarge(pieces: readonly Rect[], canvas: Size, page: Size, now: number, letters: number, others: readonly Rect[] = []): number {
+  const wanted = letters ? (READABLE * Math.max(1, page.w / USUAL)) / (letters * now) : BLIND;
+  if (!pieces.length || wanted < WORTH) return 1;
+  for (let i = 0; i < STEPS; i++) {
+    const k = wanted ** (1 - i / STEPS);
+    if (k < WORTH) break;
+    if (fits(pieces, canvas, page, now * k, others)) return k;
+  }
+  return 1;
+}
+
+/** Notes how large the page's letters are on a canvas. */
+export class Letters {
+  private readonly sizes = new Map<number, { words: boolean; at: number }>();
+  private readonly fonts = new Map<string, number>();
+  private readonly undo: () => void;
+
+  constructor(canvas: HTMLCanvasElement, private readonly now: () => number) {
+    const ctx = canvas.getContext('2d'), self = this;
+    if (!ctx) { this.undo = () => {}; return; }
+    const { fillText } = ctx, own = Object.hasOwn(ctx, 'fillText');
+    const noting: typeof fillText = function (this: CanvasRenderingContext2D, text, ...rest) {
+      self.note(this, String(text));
+      fillText.call(this, text, ...(rest as [number, number]));
+    };
+    ctx.fillText = noting;
+    this.undo = () => { if (ctx.fillText !== noting) return; if (own) ctx.fillText = fillText; else delete (ctx as Partial<CanvasRenderingContext2D>).fillText; };
+  }
+
+  /** The smallest that are there now, pixels; 0: none. A single letter may be a mark on a dial. */
+  get smallest(): number {
+    const now = this.now(), all = [...this.sizes].filter(([, s]) => now - s.at < LETTERS_FOR), words = all.filter(([, s]) => s.words);
+    return (words.length ? words : all).reduce((least, [size]) => Math.min(least || size, size), 0);
+  }
+
+  dispose(): void { this.undo(); }
+
+  private note(ctx: CanvasRenderingContext2D, text: string): void {
+    const long = text.trim().length;
+    if (!long || ctx.globalAlpha < 0.3) return;
+    const { font } = ctx, { c, d } = ctx.getTransform();
+    let px = this.fonts.get(font);
+    if (px === undefined) this.fonts.set(font, (px = parseFloat(/([\d.]+)px/.exec(font)?.[1] ?? '0')));
+    const size = Math.round(px * Math.hypot(c, d) * 2) / 2;
+    if (!size) return;
+    const known = this.sizes.get(size);
+    if (known) { known.at = this.now(); known.words ||= long > 1; } else this.sizes.set(size, { words: long > 1, at: this.now() });
+  }
+}
+
+interface Known { w: number; h: number; k: number; other: number; since: number }
+
+/** The pieces of the page's canvases, as they are shown. */
+export class HudPieces {
+  private readonly known = new WeakMap<HTMLCanvasElement, Known>();
+  private letters = new Map<HTMLCanvasElement, Letters>();
+  private pixels: CanvasRenderingContext2D | null = null;
+
+  constructor(private readonly win: Window & typeof globalThis) {}
+
+  /** Call before anything else changes how the page draws on it. */
+  watch(canvas: HTMLCanvasElement): void { if (!this.letters.has(canvas)) this.letters.set(canvas, new Letters(canvas, () => this.win.performance.now())); }
+
+  /** `shown`: where all of it would be on the page. Null: it is best left as it is. `rest`: there is also something in the middle, which stays there. */
+  of(canvas: HTMLCanvasElement, shown: Rect, page: Size, others: readonly Rect[]): { pieces: Placed[]; rest: boolean } | null {
+    const whole = { w: canvas.width, h: canvas.height }, now = shown.w / whole.w;
+    const all = this.read(canvas);
+    if (!all) return null;
+    const pieces = all.filter((p) => hangs(p, whole)), middle = all.filter((p) => !pieces.includes(p)).map((p) => ({ x: shown.x + p.x * now, y: shown.y + p.y * now, w: p.w * now, h: p.h * now }));
+    const k = this.steady(canvas, whole, enlarge(pieces, whole, page, now, this.letters.get(canvas)?.smallest ?? 0, [...middle, ...others]));
+    if (k === 1) return null;
+    return { pieces: pieces.map((from) => ({ from, to: place(from, whole, page, now * k) })), rest: middle.length > 0 };
+  }
+
+  release(): void {
+    for (const l of this.letters.values()) l.dispose();
+    this.letters.clear();
+  }
+
+  /** A message that comes and goes must not make everything jump. */
+  private steady(canvas: HTMLCanvasElement, { w, h }: Size, k: number): number {
+    const at = this.win.performance.now(), known = this.known.get(canvas);
+    if (!known || known.w !== w || known.h !== h) { this.known.set(canvas, { w, h, k, other: k, since: at }); return k; }
+    if (Math.abs(k / known.k - 1) < 0.02) { known.other = known.k; return known.k; }
+    if (Math.abs(k / known.other - 1) >= 0.02) { known.other = k; known.since = at; }
+    if (at - known.since > (k < known.k ? SMALLER_AFTER : LARGER_AFTER)) known.k = known.other;
+    return known.k;
+  }
+
+  private read(canvas: HTMLCanvasElement): Rect[] | null {
+    if (!this.pixels) {
+      const own = this.win.document.createElement('canvas');
+      own.width = own.height = GRID;
+      this.pixels = own.getContext('2d', { willReadFrequently: true })!;
+      this.pixels.imageSmoothingQuality = 'medium'; // thin lines and letters are lost otherwise
+    }
+    let data: Uint8ClampedArray;
+    try {
+      this.pixels.clearRect(0, 0, GRID, GRID);
+      this.pixels.drawImage(canvas, 0, 0, GRID, GRID);
+      ({ data } = this.pixels.getImageData(0, 0, GRID, GRID));
+    } catch { this.pixels = null; return null; }
+    const filled = new Uint8Array(GRID * GRID);
+    for (let i = 0; i < filled.length; i++) filled[i] = +(data[i * 4 + 3]! > 20);
+    const [kx, ky] = [canvas.width / GRID, canvas.height / GRID];
+    // One cell more on each side: what fills less than a part of it is not seen.
+    return joined(piecesOf(filled).map((p) => {
+      const [l, t] = [Math.max(1, Math.floor((p.x - 1) * kx)), Math.max(1, Math.floor((p.y - 1) * ky))];
+      return { x: l, y: t, w: Math.min(canvas.width - 1, Math.ceil((p.x + p.w + 1) * kx)) - l, h: Math.min(canvas.height - 1, Math.ceil((p.y + p.h + 1) * ky)) - t };
+    }));
+  }
+}

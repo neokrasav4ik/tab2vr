@@ -136,3 +136,50 @@ test('a full picture that never comes: back to the simple one, with the reason',
   await expect.poll(async () => (await report(page)).picture, { timeout: 20_000 }).toEqual({ mode: 'simple', why: 'the full picture stayed empty' });
   await stereo(page);
 });
+
+test('a HUD with small letters, made for the shape of an eye, is shown larger and stays in its corner', async ({ page }) => {
+  const errors = await open(page, 'mode=composer&ui=eye-hud');
+  await enterVr(page);
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as { menuScreen: { state: string } }).menuScreen.state), { timeout: 10_000 }).toBe('hud');
+  const shown = () => page.evaluate(() => {
+    const { pictures = [] } = (window.__tab2vr as unknown as { ui: { last: { pictures?: Array<{ x: number; y: number; w: number; h: number; from?: { w: number } }> } } }).ui.last;
+    return pictures.map(({ x, y, w, h, from }) => ({ x, bottom: y + h, times: from ? w / from.w : 0 }));
+  });
+  await expect.poll(async () => (await shown())[0]?.times ?? 0).toBeGreaterThan(1.5);
+  const [hud, ...rest] = await shown();
+  expect(rest).toEqual([]);
+  expect(hud!.x).toBeLessThan(60);
+  expect(hud!.bottom).toBeGreaterThan(640);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, 'both eyes').toBeGreaterThan(100);
+  expect(errors).toEqual([]);
+});
+
+test('the picture behind a menu is behind it in VR too', async ({ page }) => {
+  const errors = await open(page, 'mode=composer&ui=picture');
+  await enterVr(page);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, 'both eyes').toBeGreaterThan(10_000);
+  expect((await report(page)).log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('a page that smears its picture by its own movement: while the head turns, both eyes get the same', async ({ page }) => {
+  await open(page, 'mode=composer&blur=on');
+  await enterVr(page);
+  await page.waitForTimeout(400);
+  const most = await page.evaluate(async () => {
+    const state = window.__fixture as unknown as { moves: number[][] };
+    let apart = 0, moved = 0;
+    for (let i = 0; i < 40; i++) {
+      window.__xrDevice.quaternion.set(0, Math.sin(i * 0.01), 0, Math.cos(i * 0.01));
+      const { frames } = window.__tab2vr.frameStats;
+      while (window.__tab2vr.frameStats.frames < frames + 1) await new Promise((r) => setTimeout(r, 2));
+      const [a, b] = state.moves;
+      if (i < 5) continue;
+      apart = Math.max(apart, Math.abs(a![0]! - b![0]!));
+      moved = Math.max(moved, Math.abs(a![0]!));
+    }
+    return { apart, moved };
+  });
+  expect(most.moved, 'the head turns').toBeGreaterThan(0.01);
+  expect(most.apart).toBeLessThan(0.004);
+});

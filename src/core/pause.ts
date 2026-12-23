@@ -1,0 +1,57 @@
+// Y is a pause. On pages that are played with a gamepad it presses Start, and some of them know no such button: their pause is only on
+// the keyboard. Whether a page looks at Start is seen from what it reads.
+
+/** never: it has not looked at Start; all: it reads every button there is, and nobody knows what for; own: it looks for this one. */
+export type Looks = 'never' | 'all' | 'own';
+/** What the page shows: a menu, and how many texts. */
+export interface Shown { menu: boolean; texts: number }
+
+const START = 9, NOBODYS = 16; // the last one is hardly ever used by itself
+const WAIT = 900; // ms: our own look at the page's menus comes a few times a second
+const FEW = 2; // texts: a clock and a counter may come and go
+
+/** Notes which buttons of a gamepad the page looks at. */
+export class StartWatch {
+  looks: Looks = 'never';
+  private start = false;
+  private nobodys = false;
+
+  /** Hands out the buttons of one reading. */
+  noting<T>(buttons: readonly T[]): T[] {
+    this.settle();
+    const out = [...buttons];
+    for (const [i, seen] of [[START, () => { this.start = true; }], [NOBODYS, () => { this.nobodys = true; }]] as const) {
+      const value = buttons[i]!;
+      Object.defineProperty(out, i, { enumerable: true, configurable: true, get: () => { seen(); return value; } });
+    }
+    return out;
+  }
+
+  /** The page is done with the last reading. */
+  settle(): Looks {
+    if (this.start) { if (!this.nobodys) this.looks = 'own'; else if (this.looks === 'never') this.looks = 'all'; }
+    this.start = this.nobodys = false;
+    return this.looks;
+  }
+}
+
+/** Presses the key for a pause where Start does nothing. */
+export class PauseKey {
+  private asked: { at: number; shown: Shown } | null = null;
+
+  /** The player wants a pause. True: press the key right away. */
+  ask(now: number, looks: Looks, shown: Shown): boolean {
+    this.asked = looks === 'all' ? { at: now, shown } : null;
+    return looks === 'never';
+  }
+
+  /** True once: Start was pressed, and the page shows the same as before. */
+  poll(now: number, shown: Shown): boolean {
+    const { asked } = this;
+    if (!asked) return false;
+    if (shown.menu !== asked.shown.menu || Math.abs(shown.texts - asked.shown.texts) > FEW) { this.asked = null; return false; }
+    if (now - asked.at < WAIT) return false;
+    this.asked = null;
+    return true;
+  }
+}

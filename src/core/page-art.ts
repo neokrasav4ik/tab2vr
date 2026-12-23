@@ -36,8 +36,23 @@ export function shownPart(box: { w: number; h: number }, image: { w: number; h: 
   return { x: -x * kx, y: -y * ky, w: box.w * kx, h: box.h * ky };
 }
 
+/** The layers of a CSS list, commas inside of brackets are not between them. */
+export function layersOf(list: string): string[] {
+  const out: string[] = [];
+  let from = 0, deep = 0, quoted = false;
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (c === '"' && list[i - 1] !== '\\') quoted = !quoted;
+    else if (quoted) continue;
+    else if (c === '(') deep++;
+    else if (c === ')') deep--;
+    else if (c === ',' && !deep) { out.push(list.slice(from, i).trim()); from = i + 1; }
+  }
+  return [...out, list.slice(from).trim()];
+}
+
 /** `src`: it looks the same until that changes. `from`: the part of it that shows. `ink`: the text colour, if it is drawn in that. */
-export interface Art { canvas: HTMLImageElement; src: string; from?: Rect; ink?: string }
+export interface Art { canvas: HTMLImageElement; src: string; from?: Rect; ink?: string; /** a colour over it */ shade?: string }
 
 /** Pictures made of what can't be drawn on a canvas as it is. They take a moment to load, and are there in one of the next updates. */
 export class PageArt {
@@ -49,13 +64,17 @@ export class PageArt {
   of(el: Element): Art | null {
     const cs = this.win.getComputedStyle(el);
     if (el.localName === 'svg') return this.drawing(el as SVGSVGElement, cs);
-    const url = /^url\("([^"]+)"\)/.exec(cs.backgroundImage)?.[1];
+    // Often there is a gradient over it, to make the texts stand out.
+    const images = cs.backgroundImage === 'none' ? [] : layersOf(cs.backgroundImage), layer = images.findIndex((i) => i.startsWith('url('));
+    const url = /^url\("([^"]+)"\)/.exec(images[layer] ?? '')?.[1];
     if (!url || (!url.startsWith('data:') && new URL(url, el.baseURI).origin !== this.win.location.origin)) return null; // another site's would spoil our canvas
     const canvas = this.load(url);
     if (!canvas) return null;
     const { offsetWidth: w, offsetHeight: h } = el as HTMLElement;
-    const from = shownPart({ w, h }, { w: canvas.naturalWidth, h: canvas.naturalHeight }, cs.backgroundSize.split(',')[0]!, cs.backgroundPosition.split(',')[0]!);
-    return { canvas, src: url, from };
+    const of = (list: string) => { const all = list.split(','); return all[layer % all.length]!.trim(); };
+    const from = shownPart({ w, h }, { w: canvas.naturalWidth, h: canvas.naturalHeight }, of(cs.backgroundSize), of(cs.backgroundPosition));
+    const shade = layer > 0 ? gradientColor(images.slice(0, layer).join()) : null;
+    return { canvas, src: url, from, ...(shade && { shade }) };
   }
 
   /** On its own, an icon knows nothing of the page's styles: it takes its colours along. */

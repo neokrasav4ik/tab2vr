@@ -102,6 +102,17 @@ test('a page that reads a gamepad: Y is a pause, the page gets its own Y only wi
   expect(await seen(tapY)).toEqual([3, 4]);
 });
 
+test('a page that reads a gamepad and has its pause only on the keyboard: Y presses that key', async ({ page }) => {
+  await open(page, 'mode=game&drive=walk&pad=keys');
+  await expect.poll(() => channel(page)).toBe('gamepad');
+  await page.evaluate(() => { const w = window as unknown as { __escapes: number }; w.__escapes = 0; addEventListener('keydown', (e) => { if (e.code === 'Escape') w.__escapes++; }); });
+  await button(page, 'y-button', 1, 'left');
+  await page.waitForTimeout(100);
+  await button(page, 'y-button', 0, 'left');
+  await page.waitForTimeout(1500);
+  expect(await page.evaluate(() => (window as unknown as { __escapes: number }).__escapes)).toBe(1);
+});
+
 test('a car: the trigger is the gas, half of the stick turns less than all of it', async ({ page }) => {
   await open(page, 'mode=game&pad=off&drive=car');
   await expect.poll(() => channel(page)).toBe('keys');

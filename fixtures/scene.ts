@@ -15,10 +15,11 @@
 //   ?pause=still                      shooter: without the mouse it draws nothing until its window changes
 //   ?size=container                   game: takes its size from the element around its canvas, and once more from the renderer before it draws;
 //                                               draws the world into a buffer with a depth texture, which its own shader reads before that
-//   ?pad=off                            never asks for a gamepad
+//   ?pad=off | keys                     never asks for a gamepad; keys: asks, but its pause is only on the keyboard
+//   ?blur=on                            composer: smears its picture by how far each point has moved since the last frame
 //   ?drive=walk | steps | car | plane       game: W, A, S and D walk, drive a car, or steer what flies by itself
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
-//   ?ui=menu | hud | form | canvas               HTML interface over the canvas
+//   ?ui=menu | hud | form | canvas | eye-hud | picture               HTML interface over the canvas
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
@@ -94,6 +95,27 @@ if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
       renderer.clear();
       renderer.render(scene, camera);
       scene.overrideMaterial = null;
+    };
+    composer.addPass(pass);
+  }
+  if (params.get('blur') === 'on') {
+    // How far a point two steps ahead has moved in the picture since the last frame: noted in each draw, as the shader gets it.
+    const past = new THREE.Matrix4(), now = new THREE.Matrix4(), moved = { value: new THREE.Matrix4() }, held = { value: past };
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      uniforms: { map: { value: null }, moved, held }, depthTest: false,
+      vertexShader: 'varying vec2 st; void main() { st = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'uniform sampler2D map; varying vec2 st; void main() { gl_FragColor = texture2D(map, st); }',
+    }));
+    quad.frustumCulled = false;
+    quad.onBeforeRender = () => { (state as unknown as { moves: number[][] }).moves = [...((state as unknown as { moves?: number[][] }).moves ?? []), new THREE.Vector3(0, 0, 0.9).applyMatrix4(moved.value).toArray()].slice(-2); };
+    const pass = new Pass(), flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    pass.render = (r, write, read) => {
+      now.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      moved.value.multiplyMatrices(past, now.clone().invert());
+      (quad.material as THREE.ShaderMaterial).uniforms['map']!.value = read.texture;
+      r.setRenderTarget(write);
+      r.render(quad, flat);
+      past.copy(now);
     };
     composer.addPass(pass);
   }
@@ -289,7 +311,7 @@ function frame(time = 0): void {
   if (shooter && !document.pointerLockElement && (still ? --redraws < 0 : ++look.skipped % 3)) return;
   if (mode === 'game' || shooter) play(time);
   state.frames++;
-  if (params.get('pad') !== 'off') readPad(state);
+  if (params.get('pad') !== 'off') readPad(state, params.get('pad') === 'keys');
   if (params.get('matrices') === 'world') {
     camera.matrixAutoUpdate = camera.matrixWorldAutoUpdate = false;
     camera.matrixWorld.makeTranslation(0, 1.6, 3);

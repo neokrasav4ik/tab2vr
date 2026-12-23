@@ -95,6 +95,9 @@ export class KeySender {
   /** Is this key or button of the mouse held down for the page now? */
   holds(code: string): boolean { return this.down.has(code); }
 
+  /** Presses a key once, though no control has it. */
+  tap(code: string): void { this.fire('keydown', code); this.win.setTimeout(() => this.fire('keyup', code), TAP_MS); }
+
   release(): void {
     for (const s of [this.active, this.since, this.tapped, this.waiting]) s.clear();
     this.send(new Set());

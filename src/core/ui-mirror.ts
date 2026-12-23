@@ -2,9 +2,11 @@
 import { shapeOf, type FlatScreen, type Part } from './flat-screen';
 import type { Log } from './log';
 import { MenuFitter } from './fit-menus';
+import { MenuPictures } from './menu-pictures';
 import { Hints } from './hints';
+import { HudPieces } from './hud-pieces';
 import { renameKeyCaps } from './key-caps';
-import { anyVisible, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readingPictures, viewOf, withoutShades, withoutUnder, type Layout, type ScreenState } from './page-ui';
+import { anyVisible, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readingPictures, viewOf, withoutShades, withoutUnder, type Content, type Layout, type Picture, type Rect, type ScreenState } from './page-ui';
 import { PageArt } from './page-art';
 import { PageCanvases } from './page-canvases';
 import { PictureGate } from './picture-gate';
@@ -20,6 +22,9 @@ const MOUSE_MS = 3000;
 const MESSAGE_MS = 2000;
 const NEAR = 60, AWAY = 110; // px from our row of buttons
 const NUDGE = 30; // px: less is not a mouse that somebody is using
+
+/** Two updates with the same one look the same. Without the elements of the pictures: React hangs its own records on them, which lead back to the element. */
+export const sameness = (what: unknown): string => JSON.stringify(what, (key, value: unknown) => (key === 'canvas' ? undefined : value));
 
 /** How this page's screen is made and drawn. */
 export interface ScreenHost<S extends FlatScreen> {
@@ -75,11 +80,15 @@ export class UiMirror {
   game: ((c: HTMLCanvasElement) => boolean) | null = null;
   /** … a part of the middle of a large one that is left out: our own crosshair is in the world. */
   hole = 0;
+  /** What was on the screen at the last update. */
+  last: Content | null = null;
   /** The page shows a menu, and not only because the mouse on the desk has moved. */
   menu = false;
   private readonly gate = new PictureGate();
   private readonly art: PageArt;
   private readonly canvases: PageCanvases;
+  private readonly pieces: HudPieces;
+  private readonly ofMenus: MenuPictures;
 
   constructor(
     private readonly win: Window & typeof globalThis, private readonly log: Log, private readonly settings: Settings,
@@ -89,6 +98,8 @@ export class UiMirror {
     this.hints = new Hints(page);
     this.art = new PageArt(win);
     this.canvases = new PageCanvases(win);
+    this.pieces = new HudPieces(win);
+    this.ofMenus = new MenuPictures(win);
     this.fitter = new MenuFitter(win);
     // Trusted: not the events our own pointer sends.
     win.addEventListener('mousemove', (e) => {
@@ -131,6 +142,7 @@ export class UiMirror {
     this.fitter.restore();
     this.gate.release(); // the last one on, the first one off
     for (const changed of [this.renamed, this.bare]) { for (const undo of changed.values()) undo(); changed.clear(); }
+    this.pieces.release();
   }
 
   /** Short message in front of the eyes. */
@@ -224,21 +236,33 @@ export class UiMirror {
     const { settingsRect } = this.panel;
     const settingsOpen = !!settingsRect;
     if (!this.size.width || !this.adjusting()) this.size = { width: settingsOpen ? settings.settingsWidth : settings.menuWidth, distance: settings.menuDistance };
+    const large = ({ canvas }: Picture) => { const { width, height } = canvas.getBoundingClientRect(); return this.canvases.isLarge(width, height); }; // as it is on the page: here it may be narrower
     let content = chooseContent(layout, { hud: settings.hud, settingsOpen, mouseActive: this.mouseActive() || this.pointing, menu, pictures });
     if (content.state === 'menu' && this.state !== 'menu') screen.snap = true;
     if (pictures && content.state !== 'empty' && !settingsOpen) {
       content.pictures = yield* readingPictures(this.win.document, this.page.pictures ?? found, content.state === 'menu' && this.page.menusCover ? this.page.menus : undefined, this.page.picturesHole, this.art);
+      if (!this.page.pictures) for (const p of content.pictures) if (large(p) && 'getContext' in p.canvas) this.pieces.watch(p.canvas);
       for (const { canvas } of content.pictures) if ('getContext' in canvas && !this.renamed.has(canvas)) this.renamed.set(canvas, renameKeyCaps(canvas, this.hints));
-      const large = (p: { w: number; h: number }) => this.canvases.isLarge(p.w, p.h);
       if (!this.page.pictures && this.hole) for (const p of content.pictures) if (large(p)) p.hole = this.hole;
       if (this.page.picturesBare || !this.page.pictures) {
-        for (const { canvas, w, h } of content.pictures) if ((this.page.picturesBare || large({ w, h })) && 'getContext' in canvas && !this.bare.has(canvas)) this.bare.set(canvas, withoutShades(canvas, !this.page.pictures));
+        for (const p of content.pictures) { const { canvas } = p; if ((this.page.picturesBare || large(p)) && 'getContext' in canvas && !this.bare.has(canvas)) this.bare.set(canvas, withoutShades(canvas, !this.page.pictures)); }
       }
+    }
+    if (this.game && !settingsOpen && content.state === 'menu') {
+      const own = yield* this.ofMenus.finding();
+      const pictures = own.length ? yield* readingPictures(this.win.document, own, undefined, undefined, this.art) : [];
+      if (pictures.length) content.pictures = [...pictures.map((p) => ({ ...p, behind: this.ofMenus.isBackground(p) })), ...(content.pictures ?? [])];
+    }
+    if (!this.page.pictures && content.state === 'hud' && content.pictures?.some((p) => large(p))) {
+      yield;
+      const { items } = content; // a laser needs everything in its place, but only a menu is pressed
+      content.pictures = content.pictures.flatMap((p) => (large(p) && 'getContext' in p.canvas ? this.inPieces(p, p.canvas, layout, items) : [p]));
     }
     if (this.page.picturesRedrawn) {
       for (const { canvas } of content.pictures ?? []) if ('getContext' in canvas) this.gate.hold(canvas);
       while (!this.gate.ready && this.now() - began < PICTURE_MS) yield true;
     }
+    this.last = content;
     this.state = content.state;
     this.menu = content.state === 'menu' && (menu ?? !this.mouseActive());
     this.texts = content.items.length;
@@ -252,7 +276,7 @@ export class UiMirror {
     const visible = content.items.length > 0 || !!content.pictures?.length || !!message || pointing;
     const { width, height } = layout;
     const view = viewOf(layout, settingsRect, barRoomOf(this.bar));
-    const next = visible ? JSON.stringify([width, height, view, this.size, content, message, settingsOpen, pointing]) : '';
+    const next = visible ? sameness([width, height, view, this.size, content, message, settingsOpen, pointing]) : '';
     if (next === this.drawn && !content.pictures?.some((p) => !p.src)) return; // what is in a canvas can't be compared
     this.drawn = next;
     if (!visible) return;
@@ -264,8 +288,17 @@ export class UiMirror {
       const here = on(p), middle = MESSAGE_AT * pixels.height, room = pixels.width * 0.03;
       const says = p.y < middle + room && p.y + p.h > middle - room ? message : '';
       if (here.pictures?.some((q) => !q.src)) return null;
-      return here.items.length || here.boxes.length || here.pictures || says || backdrop !== 'none' ? JSON.stringify([view, here, says, backdrop]) : '';
+      return here.items.length || here.boxes.length || here.pictures || says || backdrop !== 'none' ? sameness([view, here, says, backdrop]) : '';
     }, (ctx, p) => drawPageUi(ctx, view, on(p), message, backdrop, pixels, p));
+  }
+
+  /** A HUD over the whole window: what hangs at its edges, large enough to read. */
+  private inPieces(p: Picture, canvas: HTMLCanvasElement, { width: w, height: h }: Layout, others: readonly Rect[]): Picture[] {
+    const found = this.pieces.of(canvas, p, { w, h }, others);
+    if (!found) return [p];
+    const k = p.w / canvas.width, back = p.back ? { back: p.back } : {};
+    const large = found.pieces.map(({ from, to }): Picture => ({ canvas, ...to, from, ...back }));
+    return found.rest ? [{ ...p, without: found.pieces.map(({ from: f }) => ({ x: p.x + f.x * k, y: p.y + f.y * k, w: f.w * k, h: f.h * k })) }, ...large] : large;
   }
 
   /** Our own settings are always shown, or there would be no way to turn the screen back on from VR. */

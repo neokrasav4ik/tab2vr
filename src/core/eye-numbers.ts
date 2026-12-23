@@ -69,8 +69,11 @@ export class EyeNumbers {
   /** For each eye: what it saw when it was last drawn, and before that. */
   private readonly views: Array<{ now: EyeView; before: EyeView }> = [];
 
-  /** The hooks stay for the whole session: changing three.js's classes every frame would slow the page down. */
-  constructor(private readonly camera: PerspectiveCamera) {
+  /**
+   * The hooks stay for the whole session: changing three.js's classes every frame would slow the page down.
+   * `eyesOwn`: the camera itself has the lens of the eye while the page runs, so the page's own shift can't be told from that.
+   */
+  constructor(private readonly camera: PerspectiveCamera, private readonly eyesOwn = false) {
     const self = this;
     const matrix = Object.getPrototypeOf(camera.matrixWorld) as Matrix4, vector = Object.getPrototypeOf(camera.position) as Vector3;
     const { copy, multiplyMatrices, invert } = matrix, { setFromMatrixPosition } = vector;
@@ -97,6 +100,8 @@ export class EyeNumbers {
       if (self.watching) self.note(this, self.recipeOf(m), true);
       return this;
     };
+    this.restore.push(() => { Object.assign(matrix, { copy, multiplyMatrices, invert }); vector.setFromMatrixPosition = setFromMatrixPosition; });
+    if (eyesOwn) return;
     // A page may read from its projection how far its lens looks aside. That is hardly ever anything, but for an eye it is a lot.
     // Two numbers don't tell where they come from, so these are marked.
     const own = Object.getOwnPropertyDescriptor(camera, 'updateProjectionMatrix'), { updateProjectionMatrix } = camera;
@@ -114,7 +119,6 @@ export class EyeNumbers {
       if (camera.updateProjectionMatrix !== marked) return;
       if (own) Object.defineProperty(camera, 'updateProjectionMatrix', own); else delete (camera as Partial<PerspectiveCamera>).updateProjectionMatrix;
     });
-    this.restore.push(() => { Object.assign(matrix, { copy, multiplyMatrices, invert }); vector.setFromMatrixPosition = setFromMatrixPosition; });
   }
 
   /** The page starts its frame. `drew`: it has drawn its picture in the last one. */
@@ -157,8 +161,9 @@ export class EyeNumbers {
 
   /** How the page made what is in there now. Null: without its camera. */
   recipeOf(t: unknown): Recipe | null {
-    const key = SOURCES.find((k) => this.camera[k] === t);
-    if (key) return { op: 'camera', key, frame: this.frame, shift: key.startsWith('projection') ? shiftOf(this.camera.projectionMatrix) : [0, 0] };
+    const { camera } = this, key = t === camera.matrixWorldInverse || t === camera.projectionMatrix || t === camera.matrixWorld || t === camera.projectionMatrixInverse ? SOURCES.find((k) => camera[k] === t) : undefined;
+    if (key) return { op: 'camera', key, frame: this.frame, shift: key.startsWith('projection') && !this.eyesOwn ? shiftOf(this.camera.projectionMatrix) : [0, 0] };
+    if (!this.notes.size) return null;
     const n = this.notes.get(t as Target);
     return n && !n.place && same(t as Target, n.value) ? n.recipe : null;
   }
@@ -173,6 +178,18 @@ export class EyeNumbers {
     const lens = eyeLens(v.projection.clone(), v.projection, this.camera.projectionMatrix, r.shift);
     return r.key === 'projectionMatrix' ? lens : lens.invert();
   }
+
+  /** What this would be for an eye, if the page has made it of its camera's matrices. */
+  liveOf(t: unknown): ((i: number) => Matrix4 | Vector3) | null {
+    const recipe = this.recipeOf(t);
+    if (recipe) return (i) => this.forEye(recipe, i);
+    const n = this.notes.get(t as Target);
+    if (!n?.place || !same(t as Target, n.value)) return null;
+    return (i) => (t as Vector3).clone().fromArray(this.valueFor(n, i) as number[]);
+  }
+
+  /** The page draws with this camera: its matrices are where that one stands, not numbers for a shader. */
+  leave(camera: PerspectiveCamera): void { for (const k of SOURCES) if (camera[k]) this.ofObjects.set(camera[k], true); }
 
   /** While an eye is drawn: how the page made what this held before. */
   madeOf(t: unknown): Made | null { return this.lent?.get(t) ?? null; }

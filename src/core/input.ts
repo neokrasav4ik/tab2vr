@@ -1,5 +1,7 @@
 // Headset controllers → a standard gamepad the page can read through navigator.getGamepads().
 
+import { StartWatch } from './pause';
+
 export type Hand = 'left' | 'right';
 /** standard gamepad button index → [hand, xr-standard button index]; null: nothing presses it */
 export type ButtonMap = Record<string, [Hand, number] | null>;
@@ -83,6 +85,9 @@ export class VirtualGamepad {
   silent = false;
   /** Nothing that may start the game again goes with a single button. */
   careful = false;
+  /** Y was pressed for a pause. */
+  onPause: (() => void) | null = null;
+  readonly start = new StartWatch();
   private reads = 0;
   private sticks = false;
   /** Y was pressed; null: it is not, or it was meant for something else */
@@ -101,6 +106,7 @@ export class VirtualGamepad {
       if (this.pause) this.pause.seen++;
       if (this.silent) return [null, null, null, null];
       const pad = this.read(), { axes } = pad;
+      if (this.careful) (pad as { buttons: readonly GamepadButton[] }).buttons = this.start.noting(pad.buttons);
       Object.defineProperty(pad, 'axes', { enumerable: true, get: () => { this.sticks = true; return axes; } });
       return [pad, null, null, null];
     };
@@ -116,7 +122,7 @@ export class VirtualGamepad {
     if (on && this.yUp) this.ySince = hidden || left!.buttons[Y.grip]?.pressed ? null : now;
     else if (on && hidden) this.ySince = null;
     else if (!on && this.ySince !== null) {
-      if (now - this.ySince < Y.tap) this.pause = { at: now, seen: 0 };
+      if (now - this.ySince < Y.tap) { this.pause = { at: now, seen: 0 }; this.onPause?.(); }
       this.ySince = null;
     }
     this.yUp = !on;

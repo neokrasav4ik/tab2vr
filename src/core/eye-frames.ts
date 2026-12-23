@@ -3,12 +3,13 @@
 // Both runs get the same time, so the second one moves nothing: the page must count its steps from the time of the frame.
 import type { Matrix4, Quaternion, Vector2, Vector3 } from 'three';
 import { withSize } from './eye-pipeline';
+import type { EyeNumbers } from './eye-numbers';
 import type { FinishPass } from './page-finish';
 import type { LastPicture } from './last-picture';
 import { drawAim, drawMarks, type Mark } from './marks';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
-import type { PerspectiveCamera, WebGLRenderer, WebGLRenderTarget } from './three';
+import type { PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 
 /** Before the page places its camera, it may already look for what the camera sees: a little more than the eye does. */
 const MARGIN = 1.1;
@@ -169,6 +170,14 @@ export class EyeFrames {
   once = false;
   /** What the page does with the colours on another canvas. */
   finish: FinishPass | null = null;
+  /**
+   * How the page has made what it hands to its shaders. It may do that before it is told where the eye is, and it compares its view with the
+   * one of its last frame, which was the view of the first eye: for the other one everything would be smeared as soon as the head turns.
+   */
+  numbers: EyeNumbers | null = null;
+  /** which eye is drawn, and whether the world was drawn for the first one */
+  private index = 0;
+  private saw = false;
   /** 0: the weapon is where the page holds it, 1: before the eyes. */
   private raised = 0;
   private raisedAt = 0;
@@ -273,6 +282,8 @@ export class EyeFrames {
     this.target = target;
     this.placed = false;
     this.raise();
+    this.numbers?.watch(this.saw);
+    this.saw = false;
     if (this.followed) xr.updateCamera(this.rig.eye);
     xr.enabled = false; // for the page these are usual flat pictures
     let ran = 0;
@@ -287,6 +298,7 @@ export class EyeFrames {
           scissor.set(x, y, z, w);
           target.scissorTest = true;
           this.eye = eye;
+          this.index = i;
           if (i) shadowMap.autoUpdate = false; // shadows don't depend on the eye
           if (this.followed && this.poses === 'all') this.pose();
           else if (this.followed && this.poses === 'matrices') this.see(MARGIN);
@@ -304,6 +316,7 @@ export class EyeFrames {
             if (!this.drawn && tries > 1) this.rest = this.win.performance.now() + REST;
             if (!this.drawn) this.last?.missed(this.win.performance.now());
             if (!this.drawn && this.last?.ready) {
+              if (!skipped) this.numbers?.skipped();
               skipped = true;
               this.drawAgain(this.last);
             }
@@ -317,6 +330,7 @@ export class EyeFrames {
         });
       });
     } finally {
+      this.numbers?.pause();
       viewport.copy(full);
       scissor.copy(cut);
       target.scissorTest = scissorTest;
@@ -332,7 +346,17 @@ export class EyeFrames {
     if (!this.applied) c.updateMatrixWorld();
     this.update.call(c, true); // and what hangs on it: the rest of the world stays where it was
     shadowMap.autoUpdate = false;
-    last.play((camera, draw) => this.from(camera, c.matrixWorld.clone(), draw));
+    this.withNumbers(null, () => { last.play((camera, draw) => this.from(camera, c.matrixWorld.clone(), draw), this.index); });
+  }
+
+  /** While `draw` runs, everything the page has made of its camera's matrices is about this eye. `scene`: where its objects are. */
+  withNumbers(scene: Scene | null, draw: () => void): void {
+    const { numbers, index, eye } = this;
+    if (!numbers || !eye || !this.applied) return draw();
+    if (!index) this.saw = true;
+    numbers.look(index, eye.matrixWorld, eye.projectionMatrix);
+    const back = numbers.toEye(index, scene);
+    try { draw(); } finally { back(); }
   }
 
   /** The page is about to draw with its camera. If it writes the camera's place in the world itself, it has never asked it to update. */
@@ -455,6 +479,7 @@ export class EyeFrames {
     this.restore();
     this.last?.dispose();
     this.finish?.dispose();
+    this.numbers?.dispose();
     this.unturn?.();
     for (const c of this.mirrors) delete (c.projectionMatrix as Partial<Matrix4>).copy;
     this.win.removeEventListener('resize', this.onResize);

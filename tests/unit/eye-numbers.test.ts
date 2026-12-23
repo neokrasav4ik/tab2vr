@@ -134,3 +134,28 @@ it('a number of a shader is lent for one draw', () => {
   again();
   expect(number.value).toBe(5);
 });
+
+it('a page that is run once for both eyes, with the camera at the first one: a step drawn again gets the last frame of the second', () => {
+  const camera = new PerspectiveCamera(60, 1, 0.1, 100), numbers = new EyeNumbers(camera, true);
+  const now = new Matrix4(), was = new Matrix4(), back = new Matrix4(), at = new Vector3(), other = new Matrix4(), inverse = new Matrix4();
+  for (const x of [0, 0.1, 0.2]) {
+    const left = view(x - 0.03);
+    camera.matrixWorld.copy(left.world);
+    camera.matrixWorldInverse.copy(left.world).invert();
+    camera.projectionMatrix.copy(left.projection);
+    numbers.watch(true);
+    was.copy(now);
+    now.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    back.multiplyMatrices(was, inverse.copy(now).invert());
+    at.setFromMatrixPosition(camera.matrixWorld);
+    numbers.pause();
+    look(numbers, 0, left);
+    look(numbers, 1, view(x + 0.03));
+  }
+  for (const [i, side] of [[0, -0.03], [1, 0.03]] as const) {
+    near(numbers.liveOf(back)!(i) as Matrix4, clip(view(0.1 + side)).multiply(clip(view(0.2 + side)).invert()));
+    expect((numbers.liveOf(at)!(i) as Vector3).x).toBeCloseTo(0.2 + side);
+  }
+  expect(numbers.liveOf(other)).toBe(null);
+  numbers.dispose();
+});

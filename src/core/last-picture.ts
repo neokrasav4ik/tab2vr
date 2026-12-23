@@ -11,7 +11,7 @@ type WithUniforms = Material & { uniforms?: Record<string, Uniform> };
 interface Copyable { clone(): unknown; copy(o: unknown): unknown }
 type View = (camera: PerspectiveCamera) => Matrix4 | Vector3;
 /** `live`: the page has copied it from its camera, so it has to be the eye's. */
-interface Kept { uniform: Uniform; value: unknown; live: View | null }
+interface Kept { uniform: Uniform; value: unknown; live: ((camera: PerspectiveCamera, eye: number) => Matrix4 | Vector3) | null }
 /** The numbers of a fog: pages also keep one and give it other numbers. */
 interface Air { fog: Fog; color: [number, number, number]; near?: number; far?: number; density?: number }
 type Fog = { color: { r: number; g: number; b: number } } & Pick<Air, 'near' | 'far' | 'density'>;
@@ -104,6 +104,9 @@ export class LastPicture {
   private calls: Call[] = [];
   private noted: Call[] | null = null;
   private playing = false;
+  private eye = 0;
+  /** What a value would be for each eye, if it can be told how the page has made it. */
+  live: ((value: unknown) => ((eye: number) => Matrix4 | Vector3) | null) | null = null;
   /** Noting takes time in every frame, and most pages never skip one: until when it is worth it. Null: before the first frame. */
   private until: number | null = null;
   private readonly known = new WeakSet<object>();
@@ -152,8 +155,9 @@ export class LastPicture {
     this.noted = null;
   }
 
-  /** The same picture from where the page's camera is now. `stand`: draws with a camera put where that one is. */
-  play(stand: (camera: PerspectiveCamera, draw: () => void) => void): void {
+  /** The same picture from where the page's camera is now. `stand`: draws with a camera put where that one is. `eye`: which one that is. */
+  play(stand: (camera: PerspectiveCamera, draw: () => void) => void, eye = 0): void {
+    this.eye = eye;
     const r = this.renderer, now = this.call(null, [], false);
     this.playing = true;
     try {
@@ -189,7 +193,7 @@ export class LastPicture {
     for (const { m, material } of changed) m.material = material;
     camera.layers.mask = layers;
     const values = uniforms.map(({ uniform }) => uniform.value);
-    for (const { uniform, value, live } of uniforms) uniform.value = live ? live(this.camera) : value;
+    for (const { uniform, value, live } of uniforms) uniform.value = live ? live(this.camera, this.eye) : value;
     try { this.renderer.render(...args); } finally {
       uniforms.forEach(({ uniform }, i) => { uniform.value = values[i]; });
       for (const o of seen ?? []) o.visible = false;
@@ -235,7 +239,7 @@ export class LastPicture {
       const { material } = o as Mesh;
       for (const m of (material ? [material].flat() : []) as WithUniforms[]) for (const uniform of Object.values(m.uniforms ?? {})) {
         const { value } = uniform;
-        const live = viewIn(value, this.camera);
+        const made = this.live?.(value), live = made ? (_: PerspectiveCamera, eye: number) => made(eye) : viewIn(value, this.camera);
         kept.push({ uniform, live, value: live ? null : isCopyable(value) ? value.clone() : Array.isArray(value) ? value.map((v: unknown) => (isCopyable(v) ? v.clone() : v)) : value });
       }
     });

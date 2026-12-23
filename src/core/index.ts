@@ -2,6 +2,7 @@ import { CameraCopies } from './camera-copies';
 import { installCapture } from './capture';
 import { FrameStats, gpuName, hints, takeGlError } from './diag';
 import { cutsAway, EyeFrames, standsWith } from './eye-frames';
+import { EyeNumbers } from './eye-numbers';
 import { EyePipeline } from './eye-pipeline';
 import { FirstPose } from './first-pose';
 import { FreshStart } from './fresh-start';
@@ -32,6 +33,7 @@ import { Panel } from './panel';
 import { CameraSelector, classifyPass, isViewSized, SceneSelector, type PassKind } from './passes';
 import { AutoWatch, choosePicture, type Choice } from './auto-mode';
 import { FinishPass, PageFinish, type Finish } from './page-finish';
+import { PauseKey, type Shown } from './pause';
 import type { Profile } from './profile';
 import { findProfile } from './profile';
 import { Rig } from './rig';
@@ -138,6 +140,7 @@ export class Tab2VR {
   private stickLook: StickLook | null = null;
   /** pages without a profile: what plays them */
   private controls: ControlChoice | null = null;
+  private readonly pauseKey = new PauseKey();
   private wordsAt = -Infinity;
   private film: Film | null = null;
   private filmFailed = false;
@@ -218,6 +221,9 @@ export class Tab2VR {
     if (!this.own) {
       this.controls = new ControlChoice(readJson(safeLocalStorage(), CONTROLS_KEY) ?? {});
       this.gamepad.careful = true;
+      this.gamepad.onPause = () => {
+        if (this.controls?.channel === 'gamepad' && this.pauseKey.ask(win.performance.now(), this.gamepad.start.settle(), this.shown)) this.pressPause();
+      };
       stayAwake(win, () => this.presenting);
       const page = new PagePointer(win), { lock, keys } = this;
       keys.unlock = () => !!lock?.letGo();
@@ -458,13 +464,14 @@ export class Tab2VR {
     const draw = () => {
       const run = () => { v.render.apply(r, args); };
       if (this.profile?.handCamera && !main) eyeFrames!.asEye(args[1] as PerspectiveCamera, run, apart); else run();
-    };
+    }, drawn = () => { if (v.depth === 1) eyeFrames!.withNumbers(v.selector.main, draw); else draw(); };
     this.stats[main ? 'main' : toScreen ? 'post' : 'aux']++;
+    eyeFrames!.numbers?.leave(args[1] as PerspectiveCamera);
     eyeFrames!.draws(args[1] as PerspectiveCamera);
     if (this.profile?.mirrors && !main) eyeFrames!.mirror(args[1] as PerspectiveCamera);
     if (this.patches && !(args[1] as PerspectiveCamera).isPerspectiveCamera) this.patches.apply(args[0] as Scene); // the page's full-screen shaders
     if (toScreen) { r.setRenderTarget(eyeFrames!.target); this.mainDrawn = eyeFrames!.drawn = true; }
-    try { if (main) v.graphics.draw(this.frameStats.frames, this.settings, draw); else draw(); } finally { if (toScreen) r.setRenderTarget(target); }
+    try { if (main) v.graphics.draw(this.frameStats.frames, this.settings, drawn); else drawn(); } finally { if (toScreen) r.setRenderTarget(target); }
   }
 
   /** The world from above, or from the sun. */
@@ -683,6 +690,7 @@ export class Tab2VR {
     if (!controls || !lock) return;
     const at = this.win.performance.now();
     if (at - this.wordsAt > WORDS_MS) { this.wordsAt = at; this.win.setTimeout(() => this.readWords()); } // between two frames
+    if (this.pauseKey.poll(at, this.shown)) this.pressPause();
     const { channel, person, flies, rolls } = controls, looks = !!controls.mouse, stick = pads.left, free = !gate.all && !gate.hides('left', 'stick');
     const [x, y] = free ? [stick?.axes[2] ?? 0, stick?.axes[3] ?? 0] : [0, 0];
     const changed = controls.poll({
@@ -704,6 +712,15 @@ export class Tab2VR {
     if (this.rig) this.rig.heading = null;
     if (this.eyeFrames) { this.eyeFrames.aiming = null; this.eyeFrames.poses = controls.channel === 'mouse' ? 'none' : 'matrices'; }
     this.log.note(`controls: ${controls.channel}${controls.channel === 'mouse' ? ', ' + controls.person + ' person' : ''}, ${controls.why}`);
+  }
+
+  private get shown(): Shown { return { menu: this.ui.menu, texts: this.ui.texts }; }
+
+  /** The page is played with a gamepad, but its pause is on the keyboard. */
+  private pressPause(): void {
+    const { words } = this.controls!, code = words.codeOf('pause');
+    this.log.note('controls: the page does not know the pause of a gamepad: a key is pressed');
+    this.keys.tap(code && !words.escapes ? code : 'Pause');
   }
 
   /** What flies here turns over in every way, and a level horizon would tear the player away from it. Once for a page: then the player's own choice counts. */
@@ -735,6 +752,10 @@ export class Tab2VR {
     this.eyeFrames.once = !!p.eyeOnce;
     if (!this.own && this.finish) this.eyeFrames.finish = new FinishPass(v.renderer, this.finish);
     if (this.controls) this.eyeFrames.poses = this.controls.channel === 'mouse' ? 'none' : 'matrices';
+    if (!this.own) {
+      const numbers = this.eyeFrames.numbers = new EyeNumbers(v.camera!, true);
+      this.eyeFrames.last.live = (value) => numbers.liveOf(value);
+    }
     this.maps = new WorldMaps(v.renderer);
   }
 
