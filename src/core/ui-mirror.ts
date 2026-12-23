@@ -6,6 +6,7 @@ import { Hints } from './hints';
 import { renameKeyCaps } from './key-caps';
 import { anyVisible, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readingPictures, viewOf, withoutShades, withoutUnder, type Layout, type ScreenState } from './page-ui';
 import { PageArt } from './page-art';
+import { PageCanvases } from './page-canvases';
 import { PictureGate } from './picture-gate';
 import type { Profile } from './profile';
 import type { Settings } from './settings';
@@ -70,10 +71,15 @@ export class UiMirror {
   private hints: Hints;
   /** Pages without a profile: is this a menu? */
   guess: ((l: Layout) => boolean | undefined) | null = null;
+  /** Pages without a profile: is the game itself drawn on this canvas? With this, the page's other canvases are looked for. */
+  game: ((c: HTMLCanvasElement) => boolean) | null = null;
+  /** … a part of the middle of a large one that is left out: our own crosshair is in the world. */
+  hole = 0;
   /** The page shows a menu, and not only because the mouse on the desk has moved. */
   menu = false;
   private readonly gate = new PictureGate();
   private readonly art: PageArt;
+  private readonly canvases: PageCanvases;
 
   constructor(
     private readonly win: Window & typeof globalThis, private readonly log: Log, private readonly settings: Settings,
@@ -82,6 +88,7 @@ export class UiMirror {
   ) {
     this.hints = new Hints(page);
     this.art = new PageArt(win);
+    this.canvases = new PageCanvases(win);
     this.fitter = new MenuFitter(win);
     // Trusted: not the events our own pointer sends.
     win.addEventListener('mousemove', (e) => {
@@ -211,18 +218,21 @@ export class UiMirror {
     yield;
     const menu = this.page.menus ? anyVisible(this.win.document, this.page.menus) : this.guess?.(layout);
     yield;
-    const pictures = !!this.page.pictures && anyVisible(this.win.document, this.page.pictures);
+    const found = this.game ? yield* this.canvases.finding(this.game) : [];
+    const pictures = this.page.pictures ? anyVisible(this.win.document, this.page.pictures) : found.length > 0;
     yield;
     const { settingsRect } = this.panel;
     const settingsOpen = !!settingsRect;
     if (!this.size.width || !this.adjusting()) this.size = { width: settingsOpen ? settings.settingsWidth : settings.menuWidth, distance: settings.menuDistance };
     let content = chooseContent(layout, { hud: settings.hud, settingsOpen, mouseActive: this.mouseActive() || this.pointing, menu, pictures });
     if (content.state === 'menu' && this.state !== 'menu') screen.snap = true;
-    if (this.page.pictures && content.state !== 'empty' && !settingsOpen) {
-      content.pictures = yield* readingPictures(this.win.document, this.page.pictures, content.state === 'menu' && this.page.menusCover ? this.page.menus : undefined, this.page.picturesHole, this.art);
+    if (pictures && content.state !== 'empty' && !settingsOpen) {
+      content.pictures = yield* readingPictures(this.win.document, this.page.pictures ?? found, content.state === 'menu' && this.page.menusCover ? this.page.menus : undefined, this.page.picturesHole, this.art);
       for (const { canvas } of content.pictures) if ('getContext' in canvas && !this.renamed.has(canvas)) this.renamed.set(canvas, renameKeyCaps(canvas, this.hints));
-      if (this.page.picturesBare) {
-        for (const { canvas } of content.pictures) if ('getContext' in canvas && !this.bare.has(canvas)) this.bare.set(canvas, withoutShades(canvas));
+      const large = (p: { w: number; h: number }) => this.canvases.isLarge(p.w, p.h);
+      if (!this.page.pictures && this.hole) for (const p of content.pictures) if (large(p)) p.hole = this.hole;
+      if (this.page.picturesBare || !this.page.pictures) {
+        for (const { canvas, w, h } of content.pictures) if ((this.page.picturesBare || large({ w, h })) && 'getContext' in canvas && !this.bare.has(canvas)) this.bare.set(canvas, withoutShades(canvas, !this.page.pictures));
       }
     }
     if (this.page.picturesRedrawn) {

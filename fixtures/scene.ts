@@ -18,7 +18,7 @@
 //   ?pad=off                            never asks for a gamepad
 //   ?drive=walk | steps | car | plane       game: W, A, S and D walk, drive a car, or steer what flies by itself
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
-//   ?ui=menu | hud | form               HTML interface over the canvas
+//   ?ui=menu | hud | form | canvas               HTML interface over the canvas
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';

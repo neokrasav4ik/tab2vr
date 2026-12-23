@@ -53,6 +53,8 @@ import { asGpu, deviceDescription, gpuDescription, GpuDevices, gpuProblem, hasGp
 const NO_SESSION = 'the headset did not let the page in: check that it is on and connected to the PC, wait a few seconds and press Enter VR again. If it keeps failing, restart the browser and the headset\'s link';
 const STUCK = 'The headset does not let go of the page: press Exit VR again, or reload the page';
 const CONTROLS_KEY = 'tab2vr.controls';
+/** The middle of a HUD on a canvas, a fraction of its height: what the page has there to aim with. */
+const AIM_HOLE = 0.1;
 const WORDS_MS = 5000;
 const AUTO_SETTINGS: Partial<Settings> = { hud: true };
 const ADVICE = 'advice: '; // marks our own words in the log
@@ -238,7 +240,10 @@ export class Tab2VR {
     installCapture({ win, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how) });
     this.panel = new Panel(win, this);
     this.ui = new UiMirror(win, this.log, this.settings, this.panel, () => this.pointer.adjusting, this.profile ?? undefined);
-    if (!this.own) this.ui.guess = (l) => (this.lock?.element ? false : this.lock?.had || guessMenu(win, l));
+    if (!this.own) {
+      this.ui.guess = (l) => (this.lock?.element ? false : this.lock?.had || guessMenu(win, l));
+      this.ui.game = (c) => this.views.some((v) => v.renderer.domElement === c);
+    }
     this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => this.ui.refreshSoon(), barShift: () => this.ui.barShift, onBar: (x, y) => this.ui.onBar(x, y) });
     this.log.onLine((line) => {
       if (!line.startsWith(ADVICE) && isOutOfMemory(line)) this.setTrouble(OUT_OF_MEMORY);
@@ -691,6 +696,7 @@ export class Tab2VR {
     this.keys.use(controls.keys);
     if (controls.wheel && this.keys.smooth === 'none') this.log.note('controls: the left stick is a wheel');
     this.keys.smooth = controls.smooth;
+    this.ui.hole = controls.channel === 'mouse' ? AIM_HOLE : 0;
     this.ui.setControls({ keys: controls.keys, mouse: controls.mouse, ...(controls.channel === 'gamepad' && { padNames: CAREFUL_NAMES }) });
     if (controls.rolls && !rolls) this.goAlong();
     if (channel === controls.channel && person === controls.person && flies === controls.flies && looks === !!controls.mouse) return;

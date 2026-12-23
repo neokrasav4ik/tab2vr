@@ -8,7 +8,7 @@
 //   ?pairs                              with steps: like a slow page, draws the world in one frame, after the picture before, and shows it in the next
 //   ?fire                               the red box leaves a transparent hole in the picture, as fire may do
 //   ?camera=copied                      the page has another camera for its own use, and copies it to the one that draws in every frame
-//   ?ui=menu | hud | form               HTML interface over the canvas
+//   ?ui=menu | hud | form | canvas               HTML interface over the canvas
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
 import { Fn, float, getViewPosition, length, mix, normalize, pass, reflector, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';

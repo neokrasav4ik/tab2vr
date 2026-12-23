@@ -20,6 +20,17 @@ export function mountPage(params: URLSearchParams): PageState {
     place('left:560px;top:500px;display:none', 'hidden');
   }
   if (params.get('ui') === 'hud') place('left:300px;top:200px', '██████');
+  if (params.get('ui') === 'canvas') {
+    // A HUD on a canvas over the whole window, and a picture behind everything that is not one.
+    for (const hud of [false, true]) {
+      const c = document.createElement('canvas'), ctx = c.getContext('2d')!;
+      Object.assign(c, { width: innerWidth, height: innerHeight });
+      c.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:' + (hud ? 1 : -1);
+      ctx.fillStyle = hud ? '#0ff' : '#f0f';
+      if (hud) ctx.fillRect(300, 200, 150, 40); else ctx.fillRect(0, 0, c.width, c.height);
+      document.body.append(c);
+    }
+  }
   if (params.get('ui') === 'form') {
     // A menu that knows only the mouse. Above the emulator, which covers the page with its own layer.
     ui.style.zIndex = '1000';

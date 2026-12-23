@@ -59,6 +59,18 @@ for (const query of ['three=three&mode=raf', 'three=three-r150&mode=raf', 'three
   expect(errors).toEqual([]);
 });
 
+test('a HUD that the page draws on a canvas is on the screen in VR, its background is not', async ({ page }) => {
+  const errors = await open(page, 'mode=composer&ui=canvas');
+  await enterVr(page);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, 'both eyes').toBeGreaterThan(100);
+  const { left, right } = await eyes(page, 'magenta');
+  expect(left.count + right.count, 'the picture behind the page').toBeLessThan(20_000);
+  await page.waitForTimeout(3000);
+  expect((await eyes(page, 'cyan')).left.count, 'it stays').toBeGreaterThan(100);
+  await stereo(page);
+  expect(errors).toEqual([]);
+});
+
 test('a page that updates its camera before it places it: the head turns the view of both eyes', async ({ page }) => {
   await open(page, 'mode=composer&matrices=late');
   await enterVr(page);

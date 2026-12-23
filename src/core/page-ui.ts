@@ -281,7 +281,7 @@ function isDark(color: string): boolean {
 export type ScreenState = 'menu' | 'hud' | 'empty';
 /** `clip`: the part of it that shows, when it doesn't fit its scrolling container. `src`: of an image, which looks the same until that changes.
  * `hole`: a square in the middle of a canvas that is left out, a fraction of its height. */
-export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number; /** the part of the image that shows, its own pixels */ from?: Rect; /** its corners, px */ round?: number; /** the only colour of an icon */ ink?: string }
+export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number; /** the part of the image that shows, its own pixels */ from?: Rect; /** its corners, px */ round?: number; /** the only colour of an icon */ ink?: string; /** the page's colour behind it */ back?: string }
 export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[]; pictures?: Picture[] }
 
 const VIEW_PAD = 12;
@@ -327,14 +327,20 @@ export function anyVisible(doc: Document, selector: string): boolean {
 }
 
 /** Canvases, images, icons (svg) and elements with a picture behind them that the profile wants to see on the screen. `within`: only those inside elements that match it. Yields after each. */
-export function* readingPictures(doc: Document, selector: string, within?: string, hole?: number, art?: PageArt): Generator<void, Picture[]> {
+export function* readingPictures(doc: Document, selector: string | readonly Element[], within?: string, hole?: number, art?: PageArt): Generator<void, Picture[]> {
   const out: Picture[] = [], clips: Clips = new Map();
   // A page may keep hundreds of icons in menus that are closed: they are not even looked at.
-  const open = within ? [...doc.querySelectorAll(within)].filter((el) => el.checkVisibility()) : null;
-  const all = open ? new Set(open.flatMap((el) => [...(el.matches(selector) ? [el] : []), ...el.querySelectorAll(selector)])) : doc.querySelectorAll(selector);
+  const open = within && typeof selector === 'string' ? [...doc.querySelectorAll(within)].filter((el) => el.checkVisibility()) : null;
+  const all = open ? new Set(open.flatMap((el) => [...(el.matches(selector as string) ? [el] : []), ...el.querySelectorAll(selector as string)])) : typeof selector === 'string' ? doc.querySelectorAll(selector) : selector;
   yield;
   for (const el of all) {
-    out.push(...pictureOf(el as HTMLElement, doc, clips, hole, art));
+    const pictures = pictureOf(el as HTMLElement, doc, clips, hole, art);
+    // The dark disc under the lines of a map is often a style of the page. Over the whole window it would only shade the world.
+    if (typeof selector !== 'string' && !fills(el.getBoundingClientRect(), doc)) {
+      const back = colorOf(doc.defaultView!.getComputedStyle(el));
+      if (back) for (const p of pictures) p.back = back;
+    }
+    out.push(...pictures);
     yield;
   }
   return out;
@@ -385,14 +391,21 @@ export function unstretched(box: { left: number; top: number; width: number; hei
   return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height };
 }
 
+const OVER = 2; // pixels
 /** Keeps a canvas free of the gradients the page draws across its whole width to darken the edges of the view:
- * on a screen in the air they are dark bars. Returns what undoes it. */
-export function withoutShades(canvas: HTMLCanvasElement): () => void {
+ * on a screen in the air they are dark bars. `over`: also those that reach over an edge of it, for they would end there as if cut off.
+ * Returns what undoes it. */
+export function withoutShades(canvas: HTMLCanvasElement, over = false): () => void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return () => {};
   const fill = ctx.fillRect;
   ctx.fillRect = function (x, y, w, h) {
-    if (typeof this.fillStyle === 'object' && 'addColorStop' in this.fillStyle && Math.abs(w * this.getTransform().a) >= canvas.width - 1) return;
+    if (typeof this.fillStyle === 'object' && 'addColorStop' in this.fillStyle) {
+      const { a, b, c, d, e, f } = this.getTransform();
+      if (Math.abs(w * a) >= canvas.width - 1) return;
+      const xs = [x, x + w].map((v) => a * v + e), ys = [y, y + h].map((v) => d * v + f);
+      if (over && !b && !c && (Math.min(...xs) < -OVER || Math.min(...ys) < -OVER || Math.max(...xs) > canvas.width + OVER || Math.max(...ys) > canvas.height + OVER)) return;
+    }
     fill.call(this, x, y, w, h);
   };
   return () => { delete (ctx as Partial<CanvasRenderingContext2D>).fillRect; };
@@ -507,6 +520,7 @@ export function drawPageUi(
         const a = p.h * p.hole;
         ctx.beginPath(); ctx.rect(p.x * s, p.y * s, p.w * s, p.h * s); ctx.rect((p.x + (p.w - a) / 2) * s, (p.y + (p.h - a) / 2) * s, a * s, a * s); ctx.clip('evenodd');
       }
+      if (p.back) { ctx.fillStyle = p.back; ctx.fillRect(p.x * s, p.y * s, p.w * s, p.h * s); }
       if (p.from) ctx.drawImage(p.canvas, p.from.x, p.from.y, p.from.w, p.from.h, p.x * s, p.y * s, p.w * s, p.h * s);
       else ctx.drawImage(p.canvas, p.x * s, p.y * s, p.w * s, p.h * s);
       ctx.restore();
