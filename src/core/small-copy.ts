@@ -7,6 +7,7 @@ type Bytes = Uint8ClampedArray<ArrayBuffer>;
 export type Reading = Generator<true, Bytes | null>;
 
 const PATIENCE = 1000; // ms, then we wait after all
+const PART = 1 << 19; // bytes that are fetched at a time: all of a HUD at once takes 1.5 ms, and that is a late frame in a game that has none to spare
 
 /** Reads canvases of the page, and our own, one after another. */
 export class CanvasReader {
@@ -32,7 +33,7 @@ export class CanvasReader {
       try {
         const { win } = this, card = (this.card ??= new Card(win)), ready = card.ask(canvas, sizes, whole), from = win.performance.now();
         while (!ready() && win.performance.now() - from < PATIENCE) yield true;
-        const pixels = this.card === card ? card.take() : null;
+        const pixels = this.card === card ? yield* card.take() : null;
         if (pixels) return pixels;
       } catch (e) {
         if ((e as Error).name === 'SecurityError') return null;
@@ -89,11 +90,16 @@ class Card {
     return () => gl.isContextLost() || this.asked?.sync !== sync || gl.getSyncParameter(sync, gl.SYNC_STATUS) === gl.SIGNALED;
   }
 
-  take(): Bytes | null {
+  /** A part at a time. */
+  *take(): Reading {
     const { gl, asked } = this;
-    if (!asked || gl.isContextLost()) return null;
+    if (!asked) return null;
     const pixels = new Uint8ClampedArray(asked.w * asked.h * 4);
-    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels);
+    for (let at = 0; at < pixels.length; at += PART) {
+      if (at) yield true;
+      if (this.asked !== asked || gl.isContextLost()) return null;
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, at, pixels, at, Math.min(PART, pixels.length - at));
+    }
     this.forget();
     return pixels;
   }
