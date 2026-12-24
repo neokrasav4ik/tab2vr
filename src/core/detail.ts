@@ -50,6 +50,8 @@ export class Detail {
   private frames = 0;
   private since = 0;
   private tries = 0;
+  /** The page has drawn as large as was wanted since it was last told: what it changes from then on is its own doing. */
+  private met = false;
   private odd = 0;
   private oddAt = 0;
   /** The shape was right when last seen, or at least once. */
@@ -137,6 +139,7 @@ export class Detail {
     if (!this.own) { this.own = this.want = size; return false; }
     if (!this.fixed && this.want && Math.abs(size / this.want - 1) > STEP) return this.correct(before, now);
     this.tries = 0;
+    this.met = true;
     if (now >= this.restUntil) this.top = this.most;
     // More than the card can do shows within moments.
     if (this.rise && this.late > BAD_SHARE) return this.fall(now, this.rise.size, 0);
@@ -205,6 +208,7 @@ export class Detail {
     // Without its limits a page may draw as large as it is told: the first time that must not be too much.
     this.told = { scale: free && !this.told.free ? Math.min(scale, next) : scale, free };
     this.want = next;
+    this.met = false;
     this.begin();
     return true;
   }
@@ -214,6 +218,14 @@ export class Detail {
     const { now, want, told } = this;
     // It draws less because it finds itself late, and rightly so. More will be tried when there is time again.
     if (!this.tries && now < before && this.late > LATE_SHARE) { this.want = now; this.begin(); return false; }
+    // Some set their size while they play, by how long a frame takes them. More by itself is welcome, unless it was too much before.
+    if (this.met && now > want && this.late <= LATE_SHARE && now <= this.top * (1 + STEP)) {
+      this.want = now;
+      if (told.scale === 1 && !told.free) this.own = now;
+      this.begin();
+      return false;
+    }
+    this.met = false;
     // The first answer may be the same size by chance: its limit is gone, but so far it was told less than it needs.
     if (++this.tries > TRIES || (this.tries > 1 && Math.abs(now / before - 1) < 0.01)) {
       if (Math.abs(now / this.own - 1) < 0.01) {

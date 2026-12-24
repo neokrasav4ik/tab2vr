@@ -46,6 +46,18 @@ describe('sharpness', () => {
     expect(new Set(sizes.slice(1000)).size, 'one try to do better').toBeLessThanOrEqual(2);
   });
 
+  it('a page that makes its picture larger by itself, while no frame is late, is not told to draw less for it', () => {
+    const d = new Detail(() => {}), sizes: number[] = [];
+    for (let i = 0, t = 0; i < 1500; i++) {
+      const { scale, free } = d.told, s = (free ? scale : Math.min(0.52, scale)) * (i < 50 ? 0.75 : 1); // a limit in pixels, and a share of that
+      sizes.push(s);
+      if (i % 8 === 0) d.card(13);
+      d.frame(s, 1, PERIOD, t += PERIOD);
+    }
+    expect(sizes[49]).toBeCloseTo(0.39, 5);
+    expect(Math.min(...sizes.slice(50))).toBe(0.52);
+  });
+
   it('a page that leaves out every sixth frame, to draw 60 a second, is not late', () => {
     const d = new Detail(() => {}), sizes: number[] = [];
     for (let i = 0, t = 0; i < 4000; i++) {
