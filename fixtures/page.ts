@@ -1,6 +1,6 @@
 // The page around a test scene: HTML interface over the canvas, and what the tests want to know.
 
-export interface PageState { frames: number; connected: number; pressed: number[]; axes: number[]; events: string[]; loading?: boolean; /** its finished picture goes elsewhere than to the screen */ astray?: boolean; worlds?: number; prepare?: () => void; trail?: (much: number) => void; close?: () => void; story?: (on: boolean) => void }
+export interface PageState { frames: number; connected: number; pressed: number[]; axes: number[]; events: string[]; loading?: boolean; /** it draws its scene without its pipeline, to get the shaders ready */ warming?: boolean; /** its finished picture goes elsewhere than to the screen */ astray?: boolean; worlds?: number; prepare?: () => void; trail?: (much: number) => void; close?: () => void; story?: (on: boolean) => void }
 
 export function mountPage(params: URLSearchParams): PageState {
   // Cyan blocks are easy to find in a screenshot. The menu is in the middle, the HUD in the corner.

@@ -467,6 +467,27 @@ test('fire that leaves the picture transparent is not black', async ({ page }, i
   expect(errors).toEqual([]);
 });
 
+for (const warm of ['target', 'screen']) test(`VR begins while a page gets its shaders ready (${warm}): its pipeline is found when it comes, both eyes have depth`, async ({ page }) => {
+  const errors = await open(page, 'mode=pipeline&warm=' + warm);
+  await enterVr(page);
+  await page.waitForTimeout(500);
+  const why = async () => ((await report(page)) as unknown as { picture: { why: string } }).picture.why;
+  expect(await why()).not.toBe('the page has a pipeline');
+  await page.evaluate(() => { window.__fixture!.warming = false; });
+  await expect.poll(why).toBe('the page has a pipeline');
+  await keepSize(page);
+  await page.waitForTimeout(800);
+  const red = await eyes(page, 'red');
+  expect(Math.min(red.left.count, red.right.count)).toBeGreaterThan(100);
+  expect(red.left.x - red.right.x, 'stereo').toBeGreaterThan(0.01);
+  await page.evaluate(() => { window.__xrDevice.quaternion.set(0, 1, 0, 0); });
+  await expect.poll(async () => { const e = await eyes(page, 'red'); return e.left.count + e.right.count; }, 'the head turns the view').toBe(0);
+  await page.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test('a page that loads in VR: darkness instead of its half-ready scene, and its preparations go through', async ({ page }, info) => {
   const errors = await open(page, 'mode=closed');
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });

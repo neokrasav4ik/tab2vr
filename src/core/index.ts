@@ -613,6 +613,7 @@ export class Tab2VR {
     }
     if (candidate && (info.isMainScene = this.noteCandidate(v, scene, camera, width, null)) && !v.gpu && this.picksPicture) v.buffered = target !== null && target !== this.xrTarget;
     if (this.frameSteps?.running) {
+      if (info.toScreen && !info.isScene && v.depth === 1 && !v.inside) this.seePipeline(v, scene);
       this.drawingEyes = true;
       try { if (this.frameSteps.takes(args, info.toScreen)) { this.stats[info.isMainScene ? 'main' : info.toScreen ? 'post' : 'aux']++; return; } } finally { this.drawingEyes = false; }
     }
@@ -658,6 +659,7 @@ export class Tab2VR {
    * the page's frame: right now the renderer has the pipeline's colour settings, not the page's.
    */
   private notePipeline(v: View, quad: Scene): void {
+    this.seePipeline(v, quad);
     for (const p of this.scenePasses.of(quad)) {
       if (this.noteCandidate(v, p.scene, p.camera, v.canvasWidth, null)) this.pipelineLayers |= p.mask;
     }
@@ -898,10 +900,7 @@ export class Tab2VR {
     this.quiet = new QuietSession(v.renderer.xr, () => this.log.info('the page stops drawing for a headset: it is not told of ours'));
     this.active = v;
     v.graphics.apply(v.selector.main!, this.settings);
-    if (v.gpu && this.profile?.eyePipeline) {
-      this.copies = new CameraCopies(v.camera!);
-      this.eyePipeline = new EyePipeline(v.renderer, v.gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale * (this.detail?.told.scale ?? 1));
-    }
+    if (v.gpu && this.profile?.eyePipeline) this.useEyePipeline(v, v.gpu);
     if (v.gpu && this.profile?.frameSteps) {
       this.frameSteps = new FrameSteps(this.win, v.renderer, v.gpu, v.render, v.camera!, () => v.selector.main, (what) => {
         this.recenterIfAsked();
@@ -1240,8 +1239,34 @@ export class Tab2VR {
     this.lean = v.gpu ? null : new LeanWorld(new Unseen(v.renderer), this.unseenShadows = new UnseenShadows(v.renderer));
   }
 
+  /** The page shows its world through a pipeline: while it was loading it may have drawn that otherwise, to get its shaders ready. */
+  private seePipeline(v: View, quad: Scene): void { v.inside ||= this.scenePasses.of(quad).some((p) => p.scene === v.selector.main); }
+
+  private useEyePipeline(v: View, gpu: GpuRenderer): void {
+    this.copies = new CameraCopies(v.camera!);
+    this.eyePipeline = new EyePipeline(v.renderer, gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale * (this.detail?.told.scale ?? 1));
+  }
+
+  /** VR has begun while the page was loading, and the way to draw it was chosen from its preparations. Between two frames. */
+  private changeToPipeline(v: View, gpu: GpuRenderer): void {
+    if (!v.inside || this.eyePipeline || !this.auto || !v.camera) return;
+    const next = choosePicture({ gpu: true, buffered: v.buffered, inside: true }, this.settings.fullPicture, this.autoTrouble);
+    if (!next.profile) return;
+    const { frameSteps } = this;
+    this.frameSteps = null;
+    if (frameSteps) { this.attempt('frame steps', () => frameSteps.dispose()); this.win.setTimeout(() => frameSteps.leave()); }
+    this.choose(next);
+    this.log.info(`picture: ${next.mode}, ${next.why}, seen after it had loaded`);
+    this.pipelineLayers = 0;
+    this.useEyePipeline(v, gpu);
+    if (!this.headCamera) this.followHead(v, v.camera);
+    this.detail ??= this.newDetail();
+    this.autoWatch = new AutoWatch();
+  }
+
   /** Without a profile nobody has said what else the page does: a menu may be drawn otherwise than the game, and with another camera. */
   private adjustPicture(v: View): void {
+    if (this.picksPicture && v.gpu) this.changeToPipeline(v, v.gpu);
     if (!this.picksPicture || v.gpu || !this.auto || !v.camera) return;
     if (!this.auto.profile && v.buffered) {
       const next = choosePicture({ gpu: false, buffered: true, inside: v.inside }, this.settings.fullPicture, this.autoTrouble);
