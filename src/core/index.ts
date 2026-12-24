@@ -964,6 +964,7 @@ export class Tab2VR {
     const at = this.win.performance.now();
     if (at - this.wordsAt > WORDS_MS) { this.wordsAt = at; this.win.setTimeout(() => this.readWords()); } // between two frames
     if (this.pauseKey.poll(at, this.shown)) this.pressPause();
+    if (lock.refused && !gate.all && !this.ui.menu && this.ui.looks >= 2 && lock.grant()) this.log.note('controls: the browser had refused the page the mouse, it gets it now');
     this.help?.poll(pads, { pos: place.pos, ...anglesOfRay(place.dir) }, this.playing, !!this.mouseAim && !!lock.element, !!this.stickLook, at);
     const { channel, person, flies, rolls } = controls, looks = !!controls.mouse, stick = pads.left, free = !gate.all && !gate.hides('left', 'stick');
     const [x, y] = free ? [stick?.axes[2] ?? 0, stick?.axes[3] ?? 0] : [0, 0];

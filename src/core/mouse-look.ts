@@ -252,6 +252,10 @@ export class PointerLock {
   /** The page listens to whether it has it: it will take it at a click. */
   cares = false;
 
+  /** What the page wanted to catch the mouse with when the browser said no, and it has not changed its mind since. */
+  refused: Element | null = null;
+  private asked: Element | null = null;
+
   /** `pointer`: the page is told about its moves as a browser does it, with events of the pointer, too. */
   constructor(private readonly win: Window & typeof globalThis, private readonly pointer = false) {
     const { document: doc, Element, Document } = win;
@@ -266,11 +270,16 @@ export class PointerLock {
     const request = Element.prototype.requestPointerLock, exit = doc.exitPointerLock;
     Element.prototype.requestPointerLock = function (this: Element, ...args: []) {
       self.wanted = true;
-      if (!self.active) return request.apply(this, args);
+      if (!self.active) { self.asked = this; self.refused = null; return request.apply(this, args); }
       self.set(this);
       return Promise.resolve();
     } as typeof request;
-    const leave = () => { if (self.active) { if (self.element) self.onLeave?.(); self.set(null); } else (Document.prototype.exitPointerLock ?? exit).call(win.document); };
+    listen.call(doc, 'pointerlockerror', () => { if (!self.active) self.refused = self.asked; });
+    listen.call(doc, 'pointerlockchange', () => { self.refused = null; });
+    const leave = () => {
+      self.refused = null;
+      if (self.active) { if (self.element) self.onLeave?.(); self.set(null); } else (Document.prototype.exitPointerLock ?? exit).call(win.document);
+    };
     doc.exitPointerLock = this.leave = leave;
     const get = () => (self.active ? self.element : ((theirs()?.call(win.document) as Element | null | undefined) ?? null));
     Object.defineProperty(doc, 'pointerLockElement', { configurable: true, get });
@@ -309,6 +318,18 @@ export class PointerLock {
     this.element = null;
     this.lent = false;
     if (had) this.tell();
+  }
+
+  /**
+   * The browser gives the mouse only soon after a click. A page that asked at the end of a long load plays on without it, and many of them
+   * then neither turn nor pause, not even with a gamepad. A session has no such limit: the page gets what it asked for.
+   */
+  grant(): boolean {
+    const { refused } = this;
+    if (!this.active || this.element || !refused?.isConnected) return false;
+    this.refused = null;
+    this.set(refused);
+    return true;
   }
 
   move(x: number, y: number): void {

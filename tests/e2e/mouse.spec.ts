@@ -311,3 +311,42 @@ test('a game that hands the mouse on to itself in a way of its own is played wit
   await lock(page, true);
   expect(await page.evaluate(() => document.pointerLockElement?.localName), 'its own way').toBe('canvas');
 });
+
+for (const menu of [false, true]) test(`a page that asked for the mouse too long after a click gets it in VR${menu ? ', but not while its menu is open' : ''}`, async ({ page }) => {
+  // As a browser does it at the end of a long load: the click is forgotten by then.
+  await page.addInitScript(() => {
+    Element.prototype.requestPointerLock = function () { setTimeout(() => document.dispatchEvent(new Event('pointerlockerror'))); return Promise.reject(new DOMException('no gesture', 'NotAllowedError')); };
+  });
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=shooter');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await page.evaluate(() => document.querySelector('canvas')!.requestPointerLock().catch(() => {}));
+  if (menu) await page.evaluate(() => {
+    const el = document.createElement('div');
+    el.id = 'late-menu';
+    el.style.cssText = 'position:fixed;inset:0;z-index:9;background:#123;color:#fff;font:40px sans-serif';
+    el.innerHTML = '<h1>Paused</h1><button style="font-size:40px">Resume</button><button style="font-size:40px">Quit</button>';
+    document.body.append(el);
+  });
+  // The emulator lies over the page and would hide the menu from us.
+  await page.addStyleTag({ content: 'body > div:not(#late-menu), body > div:not(#late-menu) * { pointer-events: none !important } canvas[data-engine] { pointer-events: auto !important }' });
+  await enterVr(page);
+  const has = () => page.evaluate(() => document.pointerLockElement?.localName ?? null);
+  if (menu) {
+    await page.waitForTimeout(3000);
+    expect(await has(), 'the menu is open').toBeNull();
+    await page.evaluate(() => document.getElementById('late-menu')!.remove());
+  }
+  await expect.poll(has).toBe('canvas');
+  await point(page, 0);
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as unknown as { controls: { channel: string } }).controls.channel)).toBe('mouse');
+  await point(page, 0.4);
+  await expect.poll(async () => (await look(page)).yaw, 'the hand turns the view').toBeCloseTo(0.4, 1);
+  await button(page, 'y-button', 1, 'left');
+  await page.waitForTimeout(100);
+  await button(page, 'y-button', 0, 'left');
+  await expect.poll(has, 'Y is a pause').toBeNull();
+  await page.waitForTimeout(1500);
+  expect(await has(), 'and it stays one').toBeNull();
+});
