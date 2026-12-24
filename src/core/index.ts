@@ -106,6 +106,7 @@ const USED_MS = 2500; // the door of a car takes its time
 const LOOK = 1.8; // radians a second: the stick, where it turns the page's view
 const ADVICE = 'advice: '; // marks our own words in the log
 const RECENT = 1000; // ms: a page that has drawn its scene this lately is still showing it
+const ASLEEP_MS = 1000; // ms
 const WARM_AFTER = 1500; // ms: the first scene a page draws isn't always the one it stays with
 const PATCH_EVERY = 45; // frames between looks for new materials of the page
 
@@ -2060,9 +2061,12 @@ function endOf(session: XRSession): () => boolean {
 }
 /** three.js can't draw with it until the browser gives its context back. A WebGPU page says itself what is wrong. */
 /** Is the world here rather than there? A canvas that can be seen through lies over a game: the cards of a menu, a map. It may well have more
- * pixels, when the game has made its own picture smaller to be quicker. */
+ * pixels, when the game has made its own picture smaller to be quicker. One that nobody sees, and that the page no longer draws, waits for a part
+ * of the page that is not open: a globe in a closed dialog. A game may hide the canvas that it draws, and show the picture on another. */
 function goesBefore(v: View, best: View): boolean {
   const over = (x: View) => !x.selector.main?.background && (x.renderer.getClearAlpha?.() ?? 1) < 1, area = ({ renderer: { domElement: c } }: View) => Math.min(c.clientWidth ?? 0, innerWidth) * Math.min(c.clientHeight ?? 0, innerHeight);
+  const asleep = (x: View, other: View) => !area(x) && !!area(other) && other.drawnAt - x.drawnAt > ASLEEP_MS;
+  if (asleep(v, best) || asleep(best, v)) return asleep(best, v);
   const [a, b] = [over(v), over(best)];
   if (a !== b && area(a ? best : v) > area(a ? v : best) / 2) return b;
   return v.canvasWidth > best.canvasWidth;

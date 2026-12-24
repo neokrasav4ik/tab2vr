@@ -118,6 +118,16 @@ test('what a second renderer of the page draws on a canvas over the game is on t
   expect(errors).toEqual([]);
 });
 
+test('a larger canvas in a closed dialog, drawn once in advance, is not where the world is', async ({ page }) => {
+  const errors = await open(page, 'mode=composer&ui=closed');
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { views: unknown[] }).views.length), { timeout: SLOW }).toBe(2);
+  await page.waitForTimeout(1500);
+  await enterVr(page);
+  expect(await page.evaluate(() => (window.__tab2vr as unknown as { active: { renderer: { domElement: HTMLCanvasElement } } }).active.renderer.domElement.id)).not.toBe('globe');
+  await stereo(page);
+  expect(errors).toEqual([]);
+});
+
 test('a dashboard that is a picture is on the screen in VR with its hand, one under the game is not', async ({ page }) => {
   const errors = await open(page, 'mode=composer&ui=dash');
   await enterVr(page);

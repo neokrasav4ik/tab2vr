@@ -39,7 +39,7 @@
 //   ?flash=on                           the red box is there in every other frame only, like the flash of a shot
 //   ?asks=eye                           before every second draw it asks the camera it gets where that looks
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
-//   ?ui=menu | hud | form | list | column | tools | named | broad | icons | result | map | canvas | eye-hud | picture | dash | beside      HTML interface over the canvas
+//   ?ui=menu | hud | form | list | column | tools | named | broad | icons | result | map | canvas | eye-hud | picture | dash | beside | closed      HTML interface over the canvas
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { AfterimagePass } from 'three/examples/jsm/postprocessing/AfterimagePass.js';
@@ -640,6 +640,14 @@ function frame(time = 0): void {
 
 // Like the cards of a menu, or a map: drawn by a second renderer, on a canvas of its own over the game.
 let beside: (() => void) | null = null;
+if (params.get('ui') === 'closed') { // a globe in a dialog: drawn once in advance, larger than the game, and then hidden
+  const globe = new THREE.WebGLRenderer(), world = new THREE.Scene(), eye = new THREE.PerspectiveCamera(12, 1, 0.1, 220);
+  world.background = new THREE.Color(0); eye.position.z = 114;
+  globe.domElement.id = 'globe'; globe.setSize(innerWidth * 2, innerHeight * 2, false);
+  document.body.append(globe.domElement);
+  globe.render(world, eye);
+  globe.domElement.style.display = 'none';
+}
 if (params.get('ui') === 'beside') {
   const second = new THREE.WebGLRenderer({ alpha: true }), world = new THREE.Scene(), eye = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 10);
   second.setPixelRatio(1.5); // sharper than the game
