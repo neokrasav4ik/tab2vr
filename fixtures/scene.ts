@@ -25,7 +25,7 @@
 //   ?matrices=walk                    the same, and it takes a step in each frame
 //   ?culls=early                      game: draws only what its camera would see where it stood in the last frame, and asks for that place before it moves
 //   ?hand=apart                       shooter: the held box is in a scene of its own, around a camera that never moves
-//   ?hand=hung                        shooter: the held box hangs on the camera itself
+//   ?hand=hung                        shooter: the held box is light blue and hangs on the camera itself
 //   ?behind=2                         shooter: seen from behind its hero, so many units away
 //   ?pause=still                      shooter: without the mouse it draws nothing until its window changes
 //   ?size=container                   game: takes its size from the element around its canvas, and once more from the renderer before it draws;
@@ -426,7 +426,7 @@ if (mode === 'game' || shooter) {
 }
 const own = params.get('matrices') === 'own', apart = params.get('hand') === 'apart', carried = params.get('hand') === 'carried';
 if (own) camera.matrixAutoUpdate = handCamera.matrixAutoUpdate = false;
-if (params.get('hand') === 'hung') { scene.add(camera.add(held)); held.position.set(0, 0, -0.6); }
+if (params.get('hand') === 'hung') { scene.add(camera.add(held)); held.position.set(0, 0, -0.6); held.material.color.set(0x00ffff); }
 const look = { clock: 0, yaw: 0, pitch: 0, shots: 0, skipped: 0 };
 if (shooter) {
   const canvas = renderer.domElement;
@@ -482,7 +482,7 @@ function play(time: number): void {
   if (shooter) {
     camera.rotation.set(look.pitch, look.yaw, 0, 'YXZ');
     held.position.set(0, 0, -0.6);
-    if (!apart) held.position.applyEuler(camera.rotation).add(camera.position);
+    if (!apart && params.get('hand') !== 'hung') held.position.applyEuler(camera.rotation).add(camera.position);
   }
   move();
   look.clock += time - game.last || 1000;

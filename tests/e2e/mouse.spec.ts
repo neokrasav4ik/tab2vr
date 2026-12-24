@@ -375,14 +375,14 @@ test('what the page holds hangs on its camera: it has depth, and turns with the 
   await page.waitForTimeout(500);
   await page.evaluate(() => window.__tab2vr.change({ weaponParallax: 1 }));
   await page.waitForTimeout(200);
-  const held = await eyes(page, 'magenta');
+  const held = await eyes(page, 'cyan');
   expect(held.left.count).toBeGreaterThan(20);
   expect(held.left.x - held.right.x, 'it has depth').toBeGreaterThan(0.02);
 
   await page.evaluate(() => window.__xrDevice.quaternion.set(0, Math.sin(0.15), 0, Math.cos(0.15)));
   await page.waitForTimeout(300);
-  expect((await eyes(page, 'magenta')).left.x - held.left.x, 'it does not turn with the head').toBeGreaterThan(0.05);
+  expect((await eyes(page, 'cyan')).left.x - held.left.x, 'it does not turn with the head').toBeGreaterThan(0.05);
   await page.evaluate(() => window.__xrDevice.quaternion.set(0, 0, 0, 1));
   await point(page, 0.4);
-  await expect.poll(async () => (await eyes(page, 'magenta')).left.x - held.left.x, 'it turns with the hand').toBeLessThan(-0.05);
+  await expect.poll(async () => (await eyes(page, 'cyan')).left.x - held.left.x, 'it turns with the hand').toBeLessThan(-0.05);
 });
