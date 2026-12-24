@@ -119,6 +119,22 @@ describe('a step drawn again', () => {
     expect(past.value).toBe(buffer.texture);
   });
 
+  it('a material of many objects is read once for the step, and set again like any other', () => {
+    let reads = 0, value = 0;
+    const shared = { get value() { reads++; return value; }, set value(v) { value = v; } }, material = new ShaderMaterial({ uniforms: { shared } });
+    const field = new Scene();
+    for (let i = 0; i < 100; i++) field.add(new Mesh(new PlaneGeometry(), material));
+    const seen = again((last, on) => {
+      on(buffer);
+      value = 1;
+      reads = 0;
+      last.note([field, eye] as never, false);
+      expect(reads).toBeLessThan(5);
+      value = 2;
+    }, () => value);
+    expect(seen).toEqual([1]);
+  });
+
   it('leaves alone what the page only works out when it is read, and still sets the rest', () => {
     let power = 1;
     const lamp = { get value() { return power; } }, fault = { value: 0 }, quad = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { lamp: lamp as { value: number }, fault } }));

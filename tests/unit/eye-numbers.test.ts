@@ -281,3 +281,19 @@ it('the same frame once more, however often, is compared with what its own last 
   was(3.2);
   p.numbers.dispose();
 });
+
+it('what is calculated aside, in the middle of the page\'s frame, is not taken for the page\'s; what the page does after that is', () => {
+  const camera = new PerspectiveCamera(60, 1, 0.1, 100), numbers = new EyeNumbers(camera), ours = new Matrix4(), theirs = new Matrix4();
+  camera.position.x = 1;
+  camera.updateMatrixWorld();
+  numbers.watch(true);
+  numbers.aside(() => ours.copy(camera.matrixWorld));
+  theirs.copy(camera.matrixWorld);
+  expect(numbers.recipeOf(ours)).toBeNull();
+  expect(numbers.recipeOf(theirs)).not.toBeNull();
+  numbers.pause();
+  numbers.aside(() => {});
+  theirs.copy(camera.matrixWorldInverse);
+  expect(numbers.recipeOf(theirs)).toBeNull();
+  numbers.dispose();
+});

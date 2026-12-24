@@ -155,10 +155,11 @@ export function memories<T extends Reads>(calls: readonly T[], of: (texture: unk
   return found;
 }
 
-/** Which of the camera's numbers this is. */
-export function viewIn(value: unknown, camera: PerspectiveCamera): View | null {
-  if (isMatrix(value)) return VIEWS.find((v) => near(value.elements, (v(camera) as Matrix4).elements)) ?? null;
-  return isPlace(value) && near(value.toArray(), (place(camera) as Vector3).toArray()) ? place : null;
+/** Which of the camera's numbers this is. `made`: those already calculated, to be handed in again while the camera stays as it is. */
+export function viewIn(value: unknown, camera: PerspectiveCamera, made = new Map<View, ReturnType<View>>()): View | null {
+  const of = (v: View): ReturnType<View> => { let m = made.get(v); if (!m) made.set(v, (m = v(camera))); return m; };
+  if (isMatrix(value)) return VIEWS.find((v) => near(value.elements, (of(v) as Matrix4).elements)) ?? null;
+  return isPlace(value) && near(value.toArray(), (of(place) as Vector3).toArray()) ? place : null;
 }
 
 export class LastPicture {
@@ -168,6 +169,8 @@ export class LastPicture {
   private eye = 0;
   /** Stands for the draw that is going on, the page's own and the same once more for the other eye. */
   now: object | null = null;
+  /** Runs calculations of our own, with the page's classes, that are not the page's. */
+  aside: (f: () => void) => void = (f) => f();
   /** What a value would be for each eye, if it can be told how the page has made it. */
   live: ((value: unknown) => ((eye: number) => Matrix4 | Vector3) | null) | null = null;
   /** The middle of the lens that the page's camera has got for this eye. */
@@ -443,16 +446,18 @@ export class LastPicture {
 
   /** Pages use one shader for several steps, with other numbers for each. */
   private uniformsOf(object: Object3D): Kept[] {
-    const kept: Kept[] = [];
-    object.traverseVisible((o) => {
+    // The page may draw its whole world this way, for a map or a shadow: thousands of objects with a few materials between them.
+    const kept: Kept[] = [], seen = new Set<Material>(), views = new Map<View, ReturnType<View>>();
+    this.aside(() => object.traverseVisible((o) => {
       const { material } = o as Mesh;
-      for (const m of (material ? [material].flat() : []) as WithUniforms[]) for (const uniform of m.uniforms ? Object.values(m.uniforms) : picturesOf(m)) {
+      for (const m of (material ? [material].flat() : []) as WithUniforms[]) for (const uniform of seen.has(m) ? [] : m.uniforms ? Object.values(m.uniforms) : picturesOf(m)) {
+        seen.add(m);
         if (!settable(uniform)) continue;
         const { value } = uniform;
-        const made = this.live?.(value), live = made ? (_: PerspectiveCamera, eye: number) => made(eye) : viewIn(value, this.camera);
+        const made = this.live?.(value), live = made ? (_: PerspectiveCamera, eye: number) => made(eye) : viewIn(value, this.camera, views);
         kept.push({ uniform, live, value: live ? null : isCopyable(value) ? value.clone() : Array.isArray(value) ? value.map((v: unknown) => (isCopyable(v) ? v.clone() : v)) : value });
       }
-    });
+    }));
     return kept;
   }
 }

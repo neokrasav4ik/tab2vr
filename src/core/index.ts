@@ -1073,6 +1073,7 @@ export class Tab2VR {
       const { eyeFrames } = this;
       numbers.ahead = () => eyeFrames.ahead();
       eyeFrames.last!.live = (value) => numbers.liveOf(value);
+      eyeFrames.last!.aside = (f) => numbers.aside(f);
       eyeFrames.last!.middle = () => eyeFrames.middle;
       this.eyeFrames.puts = true;
       this.eyeFrames.keepSize();

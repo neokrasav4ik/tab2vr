@@ -196,6 +196,13 @@ export class EyeNumbers {
 
   pause(): void { this.watches(false); }
 
+  /** Calculations of our own in the middle of the page's: noted, they would be taken for the page's and gone through for every eye. */
+  aside(f: () => void): void {
+    const { watching } = this;
+    this.watches(false);
+    try { f(); } finally { this.watches(watching); }
+  }
+
   /** The same frame of the page once more, from another place. */
   again(): void { this.sight++; for (const v of this.views) v.before = v.now; }
 
