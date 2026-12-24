@@ -1738,7 +1738,7 @@ export class Tab2VR {
 
   private drawXr(v: View, scene: Scene, camera: PerspectiveCamera, layers: number, only?: () => void): void {
     if (!this.inXrFrame || !this.rig) return;
-    this.needSmooth('the world comes without the page\'s picture');
+    if (!only) this.needSmooth('the world comes without the page\'s picture');
     this.recenterIfAsked();
     const { rig, settings } = this;
     this.followPage(camera);
