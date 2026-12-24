@@ -5,6 +5,7 @@ import type { Sight } from './freed-mouse';
 import { asksName } from './name-field';
 import { fillsOf, gradientColor, hasCut, shownPart, type Cut, type PageArt } from './page-art';
 import { paintDrawings, withAlpha, type Drawing } from './page-drawings';
+import { overlap } from './hud-pieces';
 import { isLikelyKey, keyCapOf, makeRoom, type Edit, type Hints } from './hints';
 
 export const PANEL_TAG = 'tab2vr-panel';
@@ -842,7 +843,21 @@ export function chooseContent(l: Layout, o: { hud: boolean; settingsOpen: boolea
     return { state: 'menu', items: l.items, boxes: l.boxes };
   }
   if (!o.hud || !(items.length || o.pictures)) return { state: 'empty', items: [], boxes: [] };
-  return { state: 'hud', items, boxes: l.boxes.filter((b) => !b.own) };
+  return { state: 'hud', items, boxes: withoutFilmBars(l.boxes.filter((b) => !b.own), items, l) };
+}
+
+const BAR = { least: 0.03, most: 0.25 }; // of the window's height
+
+const isBlack = (color: string): boolean => alphaOf(color) >= 0.85 && (color.match(/[\d.]+/g) ?? []).slice(0, 3).every((c) => +c <= 24);
+
+/** The two black bars that make a flat screen look like a film. In front of the world they would be two planks in the air. */
+export function withoutFilmBars(boxes: Box[], items: readonly TextItem[], { width, height }: { width: number; height: number }): Box[] {
+  const bars = boxes.filter((b) => b.kind === 'plate' && !b.cut && !b.edge && b.color && isBlack(b.color) && b.x <= 1 && b.x + b.w >= width - 1 && b.h >= height * BAR.least && b.h <= height * BAR.most);
+  const top = bars.filter((b) => b.y <= 1), bottom = bars.filter((b) => b.y + b.h >= height - 1), [a, z] = [top[0], bottom[0]];
+  if (!a || !z || top.length > 1 || bottom.length > 1 || Math.abs(a.h - z.h) > Math.max(2, height * 0.01)) return boxes;
+  // Strips that hold something are a part of the HUD; "skip" may stand on one of a film's.
+  const empty = (bar: Box) => ![...items, ...boxes.filter((b) => b !== a && b !== z)].some((i) => overlap(i, bar));
+  return empty(a) || empty(z) ? boxes.filter((b) => b !== a && b !== z) : boxes;
 }
 
 /** What is on a part of the picture, px of the page. Texts and boxes reach a little over their edges. */

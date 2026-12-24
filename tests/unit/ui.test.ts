@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Graphics } from '../../src/core/graphics';
-import { alphaOf, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, type Layout, type TextItem, unstretched, OwnAim, viewOf, withoutShades, fillingOf, cutOf, blurOf, isWhole } from '../../src/core/page-ui';
+import { alphaOf, barRoomOf, barShiftOf, chooseContent, withoutFilmBars, contentIn, cursorY, drawPageUi, liftOwn, type Layout, type TextItem, unstretched, OwnAim, viewOf, withoutShades, fillingOf, cutOf, blurOf, isWhole } from '../../src/core/page-ui';
 import { clearSettings, DEFAULT_SETTINGS, loadSettings, saveSettings } from '../../src/core/settings';
 import { YawFollower } from '../../src/core/flat-screen';
 
@@ -237,4 +237,23 @@ it('only a panel that is the same all over hides what is behind it', () => {
   expect(of('rgb(0, 0, 0)', 'none', 'radial-gradient(rgba(0, 0, 0, 0) 40%, rgb(0, 0, 0) 41%)')).toBe(false);
   expect(blurOf({ backdropFilter: 'saturate(1.2) blur(6px)' })).toBe(6);
   expect(blurOf({ backdropFilter: 'none' })).toBe(0);
+});
+
+describe('the black bars of a film', () => {
+  const size = { width: 1280, height: 720 }, bar = (y: number, h = 76, more = {}) => ({ kind: 'plate', own: false, x: 0, y, w: 1280, h, color: 'rgb(0, 0, 0)', ...more }) as Layout['boxes'][number];
+  const skip = { text: 'Skip', own: false, x: 1180, y: 670, w: 40, h: 16 } as TextItem, plate = bar(500, 60, { x: 400, w: 480, color: 'rgb(90, 20, 30)' });
+  it('are left out, and what stands on them stays', () => {
+    expect(withoutFilmBars([bar(0), plate, bar(644)], [skip], size)).toEqual([plate]);
+    expect(chooseContent(layout({ ...size, items: [skip], boxes: [bar(0), bar(644)] }), { ...off, hud: true, menu: false })).toMatchObject({ state: 'hud', items: [skip], boxes: [] });
+  });
+  it.each([
+    ['only one of them', [bar(0)], []],
+    ['two of different heights', [bar(0), bar(600, 120)], []],
+    ['with a text on each of them', [bar(0), bar(644)], [skip, { ...skip, y: 20 }]],
+    ['of a colour', [bar(0, 76, { color: 'rgb(40, 60, 90)' }), bar(644, 76, { color: 'rgb(40, 60, 90)' })], []],
+    ['you can see through', [bar(0, 76, { color: 'rgba(0, 0, 0, 0.5)' }), bar(644, 76, { color: 'rgba(0, 0, 0, 0.5)' })], []],
+    ['not as wide as the window', [bar(0, 76, { w: 900 }), bar(644, 76, { w: 900 })], []],
+  ] as Array<[string, Layout['boxes'], TextItem[]]>)('%s: a part of the HUD', (_n, boxes, items) => {
+    expect(withoutFilmBars(boxes, items, size)).toBe(boxes);
+  });
 });
