@@ -12,6 +12,7 @@ import type { Rig } from './rig';
 import type { Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 import { OverPictures } from './vr-screen';
 
+const RETRY_MS = 1000; // the page had nothing yet to make the pictures from
 const CHOSEN_MS = 140; // how long the page sees what was chosen from the ring
 const NOW_MS = 300; // the page's hints for the moment are looked at so often
 const SOON_MS = 60; // while he takes off
@@ -43,7 +44,8 @@ export class ButtonHelp {
   private cards: HandCards | null = null;
   private over: OverPictures | null = null;
   private direct: GpuPictures | null = null;
-  private failed: Scene | null = null;
+  /** the scene the pictures could not be made from, and when: the page may still be loading it */
+  private failed: { main: Scene; at: number } | null = null;
   private told = 0;
   private nowAt = 0;
   private readonly news = new Map<string, number>();
@@ -169,8 +171,9 @@ export class ButtonHelp {
   /** Over the picture of three.js. */
   draw(renderer: WebGLRenderer, main: Scene, target: WebGLRenderTarget | null, render: WebGLRenderer['render'], rig: Rig, plays: boolean, rays: Partial<Record<Hand, Ray>>, now: number): void {
     if (this.over?.renderer !== renderer) {
-      if (this.failed === main) return;
-      try { const over = new OverPictures(renderer, main, target); this.cards = this.cardsOf(over.make); this.over = over; } catch (e) { this.failed = main; this.on.error('no pictures of the controllers', e); return; }
+      const again = this.failed?.main === main;
+      if (again && now - this.failed!.at < RETRY_MS) return;
+      try { const over = new OverPictures(renderer, main, target); this.cards = this.cardsOf(over.make); this.over = over; } catch (e) { this.failed = { main, at: now }; if (!again) this.on.error('no pictures of the controllers yet', e); return; }
     }
     this.over!.begin(rig);
     if (this.place({ matrix: rig.eye.matrix.elements, meter: rig.meter, near: rig.eye.near }, plays, rays, now)) this.over!.draw(render);

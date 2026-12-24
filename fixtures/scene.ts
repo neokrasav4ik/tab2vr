@@ -536,6 +536,12 @@ const goal = new THREE.Vector3(0, 1.6, 3);
 Object.assign(state, { goal });
 const frustum = params.get('cull') === 'own' ? new THREE.Frustum() : null, inView = new THREE.Matrix4();
 if (frustum) scene.add(new THREE.DirectionalLight(0xffffff, 0.1));
+// `loads`: the scene is empty until the test says that it has loaded.
+if (params.has('loads')) {
+  const all = [...scene.children];
+  scene.remove(...all);
+  addEventListener('fixture:loaded', () => { scene.add(...all); }, { once: true });
+}
 function frame(time = 0): void {
   if (state.loading || time - drawnAt < rest) return;
   drawnAt = time;

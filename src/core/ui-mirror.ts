@@ -19,6 +19,7 @@ import { ReadingPace } from './reading-pace';
 import type { Settings } from './settings';
 
 const UPDATE_MS = 200;
+const RETRY_MS = 1000; // the page had nothing yet to make our screen from
 /** ms: a page says for a tenth of a second that a shot has hit. While he shoots, a page that is quick to read is read twice as often. */
 const SHOOTS = 400, QUICK = 8;
 const NEXT_STEP = 4;
@@ -88,7 +89,8 @@ export class UiMirror {
   private outside = false;
   /** Where the mouse was when VR began, until it is really moved. It has just pressed Enter VR in that row: the row must not come down to it. */
   private resting: { x: number; y: number } | null = null;
-  private failed: object | null = null;
+  /** what the screen could not be made from, and when: a page may still be loading its scene */
+  private failed: { from: object; at: number } | null = null;
   private errors = 0;
   private readonly bare = new Map<Element, () => void>();
   private readonly renamed = new Map<Element, () => void>();
@@ -233,15 +235,16 @@ export class UiMirror {
   private create({ owner, from, make }: ScreenHost<FlatScreen>): FlatScreen | null {
     const known = this.screens.get(owner);
     if (known) { known.snap = true; return known; }
-    if (this.failed === from) return null;
+    const again = this.failed?.from === from;
+    if (again && this.now() - this.failed!.at < RETRY_MS) return null;
     try {
       const s = make();
       this.screens.set(owner, s);
       this.log.info('menu screen ready');
       return s;
     } catch (e) {
-      this.failed = from; // another scene may do
-      this.log.error('no menu screen in VR', e);
+      this.failed = { from, at: this.now() };
+      if (!again) this.log.error('no menu screen in VR yet', e);
       return null;
     }
   }

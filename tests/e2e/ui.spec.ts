@@ -52,6 +52,17 @@ test('leaves out hidden, clipped and fading text', async ({ page }) => {
   await expect.poll(() => screen(page)).toMatchObject({ state: 'menu', texts: 1 });
 });
 
+test('a page that loads its scene after the start of VR gets its menu and the pictures of the controllers, too', async ({ page }) => {
+  await open(page, 'ui=menu&loads');
+  await enterVr(page);
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.log.lines.filter((l) => /no menu screen in VR/.test(l)).length)).toBe(1);
+  await page.waitForTimeout(2500);
+  await page.evaluate(() => dispatchEvent(new Event('fixture:loaded')));
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu', texts: 1 });
+  const lines = await page.evaluate(() => window.__tab2vr.log.lines.filter((l) => /no menu screen|no pictures of the controllers|menu screen ready/.test(l)).map((l) => l.replace(/^.*?(no|menu) /, '$1 ').slice(0, 24)));
+  expect(lines.sort(), 'each is told once').toEqual(['menu screen ready', 'no menu screen in VR yet', 'no pictures of the contr']);
+});
+
 test('settings: open from the controller, apply, survive a reload', async ({ page }, info) => {
   await open(page, 'ui=menu');
   await enterVr(page);
