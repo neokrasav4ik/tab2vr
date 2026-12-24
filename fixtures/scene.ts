@@ -21,6 +21,7 @@
 //   ?matrices=own                     shooter: composes the cameras' matrices itself, places the held box's camera from its own numbers,
 //                                               and takes a frame without any time for a whole step
 //   ?matrices=world                   any: writes where its camera is in the world itself, and switches three.js's own calculation off
+//   ?hud=off                          no magenta mark of a HUD in the corner: tab2vr hangs it before the player, wherever he looks
 //   ?matrices=late                    any: updates its camera before it places it for the frame
 //   ?matrices=walk                    the same, and it takes a step in each frame
 //   ?culls=early                      game: draws only what its camera would see where it stood in the last frame, and asks for that place before it moves
@@ -631,7 +632,7 @@ function frame(time = 0): void {
     camera.layers.mask = mask;
   }
   renderer.autoClear = false;
-  renderer.render(hud, hudCamera);
+  if (params.get('hud') !== 'off') renderer.render(hud, hudCamera);
   renderer.autoClear = true;
   beside?.();
   if (!copy || !renderer.xr.isPresenting) finish?.drawImage(renderer.domElement, 0, 0); // slow without a graphics card

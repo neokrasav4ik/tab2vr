@@ -242,15 +242,17 @@ test('a page that updates its camera before it places it: the head turns the vie
 });
 
 test('a page that writes the places of both its cameras itself: the world and what the player holds turn away in both eyes', async ({ page }) => {
-  await open(page, 'mode=shooter&matrices=world');
+  await open(page, 'mode=shooter&matrices=world&hud=off'); // the mark of the HUD has the same colour, and comes after the player
   await enterVr(page);
   await expect.poll(async () => { const e = await eyes(page, 'magenta'); return Math.min(e.left.count, e.right.count); }, 'what it holds').toBeGreaterThan(100);
   const held = await eyes(page, 'magenta');
   expect(Math.abs(held.left.count - held.right.count), 'the same in both').toBeLessThan(held.left.count * 0.2);
   await page.evaluate(() => { window.__xrDevice.quaternion.set(0, 1, 0, 0); });
   await expect.poll(async () => { const e = await eyes(page, 'yellow'); return Math.min(e.left.count, e.right.count); }, 'behind the player').toBeGreaterThan(100);
-  const e = await eyes(page, 'magenta');
-  expect(e.left.count + e.right.count).toBe(0);
+  for (let k = 0; k < 6; k++) {
+    const e = await eyes(page, 'magenta');
+    expect(e.left.count + e.right.count, 'what it holds, in every frame').toBe(0);
+  }
 });
 
 test('the same while the page walks: a step that ends near an eye does not take the turn of the head away', async ({ page }) => {
