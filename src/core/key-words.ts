@@ -141,6 +141,8 @@ export class KeyWords {
   get car(): boolean { return this.way === 'drive' && this.words.filter((w) => /^(?:handbrake|boost|gear|horn|respawn|camera|car|gas|brake)$/.test(w.act)).length > 1; }
   /** What has turned out to be the pause, whatever the page says. */
   pauseBy: 'escape' | 'key' | null = null;
+  /** Nothing has paused the page: it is not to be called a pause then. */
+  noPause = false;
   /** The key that the page names for it, beside Escape or not. */
   get pauseCode(): string | null { return this.codeOf('pause') ?? this.scripted.pause ?? null; }
   /** What a player gets who wants a pause; null: Escape, as everywhere. */
@@ -148,7 +150,7 @@ export class KeyWords {
   /** The other one of the two: a menu that Escape opens beside a key for the pause, or a pause beside that menu. */
   get besidePause(): { code: string; menu: boolean } | null {
     const pause = this.codeOf('pause') ?? this.scripted.pause;
-    if (!pause) return null;
+    if (!pause || this.noPause) return null;
     return !this.pauseKey ? (this.menus ? { code: pause, menu: false } : null) : this.scripted.menu ? { code: 'Escape', menu: true } : null;
   }
   /** Arrows that do something of their own beside the letters for moving: "↑ climb". */

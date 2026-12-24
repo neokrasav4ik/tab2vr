@@ -54,6 +54,14 @@ describe('flight and names of the buttons', () => {
     expect(rows).toEqual(expect.arrayContaining(['right trigger Rear brake', 'left trigger Front brake', 'right lower Pedal']));
     expect(toldIn('He gave a hand to the man, or a coin for the poor, and used a rope to climb. A long story to tell, a sad one for all of them.')).toEqual({});
   });
+  it('a page that nothing has paused: no button is called a pause', () => {
+    for (const channel of ['gamepad', 'mouse', 'keys'] as const) {
+      const w = words(), texts = () => rowsOf(state({ channel, words: w, keys: layoutOf(channel, { words: w }) })).filter((r) => r.hand === 'left' && r.part === 'upper').map((r) => r.text);
+      expect(texts(), channel).toContain('Pause');
+      w.noPause = true;
+      expect(texts(), channel).not.toContain('Pause');
+    }
+  });
   it('a list with the keys first, for a bird', () => {
     const w = new KeyWords();
     w.readList(pairsIn('k=[[`Mouse`,`Look and steer`],[`[W]`,`Flap (hold)`],[`[S]`,`Brake`],[`[A] [D]`,`Bank hard`],[`[Shift] or right mouse`,`Focus`],[`[Space] or left click`,`Tap to dive. Hold, let go to strike`],[`[E]`,`Perch`],[`[Q]`,`Sense`],[`[F]`,`Call`],[`[K]`,`Skills`],[`[V]`,`Camera`],[`[R]`,`Replay`]]'));

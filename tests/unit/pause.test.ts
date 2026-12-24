@@ -61,3 +61,43 @@ it('Y in a menu closes it and says nothing of the way', () => {
   w.pressed(0, 'start', { menu: true, texts: 9 });
   expect([1000, 2000, 3000].some((t) => w.poll(t, same(), [t, 0, 0], () => ['start', 'escape']))).toBe(false);
 });
+
+it('a page without a pause: every way was tried, and the game went on each time', () => {
+  const go = (t: number) => t / 100, w = new PauseWays();
+  after(w, 'start', same, go); after(w, 'escape', same, go);
+  expect(w.none, 'one is left').toBe(false);
+  expect(after(w, 'key', same, go)).toEqual(['start', false, 1]);
+  expect(w.none).toBe(true);
+  expect(after(w, 'start', () => ({ menu: true, texts: 9 }), go), 'it has one after all').toEqual(['start', true, 1]);
+  expect(w.none).toBe(false);
+});
+it('one press is not enough for that, also where there is only one way', () => {
+  const go = (t: number) => t / 100, w = new PauseWays();
+  after(w, 'escape', same, go, ['escape']);
+  expect(w.none, 'it may have been a bad moment').toBe(false);
+  expect(after(w, 'escape', same, go, ['escape']), 'something new').toEqual([null, false, 1]);
+  expect(w.none).toBe(true);
+  expect(after(w, 'escape', same, go, ['escape']), 'nothing new').toEqual([null, false, 0]);
+});
+it('what may be a pause does not count as none: it stands still, or Y came twice', () => {
+  const w = new PauseWays(), go = (t: number) => t / 100;
+  for (let i = 0; i < 4; i++) after(w, 'escape', same, () => 7, ['escape']);
+  expect(w.none).toBe(false);
+  for (let i = 0; i < 4; i++) { w.pressed(-300, 'escape', { menu: false, texts: 4 }); after(w, 'escape', same, go, ['escape']); }
+  expect(w.none).toBe(false);
+});
+it('Start, and the key right after it as nothing came of it: both were tried', () => {
+  const w = new PauseWays(), go = (t: number) => t / 100;
+  for (let i = 0; i < 2; i++) { w.pressed(-900, 'start', { menu: false, texts: 4 }); after(w, 'escape', same, go, ['start', 'escape']); }
+  expect(w.none).toBe(true);
+});
+it('Start, and the page lets go of the mouse: its menu may come later, and none is no reason for another way', () => {
+  const go = (menuAt: number) => { const w = new PauseWays(); let news = 0; w.pressed(0, 'start', { menu: false, texts: 4, caught: true }); for (let t = 50; t < 5000; t += 50) if (w.poll(t, { menu: t > menuAt, texts: 4, caught: false }, [t, 0, 0], () => ['start', 'escape'])) news++; return [w.way, w.sure, w.none, news]; };
+  expect(go(700)).toEqual(['start', true, false, 1]);
+  expect(go(Infinity)).toEqual([null, false, false, 0]);
+});
+it('what a game says for a moment is no answer to Y', () => {
+  const w = new PauseWays(), says = (t: number) => ({ menu: false, texts: t < 1500 ? 9 : 1 });
+  for (let i = 0; i < 2; i++) after(w, 'escape', says, (t) => t / 100, ['escape']);
+  expect(w.none).toBe(true);
+});

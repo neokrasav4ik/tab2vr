@@ -1048,12 +1048,16 @@ export class Tab2VR {
   private get pauseCodeWay(): Way { return this.controls?.words.pauseKey ? 'key' : 'escape'; }
   private get waysToPause(): Way[] {
     const { channel, words } = this.controls!;
-    return [...(channel === 'gamepad' && this.gamepad.start.looks !== 'never' ? ['start' as const] : []), 'escape', ...(words.pauseCode ? ['key' as const] : [])];
+    return [...(channel === 'gamepad' && this.gamepad.start.looks !== 'never' && !this.help!.names.startIsOther(words) ? ['start' as const] : []), 'escape', ...(words.pauseCode ? ['key' as const] : [])];
   }
   private usePauseWay(): void {
-    const { way, sure } = this.pauseWays, { controls } = this;
-    if (way !== 'start') { controls!.words.pauseBy = way; controls!.learn(); }
-    this.log.note(`controls: ${sure ? 'the pause is' : 'no menu, and the game goes on; the next Y tries'} ${way === 'key' ? controls!.words.pauseCode : way}`);
+    const { way, sure, none } = this.pauseWays, { words } = this.controls!, news = words.noPause !== none;
+    if (way && way !== 'start') words.pauseBy = way;
+    words.noPause = none;
+    if (news || way !== 'start') this.controls!.learn();
+    if (news) this.log.note(none ? 'controls: nothing pauses this page, the hint for Y is taken away' : 'controls: the page has a pause after all');
+    if (!way) return;
+    this.log.note(`controls: ${sure ? 'the pause is' : 'no menu, and the game goes on; the next Y tries'} ${way === 'key' ? words.pauseCode : way}`);
   }
 
   /** The page is played with a gamepad, but its pause is on the keyboard. */

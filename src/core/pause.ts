@@ -70,19 +70,24 @@ export class PauseWays {
   way: Way | null = null;
   /** It has brought a menu: that is it. */
   sure = false;
-  private asked: { at: number; by: Way; shown: Shown; from: number | null; pos: readonly number[]; polls: number; moves: number } | null = null;
+  /** Every way was tried, more than one press in all, and the game went on each time: the page has no pause. A menu after Y takes that back. */
+  none = false;
+  private readonly tried = new Set<Way>();
+  private misses = 0;
+  private asked: { at: number; by: Way; /** pressed just before it, and nothing came of that */ before: readonly Way[]; /** pressed again too soon: a pause may have come and gone */ twice: boolean; /** the page has let go of the mouse, as for a menu */ lets: boolean; shown: Shown; from: number | null; pos: readonly number[]; polls: number; moves: number } | null = null;
 
   /** Y was pressed and has done this. */
   pressed(now: number, by: Way, shown: Shown): void {
-    this.asked = shown.menu || this.sure ? null : { at: now, by, shown, from: null, pos: [], polls: 0, moves: 0 };
+    const was = this.asked;
+    this.asked = shown.menu || this.sure ? null : { at: now, by, before: was && was.by !== by ? [...was.before, was.by] : [], twice: was?.by === by, lets: false, shown, from: null, pos: [], polls: 0, moves: 0 };
   }
 
   /** `pos`: where the game has its camera. True once: another way from now on. */
   poll(now: number, shown: Shown, pos: readonly number[], ways: () => readonly Way[]): boolean {
     const { asked } = this;
     if (!asked) return false;
-    if (shown.menu) { this.asked = null; this.sure = true; const other = this.way !== asked.by; this.way = asked.by; return other; }
-    if (Math.abs(shown.texts - asked.shown.texts) > FEW) { this.asked = null; return false; }
+    if (shown.menu) { this.asked = null; this.sure = true; const other = this.way !== asked.by; this.way = asked.by; const back = this.none; this.none = false; return other || back; }
+    if (asked.by === 'start' && asked.shown.caught && !shown.caught) asked.lets = true;
     if (now - asked.at < WAIT || (shown.looks ?? LOOKS) - (asked.shown.looks ?? 0) < LOOKS) return false;
     if (asked.from !== null) { asked.polls++; if (pos.some((v, i) => Math.abs(v - asked.pos[i]!) > STEP)) asked.moves++; }
     asked.from ??= now;
@@ -90,8 +95,12 @@ export class PauseWays {
     if (now - asked.from < WATCH) return false;
     this.asked = null;
     const all = ways(), next = all[(all.indexOf(asked.by) + 1) % all.length];
-    if (asked.moves < asked.polls / 2 || !next || next === asked.by) return false;
-    this.way = next;
-    return true;
+    // More to read than before, and it stays: something has come up. What a game says for a moment comes and goes.
+    if (asked.lets || shown.texts - asked.shown.texts > FEW || asked.moves < asked.polls / 2) return false;
+    const { none } = this, other = !!next && next !== asked.by;
+    if (!asked.twice) { this.misses++; for (const w of [...asked.before, asked.by]) this.tried.add(w); }
+    this.none ||= this.misses > 1 && all.every((w) => this.tried.has(w));
+    if (other) this.way = next;
+    return other || this.none !== none;
   }
 }
