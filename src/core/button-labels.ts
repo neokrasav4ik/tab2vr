@@ -35,6 +35,7 @@ const USUAL: Record<string, Act> = { Space: 'jump', ShiftLeft: 'sprint', KeyR: '
 /** … and in a car. */
 const IN_CAR: Record<string, Act> = { KeyC: 'camera', KeyR: 'respawn' };
 function usualOf(words: KeyWords, code: string, flies: boolean): Act | undefined {
+  if (words.walks) return undefined;
   if (words.car) return words.scripted.uses?.includes(code) ? IN_CAR[code] : undefined;
   if (flies && code !== 'Wheel') return undefined; // nobody runs or ducks in the air: no name is better than a wrong one
   return words.words.length < 4 || (code === 'Wheel' && words.scripted.uses?.includes(code)) ? USUAL[code] : undefined;
@@ -107,13 +108,14 @@ export function rowsOf(s: State): Row[] {
     const label = words.labelOf(code), shot = drives || label || !armed(words) ? null : code === 'Button0' && (!act || control === 'left-trigger') ? (control === 'left-trigger' ? NAMES.aim! : NAMES.fire!) : code === 'Button2' && !act ? NAMES.aim! : null;
     if (s.aloft && s.fly === code && !words.now.has(code)) { rows.push({ hand, part: at[2], how: /press/.test(control) ? 'press' : control.endsWith('-hold') ? 'hold' : '', ...inAir }); continue; }
     const usual = shot ?? (drives ? (car ? NAMES.gas! : AHEAD) : code === 'Pause' || /^y/.test(control) ? NAMES.pause! : control === 'left-trigger' && code === 'KeyS' ? (car ? NAMES.brake! : BACK) : null), { icon, text, now } = usual ? { icon: usual[0], text: usual[1], now: undefined } : nameOf(words, code, act);
+    if (!text && code === 'Button0' && words.walks) { rows.push({ hand, part: at[2], how: '', icon: '👆', text: 'Pick' }); continue; }
     if (text) rows.push({ hand, part: at[2], how: way ? ARROW[way]! : /press/.test(control) ? 'press' : control.endsWith('-hold') ? 'hold' : '', icon, text, ...(now && { now }) });
   }
   return rows;
 }
 
 /** A page that lists its keys, and none of them for a weapon, has nothing to shoot with: a walk, a dive. */
-const armed = (words: KeyWords) => words.words.length < 4 || words.words.some((w) => /^(?:fire|aim|reload|melee|throw|swap|heal|missile|target|shield|items)$/.test(w.act) || /weapon|gun|ammo|grenade|bomb/i.test(words.labelOf(w.code) ?? ''));
+const armed = (words: KeyWords) => (words.words.length < 4 && !words.walks) || words.words.some((w) => /^(?:fire|aim|reload|melee|throw|swap|heal|missile|target|shield|items)$/.test(w.act) || /weapon|gun|ammo|grenade|bomb/i.test(words.labelOf(w.code) ?? ''));
 
 /** Cars: the triggers are the gas and the brake in all of them, also where the page does not say so. */
 function drivesPad({ words, pad }: State): boolean {

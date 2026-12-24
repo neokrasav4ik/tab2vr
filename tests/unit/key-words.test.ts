@@ -33,6 +33,26 @@ describe('what the keys of a page do, in its own words', () => {
     expect(list('<p>WASD move · Space / C: up / down · Shift sprint</p>')).toEqual({ Space: 'up', C: 'down', ShiftLeft: 'sprint' });
     expect(list('<p>Q / E lean · R reload / F use · Shift sprint</p>')).toMatchObject({ R: 'reload', F: 'use' });
   });
+  it('Chinese hints, with and without spaces around the keys', () => {
+    const w = read('<p>点击地面或用 WASD 漫步 · 拖动转向 · F 切换视角 · L 打开游帖</p>');
+    expect(w.words.map((x) => [x.code, x.act])).toEqual([['KeyF', 'camera'], ['KeyL', 'use']]);
+    expect([w.way, w.drives]).toEqual(['walk', false]);
+    expect(layoutOf('keys', { words: w })['right-trigger']).toBe('Button0');
+    expect(layoutOf('keys', { words: w })['left-trigger']).toBeUndefined();
+    expect(layoutOf('keys', { words: read('<p>WASD to walk · drag to turn · F camera</p>') })['right-trigger']).toBe('Button0');
+    expect(layoutOf('keys', { words: read('<p>WASD to move · drag to turn · F camera</p>') })['right-trigger'], 'may be a car').toBe('Button0+KeyW');
+    expect(list('<p>WASD移动，空格键跳跃，Shift：奔跑，按E互动，R换弹</p>')).toEqual({ Space: 'jump', ShiftLeft: 'sprint', E: 'use', R: 'reload' });
+    expect(read('<p>WASD 驾驶 · 空格 手刹 · H 喇叭</p>').drives).toBe(true);
+    expect(read('<p>第A章 开始</p>').words).toEqual([]);
+  });
+  it('an arrow in front of the name of a place is a button that leads there, not a key', () => {
+    for (const text of ['← 福慧 0 闲游 地图 游记', '← Menu', '→ Map']) {
+      const w = read(`<p>WASD to walk</p><button>${text}</button>`);
+      expect(w.words, text).toEqual([]);
+      expect(layoutOf('keys', { words: w })['right-stick-left'], text).toBeUndefined();
+    }
+    expect(list('<p>WASD move · ↑ climb · ← roll left</p>')).toMatchObject({ ArrowUp: expect.any(String), ArrowLeft: 'roll' });
+  });
   it('a tooltip about the page is no control of the game', () => {
     expect(layoutOf('keys', { words: read('<button title="Fullscreen (F)"></button><button title="Best lap (1:20)"></button>') })).toEqual(layoutOf('keys', { words: new KeyWords() }));
   });

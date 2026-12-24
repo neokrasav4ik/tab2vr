@@ -46,6 +46,20 @@ const OTHER_KEYS = /^\W*(?:mouse ?\d|mb\d|num(?:pad)? ?[\d+*/-]|f\d{1,2}|alt|del
 const HELD = /(?:hold|удерж\p{L}*)(?: down)?(?: the)?\s*$/iu;
 const EACH = new RegExp(flags(ONE), 'gu');
 
+/** The same in Chinese, which puts no spaces between its words. */
+const HAN: Partial<Record<Act, string>> = {
+  again: '重新开始|重开|再来', respawn: '重生|复位|重置', none: '静音|音乐|音效|全屏|截图|拍照|退出|关闭|返回|跳过', handbrake: '手刹|漂移', shield: '格挡|防御', reload: '换弹|装弹', throw: '投掷|手雷', melee: '近战|挥砍',
+  swap: '切换武器|武器', heal: '治疗|回血', light: '手电|车灯|灯光', map: '地图', items: '背包|物品栏', horn: '喇叭|鸣笛', car: '上车|下车|上下车', camera: '视角|镜头', pause: '暂停|菜单', up: '上升', down: '下降',
+  crouch: '下蹲|蹲下|蹲伏|潜行', jump: '跳跃|跳', boost: '加速|氮气', sprint: '奔跑|冲刺|疾跑|跑步', fire: '射击|开火|攻击|发射', aim: '瞄准|缩放', use: '互动|交互|拾取|使用|打开|对话', brake: '刹车|倒车', gas: '油门',
+  move: '移动|行走|漫步|走动|走路|前进|驾驶|飞行|转向|转弯|游动',
+};
+/** Nobody steers with an arrow to these. */
+const BACK = /^(?:map|pause|none|items|again|use|other)$/;
+const HAN_ANY = /\p{Script=Han}/u;
+/** Chinese as the rest is read: a space on both sides of a key, the marks of a sentence as in English, and "you may click, or use" before a key left out. */
+const spaced = (text: string) => text.replace(/空格键?/gu, ' Space ').replace(/回车键?/gu, ' Enter ').replace(/方向键/gu, ' arrow keys ').replace(/鼠标左键/gu, ' LMB ').replace(/鼠标右键/gu, ' RMB ')
+  .replace(/[，、；。]/gu, ' · ').replace(/：/gu, ' : ').replace(/(?<=\p{Script=Han})(?=[\w[])|(?<=[\w\]])(?=\p{Script=Han})/gu, ' ').replace(/(?:^|(?<=[·•|;]))[^·•|;]*?(?:使用|用|按住|按下|按)\s+(?=[\w[])/gu, ' ').replace(/\s+/g, ' ').trim();
+
 /** The first of these words in what a key is said to do. The order decides only between those that begin at the same place. */
 const ACTS: Array<[Act, RegExp]> = ([
   ['other', 'record(?:ing)?|export'],
@@ -84,11 +98,12 @@ const ACTS: Array<[Act, RegExp]> = ([
   ['brake', 'brakes?|reverse|тормоз'],
   ['gas', 'accelerate|gas|throttle|thrust|pedal|газ'],
   ['move', 'move(?:ment)?|walk|drive|steer(?:ing)?|fly|flight|pitch|yaw|turn|climb|dive|swim(?:ming)?|strafe|glide|ход\\p{L}*|движ\\p{L}*|рул\\p{L}*|пол[её]т|лет\\p{L}*'],
-] as Array<[Act, string]>).map(([act, words]) => [act, new RegExp(`(?<![\\p{L}])(?:${words})(?![\\p{L}])`, 'iu')]);
-const FLIES = /(?<!\p{L})(?:fly|flying|flight|pitch|yaw|roll|nose|(?:steer|turn|bank|control) (?:the |your )?(?:glider|plane|jet|ship|aircraft|spaceship)|пол[её]т|лет\p{L}*)(?!\p{L})/iu;
+] as Array<[Act, string]>).map(([act, words]) => [act, new RegExp(`(?<![\\p{L}])(?:${words})(?![\\p{L}])${HAN[act] ? '|' + HAN[act] : ''}`, 'iu')]);
+const FLIES = /飞行|(?<!\p{L})(?:fly|flying|flight|pitch|yaw|roll|nose|(?:steer|turn|bank|control) (?:the |your )?(?:glider|plane|jet|ship|aircraft|spaceship)|пол[её]т|лет\p{L}*)(?!\p{L})/iu;
 /** A bird or a glider leans into its turns: it does not roll over. */
 const BANKS = /^\W*bank(?:ing)?(?!\p{L})/iu;
-const DRIVES = /(?<!\p{L})(?:drive|driving|steer|accelerate|gas|рул\p{L}*)(?!\p{L})/iu;
+const DRIVES = /驾驶|转弯|(?<!\p{L})(?:drive|driving|steer|accelerate|gas|рул\p{L}*)(?!\p{L})/iu;
+const WALKS = /漫步|行走|走动|走路|步行|(?<!\p{L})(?:walk|stroll|wander)(?:ing)?(?!\p{L})/iu;
 /** "Radio · pause": the game stands still meanwhile, but that is not what the key is for. */
 /** A photo of the page itself is of no use in VR. One that is counted, or has to be ready first, is a part of the game. */
 const PHOTO = /\bphotos?\b/i, PLAYS_PHOTO = /\bphotos? (?:ready|\(?\d+)|\b(?:snap|take|shoot) (?:an? |the |your )?(?:\p{L}+ )?photos?\b/iu;
@@ -150,6 +165,9 @@ export class KeyWords {
   get drives(): boolean { return this.way === 'drive' && !this.alsoOnFoot; }
   /** A car whose page says what its keys do, and not only how to steer. */
   get car(): boolean { return this.way === 'drive' && this.words.filter((w) => /^(?:handbrake|boost|gear|horn|respawn|camera|car|gas|brake)$/.test(w.act)).length > 1; }
+  private onFoot = false;
+  /** The page says outright that one walks here, and tells of no car: "move" alone may be anything. */
+  get walks(): boolean { return this.onFoot && this.way === 'walk' && !this.words.some((w) => /^(?:gas|brake|handbrake|gear|horn|car)$/.test(w.act)); }
   /** What has turned out to be the pause, whatever the page says. */
   pauseBy: 'escape' | 'key' | null = null;
   /** Nothing has paused the page: it is not to be called a pause then. */
@@ -270,6 +288,7 @@ export class KeyWords {
     if (letters.length + arrows.length >= 2 && /^(?:move|gas|brake|roll|sprint|aim|other)$/.test(act)) {
       const way: Way = FLIES.test(does) || BANKS.test(does) ? 'fly' : DRIVES.test(does) ? 'drive' : 'walk';
       if (act !== 'other' && (!this.way || way === 'fly')) this.way = way;
+      if (way === 'walk' && WALKS.test(does)) this.onFoot = true;
       if (act !== 'other') this.arrows = arrows.length > 0 && !letters.length;
       if (act === 'roll' && way === 'fly' && !BANKS.test(does) && letters.length === 2 && !rolls.length) this.roll = ['KeyA', 'KeyD'];
       if (way === 'fly' && rolls.length === 2) this.roll = ['KeyQ', 'KeyE'];
@@ -351,7 +370,7 @@ export class KeyWords {
   }
 
   private text(raw: string, out: Array<Pair | Turns>, pressed: boolean, el: Element): Piece[] {
-    const text = raw.replace(/\s+/g, ' ').trim();
+    const plain = raw.replace(/\s+/g, ' ').trim(), text = HAN_ANY.test(plain) ? spaced(plain) : plain;
     if (!text) return [];
     if (/^(?:or|или)$/i.test(text)) return []; // between two keys
     const only = KEYS_ONLY.exec(text);
@@ -365,6 +384,7 @@ export class KeyWords {
       const told = KEYS_TOLD.exec(part), first = told ?? KEYS_FIRST.exec(part), last = first ? null : KEYS_LAST.exec(part);
       const pair = first ? { keys: codesOf(first[1]!), does: first[2]! } : last ? { keys: codesOf(last[2]!), does: last[1]! } : null;
       if (!pair?.keys.length) continue;
+      if (first && /^\W*[←→](?!\s*[/,+&]?\s*[←→↑↓])/u.test(part) && BACK.test(actOf(pair.does))) continue; // "← Menu", "→ Map": a button that leads there
       // "A new game": a capital letter in a sentence is hardly a key.
       const bare = !told && /^[A-Z] [^—–:=-]/.test(part) && !/^[A-Z] (?:to|for) /.test(part);
       if (bare && (parts.length < 3 || /^[AI] \p{Ll}/u.test(part))) continue; // "I haven't …"

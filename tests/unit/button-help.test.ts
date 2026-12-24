@@ -41,6 +41,12 @@ describe('flight and names of the buttons', () => {
     for (let t = 1000; t < 2000; t += 14) p = c.poll(0, -0.3, t);
     expect(p).toBe(-0.3);
   });
+  it('a page that one walks about in has no gas and no gun: the trigger picks', () => {
+    const texts = (does: string) => { const w = new KeyWords(); (w as unknown as { add(p: object, list: boolean): void }).add({ keys: ['KeyW', 'KeyA', 'KeyS', 'KeyD'], does }, false); return rowsOf(state({ words: w, channel: 'keys', aims: false, looks: true, keys: layoutOf('keys', { words: w }) })).map((r) => r.text); };
+    expect(texts('walk')).toEqual(expect.arrayContaining(['Move', 'Look', 'Pick', 'Pause']));
+    expect(texts('walk').filter((t) => /Gas|Brake|Shoot|Reload|Crouch/.test(t))).toEqual([]);
+    expect(texts('move')).toContain('Gas');
+  });
   it('a board that knows no pause is not said to have one, until Y brings a menu', () => {
     const texts = (w: KeyWords) => rowsOf(state({ channel: 'keys', words: w, strolls: true, keys: {} })).map((r) => r.text);
     const w = new KeyWords();
