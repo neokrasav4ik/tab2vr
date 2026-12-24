@@ -11,10 +11,13 @@ const SOLID = 0.6;
 const HANDS = 12; // elements next to a picture
 const POINTS = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]] as const;
 
-/** Is something of it to be seen? `stack`: what lies at a point of it, the uppermost first; `covers`: nothing can be seen through that. */
-export function isSeen<E extends Node>(el: E, stack: readonly E[], covers: (e: E) => boolean): boolean {
+/**
+ * Is something of it to be seen? `stack`: what lies at a point of it, the uppermost first; `covers`: nothing can be seen through that;
+ * `solid`: a canvas that hides also the background of what it is in.
+ */
+export function isSeen<E extends Node>(el: E, stack: readonly E[], covers: (e: E) => boolean, solid: (e: E) => boolean = () => false): boolean {
   for (const e of stack) {
-    if (e === el || el.contains(e)) { if (e === el) return true; continue; } // what is inside of it lies on it
+    if (e === el || el.contains(e)) { if (e === el) return true; if (solid(e)) return false; continue; } // what is inside of it lies on it
     if (e.contains(el)) return true; // the mouse goes through the picture to what holds it
     if (covers(e)) return false;
   }
@@ -36,7 +39,8 @@ export class MenuPictures {
   private found: HTMLElement[] = [];
   private until = -Infinity;
 
-  constructor(private readonly win: Window & typeof globalThis) {}
+  /** `solid`: the canvas of the game, if nothing of the page shows through it. */
+  constructor(private readonly win: Window & typeof globalThis, private readonly solid: (c: HTMLCanvasElement) => boolean = () => false) {}
 
   private *all(): Generator<void, HTMLElement[]> {
     const { win } = this, { document: doc } = win;
@@ -101,7 +105,7 @@ export class MenuPictures {
       const { left, top, right, bottom } = el.getBoundingClientRect();
       const [l, t, r, b] = [Math.max(0, left), Math.max(0, top), Math.min(win.innerWidth, right), Math.min(win.innerHeight, bottom)];
       if (r - l < SMALL || b - t < SMALL) continue;
-      if (POINTS.some(([x, y]) => isSeen<Element>(el, doc.elementsFromPoint(l + (r - l) * x, t + (b - t) * y), (e) => this.covers(e)))) seen.push({ el, size: (r - l) * (b - t) });
+      if (POINTS.some(([x, y]) => isSeen<Element>(el, doc.elementsFromPoint(l + (r - l) * x, t + (b - t) * y), (e) => this.covers(e), (e) => e.localName === 'canvas' && this.covers(e) && this.solid(e as HTMLCanvasElement)))) seen.push({ el, size: (r - l) * (b - t) });
     }
     return seen.sort((a, b) => b.size - a.size).slice(0, MOST).map(({ el }) => el);
   }

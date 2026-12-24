@@ -99,6 +99,8 @@ export class UiMirror {
   guess: ((l: Layout) => boolean | undefined) | null = null;
   /** Pages without a profile: is the game itself drawn on this canvas? With this, the page's other canvases are looked for. */
   game: ((c: HTMLCanvasElement) => boolean) | null = null;
+  /** Is it the game's, and nothing of the page shows through it? */
+  solid: ((c: HTMLCanvasElement) => boolean) | null = null;
   /** … and which one is it? */
   gameCanvas: (() => HTMLCanvasElement | null) | null = null;
   /** … and on this one something else, by another renderer of the page? */
@@ -136,7 +138,7 @@ export class UiMirror {
     this.drawings = new PageDrawings(win, this.art, (text) => applyEdits(text, this.hints.edits(text)));
     this.canvases = new PageCanvases(win, this.reader, (c) => !!this.other?.(c));
     this.pieces = new HudPieces(win, this.reader);
-    this.ofMenus = new MenuPictures(win);
+    this.ofMenus = new MenuPictures(win, (c) => !!this.solid?.(c));
     this.fitter = new MenuFitter(win);
     // Trusted: not the events our own pointer sends.
     win.addEventListener('mousemove', (e) => {

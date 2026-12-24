@@ -97,6 +97,8 @@ const PAUSES = /pause|пауза/i, MENUS = /(?<!\p{L})(?:pause|menu|пауза|
 /** "N KM/H" beside a speed: the gear, not a key. */
 export const UNIT = /^\W*(?:km\/?h|kph|kmph|mph|m\/s|kts?|knots|rpm|fps|hp|км\/ч|об\/мин)(?!\p{L})\W*$/iu;
 /** "Down / up" beside two keys: one for each, in this order. */
+/** "Space up · Q down": no more than that beside one key. */
+const BARE_WAY = /^\W*(?:(up|вверх)|down|вниз)\W*$/iu;
 const UP = '(?:up|rise|ascend|surface|вверх)', DOWN = '(?:down|sink|descend|вниз)', AND = '\\s*(?:[/·•|,&+]|or|and|или|и)\\s*';
 const UP_DOWN = new RegExp(`^\\W*${UP}${AND}${DOWN}\\W*$`, 'iu'), DOWN_UP = new RegExp(`^\\W*${DOWN}${AND}${UP}\\W*$`, 'iu');
 /** "Throttle up / down" beside two keys. */
@@ -248,7 +250,7 @@ export class KeyWords {
 
   private add({ keys, does: all, held, unsure, pressed, told, many }: Pair, list: boolean): void {
     if (WHEN.test(all)) return;
-    const does = many ? all : all.replace(ALSO_PAUSES, ''), said = actOf(does), act = said === 'none' && this.photos && PHOTO.test(does) ? 'other' : said;
+    const does = many ? all : all.replace(ALSO_PAUSES, ''), bare = keys.length === 1 && !pressed && !/^(?:Key[WASD]$|Arrow|Mouse|Button|Wheel|Escape)/.test(keys[0]!) ? BARE_WAY.exec(does) : null, said = bare ? (bare[1] ? 'up' : 'down') : actOf(does), act = said === 'none' && this.photos && PHOTO.test(does) ? 'other' : said;
     if (act === 'other' && COUNTS.test(all)) return;
     if (pressed && act === 'none') return; // "Close  E" on a button: in play the key does something else
     const button = keys.find((k) => /^Button[02]$/.test(k)), key = keys.find((k) => !/^(?:Button|Mouse|Wheel|Escape)/.test(k));
@@ -353,7 +355,7 @@ export class KeyWords {
     if (OTHER_KEYS.test(text)) return [{ keys: [] }];
     if (UNIT.test(text)) return [null];
     if (!/[\p{L}]/u.test(text)) return /^[/+,&-]$/.test(text) ? [] : [null]; // a number: a compass, a score
-    const parts = text.split(/\s*[·•|;]\s*|[.]\s+|\s{2,}/u).flatMap(byCommas);
+    const parts = text.split(/\s*[·•|;]\s*|[.]\s+|\s{2,}/u).flatMap(byCommas).flatMap(bySlash);
     let found = 0;
     for (const part of parts) {
       const told = KEYS_TOLD.exec(part), first = told ?? KEYS_FIRST.exec(part), last = first ? null : KEYS_LAST.exec(part);
@@ -370,6 +372,12 @@ export class KeyWords {
     const next = NEXT_ONES.exec(text);
     return next ? [{ text: next[1]! }, null, { text: next[2]! }] : [{ text }];
   }
+}
+
+/** "Space up / Q down": two keys, each with what it does. "Space / C: up / down" stays whole. */
+function bySlash(part: string): string[] {
+  const sides = part.split(/\s+\/\s+/);
+  return sides.length === 2 && sides.every((t) => KEYS_FIRST.test(t) && !KEYS_ONLY.test(t) && /\p{L}{2,}$/u.test(t)) ? sides : [part];
 }
 
 /** Between two keys: "[Esc] menu · manual gearbox: [Q]". The first is about the key before it, and the colon hands the other to the next one. */

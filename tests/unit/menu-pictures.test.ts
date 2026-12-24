@@ -16,3 +16,11 @@ it('a picture of a menu that something solid lies on is not shown', () => {
 it('the layers of a background', () => {
   expect(layersOf('linear-gradient(rgba(0, 0, 0, 0.5), rgb(1, 2, 3)), url("a.png")')).toEqual(['linear-gradient(rgba(0, 0, 0, 0.5), rgb(1, 2, 3))', 'url("a.png")']);
 });
+it('the picture that a page has behind its game does not cover the world in the menu', () => {
+  const body = el(), frame = el(body), game = el(frame, true), bar = el(frame);
+  const at = (stack: Fake[], solid: (e: Fake) => boolean) => isSeen(frame as never, stack as never, (x) => !!(x as unknown as Fake).solid, solid as never);
+  expect(at([game, frame, body], (e) => e === game)).toBe(false);
+  expect(at([bar, game, frame, body], (e) => e === game), 'a bar over the game').toBe(false);
+  expect(at([game, frame, body], () => false), 'it shows through a canvas with alpha').toBe(true);
+  expect(at([bar, frame, body], (e) => e === game), 'beside the game').toBe(true);
+});

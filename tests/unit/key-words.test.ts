@@ -25,6 +25,14 @@ describe('what the keys of a page do, in its own words', () => {
     expect(layoutOf('keys', { words: w })).toMatchObject({ 'right-trigger': 'Space', a: 'KeyE', 'right-grip': 'KeyR', 'left-stick-up': 'KeyW' });
     expect(layoutOf('keys', { words: read('<p>WASD drive · Space handbrake</p><button title="Fire (F)"></button>') })['right-trigger']).toBe('Button0+KeyW');
   });
+  it('up and down, one key each, are on the right stick', () => {
+    const w = read('<p>WASD move · Space up / Q down · Shift sprint · R read scroll</p>');
+    expect(w.words.map((x) => [x.code, x.act])).toEqual(expect.arrayContaining([['Space', 'up'], ['KeyQ', 'down']]));
+    expect(layoutOf('mouse', { words: w })).toMatchObject({ 'right-stick-up': 'Space', 'right-stick-down': 'KeyQ', 'right-trigger': 'Button0', 'left-stick-up': 'KeyW' });
+    expect(list('<p>↑ up · ↓ down · W up</p>')).toEqual({});
+    expect(list('<p>WASD move · Space / C: up / down · Shift sprint</p>')).toEqual({ Space: 'up', C: 'down', ShiftLeft: 'sprint' });
+    expect(list('<p>Q / E lean · R reload / F use · Shift sprint</p>')).toMatchObject({ R: 'reload', F: 'use' });
+  });
   it('a tooltip about the page is no control of the game', () => {
     expect(layoutOf('keys', { words: read('<button title="Fullscreen (F)"></button><button title="Best lap (1:20)"></button>') })).toEqual(layoutOf('keys', { words: new KeyWords() }));
   });
