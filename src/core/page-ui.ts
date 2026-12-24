@@ -189,6 +189,22 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     together();
   };
 
+  /** An empty element with `::before` and `::after`: a crosshair, the knob of a switch. */
+  const readHung = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+    if (r.width * r.height > width * height * 0.35) return;
+    const hung = hungOn(el, win);
+    if (!hung.length) return;
+    const { opacity, clip } = inherited(el), [kx, ky] = [w ? r.width / w : 1, h ? r.height / h : 1];
+    if (win.getComputedStyle(el).visibility !== 'visible') return;
+    for (const { x, y, w: bw, h: bh, fill, line, round, a, turn: [ta, tb, tc, td, te, tf] } of hung) {
+      const seen = opacity * a, at = { x: r.x + (ta! * x + te!) * kx, y: r.y + (td! * y + tf!) * ky, width: bw * ta! * kx, height: bh * td! * ky };
+      if (Math.abs(tb!) > 0.01 || Math.abs(tc!) > 0.01 || at.width <= 0 || at.height <= 0 || at.width * at.height > width * height * 0.35 || seen < MIN_OPACITY || !shown(new win.DOMRect(at.x, at.y, at.width, at.height), clip)) continue;
+      const thin = (c: string) => (seen < 0.95 ? withAlpha(c, Math.round(seen * 10) / 10) : c);
+      out.boxes.push({ x: Math.round(at.x), y: Math.round(at.y), w: Math.max(1, Math.round(at.width)), h: Math.max(1, Math.round(at.height)), kind: 'plate', own: false, round: Math.round(round * kx), ...(fill && { color: thin(fill) }), ...(line && { edge: thin(line) }) });
+    }
+  };
+
   /** What it has of its own: a colour, an edge. Over most of the window it would only darken the game, but it hides what is under it all the same. */
   const readPlate = (el: HTMLElement) => {
     const cs = win.getComputedStyle(el), filling = fillingOf(el, cs, win), color = filling ?? colorOf(cs);
@@ -217,7 +233,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     const full = bars && !own && el.matches(bars) ? el.firstElementChild : null;
     const plate = !!plates && !own && el.matches(plates);
     const selected = !own && (el.matches(SELECTED) || el === doc.activeElement);
-    if (coloured && !own && !button && !selected && !input && el instanceof win.HTMLElement) return readPlate(el);
+    if (coloured && !own && !button && !selected && !input && el instanceof win.HTMLElement) { readPlate(el); if (!el.firstChild) readHung(el); return; }
     if (!button && !selected && !plate && !full && !input && tag !== 'select' && tag !== 'textarea') return;
     const r = el.getBoundingClientRect();
     const { opacity, clip } = inherited(el);
