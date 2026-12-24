@@ -13,7 +13,7 @@
 //   ?ui=menu | hud | form | canvas               HTML interface over the canvas
 //   ?reversed                           a depth buffer the other way round: 1 is near, 0 is far
 //   ?behind                             a dark wall behind the red box
-//   ?pixels                             the last step of the pipeline takes its picture pixel by pixel, as sharpening does
+//   ?pixels                             the last step of the pipeline, or of the steps, takes its picture pixel by pixel, as sharpening does
 //   ?hardware                           no tone mapping and no antialiasing, and the canvas itself makes sRGB out of the page's linear colours
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
@@ -123,7 +123,7 @@ if (mode === 'steps') {
     return mix(texture(world.texture, uv()), before.sample(there), inside.select(0.9, 0));
   })());
   const measure = quad(Fn(() => lightBefore.sample(vec2(0.5)).add(0.2).min(1))());
-  const finish = quad(Fn(() => vec4(picture.sample(uv()).rgb.mul(light.sample(vec2(0.5)).r), 1))());
+  const finish = quad(Fn(() => vec4((params.has('pixels') ? picture.load(ivec2(screenCoordinate.xy)) : picture.sample(uv())).rgb.mul(light.sample(vec2(0.5)).r), 1))());
   let turn = 0;
   const limit = Number(params.get('limit') ?? Infinity);
   const size = () => {

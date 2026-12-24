@@ -5,6 +5,7 @@ import type { Matrix4 } from 'three';
 import { shared, unround, withAreaLimit, withoutLimits, type Detail } from './detail';
 import type { Eye } from './eye-pipeline';
 import { holdMatrices, withSize } from './eye-pipeline';
+import { GpuCanvas } from './gpu-canvas';
 import { withBox, withWindow, standsWith } from './eye-frames';
 import { EyeMemory, isSummary, type PageTexture } from './eye-memory';
 import { eyeLens, EyeNumbers, shiftOf, type Made, type Target } from './eye-numbers';
@@ -134,6 +135,7 @@ export class FrameSteps {
   private steady = Infinity;
   private readonly boxes: HTMLElement[];
   private readonly restore: Array<() => void> = [];
+  private readonly canvas: GpuCanvas;
 
   /** `place`: puts the rig where the page's camera is, and tells what the eyes see from there. */
   constructor(
@@ -142,6 +144,7 @@ export class FrameSteps {
   ) {
     this.numbers = new EyeNumbers(camera);
     this.memory = new EyeMemory(gpu);
+    this.canvas = new GpuCanvas(renderer, gpu);
     const canvas = renderer.domElement;
     this.boxes = canvas.parentElement ? [canvas, canvas.parentElement] : [canvas];
     this.watchBackend();
@@ -249,6 +252,7 @@ export class FrameSteps {
     this.numbers.dispose();
     this.memory.dispose();
     this.homes.dispose();
+    this.canvas.dispose();
     this.steps = [];
   }
 
@@ -377,7 +381,7 @@ export class FrameSteps {
     const back = camera ? this.through(camera, eye) : null;
     const quad = step.state.quad?.material, own = quad?.vertexNode;
     if (quad) quad.vertexNode = step.state.quad!.vertexNode;
-    try { if (step.toScreen) this.toScreen(i, step.draw); else if (camera) this.homes.during(camera, step.home!, () => { this.apart(step.draw); }); else this.apart(step.draw); } finally { if (quad) quad.vertexNode = own; back?.(); }
+    try { if (step.toScreen) this.toScreen(i, step.draw, step); else if (camera) this.homes.during(camera, step.home!, () => { this.apart(step.draw); }); else this.apart(step.draw); } finally { if (quad) quad.vertexNode = own; back?.(); }
   }
 
   /** The camera looks through an eye, with the page's depth and its shift by a part of a pixel. */
@@ -409,11 +413,16 @@ export class FrameSteps {
     }
   }
 
-  private toScreen(i: number, draw: () => void): void {
+  private toScreen(i: number, draw: () => void, step?: Step): void {
     const r = this.renderer, target = this.target!, { depthBuffer } = target, previous = r.getRenderTarget();
     Object.assign(target, { samples: 0, depthBuffer: false }); // no samples until the end of the frame, as in EyePipeline
     r.setRenderTarget(target, i);
-    try { this.apart(draw); } finally {
+    // Only the first one: what follows lies over the picture that is in the eye by then.
+    const { width, height, canvas } = this, object = step?.object, first = object && (this.steps.find((s) => s.toScreen) ?? step) === step;
+    const paint = () => { this.apart(object ? () => canvas.watch(object, draw) : draw); };
+    try {
+      if (first && (width !== target.width || height !== target.height) && canvas.wanted(object)) canvas.draw(target, i, width, height, paint); else paint();
+    } finally {
       target.depthBuffer = depthBuffer;
       r.setRenderTarget(previous);
     }

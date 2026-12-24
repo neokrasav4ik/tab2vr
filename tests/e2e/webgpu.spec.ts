@@ -345,8 +345,8 @@ for (const [mode, picture] of [['raf', 'simple'], ['pipeline', 'full'], ['steps'
   expect(errors).toEqual([]);
 });
 
-test('a last step that takes its picture pixel by pixel fills the eye, however large the picture is', async ({ page }) => {
-  const errors = await open(page, 'mode=pipeline&pixels');
+for (const mode of ['pipeline', 'steps']) test(`${mode}: a last step that takes its picture pixel by pixel fills the eye, however large the picture is`, async ({ page }) => {
+  const errors = await open(page, `mode=${mode}&pixels`);
   await enterVr(page);
   const at = async (scale: number) => {
     await page.evaluate((scale) => {

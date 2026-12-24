@@ -31,16 +31,18 @@ export class GpuCanvas {
 
   constructor(private readonly renderer: WebGLRenderer, gpu: GpuRenderer) { this.backend = gpu.backend as unknown as Backend; }
 
-  /** As long as its shader has not been seen: yes. */
+  /** As long as its shader has not been seen: yes. What has none of its own, a scene, draws no picture pixel by pixel. */
   wanted(quad: Object3D): boolean {
-    const m = (quad as Mesh).material as Material, seen = this.known.get(m);
+    const m = (quad as Mesh).material as Material | undefined;
+    if (!m) return false;
+    const seen = this.known.get(m);
     return seen?.version === m.version ? seen.reads : true;
   }
 
   /** `paint` draws the quad. What its shader does is looked at once. */
   watch(quad: Object3D, paint: () => void): void {
-    const m = (quad as Mesh).material as Material, { backend, known } = this;
-    if (known.get(m)?.version === m.version) return paint();
+    const m = (quad as Mesh).material as Material | undefined, { backend, known } = this;
+    if (!m || known.get(m)?.version === m.version) return paint();
     const own = Object.getOwnPropertyDescriptor(backend, 'draw'), { draw } = backend;
     backend.draw = function (this: Backend, object, ...rest) {
       if (object.object === quad) {
