@@ -50,3 +50,17 @@ test('before the headset has said where it is, no object of the page is asked; f
   expect(asked[0]).toHaveLength(6);
   expect(scene.children).toEqual([mesh]);
 });
+
+test('a mirror is drawn with a copy of the camera that has no eyes: the page gets planes there too', () => {
+  const main = new FrustumArray() as FrustumArray & { planes?: Frustum['planes'] }, mirror = new FrustumArray() as typeof main;
+  givePlanes(main);
+  const camera = eyesAt(0), copy = camera.clone();
+  expect(copy.cameras).toEqual([]);
+  copy.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+  copy.updateMatrixWorld();
+  main.setFromArrayCamera(camera);
+  mirror.setFromArrayCamera(copy);
+  expect(mirror.planes).toHaveLength(6);
+  expect(sees(mirror, 0, -5)).toBe(true);
+  expect(sees(mirror, 20, -5)).toBe(false);
+});

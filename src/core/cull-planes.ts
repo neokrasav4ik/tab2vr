@@ -7,6 +7,8 @@ import { baseCtor, type Mesh, type Scene } from './three';
 interface Pair { setFromArrayCamera?(camera: ArrayCamera): Pair; getFrustum?(i: number): Frustum | undefined; planes?: Plane[] }
 
 const done = new WeakSet<object>();
+/** A picture of the page's own three.js, to make others like it. */
+let like: Frustum | null = null;
 
 /** Every pair of this three.js has planes from now on. */
 export function givePlanes(pair: Pair): boolean {
@@ -18,8 +20,10 @@ export function givePlanes(pair: Pair): boolean {
   const fill = (to: Pair, camera: ArrayCamera) => {
     let w = wide.get(to);
     if (!w) {
-      const eye = to.getFrustum!(0);
+      // three.js draws a mirror with a copy of the headset's camera, and the copy has no eyes: its pair is empty, but the page asks it as well.
+      const eye = to.getFrustum!(0) ?? like;
       if (!eye) return;
+      like ??= eye.clone();
       wide.set(to, w = { frustum: eye.clone(), view: camera.projectionMatrix.clone() });
       to.planes = w.frustum.planes;
     }
