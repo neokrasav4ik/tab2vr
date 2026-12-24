@@ -198,6 +198,16 @@ describe('flight and names of the buttons', () => {
     expect(choicesOf(s).map((c) => c.text)).toEqual(['Record run']);
     expect(choicesOf({ ...s, pad: new PadNames() }).map((c) => c.text)).toEqual(expect.arrayContaining(['Wipers', 'Record run', 'D-pad up']));
   });
+  it('the keys of all buttons in one list, by their places, and the pedals read right where the keys are: the triggers are the gas and the brake', () => {
+    const list = '["Space","KeyX","KeyZ","KeyV","KeyJ","KeyL","","","KeyC","Escape","KeyB","KeyN","","","KeyQ","KeyE"]';
+    const sled = `i=navigator.getGamepads()?.[0];const r=${list};i.buttons.forEach((a,c)=>{a.pressed&&go(r[c])});n.gas=t("KeyW")?1:((n=i==null?void 0:i.buttons[7])==null?void 0:n.value)||0,n.brake=t("KeyS")?1:((s=i==null?void 0:i.buttons[6])==null?void 0:s.value)||0`;
+    const w = new KeyWords(), pad = new PadNames();
+    pad.take(readsIn(sled));
+    w.readList([{ keys: 'SPACE', does: 'Pop off the snow' }, { keys: 'X', does: 'Front flip' }, { keys: 'C', does: 'First person' }, { keys: 'R', does: 'Restart' }]);
+    const s = state({ channel: 'gamepad', words: w, pad }), rows = rowsOf(s).map((r) => `${r.hand} ${r.part} ${r.text}`);
+    expect(rows).toEqual(expect.arrayContaining(['left stick Steer', 'left trigger Brake', 'right trigger Gas', 'right lower Pop off the snow', 'right upper Front flip']));
+    expect(readsIn(`navigator.getGamepads();keys=${list.replace('Escape', 'KeyK')}`)).toEqual({}); // some other list
+  });
   it('a race without a pause that begins anew with Start: several buttons for one thing, and Y does not press Start', () => {
     const w = new KeyWords(), pad = new PadNames();
     pad.take(padIn('P={handbrake:[0,5],restart:[3,9],brake:6,throttle:7},F=1'));

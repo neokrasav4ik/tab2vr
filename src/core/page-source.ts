@@ -228,6 +228,21 @@ function lettersIn(text: string): Said['pad'] {
   return sure.length >= 3 ? pad : {};
 }
 
+/** `["Space","KeyX",…,"KeyC","Escape",…]`: for each button in turn the key that does the same. Start is the pause, as everywhere. */
+const IN_TURN = /\[\s*(?:(?:"\w{0,16}"|'\w{0,16}'|null)\s*,\s*){9,16}(?:"\w{0,16}"|'\w{0,16}'|null)\s*,?\s*\]/g;
+/** `s.gas = held("KeyW") ? 1 : pad?.buttons[7]?.value`: the pedals, also where the keys come first */
+const PEDAL = /\b(gas|throttle|accel|accelerate|brake)\s*=(?!=)[^;]{0,160}?\bbuttons\[([67])\]/g;
+function inTurn(near: string): Said['pad'] {
+  for (const [list] of near.matchAll(IN_TURN)) {
+    const pad: Said['pad'] = {};
+    [...list.matchAll(/["'](\w*)["']|null/g)].forEach(([, code], button) => { if (code && CODE.test(code) && button < 16) pad[button] = { code }; });
+    if (!/^(?:Escape|Enter|KeyP)$/.test(pad[9]?.code ?? '') || Object.keys(pad).length < 6) continue;
+    for (const [, name, button] of near.matchAll(PEDAL)) pad[Number(button)] ??= { name: SHORT[name!] ?? name! };
+    return pad;
+  }
+  return {};
+}
+
 /** `if (press(3)) recover(); gas = b(7)`: what a page that names nothing does with the buttons, right where it reads them. */
 export function readsIn(source: string): Said['pad'] {
   if (!source.includes('getGamepads')) return {};
@@ -239,6 +254,8 @@ export function readsIn(source: string): Said['pad'] {
       const said = step ? 'gear ' + step.toLowerCase() : /shift|gear/i.test(name) && way ? (way === '1' ? 'gear up' : 'gear down') : spoken(name).split(' ').map((w) => SHORT[w] ?? w).join(' ').replace(/^(?:pad|btn|button) (?=\w)/, '').replace(/^back$/, 'look back');
       if (button < 16 && !pad[button]) pad[button] = { name: { up: 'gas', down: 'brake' }[said] && button > 5 && button < 8 ? (said === 'up' ? 'gas' : 'brake') : said };
     };
+    const turn = inTurn(near);
+    if (Object.keys(turn).length) return turn;
     const listed = new Set<string>(); // on purpose, and not only what is called there
     for (const [, button, name] of (ROW.exec(near)?.[0] ?? '').matchAll(/(\d{1,2})\s*,\s*["'`](\w+)/g)) if (!/^(?:up|down|left|right)$/i.test(name!)) { listed.add(button!); put(Number(button), name!); }
     for (const [, button, , name] of near.matchAll(NAMED)) put(Number(button), name!);
