@@ -94,7 +94,8 @@ if (params.has('sun')) {
 let pipeline: THREE.RenderPipeline | null = null;
 if (mode === 'pipeline' || mode === 'closed') {
   const world = pass(scene, camera).getTextureNode();
-  const made = world.add(bloom(world, 0.3)), picture = params.has('pixels') ? rtt(made).load(ivec2(screenCoordinate.xy)) : made;
+  // Without the glow: in a smaller picture it is wider, and tints the red.
+  const picture = params.has('pixels') ? rtt(world).load(ivec2(screenCoordinate.xy)) : world.add(bloom(world, 0.3));
   pipeline = new THREE.RenderPipeline(renderer, mode === 'closed' ? Fn(() => vec4(picture.rgb, world.a))() : picture);
 }
 const copied = { projectionInverse: uniform(new THREE.Matrix4()), world: uniform(new THREE.Matrix4()), position: uniform(new THREE.Vector3()) };
