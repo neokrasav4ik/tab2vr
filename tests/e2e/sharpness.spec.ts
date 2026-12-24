@@ -97,6 +97,10 @@ test('a page that draws its world in several parts, and copies the first one for
 
 test('the last step of a page draws a pixel for each one of its picture, however large that is', async ({ page }) => {
   await open(page, 'limit=500&exact=1');
+  // The page waits for its window to come to rest. Until then it draws the picture it had on the monitor, in the shape of that.
+  await expect.poll(async () => { const { x, y } = await sharp(page); return Math.abs(x / y - 1); }, { message: 'the page has taken the shape of the eye' }).toBeLessThan(0.02);
+  const drawn = await frames(page);
+  await expect.poll(() => frames(page)).toBeGreaterThan(drawn + 2);
   const wrong = async () => { const [red, cyan] = [await eyes(page, 'red'), await eyes(page, 'cyan')]; return [red.left.count, red.right.count, +(Math.min(cyan.left.count, cyan.right.count) > 10_000)]; };
   expect(await wrong(), 'smaller than the eye').toEqual([0, 0, 1]);
   await card(page, 2);
