@@ -142,6 +142,8 @@ export class KeyWords {
   scripted: { pause?: string; menu?: boolean; uses?: readonly string[]; moves?: boolean } = {};
   /** Neither the page's texts nor its scripts know a key for moving about. */
   get still(): boolean { return this.scripted.moves === false && !this.way && !this.words.some((w) => /^(?:Key[WASD]|Arrow.*)$/.test(w.code) && w.act !== 'none'); }
+  /** The page tells of a car, and of nobody outside it: who punches, ducks, or jumps and reloads is on foot at times, and then the word says nothing of just now. */
+  get drives(): boolean { const has = (act: Act) => this.words.some((w) => w.act === act); return this.way === 'drive' && !has('melee') && !has('crouch') && !(has('jump') && has('reload')); }
   /** A car whose page says what its keys do, and not only how to steer. */
   get car(): boolean { return this.way === 'drive' && this.words.filter((w) => /^(?:handbrake|boost|gear|horn|respawn|camera|car|gas|brake)$/.test(w.act)).length > 1; }
   /** What has turned out to be the pause, whatever the page says. */

@@ -111,7 +111,7 @@ const armed = (words: KeyWords) => words.words.length < 4 || words.words.some((w
 /** Cars: the triggers are the gas and the brake in all of them, also where the page does not say so. */
 function drivesPad({ words, pad }: State): boolean {
   if (words.words.some((w) => w.act === 'fire')) return false;
-  return words.way === 'drive' || [...words.words.map((w) => w.act), ...Array.from({ length: 16 }, (_, b) => pad.actOf(b, words))].some((a) => a === 'gas' || a === 'handbrake');
+  return words.drives || [...words.words.map((w) => w.act), ...Array.from({ length: 16 }, (_, b) => pad.actOf(b, words))].some((a) => a === 'gas' || a === 'handbrake');
 }
 
 const FLY = /^(?:fly|flight|take ?off|start flying)(?!\p{L})/iu, FALL = /^(?:drop|land|descend|fall)(?!\p{L})/iu;

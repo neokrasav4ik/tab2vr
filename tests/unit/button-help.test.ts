@@ -241,6 +241,18 @@ describe('flight and names of the buttons', () => {
     expect(rows).toEqual(expect.arrayContaining(['right trigger Gas', 'left trigger Brake', 'left grip Boost', 'right grip Drift', 'right upper View']));
     expect(rows.filter((r) => /Reset|Crouch|Use/.test(r))).toEqual([]);
   });
+  it('a page that tells of a car and of who gets out of it: on foot the stick is not called a wheel, nor the triggers pedals', () => {
+    const drive = { keys: 'WASD', does: 'Drive' }, read = (...more: Array<[string, string]>) => { const w = new KeyWords(); w.readList([drive, ...more.map(([keys, does]) => ({ keys, does }))]); return w; };
+    const city = read(['SPACE', 'Jump'], ['R', 'Reload'], ['F', 'Get in the car']);
+    expect(city.way).toBe('drive');
+    expect(city.drives).toBe(false);
+    expect(read(['X', 'Punch'], ['H', 'Horn']).drives).toBe(false);
+    expect(read(['SPACE', 'Handbrake'], ['R', 'Reset'], ['C', 'Camera']).drives).toBe(true);
+    expect(read(['SPACE', 'Jump'], ['SHIFT', 'Boost']).drives, 'a kart jumps too').toBe(true);
+    const rows = rowsOf(state({ channel: 'gamepad', words: city, drives: city.drives })).map((r) => r.text);
+    expect(rows).toContain('Move');
+    expect(rows.filter((r) => /Steer|Gas|Brake/.test(r))).toEqual([]);
+  });
   it('the wheel that goes through the weapons has its name on the card, and a long name ends with a whole word', () => {
     expect(wheelIn('document.addEventListener("wheel",e=>{if(J!=="playing")return;e.preventDefault();let r=n.indexOf(_.curWeapon)},{passive:!1})')).toBe(true);
     expect(wheelIn('this.domElement.addEventListener("wheel",this._onMouseWheel,{passive:!1});d.addEventListener("keydown",()=>nextWeapon())')).toBe(false);
