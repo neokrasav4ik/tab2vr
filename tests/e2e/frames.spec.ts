@@ -160,6 +160,27 @@ test('extension: a frame that may open VR is not asked for with the site, only b
   });
 });
 
+test('extension: the buttons of the popup are as large as those of the panel, and nothing sticks out', async ({}, info) => {
+  await extension(info.outputPath('x'), async (_, page, popup) => {
+    await page.goto(SITE);
+    await addFrame(page, site({}, SHELL), 'width:640px;height:480px', ALLOW);
+    const off = await popup();
+    await button(off, ON).click();
+    await closed(off);
+    await expect.poll(() => page.evaluate(() => '__tab2vr' in window).catch(() => null)).toBe(true);
+    await addFrame(page, site({}, SHELL), 'width:640px;height:480px', ALLOW);
+    const p = await popup();
+    await expect(button(p, 'Show the panel')).toBeVisible();
+    expect(await buttons(p)).toEqual(['Turn off VR on this site', FRAME, 'Show the panel']);
+    for (const b of await p.getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(52);
+    const { width, wide, height } = await p.evaluate(() => ({ width: document.body.offsetWidth, wide: document.body.scrollWidth, height: document.body.offsetHeight }));
+    expect(wide).toBeLessThanOrEqual(width);
+    expect(height, 'a popup higher than 600 px gets a scroll bar').toBeLessThan(600);
+    await button(p, FRAME).hover();
+    await p.locator('body').screenshot({ path: info.outputPath('popup.png') });
+  });
+});
+
 test('extension: a refusal leaves nothing behind', async ({}, info) => {
   await extension(info.outputPath('x'), async (_, page, popup) => {
     await page.goto(site({ frame: GAME, allow: ALLOW }));
