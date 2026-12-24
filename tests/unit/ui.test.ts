@@ -233,6 +233,7 @@ it('only a panel that is the same all over hides what is behind it', () => {
   expect(of('rgba(14, 22, 34, 0.9)')).toBe(true);
   expect(of('rgba(0, 0, 0, 0)', 'linear-gradient(rgb(1, 2, 3), rgba(4, 5, 6, 0.95))')).toBe(true);
   expect(of('rgba(0, 0, 0, 0)', 'radial-gradient(rgba(0, 0, 0, 0) 40%, rgb(0, 0, 0) 41%)')).toBe(false);
+  expect(of('rgba(0, 0, 0, 0)', 'linear-gradient(rgba(8, 14, 24, 0.82), rgba(8, 14, 24, 0.62) 40%)'), 'a thin one darkens').toBe(true);
   expect(of('rgb(0, 0, 0)', 'none', 'radial-gradient(rgba(0, 0, 0, 0) 40%, rgb(0, 0, 0) 41%)')).toBe(false);
   expect(blurOf({ backdropFilter: 'saturate(1.2) blur(6px)' })).toBe(6);
   expect(blurOf({ backdropFilter: 'none' })).toBe(0);

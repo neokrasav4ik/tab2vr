@@ -199,14 +199,15 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     if (opacity < MIN_OPACITY || cutOf(cs.clipPath, b.width, b.height) < MOST) return;
     const [l, t, r, d] = [Math.max(b.left, clip?.left ?? 0), Math.max(b.top, clip?.top ?? 0), Math.min(b.right, clip?.right ?? width), Math.min(b.bottom, clip?.bottom ?? height)];
     if (r - l < 1 || d - t < 1) return;
-    const hides = opacity >= 0.95 && (smears || (!!color && alphaOf(color) >= 0.85)) && (r - l) * (d - t) > width * height * PANEL;
+    const dark = smears && opacity >= 0.95 ? 1 : color ? alphaOf(color) * opacity : 0;
+    const hides = dark >= FAINT && (r - l) * (d - t) > width * height * PANEL && (dark >= 0.85 && b.width * b.height <= width * height * 0.35 || isWhole(cs, smears));
     if (b.width * b.height > width * height * 0.35 || (!color && !edge)) {
-      if (hides && isWhole(cs, smears)) panels.push({ el, box: { x: l, y: t, w: r - l, h: d - t } });
+      if (hides) panels.push({ el, box: { x: l, y: t, w: r - l, h: d - t }, dark });
       return;
     }
     const seen = (c: string) => (opacity < 0.95 ? withAlpha(c, Math.round(opacity * 10) / 10) : c);
     out.boxes.push({ x: Math.round(l), y: Math.round(t), w: Math.max(1, Math.round(r - l)), h: Math.max(1, Math.round(d - t)), kind: 'plate', own: false, round: roundOf(cs, el, b), ...(color && { color: seen(color) }), ...(edge && { edge: seen(edge) }) });
-    if (hides) panels.push({ el, box: out.boxes.at(-1)! });
+    if (hides) panels.push({ el, box: out.boxes.at(-1)!, dark });
   };
 
   const readElement = (el: Element, own: boolean) => {
@@ -340,18 +341,22 @@ export function blurOf(cs: Pick<CSSStyleDeclaration, 'backdropFilter'>): number 
 /** The same all over: the sight of a rifle, dark around a clear middle, takes the whole window too. */
 export function isWhole(cs: Pick<CSSStyleDeclaration, 'backgroundColor' | 'backgroundImage' | 'maskImage'>, smears = false): boolean {
   if (cs.maskImage && cs.maskImage !== 'none') return false;
-  if (smears || alphaOf(cs.backgroundColor) >= 0.85) return true;
+  if (smears || alphaOf(cs.backgroundColor) >= FAINT) return true;
   const stops = cs.backgroundImage.match(/rgba?\([^)]+\)|transparent/g) ?? [];
-  return stops.length > 0 && stops.every((c) => alphaOf(c) >= 0.85);
+  return stops.length > 0 && stops.every((c) => alphaOf(c) >= FAINT);
 }
+const FAINT = 0.3; // a thinner layer counts for nothing
+const LEFT = 0.3; // of the light of what is under several layers: less can hardly be read on a monitor
 const UNREADABLE = 4; // px: letters behind it are only a smear
 
-/** The panels of the page that nothing behind them can be read through: filled, or of frosted glass. */
-export type Panels = Array<{ el: Element; box: Rect }>;
+/** The panels of the page that darken what is behind them. `dark`: how much of it they take, 1 for frosted glass. Menus often lay two or three thin ones over each other. */
+export type Panels = Array<{ el: Element; box: Rect; dark: number }>;
 /** What a filled panel hides from the eyes is not on the screen either. The page may let the mouse through it, so that it cannot be asked what is on top. */
 export function isHidden(win: Window, panels: Panels, el: Element, at: Rect): boolean {
   const x = at.x + at.w / 2, y = at.y + at.h / 2;
-  return panels.some(({ el: p, box: b }) => b !== at && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h && !p.contains(el) && !el.contains(p) && isAbove(win, p, el));
+  const over = panels.filter(({ el: p, box: b }) => b !== at && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h && !p.contains(el) && !el.contains(p));
+  const left = (of: Panels) => of.reduce((n, { dark }) => n * (1 - dark), 1) <= LEFT + 1e-6;
+  return left(over) && left(over.filter((p) => isAbove(win, p.el, el))); // asking what is above takes the most time
 }
 const PANEL = 0.04; // of the window: a smaller one is a bar or a button
 

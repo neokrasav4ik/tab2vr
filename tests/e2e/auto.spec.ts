@@ -315,10 +315,15 @@ test('a pause menu over most of the window hides the HUD behind it, filled or of
   await enterVr(page);
   const texts = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { items: Array<{ text: string; own: boolean }> } | null } }).ui.last?.items.filter((i) => !i.own).map((i) => i.text).filter((t) => /Ammo|Resume/.test(t)).sort());
   const style = (css: string) => page.evaluate((css) => { const s = document.getElementById('over')!.style; s.background = s.backdropFilter = ''; s.cssText += css; }, css);
-  for (const [css, seen] of [['', ['Ammo', 'Resume']], ['background:rgba(14,22,34,.9)', ['Resume']], ['background:rgba(14,22,34,.3)', ['Ammo', 'Resume']], ['backdrop-filter:blur(6px)', ['Resume']], ['background:radial-gradient(transparent 40%, #000 41%, #000 60%, #000)', ['Ammo', 'Resume']]] as const) {
+  for (const [css, seen] of [['', ['Ammo', 'Resume']], ['background:rgba(14,22,34,.9)', ['Resume']], ['background:rgba(14,22,34,.6)', ['Ammo', 'Resume']], ['background:linear-gradient(rgba(8,14,24,.82), rgba(8,14,24,.62) 40%, rgba(8,14,24,.8))', ['Resume']], ['background:rgba(14,22,34,.3)', ['Ammo', 'Resume']], ['backdrop-filter:blur(6px)', ['Resume']], ['background:radial-gradient(transparent 40%, #000 41%, #000 60%, #000)', ['Ammo', 'Resume']]] as const) {
     await style(css);
     await expect.poll(texts, css).toEqual(seen);
   }
+  // Two thin layers, as the menu of a frame around a game lays its own over the game's.
+  await style('background:rgba(8,14,24,.5)');
+  await expect.poll(texts, 'one thin layer').toEqual(['Ammo', 'Resume']);
+  await page.evaluate(() => document.getElementById('over')!.insertAdjacentHTML('beforebegin', '<div style="position:fixed;inset:0;z-index:15;background:rgba(8,14,24,.5)"></div>'));
+  await expect.poll(texts, 'two of them').toEqual(['Resume']);
 });
 
 test('a shadow that fades away in a corner and a corner that is turned over are no filled rectangles', async ({ page }) => {
