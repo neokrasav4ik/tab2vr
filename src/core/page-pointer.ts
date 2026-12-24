@@ -1,9 +1,14 @@
 // A mouse for the page, driven by a controller: finds what is under a point and sends the events a mouse would send.
 // The browser's own reactions to a real mouse (dragging sliders, drop-down lists) don't happen for such events, so they are done here.
+import { describeKey } from './keys';
 import { PANEL_TAG } from './page-ui';
 
 const CLICKABLE = 'button,a[href],input,select,textarea,label,summary,[role="button"],[role="tab"],[role="menuitem"],[role="option"],[onclick]';
 const TEXT_INPUT = /^(text|search|email|url|tel|password|number)$/;
+/** A field that asks who is playing: by its own words, or by the few that stand beside it. */
+const NAME = /\b(name|nick(name)?|callsign|username|player|pilot|handle)\b|(^|\s)(имя|ник|позывной)/i, OTHER = /mail|password|search|chat|message|code|room|server|find/i;
+const PLAYER = 'Player';
+const BESIDE = 160; // letters: more is not a label of the field, but a whole menu
 /** The hand shakes: a press that moved less than this is still a click, px. */
 const CLICK_SLOP = 40;
 const DOUBLE_MS = 500;
@@ -95,9 +100,11 @@ export class PagePointer {
     if (p.range) return void this.fire(p.range, 'change');
     if (el !== p.el && Math.hypot(x - p.x, y - p.y) > CLICK_SLOP) return;
     const control = this.clickable(p.el);
+    let named = false;
     if (control?.localName === 'select') return this.nextOption(control as HTMLSelectElement);
     if (control?.localName === 'textarea' || (control?.localName === 'input' && TEXT_INPUT.test((control as HTMLInputElement).type))) {
       (control as HTMLElement).focus();
+      named = control.localName === 'input' && this.asksName(control as HTMLInputElement);
     }
     // Unlike el.click(), it carries the coordinates; the browser still toggles check boxes and follows links.
     const now = this.win.performance.now();
@@ -105,6 +112,28 @@ export class PagePointer {
     this.clicked = twice ? { el: null, at: 0 } : { el: p.el, at: now };
     p.el.dispatchEvent(new this.win.MouseEvent('click', { ...this.init(x, y, 0), detail: twice ? 2 : 1 }));
     if (twice && p.el.isConnected) p.el.dispatchEvent(new this.win.MouseEvent('dblclick', { ...this.init(x, y, 0), detail: 2 }));
+    if (named && !twice) this.giveName(control as HTMLInputElement);
+  }
+
+  private asksName(input: HTMLInputElement): boolean {
+    if (input.type !== 'text' || input.readOnly) return false;
+    const own = [input.name, input.id, input.placeholder, input.autocomplete, input.getAttribute('aria-label'), ...[...(input.labels ?? [])].map((l) => l.textContent)].join(' ').replace(/([a-z])([A-Z])|[_-]+/g, '$1 $2');
+    if (OTHER.test(own)) return false;
+    if (NAME.test(own)) return true;
+    for (let e = parentOf(input), i = 0; e && i < 3; e = parentOf(e), i++) {
+      const words = (e as HTMLElement).innerText?.trim() ?? '';
+      if (words.length > BESIDE || OTHER.test(words)) return false;
+      if (NAME.test(words)) return true;
+    }
+    return false;
+  }
+
+  /** There is no keyboard in VR, and many games don't start without a name: the first press gives one, the next is Enter. */
+  private giveName(input: HTMLInputElement): void {
+    if (!input.value.trim()) return this.setValue(input, this.win.HTMLInputElement.prototype, input.maxLength > 0 ? PLAYER.slice(0, input.maxLength) : PLAYER);
+    const key = (type: string): boolean => input.dispatchEvent(new this.win.KeyboardEvent(type, { ...describeKey('Enter'), bubbles: true, cancelable: true, composed: true }));
+    if (key('keydown') && input.isConnected) input.form?.requestSubmit(); // the browser does that only for a real key
+    key('keyup');
   }
 
   /** The pointer has left or VR is over: no click. */

@@ -23,6 +23,30 @@ async function openSettings(page: Page): Promise<void> {
   await page.waitForTimeout(400);
 }
 
+test('a field that asks for a name gets one from the first press, the next press is Enter; other fields stay empty', async ({ page }) => {
+  await open(page, 'three=three&ui=form');
+  await page.evaluate(() => {
+    document.querySelector('[role=menu]')!.insertAdjacentHTML('afterbegin', `<div><p>Enter your name</p><input id="who" maxlength="4" style="width:300px;height:50px"></div>
+      <form><input id="nick" name="nickName" style="width:300px;height:50px"></form><form><input id="mail" placeholder="Your name or e-mail" style="width:300px;height:50px"></form>`);
+    const w = window as unknown as { told: string[] }; w.told = [];
+    document.querySelector('#who')!.addEventListener('keydown', (e) => w.told.push((e as KeyboardEvent).key + ' ' + (e.target as HTMLInputElement).value));
+    for (const f of document.forms) f.addEventListener('submit', (e) => { e.preventDefault(); w.told.push('submit ' + f.querySelector('input')!.value); });
+  });
+  await expect.poll(() => mode(page)).toBe('menu');
+  const told = () => page.evaluate(() => (window as unknown as { told: string[] }).told);
+  const press = async (id: string) => { await aimAt(page, page.locator(id)); await pull(page); await page.waitForTimeout(700); }; // slower than a double click
+  await press('#who');
+  await expect(page.locator('#who')).toHaveValue('Play');
+  expect(await told()).toEqual([]);
+  await press('#who');
+  expect(await told()).toEqual(['Enter Play']);
+  await press('#nick'); await press('#nick');
+  expect(await told()).toEqual(['Enter Play', 'submit Player']);
+  await press('#mail'); await press('#mail');
+  await expect(page.locator('#mail')).toHaveValue('');
+  expect(await told()).toHaveLength(2);
+});
+
 for (const three of ['three', 'three-r150']) {
   test(`${three}: the page's menu works with a ray and the trigger`, async ({ page }, info) => {
     await open(page, `three=${three}&ui=form`);
