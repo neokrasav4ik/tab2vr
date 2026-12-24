@@ -1066,7 +1066,8 @@ export class Tab2VR {
     this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig!, this.settings, p.marks ?? [], p.drawsEvery, p.redraws, p.eyeLens, p.eyeTurn, p.eyeDensity);
     if (v.selector.main) this.eyeFrames.watchViews(v.selector.main);
     this.eyeFrames.last = new LastPicture(v.renderer, v.camera!, () => v.depth > 0);
-    this.eyeFrames.once = p.eyeOnce ?? !p.eyeClock; // a page that runs again for the other eye has moved on: a flash that it shows for one frame is out by then
+    // A page that runs again for the other eye has moved on: a flash that it shows for one frame is out by then. But only such a page puts its marks where each eye needs them.
+    this.eyeFrames.once = p.eyeOnce ?? !(p.eyeClock || p.marks?.length);
     this.eyeFrames.detail = this.detail = this.newDetail(); // what is known is about another way to draw
     if (this.picksPicture && this.finish) this.eyeFrames.finish = new FinishPass(v.renderer, this.finish);
     if (this.controls) this.eyeFrames.poses = this.controls.channel === 'mouse' ? 'none' : 'matrices';

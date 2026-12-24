@@ -205,6 +205,11 @@ test('what the page holds is carried along by a copy of the camera, which is the
   const held = await eyes(page, 'magenta');
   expect(held.left.count).toBeGreaterThan(20);
   expect(held.left.x - held.right.x, 'it has depth').toBeGreaterThan(0.02);
+  await page.evaluate(() => window.__tab2vr.change({ weaponParallax: 0 }));
+  const flat = async () => { const h = await eyes(page, 'magenta'); return Math.abs(h.left.x - h.right.x); };
+  await expect.poll(flat, 'without depth both eyes see it in the same place: it was put around the first one').toBeLessThan(0.004);
+  await page.evaluate(() => window.__tab2vr.change({ weaponParallax: 1 }));
+  await expect.poll(flat).toBeGreaterThan(0.02);
 
   await page.evaluate(() => window.__xrDevice.quaternion.set(0, Math.sin(0.15), 0, Math.cos(0.15)));
   await page.waitForTimeout(300);

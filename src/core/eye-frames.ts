@@ -454,13 +454,19 @@ export class EyeFrames {
     this.sight.lens.copy(projectionMatrix);
   }
 
+  /** The camera that `last` draws with, and where the page has left it: what the player holds has been put around that place. */
+  private left: { camera: PerspectiveCamera; world: Matrix4 } | null = null;
+
   private drawAgain(last: LastPicture): void {
     const { camera: c, renderer: { shadowMap } } = this;
     this.draws(c);
     if (!this.applied) c.updateMatrixWorld();
     this.update.call(c, true); // and what hangs on it: the rest of the world stays where it was
     shadowMap.autoUpdate = false;
-    this.withNumbers(null, () => { last.play((camera, draw) => this.from(camera, c.matrixWorld.clone(), draw), this.index, this.once && this.index > 0); });
+    this.withNumbers(null, () => { last.play((camera, draw) => {
+      const world = camera.matrixWorld.clone();
+      this.from(camera, c.matrixWorld.clone(), () => { this.left = { camera, world }; try { draw(); } finally { this.left = null; } });
+    }, this.index, this.once && this.index > 0); });
   }
 
   /** While `draw` runs, everything the page has made of its camera's matrices is about this eye. `scene`: where its objects are. */
@@ -581,7 +587,7 @@ export class EyeFrames {
     const eye = this.eye!.matrixWorld, { pageWorld } = this, inside = !!scene && this.inside(scene, camera), { weaponParallax, weaponSize } = inside ? WHOLE : this.settings, raised = inside ? 0 : this.raised;
     if (apart || raised || weaponParallax !== 1 || weaponSize !== 1) {
       const weapon = raised ? sightAt(pageWorld.clone(), pageWorld, eye, this.pos, this.quat, raised, AIM_AT) : pageWorld;
-      const still = apart ? camera.matrixWorld : pageWorld;
+      const still = !apart ? pageWorld : this.left?.camera === camera ? this.left.world : camera.matrixWorld;
       const place = eyeApart(this.mat, still, weapon, eye, weaponParallax);
       // A sight before the eye is as large as in the game: it is there to be looked through, and shots go where it shows.
       const size = weaponSize + (1 - weaponSize) * raised;
