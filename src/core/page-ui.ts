@@ -189,18 +189,24 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     together();
   };
 
-  /** What it has of its own: a colour, an edge. Over most of the window it would only darken the game. */
+  /** What it has of its own: a colour, an edge. Over most of the window it would only darken the game, but it hides what is under it all the same. */
   const readPlate = (el: HTMLElement) => {
     const cs = win.getComputedStyle(el), filling = fillingOf(el, cs, win), color = filling ?? colorOf(cs);
     const edge = filling ? colorOf(cs) ?? undefined : parseFloat(cs.borderTopWidth) && parseFloat(cs.borderBottomWidth) && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 ? cs.borderTopColor : undefined;
-    if ((!color && !edge) || cs.visibility !== 'visible' || cs.display === 'contents' || (!edge && isShade(el, cs))) return;
+    const smears = blurOf(cs) >= UNREADABLE;
+    if ((!color && !edge && !smears) || cs.visibility !== 'visible' || cs.display === 'contents' || (!edge && !smears && isShade(el, cs))) return;
     const b = el.getBoundingClientRect(), { opacity, clip } = inherited(el);
-    if (opacity < MIN_OPACITY || b.width * b.height > width * height * 0.35 || cutOf(cs.clipPath, b.width, b.height) < MOST) return;
+    if (opacity < MIN_OPACITY || cutOf(cs.clipPath, b.width, b.height) < MOST) return;
     const [l, t, r, d] = [Math.max(b.left, clip?.left ?? 0), Math.max(b.top, clip?.top ?? 0), Math.min(b.right, clip?.right ?? width), Math.min(b.bottom, clip?.bottom ?? height)];
     if (r - l < 1 || d - t < 1) return;
+    const hides = opacity >= 0.95 && (smears || (!!color && alphaOf(color) >= 0.85)) && (r - l) * (d - t) > width * height * PANEL;
+    if (b.width * b.height > width * height * 0.35 || (!color && !edge)) {
+      if (hides && isWhole(cs, smears)) panels.push({ el, box: { x: l, y: t, w: r - l, h: d - t } });
+      return;
+    }
     const seen = (c: string) => (opacity < 0.95 ? withAlpha(c, Math.round(opacity * 10) / 10) : c);
     out.boxes.push({ x: Math.round(l), y: Math.round(t), w: Math.max(1, Math.round(r - l)), h: Math.max(1, Math.round(d - t)), kind: 'plate', own: false, round: roundOf(cs, el, b), ...(color && { color: seen(color) }), ...(edge && { edge: seen(edge) }) });
-    if (color && opacity >= 0.95 && alphaOf(color) >= 0.85 && (r - l) * (d - t) > width * height * PANEL) panels.push({ el, box: out.boxes.at(-1)! });
+    if (hides) panels.push({ el, box: out.boxes.at(-1)! });
   };
 
   const readElement = (el: Element, own: boolean) => {
@@ -329,7 +335,18 @@ export function alphaOf(color: string): number {
   return m ? +m[1]! : 1;
 }
 
-/** The filled panels of the page. */
+/** How much an element blurs what is behind it, px. */
+export function blurOf(cs: Pick<CSSStyleDeclaration, 'backdropFilter'>): number { return parseFloat(/blur\(([\d.]+)px\)/.exec(cs.backdropFilter ?? '')?.[1] ?? '0'); }
+/** The same all over: the sight of a rifle, dark around a clear middle, takes the whole window too. */
+export function isWhole(cs: Pick<CSSStyleDeclaration, 'backgroundColor' | 'backgroundImage' | 'maskImage'>, smears = false): boolean {
+  if (cs.maskImage && cs.maskImage !== 'none') return false;
+  if (smears || alphaOf(cs.backgroundColor) >= 0.85) return true;
+  const stops = cs.backgroundImage.match(/rgba?\([^)]+\)|transparent/g) ?? [];
+  return stops.length > 0 && stops.every((c) => alphaOf(c) >= 0.85);
+}
+const UNREADABLE = 4; // px: letters behind it are only a smear
+
+/** The panels of the page that nothing behind them can be read through: filled, or of frosted glass. */
 export type Panels = Array<{ el: Element; box: Rect }>;
 /** What a filled panel hides from the eyes is not on the screen either. The page may let the mouse through it, so that it cannot be asked what is on top. */
 export function isHidden(win: Window, panels: Panels, el: Element, at: Rect): boolean {

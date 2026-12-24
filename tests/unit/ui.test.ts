@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Graphics } from '../../src/core/graphics';
-import { alphaOf, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, type Layout, type TextItem, unstretched, OwnAim, viewOf, withoutShades, fillingOf, cutOf } from '../../src/core/page-ui';
+import { alphaOf, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, type Layout, type TextItem, unstretched, OwnAim, viewOf, withoutShades, fillingOf, cutOf, blurOf, isWhole } from '../../src/core/page-ui';
 import { clearSettings, DEFAULT_SETTINGS, loadSettings, saveSettings } from '../../src/core/settings';
 import { YawFollower } from '../../src/core/flat-screen';
 
@@ -226,4 +226,14 @@ it('a shape that is cut out of its box takes only a part of it', () => {
   expect(cutOf('polygon(0px 0px, 100% 0px, 100% 100%)', 100, 50)).toBeCloseTo(0.5);
   expect(cutOf('polygon(10px 0px, 100% 0px, calc(100% - 10px) 100%, 0px 100%)', 100, 50)).toBeCloseTo(0.9);
   expect(cutOf('polygon(100% 0px, calc(100% - 95px) 0px, calc(100% - 137px) 18.5px, calc(100% - 143px) 46px, calc(100% - 132px) 70px, calc(100% - 31px) 83px, calc(100% - 8px) 100%, 100% 100%)', 167, 106), 'a corner that is turned over').toBeLessThan(0.7);
+});
+
+it('only a panel that is the same all over hides what is behind it', () => {
+  const of = (backgroundColor: string, backgroundImage = 'none', maskImage = 'none') => isWhole({ backgroundColor, backgroundImage, maskImage });
+  expect(of('rgba(14, 22, 34, 0.9)')).toBe(true);
+  expect(of('rgba(0, 0, 0, 0)', 'linear-gradient(rgb(1, 2, 3), rgba(4, 5, 6, 0.95))')).toBe(true);
+  expect(of('rgba(0, 0, 0, 0)', 'radial-gradient(rgba(0, 0, 0, 0) 40%, rgb(0, 0, 0) 41%)')).toBe(false);
+  expect(of('rgb(0, 0, 0)', 'none', 'radial-gradient(rgba(0, 0, 0, 0) 40%, rgb(0, 0, 0) 41%)')).toBe(false);
+  expect(blurOf({ backdropFilter: 'saturate(1.2) blur(6px)' })).toBe(6);
+  expect(blurOf({ backdropFilter: 'none' })).toBe(0);
 });

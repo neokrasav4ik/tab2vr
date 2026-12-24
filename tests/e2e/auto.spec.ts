@@ -308,6 +308,19 @@ test('what a filled panel of the page hides is not on the screen in VR, what sta
   expect(errors).toEqual([]);
 });
 
+test('a pause menu over most of the window hides the HUD behind it, filled or of frosted glass; a sight with a clear middle hides nothing', async ({ page }) => {
+  await open(page, 'mode=composer');
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', `<b style="position:fixed;left:500px;top:300px;font-size:30px;z-index:10">Ammo</b>
+    <div id="over" style="position:fixed;left:100px;top:60px;width:1080px;height:600px;z-index:20"><b style="position:absolute;left:300px;top:300px;font-size:30px">Resume</b></div>`));
+  await enterVr(page);
+  const texts = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { items: Array<{ text: string; own: boolean }> } | null } }).ui.last?.items.filter((i) => !i.own).map((i) => i.text).filter((t) => /Ammo|Resume/.test(t)).sort());
+  const style = (css: string) => page.evaluate((css) => { const s = document.getElementById('over')!.style; s.background = s.backdropFilter = ''; s.cssText += css; }, css);
+  for (const [css, seen] of [['', ['Ammo', 'Resume']], ['background:rgba(14,22,34,.9)', ['Resume']], ['background:rgba(14,22,34,.3)', ['Ammo', 'Resume']], ['backdrop-filter:blur(6px)', ['Resume']], ['background:radial-gradient(transparent 40%, #000 41%, #000 60%, #000)', ['Ammo', 'Resume']]] as const) {
+    await style(css);
+    await expect.poll(texts, css).toEqual(seen);
+  }
+});
+
 test('a shadow that fades away in a corner and a corner that is turned over are no filled rectangles', async ({ page }) => {
   await open(page, 'mode=composer');
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;left:0;bottom:0;width:600px;height:280px;background:radial-gradient(at 0 100%, rgba(0,0,0,.55), rgba(0,0,0,0) 65%)"></div>'
