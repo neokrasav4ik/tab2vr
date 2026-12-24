@@ -24,6 +24,7 @@
 //   ?matrices=late                    any: updates its camera before it places it for the frame
 //   ?matrices=walk                    the same, and it takes a step in each frame
 //   ?culls=early                      game: draws only what its camera would see where it stood in the last frame, and asks for that place before it moves
+//   ?lod=<n>                          any: from n units away the thing at the left is a yellow ball instead of a light blue box (THREE.LOD)
 //   ?hand=apart                       shooter: the held box is in a scene of its own, around a camera that never moves
 //   ?hand=hung                        shooter: the held box is light blue and hangs on the camera itself
 //   ?behind=2                         shooter: seen from behind its hero, so many units away
@@ -80,6 +81,14 @@ const red = box(0xff0000, 0, 1.6, 1.8);
 const spinner = box(0x00ff00, -1.5, 1.6, 0);
 // Yellow is behind the player: visible only after turning the head.
 box(0xffff00, 0, 1.6, 4.5);
+if (params.has('lod')) {
+  const lod = new THREE.LOD(), thing = (color: number, shape: THREE.BufferGeometry) => new THREE.Mesh(shape, new THREE.MeshBasicMaterial({ color }));
+  lod.addLevel(thing(0x00ffff, new THREE.BoxGeometry(0.4, 0.4, 0.4)), 0);
+  lod.addLevel(thing(0xffff00, new THREE.SphereGeometry(0.2)), Number(params.get('lod')));
+  lod.position.set(-0.8, 1.6, 1.8);
+  lod.name = 'lod';
+  scene.add(lod);
+}
 const mirror = new Reflector(new THREE.PlaneGeometry(3, 1), { textureWidth: 128, textureHeight: 128 });
 mirror.position.set(0, 0.6, -1);
 scene.add(mirror);

@@ -12,6 +12,7 @@ import { drawAim, drawMarks, type Mark } from './marks';
 import type { V3 } from './orbit';
 import { onlyCovers } from './headset-layer';
 import { AskedSize, OwnSize } from './own-size';
+import { SameLevels } from './same-levels';
 import { SmoothEdges } from './smooth-edges';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
@@ -243,6 +244,8 @@ export class EyeFrames {
   /** How sharp the page draws. Null: as it does by itself at the size of the eye. */
   detail: Detail | null = null;
   readonly edges: SmoothEdges;
+  /** Both eyes see a thing with the same triangles. */
+  readonly levels: SameLevels;
   /** The page's last step gets a canvas as large as the page believes. For pages without a profile. */
   private ownSize: { canvas: OwnSize; asked: AskedSize } | null = null;
   /** pixels of the largest picture of the world in this frame */
@@ -343,6 +346,7 @@ export class EyeFrames {
       else self.project.call(this);
     };
     if (turns) this.turnToEye();
+    this.levels = new SameLevels(camera, () => (this.eye && this.applied ? this.index : null));
     this.edges = new SmoothEdges(win.navigator?.userAgent);
     this.edges.watch(renderer);
     win.addEventListener('resize', this.onResize);
@@ -378,6 +382,7 @@ export class EyeFrames {
     this.wideLens = this.once || this.last?.ready ? aroundBoth(eyes.map((e) => e.projectionMatrix)) : null;
     this.world = [0, 0];
     this.fresh = false;
+    this.levels.begin();
     this.edges.turn(!!this.detail?.smooth);
     this.target = this.screen = target;
     this.placed = false;
@@ -721,6 +726,7 @@ export class EyeFrames {
   dispose(): void {
     this.restore();
     for (const s of this.sides) s.dispose();
+    this.levels.dispose();
     this.edges.dispose();
     this.bend?.dispose();
     this.last?.dispose();

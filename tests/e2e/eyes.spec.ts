@@ -121,3 +121,17 @@ test('what the page shows for one of its frames only, like the flash of a shot, 
   }
   expect(seen).toBeGreaterThan(0);
 });
+
+for (const once of [true, false]) test(`both eyes see a thing with the same triangles, ${once ? 'one run' : 'two runs'} of the page`, async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?three=three&mode=shooter&lod=1.46'); // the left eye is nearer than that, the right one is not
+  await page.evaluate((eyeOnce) => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyeFrames: true, eyeOnce }; }, once);
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+  await page.waitForTimeout(500);
+  const near = await eyes(page, 'cyan'), far = await eyes(page, 'yellow');
+  expect(near.left.count).toBeGreaterThan(200);
+  expect(near.right.count, 'the right eye sees the box too').toBeGreaterThan(200);
+  expect(far.left.count + far.right.count, 'and no ball').toBeLessThan(20);
+});
