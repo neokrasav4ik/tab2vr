@@ -3,6 +3,7 @@
 import { noteCanvas } from './page-canvases';
 import { noteGl } from './start-advice';
 import { noteTextures } from './slanted';
+import { keepVertexShadows } from './vertex-shadows';
 import type { Scene, WebGLRenderer } from './three';
 
 export interface CaptureOptions {
@@ -38,6 +39,7 @@ export function installCapture({ win, antialias, onRenderer, onScene }: CaptureO
     }
     const gl = origGetContext.call(this, type, { ...attrs, xrCompatible: true, ...(antialias ? { antialias: true } : {}) });
     noteTextures(gl);
+    keepVertexShadows(gl);
     if (gl) noteGl(this);
     return gl;
   } as typeof proto.getContext;
