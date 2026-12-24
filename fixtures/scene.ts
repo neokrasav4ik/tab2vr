@@ -539,6 +539,10 @@ function frame(time = 0): void {
     camera.position.set(params.get('matrices') === 'walk' ? (foot = -foot) : 0, 1.6, 3);
     camera.quaternion.set(0, 0, 0, 1);
   }
+  if (params.get('matrices') === 'steps') { // it walks round, two steps a second
+    const t = performance.now() / 1000;
+    camera.position.set(4 * Math.sin(t / 2), 1.6 + 0.05 * Math.sin(t * 4 * Math.PI), 4 * Math.cos(t / 2));
+  }
   if (params.get('matrices') === 'chase') { // it asks where the camera is (what stands in its way), and then moves it a part of the way
     camera.updateMatrixWorld();
     camera.position.lerp(goal, 0.04);
