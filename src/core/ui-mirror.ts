@@ -15,12 +15,12 @@ import type { WorldLabels } from './world-labels';
 import { CanvasReader } from './small-copy';
 import { PictureGate } from './picture-gate';
 import type { Profile } from './profile';
+import { ReadingPace } from './reading-pace';
 import type { Settings } from './settings';
 
 const UPDATE_MS = 200;
 /** ms: a page says for a tenth of a second that a shot has hit. While he shoots, a page that is quick to read is read twice as often. */
 const SHOOTS = 400, QUICK = 8;
-const STEP_MS = 1; // how long an update may hold up the page at a time
 const NEXT_STEP = 4;
 const PICTURE_MS = 150; // how long to wait for the page to draw its HUD
 const MENU_PIXELS = 2048; // for all of the page, as many as our screen has: a menu may be drawn on a canvas, with small letters
@@ -74,6 +74,7 @@ export class UiMirror {
   private going: Generator<boolean | void, void> | null = null;
   private step: number | null = null;
   private spent = 0;
+  private readonly pace = new ReadingPace();
   private again = false;
   private readonly screens = new WeakMap<object, FlatScreen>();
   private screen: FlatScreen | null = null;
@@ -143,6 +144,8 @@ export class UiMirror {
     }, true);
     // Out of the page: nothing it presses there comes to us, so there must be no cursor that seems to be on something.
     win.document.addEventListener('mouseout', (e) => { if (e.isTrusted && !e.relatedTarget) this.outside = true; }, true);
+    // A pause begins or ends with it.
+    win.document.addEventListener('pointerlockchange', () => { if (this.timer !== null) this.hurry(); }, true);
     win.document.addEventListener('mouseover', (e) => { if (e.isTrusted) this.outside = false; }, true);
   }
 
@@ -153,6 +156,7 @@ export class UiMirror {
     this.stop();
     this.drawn = '';
     this.resting = { x: this.mouse.x, y: this.mouse.y };
+    this.pace.reset();
     // Reading the page is slow, so it runs between headset frames, not inside them.
     let half = false;
     this.timer = this.win.setInterval(() => {
@@ -201,6 +205,9 @@ export class UiMirror {
     this.soon ??= this.win.setTimeout(() => { this.soon = null; if (this.going) this.again = true; else this.update(); }, 40);
   }
 
+  /** The player has pressed something that a menu comes or goes with, and waits for it. */
+  hurry(): void { this.pace.hurry(this.now()); this.refreshSoon(); }
+
   /** The screen returns to where the player looks. */
   snap(): void { if (this.screen) this.screen.snap = true; }
 
@@ -242,25 +249,28 @@ export class UiMirror {
     this.gate.ask();
     this.going = this.updating(this.screen);
     this.spent = 0;
+    this.pace.ends(this.now());
     this.goOn();
   }
 
   /** Between frames of the headset there is little time, less than an update of a big page takes. */
   private goOn(): void {
     this.step = null;
-    const t0 = this.now();
+    const t0 = this.now(), piece = this.pace.piece(t0);
     let done = false, waits = false;
     try {
       do {
         const step = this.going?.next();
         done = !step || !!step.done;
         waits = step?.value === true;
-      } while (!done && !waits && this.now() - t0 < STEP_MS);
+      } while (!done && !waits && this.now() - t0 < piece);
     } catch (e) {
       done = true;
       if (++this.errors <= 3) this.log.error('menu screen', e);
     }
-    this.spent += this.now() - t0;
+    const now = this.now();
+    this.pace.ends(now);
+    this.spent += now - t0;
     if (!done) { this.step = this.win.setTimeout(() => this.goOn(), NEXT_STEP); return; }
     this.going = null;
     this.looks++;

@@ -84,6 +84,21 @@ export class HoldButton {
   }
 }
 
+/** Tells once of each press that a menu may come or go with. */
+export class MenuPresses {
+  private readonly down = { left: 0, right: 0 };
+  /** `menu`: one is open. Then any button may close it, else only Y opens one. */
+  poll(hands: Pads, menu: boolean): boolean {
+    let found = false;
+    for (const hand of ['left', 'right'] as const) {
+      const now = hands[hand]?.buttons.reduce((n, b, i) => n | (+b.pressed << i), 0) ?? 0, fresh = now & ~this.down[hand];
+      this.down[hand] = now;
+      if (menu ? fresh : hand === 'left' && fresh & (1 << 5)) found = true;
+    }
+    return found;
+  }
+}
+
 export class VirtualGamepad {
   readonly gate = new InputGate();
   /** The page is played with something else: it must not see two at once. */

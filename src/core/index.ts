@@ -22,7 +22,7 @@ import { GpuPage, type GpuPageInVr } from './gpu-page';
 import { type GpuOver, GpuScreen } from './gpu-screen';
 import { Graphics } from './graphics';
 import { HeadCamera } from './head-camera';
-import { CAREFUL_NAMES, HoldButton, readHands, VirtualGamepad, type Hand } from './input';
+import { CAREFUL_NAMES, HoldButton, MenuPresses, readHands, VirtualGamepad, type Hand } from './input';
 import { ButtonHelp } from './button-help';
 import { ControlChoice, type Vec } from './controls';
 import { AimDepth } from './aim-depth';
@@ -281,6 +281,7 @@ export class Tab2VR {
   private mainDrawn = false;
   private idleFrames = 0;
   private holds: HoldButton[];
+  private readonly menuPresses = new MenuPresses();
 
   constructor(private readonly win: Win, profiles: readonly Profile[], readonly version: string) {
     this.log = new Log('tab2vr.log');
@@ -357,7 +358,7 @@ export class Tab2VR {
       this.ui.gameCanvas = () => { const c = this.active?.renderer.domElement; return c?.isConnected ? c : win.document.querySelector('canvas'); }; // some show their finished picture on another one
       this.ui.game = (c) => { const v = by(c); return !!v && (!this.active || v === this.active); };
     }
-    this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => this.ui.refreshSoon(), barShift: () => this.ui.barShift, onBar: (x, y) => this.ui.onBar(x, y), sheet: (el) => this.ui.isSheet(el) });
+    this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => { if (this.ui.state === 'menu') this.ui.hurry(); else this.ui.refreshSoon(); }, barShift: () => this.ui.barShift, onBar: (x, y) => this.ui.onBar(x, y), sheet: (el) => this.ui.isSheet(el) });
     this.log.onLine((line) => {
       if (!line.startsWith(ADVICE) && isOutOfMemory(line)) this.setTrouble(OUT_OF_MEMORY);
       this.panel.refresh();
@@ -1534,6 +1535,7 @@ export class Tab2VR {
     try {
       const hands = readHands(this.session.inputSources);
       for (const h of this.holds) h.poll(hands, now());
+      if (this.menuPresses.poll(hands, this.ui.state === 'menu')) this.ui.hurry();
       this.placeEyes(v, frame);
       try { this.pollLaser(v.renderer.xr.getReferenceSpace(), frame); } catch (e) { this.log.error('controller pointer', e); }
       if (this.controls && v.camera) {
@@ -1603,6 +1605,7 @@ export class Tab2VR {
     try {
       const hands = readHands(session.inputSources);
       for (const h of this.holds) h.poll(hands, now());
+      if (this.menuPresses.poll(hands, this.ui.state === 'menu')) this.ui.hurry();
       if (this.directVr !== vr) return; // one of them has just ended VR
       const pose = frame.getViewerPose(vr.space);
       this.watchZero(vr.space, pose);
