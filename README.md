@@ -57,9 +57,9 @@ They need no browser flag:
 Click a line to open it: first the list, then a genre.
 
 <details>
-<summary><b>Games and sites (44)</b></summary>
+<summary><b>Games and sites (45)</b></summary>
 
-24 of them have their own settings built in. The other 20 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 21 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 <details>
 <summary><b>Racing and rally (9)</b></summary>
@@ -72,7 +72,7 @@ Click a line to open it: first the list, then a genre.
 - [Grid Hour](https://gridhour.gg/) \*: night races along the waterfront, and free roaming<br><br><a href="https://gridhour.gg/"><img src="pictures/grid-hour.jpg" width="600" alt="Grid Hour"></a>
 - [Apex Aeterna](https://tesana.com/game/apex-aeterna/play) \*: wild buggies race across alien deserts, with nitro, weapons and wrecks. The game is in a frame, so press **VR on this site and in the frame**, see [Games inside a frame](#games-inside-a-frame). Choose **START RACE** and wait until the race is there, then press **Enter VR**. Triggers: gas and brake, left stick: steer, A: handbrake, B: nitro, left grip: use an item, right grip: look back, Y: pause<br><br><a href="https://tesana.com/game/apex-aeterna/play"><img src="pictures/apex-aeterna.jpg" width="600" alt="Apex Aeterna"></a>
 - [SHUTO](https://shuto-edenfall.tokengremlin.chatgpt.site/) \*: fast cars in a rainy neon Tokyo, with a map and a speedometer<br><br><a href="https://shuto-edenfall.tokengremlin.chatgpt.site/"><img src="pictures/shuto.jpg" width="600" alt="SHUTO"></a>
-- [Kart Chaos](https://kartchaos.com/) \*: kart races with items to pick up and use, for one player against the computer or online. **Learn to Drive** starts a first race. A: gas, left stick: steer, Y: pause. The hint on the right trigger says "Gas", but it makes the kart drift. In the first race the game may keep the gas on by itself<br><br><a href="https://kartchaos.com/"><img src="pictures/kart-chaos.jpg" width="600" alt="Kart Chaos"></a>
+- [Kart Chaos](https://kartchaos.com/) \*: kart races with items to pick up and use, for one player against the computer or online. **Learn to Drive** starts a first race. Right trigger: gas, left trigger: brake, left stick: steer, Y: pause<br><br><a href="https://kartchaos.com/"><img src="pictures/kart-chaos.jpg" width="600" alt="Kart Chaos"></a>
 
 </details>
 
@@ -148,10 +148,11 @@ Click a line to open it: first the list, then a genre.
 </details>
 
 <details>
-<summary><b>The sea (2)</b></summary>
+<summary><b>The sea (3)</b></summary>
 
 - [Abyssal Infinite](https://abyssal-infinite.wasd.fly/): an endless living sea. Swim as an eye in the water, or pick a creature from a crab to a whale and eat or be eaten. Left stick: swim, right stick: look around, A: up, B: down, left grip: faster (twice: a burst), right trigger: bite, right grip: gurgle or block, X: sonar range, Y: menu, press a stick: see your creature from nearer (left) or further away (right). It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose them in the game, tab2vr sets the resolution to 100% and turns the frame limit off; they stay so when you play without a headset<br><br><a href="https://abyssal-infinite.wasd.fly/"><img src="pictures/abyssal-infinite.jpg" width="600" alt="Abyssal Infinite"></a>
 - [Pelagos](https://pelagos.wasd.fly/): an endless sea with islands. Sail a yacht, walk its deck, go ashore, ride a motorcycle, fly a seaplane. Left stick: throttle and helm, or walk, right stick: look around, A: take or leave the helm, sit down, get on, hold A: lie down, B: brake, or nose up in the seaplane, left grip: run, more speed, or nose down, right grip: horn, hold it: binoculars, left trigger: sails, hold it: autopilot of the motorcycle, right trigger: parachute, hold it: deck lights, X: lights, hold X: the next harbour or sight, Y: menu, press a stick: see your vessel from nearer (left) or further away (right), hold the right stick: range of the chart. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose them in the game, tab2vr sets the resolution to 100% and turns the frame limit off; they stay so when you play without a headset<br><br><a href="https://pelagos.wasd.fly/"><img src="pictures/pelagos.jpg" width="600" alt="Pelagos"></a>
+- [Slopwater](https://games.tslop.org/slopwater/) \*: a small submarine among glowing corals, giant rays and old gates in a dark sea. Left stick: move, right stick: turn, press the left stick: boost, B: look back, X: map, Y: menu, left grip with Y: lights<br><br><a href="https://games.tslop.org/slopwater/"><img src="pictures/slopwater.jpg" width="600" alt="Slopwater"></a>
 
 </details>
 
@@ -197,6 +198,8 @@ tab2vr works out by itself how such a game is played: with a gamepad, or with ke
 - In first-person games the right hand aims, and also in many games that show the hero from behind: there you stand still behind him, and pulling the right stick back turns you about.
 - If the hero can fly, push the right stick up to take off, then up and down to climb and sink.
 - In games that follow the mouse cursor, the right controller leads the cursor and the right trigger clicks.
+- If nothing in a game can walk, as on a chess board, the left stick moves you where you look, and the right stick turns you and lifts you up or down. Hold the left stick to go back to the start.
+- There is no keyboard in VR. In a field that asks for your name the trigger types "Player", and the next pull is Enter.
 - When the game begins, pictures of the two controllers show what each button does. To see them again, look at a controller. In some games not every button has its name there yet.
 - What has no button of its own is on a ring: press the right stick, tilt it to choose, and let go.
 - If the game says somewhere on its page what its keys do, the buttons follow that, and its hints in VR name the buttons of the controller. Then a button may do something else than in the table.
@@ -274,6 +277,8 @@ reg delete "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\kernel" /v Glo
 - To enter VR, you have to aim at **Enter VR** on the PC desktop shown in the headset. The browser requires a click on the page.
 - Not every game runs smoothly, even on an RTX 4090. Skybreak drops some frames. In London Rush a street full of people runs at less than 40 frames a second. Bike NYC draws only about 30 new pictures of the street a second, on a flat screen too. In other games that stutter, try a lower **Resolution** in the settings.
 - In games that are not on the list, some buttons may do the wrong thing, and there is no screen to change them yet.
+- Enter VR when the game has loaded. While some games load, the headset shows only black, without the loading bar.
+- In some shooters the weapon in your hand is not visible in VR, though it shoots.
 - In some games parts of the HUD, pictures in menus or the glow around lights are missing, or hints still name keyboard keys.
 - WebGPU games need [a browser flag](#sites-that-draw-with-webgpu).
 - Problems of single games are in the notes of each [release](https://github.com/neokrasav4ik/tab2vr/releases).
