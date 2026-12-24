@@ -1,0 +1,34 @@
+name: Something does not work
+description: A game does not start in VR, looks wrong, stutters or cannot be controlled
+body:
+  - type: input
+    id: game
+    attributes:
+      label: Link to the game or site
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you see in the headset, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: headset
+    attributes:
+      label: Headset and how it is connected
+      placeholder: Quest 3, Virtual Desktop
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Press "Copy diagnostics" in the tab2vr panel right after the problem and paste the text here. Issues are public, so look through it first.
+      render: json
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Screenshots, a video, or whether the game works without VR

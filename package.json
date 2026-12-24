@@ -1,6 +1,6 @@
 {
   "name": "tab2vr",
-  "version": "0.35.0",
+  "version": "0.36.0",
   "private": true,
   "description": "Open three.js websites and games in PCVR via WebXR — a browser extension",
   "license": "AGPL-3.0-only",
