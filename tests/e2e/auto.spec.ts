@@ -462,6 +462,18 @@ for (const kind of ['picture', 'button'] as const) test(`a window that a page op
   await expect.poll(async () => { const n = await left(); return n > 0.3 && n < 0.5; }, 'what the window leaves of it: 160 of 400').toBe(true);
   await page.evaluate(() => { document.getElementById('news')!.hidden = true; });
   await expect.poll(left, 'the window is closed').toBeGreaterThan(0.9);
+});
+
+test('a page that switches its shadows off and on again while it runs keeps its world', async ({ page }) => {
+  const errors = await open(page, 'mode=raf&shadows=switch');
+  await enterVr(page);
+  const red = async () => { const { left, right } = await eyes(page, 'red'); return Math.min(left.count, right.count); };
+  await expect.poll(red, 'with shadows').toBeGreaterThan(100);
+  for (const name of ['shadows-off', 'shadows-on']) {
+    await page.evaluate((n) => dispatchEvent(new Event(n)), name);
+    await page.waitForTimeout(500);
+    await expect.poll(red, name).toBeGreaterThan(100);
+  }
   expect(errors).toEqual([]);
 });
 

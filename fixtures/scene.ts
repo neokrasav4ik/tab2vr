@@ -42,6 +42,7 @@
 //   ?asks=eye                           before every second draw it asks the camera it gets where that looks
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
 //   ?ui=menu | hud | form | list | column | tools | named | broad | icons | result | map | canvas | eye-hud | picture | dash | beside | closed      HTML interface over the canvas
+//   ?shadows=switch                    any: a lamp with shadows; the events shadows-off and shadows-on switch them as a page does that finds itself slow
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { AfterimagePass } from 'three/examples/jsm/postprocessing/AfterimagePass.js';
@@ -638,6 +639,19 @@ let drawnAt = -Infinity;
 const goal = new THREE.Vector3(0, 1.6, 3);
 Object.assign(state, { goal });
 const frustum = params.get('cull') === 'own' ? new THREE.Frustum() : null, inView = new THREE.Matrix4();
+if (params.has('shadows')) {
+  const sun = new THREE.DirectionalLight(0xffffff, 0.1), map = renderer.shadowMap;
+  sun.position.set(0, 10, 0);
+  sun.castShadow = map.enabled = true;
+  map.type = THREE.PCFShadowMap;
+  scene.add(sun);
+  scene.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true; });
+  for (const [name, on] of [['shadows-off', false], ['shadows-on', true]] as const) addEventListener(name, () => {
+    map.enabled = on; // and tells no material
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+  });
+}
 if (frustum) scene.add(new THREE.DirectionalLight(0xffffff, 0.1));
 // `loads`: the scene is empty until the test says that it has loaded.
 if (params.has('loads')) {

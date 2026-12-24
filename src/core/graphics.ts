@@ -10,6 +10,8 @@ export class Graphics {
   private original: { enabled: boolean; type: ShadowType } | null = null;
   private readonly sizes = new Map<Light, number>();
   private readonly scenes = new Set<Scene>();
+  /** Whether the materials have been built with shadows, as far as is known. */
+  private built = true;
 
   /** WebGPURenderer rebuilds materials and shadow maps itself, and keeps the update flags on the lights. */
   private readonly gpu: boolean;
@@ -30,6 +32,7 @@ export class Graphics {
       this.resize(light, s.shadowSize || this.sizes.get(light)!);
     });
     map.needsUpdate = true;
+    this.follow();
   }
 
   restore(): void {
@@ -47,6 +50,7 @@ export class Graphics {
     const r = this.renderer;
     const { toneMappingExposure, shadowMap } = r;
     const { autoUpdate } = shadowMap;
+    this.follow();
     r.toneMappingExposure = toneMappingExposure * s.exposure;
     const lights = this.gpu && s.shadowEvery > 1 ? [...this.sizes.keys()].map((l) => l.shadow!).filter((sh) => sh.autoUpdate) : [];
     for (const shadow of lights) {
@@ -65,6 +69,17 @@ export class Graphics {
     }
   }
 
+  /**
+   * A page may switch its shadows off (or back on) while it runs, mostly because it finds itself slow, and drop the shadow map.
+   * three.js keeps the old shaders until the materials are told, and WebGL skips everything they draw: a shadow is looked up in no map.
+   */
+  private follow(): void {
+    const { enabled } = this.renderer.shadowMap;
+    if (this.gpu || enabled === this.built) return;
+    this.built = enabled;
+    this.rebuild(false);
+  }
+
   private set(enabled: boolean, type: ShadowType): void {
     const map = this.renderer.shadowMap;
     if (map.enabled === enabled && map.type === type) return;
@@ -72,6 +87,11 @@ export class Graphics {
     map.enabled = enabled;
     map.type = type;
     if (this.gpu) return;
+    this.built = enabled;
+    this.rebuild(typeChanged);
+  }
+
+  private rebuild(typeChanged: boolean): void {
     for (const scene of this.scenes) {
       scene.traverse((o) => {
         const { material } = o as Mesh;
