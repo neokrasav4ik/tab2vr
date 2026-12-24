@@ -265,12 +265,31 @@ test('third person: the stick turns the page\'s camera and the world with it, th
   await expect.poll(aiming).toBeNull();
 });
 
+test('a game that has the mouse in a way of its own and reads a gamepad is played with the gamepad', async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=game');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await page.evaluate(() => {
+    let has: Element | null = null;
+    Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => has });
+    Element.prototype.requestPointerLock = function () { has = this; document.dispatchEvent(new Event('pointerlockchange')); return Promise.resolve(); };
+  });
+  await enterVr(page);
+  const channel = () => page.evaluate(() => (window.__tab2vr.report() as unknown as { controls: { channel: string } }).controls.channel);
+  await expect.poll(channel).toBe('gamepad');
+  await lock(page, true);
+  await page.waitForTimeout(1500);
+  expect(await page.evaluate(() => document.pointerLockElement?.localName), 'the page has it').toBe('canvas');
+  expect(await channel()).toBe('gamepad');
+});
+
 test('a game that hands the mouse on to itself in a way of its own is played with the controllers, and gets its way back', async ({ page }) => {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
-  await page.goto('/?mode=shooter');
+  await page.goto('/?mode=shooter&pad=off');
   await expect.poll(() => frames(page)).toBeGreaterThan(5);
-  // As a game does it that has put itself into a frame: the window around it has the mouse.
+  // As a game does it that has put itself into a frame: the window around it has the mouse. It knows no gamepad.
   await page.evaluate(() => {
     let has: Element | null = null;
     const tell = () => document.dispatchEvent(new Event('pointerlockchange'));
