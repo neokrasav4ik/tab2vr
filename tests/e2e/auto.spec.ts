@@ -128,6 +128,27 @@ test('a larger canvas in a closed dialog, drawn once in advance, is not where th
   expect(errors).toEqual([]);
 });
 
+test('a story that the page draws over its game without three.js is on the screen in VR, and gone when it is over', async ({ page }) => {
+  test.setTimeout(60_000);
+  const errors = await open(page, 'mode=composer');
+  await enterVr(page);
+  await stereo(page);
+  await page.waitForTimeout(1500); // the game has been seen without it
+  const story = (on: boolean) => page.evaluate((on) => (window.__fixture as unknown as { story(on: boolean): void }).story(on), on);
+  // The emulator shows the eyes in a layer over the whole page, the game's canvas in it. The story stays under it, or it would be on the
+  // screenshot without being in the eyes; but as in a headset, nothing lies over it for who asks what is at a point of the page.
+  await page.addStyleTag({ content: 'canvas, div:has(> canvas) { pointer-events: none !important } #film, #film canvas { pointer-events: auto !important }' });
+  await story(true);
+  const seen = async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); };
+  await expect.poll(seen, { message: 'both eyes', timeout: SLOW }).toBeGreaterThan(2000);
+  await page.waitForTimeout(3000);
+  expect(await seen(), 'it stays').toBeGreaterThan(2000);
+  await story(false);
+  await expect.poll(seen, { timeout: SLOW }).toBeLessThan(50);
+  await stereo(page);
+  expect(errors).toEqual([]);
+});
+
 test('a dashboard that is a picture is on the screen in VR with its hand, one under the game is not', async ({ page }) => {
   const errors = await open(page, 'mode=composer&ui=dash');
   await enterVr(page);

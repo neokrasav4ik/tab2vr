@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { lookOf } from '../../src/core/page-canvases';
+import { lookOf, watchDraws } from '../../src/core/page-canvases';
 import { shownOf, withoutShades } from '../../src/core/page-ui';
 
 it('a HUD on a canvas is told from an empty one and from a picture of its own', () => {
@@ -29,4 +29,17 @@ it('how much of a canvas shows: what it lies in may be see-through as well', () 
   expect(shownOf(el('1', el('1')))).toBe(1);
   expect(shownOf(el('0.5', el('0.5')))).toBe(0.25);
   expect(shownOf(el('0.035', el('1'))), 'film grain').toBeLessThan(0.1);
+});
+
+it('what a page draws without three.js is noticed, and its context is as before afterwards', () => {
+  const calls: unknown[] = [], gl = Object.create({ drawArrays(...a: unknown[]) { calls.push(a); } }) as { drawArrays(...a: unknown[]): void };
+  let drawn = 0;
+  const stop = watchDraws(gl, () => { drawn++; });
+  gl.drawArrays(5, 0, 4);
+  expect(calls).toEqual([[5, 0, 4]]);
+  expect(drawn).toBe(1);
+  stop();
+  gl.drawArrays(5, 0, 4);
+  expect(drawn).toBe(1);
+  expect(Object.keys(gl)).toEqual([]);
 });

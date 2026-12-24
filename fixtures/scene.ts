@@ -661,6 +661,30 @@ if (params.get('ui') === 'beside') {
   beside = () => second.render(world, eye);
 }
 
+// Like a story before the game: its pictures are drawn without three.js, on a canvas of their own over the whole window.
+state.story = (on: boolean) => {
+  document.querySelector('#film')?.remove();
+  beside = null;
+  if (!on) return;
+  document.body.insertAdjacentHTML('beforeend', '<div id="film" style="position:fixed;inset:0"><canvas style="position:absolute;inset:0;width:100%;height:100%"></canvas><button style="position:absolute;right:20px;bottom:20px">Skip</button></div>');
+  const canvas = document.querySelector<HTMLCanvasElement>('#film canvas')!, gl = canvas.getContext('webgl')!, program = gl.createProgram()!;
+  Object.assign(canvas, { width: innerWidth, height: innerHeight });
+  for (const [type, source] of [[gl.VERTEX_SHADER, 'attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }'], [gl.FRAGMENT_SHADER, 'void main() { gl_FragColor = vec4(0.0, 1.0, 1.0, 1.0); }']] as const) {
+    const shader = gl.createShader(type)!;
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+  }
+  gl.linkProgram(program);
+  gl.useProgram(program);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  beside = () => gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+};
+
 // Like a game that makes a new renderer for each of its worlds: this one is over.
 let closed = false;
 state.close = () => {

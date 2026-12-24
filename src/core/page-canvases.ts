@@ -5,7 +5,30 @@ import { forget, isKept, keep, type CanvasReader } from './small-copy';
 
 /** 2D canvases that the page has asked for since it began. To ask a canvas itself would give it a context that the page may not want. */
 const flat = new WeakSet<HTMLCanvasElement>();
-export function noteCanvas(canvas: HTMLCanvasElement, type: string, context: unknown): void { if (type === '2d' && context) flat.add(canvas); }
+/** Those with WebGL: the page may draw on them without three.js, such as the pictures of a story before the game. */
+const bare3d = new WeakMap<HTMLCanvasElement, Drawing>();
+export function noteCanvas(canvas: HTMLCanvasElement, type: string, context: unknown): void {
+  if (!context) return;
+  if (type === '2d') flat.add(canvas);
+  else if (type === 'webgl' || type === 'webgl2') bare3d.set(canvas, context as Drawing);
+}
+
+const DRAWS = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced'] as const;
+type Drawing = Partial<Record<(typeof DRAWS)[number], (...args: unknown[]) => void>>;
+
+/** `drawn` is called with each draw on this context. Returns how to stop. */
+export function watchDraws(gl: Drawing, drawn: () => void): () => void {
+  const undo = DRAWS.map((name) => {
+    const before = gl[name], own = Object.hasOwn(gl, name);
+    if (!before) return () => {};
+    const mine = gl[name] = function (this: unknown, ...args) { before.apply(this, args); drawn(); };
+    return () => {
+      if (gl[name] !== mine) return; // somebody has put another one over it
+      if (own) gl[name] = before; else delete gl[name];
+    };
+  });
+  return () => { for (const u of undo) u(); };
+}
 
 const W = 160, H = 90; // pixels to look at
 const AGAIN = 3000; // ms until one that had nothing to show is looked at again
@@ -33,6 +56,7 @@ export class PageCanvases {
   private readonly wanted = new Set<HTMLCanvasElement>();
   private readonly fresh = new Set<HTMLCanvasElement>();
   private readonly copied = new Set<HTMLCanvasElement>();
+  private readonly watched = new Map<HTMLCanvasElement, () => void>();
 
   constructor(private readonly win: Window & typeof globalThis, private readonly reader: CanvasReader, private readonly other: (c: HTMLCanvasElement) => boolean = () => false) {}
 
@@ -46,8 +70,20 @@ export class PageCanvases {
   }
 
   release(): void {
+    for (const stop of this.watched.values()) stop();
+    this.watched.clear();
     for (const c of this.copied) forget(c);
     for (const all of [this.wanted, this.fresh, this.copied]) all.clear();
+  }
+
+  /** Without three.js: nobody tells us when the page draws on it. */
+  private isPlain(c: HTMLCanvasElement, game: (c: HTMLCanvasElement) => boolean): boolean { return bare3d.has(c) && !game(c) && !this.other(c); }
+
+  /** False: what is on it can't be read before the page has drawn on it again. */
+  private want(c: HTMLCanvasElement): boolean {
+    if (!this.watched.has(c)) this.watched.set(c, watchDraws(bare3d.get(c)!, () => this.drew(c)));
+    this.wanted.add(c);
+    return isKept(c);
   }
 
   /** Those with a HUD, as the page has them now. `skip`: what the game itself is drawn on. */
@@ -78,7 +114,7 @@ export class PageCanvases {
     if (doc.pointerLockElement) return null;
     const there = doc.elementsFromPoint(w / 2, h / 2).filter((e): e is HTMLCanvasElement => e.localName === 'canvas');
     // Some show the finished picture on another canvas, and the one of three.js is hidden meanwhile.
-    const known = there.find((c) => flat.has(c) || game(c)), top = known ?? there.find((c) => this.isLarge(c.clientWidth, c.clientHeight));
+    const known = there.find((c) => flat.has(c) || game(c) || this.isPlain(c, game)), top = known ?? there.find((c) => this.isLarge(c.clientWidth, c.clientHeight));
     if (!top) return null;
     if (top !== known || game(top)) {
       this.bare = true;
@@ -87,6 +123,7 @@ export class PageCanvases {
     }
     const { width, height } = top.getBoundingClientRect();
     if (!this.bare || this.beside.has(top) || !top.width || !top.height || width < w * 0.8 || height < h * 0.8 || !top.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return null;
+    if (this.isPlain(top, game) && !this.want(top)) return null;
     if (top === this.sheet || alphaOf(win.getComputedStyle(top).backgroundColor) > 0.5) return top;
     yield;
     return (yield* this.look(top, true)) === 'picture' ? top : null;
