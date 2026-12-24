@@ -150,8 +150,8 @@ export class UiMirror {
     }, true);
     // Out of the page: nothing it presses there comes to us, so there must be no cursor that seems to be on something.
     win.document.addEventListener('mouseout', (e) => { if (e.isTrusted && !e.relatedTarget) this.outside = true; }, true);
-    // A pause begins or ends with it.
-    win.document.addEventListener('pointerlockchange', () => { if (this.timer !== null) this.hurry(); }, true);
+    // A pause begins or ends with it. On the window: who listens on the document is taken for the page, see PointerLock.cares.
+    win.addEventListener('pointerlockchange', () => { if (this.timer !== null) this.hurry(); }, true);
     win.document.addEventListener('mouseover', (e) => { if (e.isTrusted) this.outside = false; }, true);
   }
 

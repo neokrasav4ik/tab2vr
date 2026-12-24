@@ -45,3 +45,24 @@ for (const way of ['live', 'load']) {
     expect(await page.evaluate(() => [Object.hasOwn(navigator, 'maxTouchPoints'), document.pointerLockElement])).toEqual([false, null]);
   });
 }
+
+test('a page that never asks for the mouse is not given it: a slow press on its board is a click, not a drag', async ({ page }) => {
+  await page.goto('/?mode=game&pad=off&drive=board');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await page.evaluate(() => {
+    const seen = Object.assign(window, { __caught: 0, __ends: [] as number[][] }), ends = seen.__ends;
+    setInterval(() => { if (document.pointerLockElement) seen.__caught++; }, 5);
+    for (const type of ['pointerdown', 'pointerup'] as const) addEventListener(type, (e) => ends.push([e.clientX, e.clientY]), true);
+  });
+  await enterVr(page);
+  await expect.poll(() => channel(page)).toBe('keys');
+  await page.evaluate(() => { (window as unknown as { __ends: number[][] }).__ends.length = 0; }); // the press that began VR
+  await button(page, 'trigger', 1);
+  await page.waitForTimeout(900);
+  await button(page, 'trigger', 0);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __ends: number[][] }).__ends.length)).toBe(2);
+  const [caught, ends, clicks] = await page.evaluate(() => { const w = window as unknown as { __caught: number; __ends: number[][]; __fixture: { board: { clicks: number } } }; return [w.__caught, w.__ends, w.__fixture.board.clicks] as const; });
+  expect(caught).toBe(0);
+  expect(ends[1]).toEqual(ends[0]);
+  expect(clicks).toBe(1);
+});

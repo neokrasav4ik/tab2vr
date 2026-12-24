@@ -27,6 +27,18 @@ describe('KeySender', () => {
     expect(poll({ right: pad([]) })).toEqual(['up Space']);
     expect(keys.holds('Space')).toBe(false);
   });
+  it('a page that catches the mouse while the button is held hears that it is let go where it went down', () => {
+    const heard: unknown[] = [], element = { dispatchEvent: (e: { type: string; clientX: number; clientY: number }) => heard.push([e.type, e.clientX, e.clientY]) };
+    class MouseEvent { constructor(readonly type: string, init: object) { Object.assign(this, init); } }
+    const doc = { pointerLockElement: null as object | null, body: null, activeElement: null };
+    const k = new KeySender({ document: doc, MouseEvent, PointerEvent: MouseEvent } as never, { 'right-trigger': 'Button0' });
+    k.under = () => ({ el: element as never, x: 640, y: 360 });
+    const held = { right: pad([0]) };
+    gate.update(held); k.poll(held, gate);
+    doc.pointerLockElement = element;
+    gate.update({}); k.poll({}, gate);
+    expect(heard).toEqual(['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].map((t) => [t, 640, 360]));
+  });
   it('the wheel, both ways, only for what has the mouse', () => {
     const turned: number[] = [], element = { dispatchEvent: (e: { deltaY: number }) => turned.push(e.deltaY) };
     class WheelEvent { constructor(readonly type: string, init: object) { Object.assign(this, init); } }

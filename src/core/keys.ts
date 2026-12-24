@@ -67,6 +67,7 @@ export class KeySender {
   last: { code: string; at: number } | null = null;
   private now = 0;
   private pressed = new Map<string, Element>();
+  private readonly pressedAt = new Map<string, { x: number; y: number }>();
   private controls: Array<{ control: Control; codes: string[]; turn: number }> = [];
   /** when buttons with a tap or a hold were pressed, and until when a tap lasts */
   private readonly since = new Map<string, Held>();
@@ -187,10 +188,11 @@ export class KeySender {
 
   private button(down: boolean, code: string): void {
     const { document: doc, MouseEvent, PointerEvent } = this.win;
-    const locked = doc.pointerLockElement, at = locked ? null : this.under?.() ?? null;
-    const to = down ? locked ?? at?.el : this.pressed.get(code);
+    // Caught while the button is held: it is let go where it went down. Anywhere else the page would take the click for a drag.
+    const locked = doc.pointerLockElement, under = locked ? null : this.under?.() ?? null, at = under ?? (down ? null : this.pressedAt.get(code));
+    const to = down ? locked ?? under?.el : this.pressed.get(code);
     if (!to) return;
-    if (down) this.pressed.set(code, to); else this.pressed.delete(code);
+    if (down) { this.pressed.set(code, to); if (at) this.pressedAt.set(code, { x: at.x, y: at.y }); } else { this.pressed.delete(code); this.pressedAt.delete(code); }
     const button = Number(code.at(-1));
     const init = { bubbles: true, cancelable: true, composed: true, view: this.win, clientX: at?.x ?? 0, clientY: at?.y ?? 0, button, buttons: down ? [1, 4, 2][button] ?? 0 : 0, detail: 1 };
     this.around(() => {
