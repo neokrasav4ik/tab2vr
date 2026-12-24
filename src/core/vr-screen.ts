@@ -194,7 +194,7 @@ export class VrScreen extends FlatScreen<MeshTile> {
     marks.forEach((mark, i) => {
       const s = (this.sprites[i] ??= this.sprite(i)), at = world!.places[i]!, { box } = mark;
       const { style } = mark.el;
-      s.mesh.visible = mark.el.isConnected && style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0' && at.every(Number.isFinite);
+      s.mesh.visible = mark.el.isConnected && style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0' && at.every(Number.isFinite) && Math.abs(at[4]) < size.w * 4 && Math.abs(at[5]) < size.h * 4; // -9999px: it is behind the player
       if (!s.mesh.visible) return;
       this.put(s.mesh, placeFar(at, box, size, world!.sight, inside(world!.far[i] || distance)));
       if (s.key === mark.key) return;

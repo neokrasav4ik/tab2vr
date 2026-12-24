@@ -11,6 +11,7 @@ import { PageArt } from './page-art';
 import { PageCanvases } from './page-canvases';
 import { PageDrawings } from './page-drawings';
 import type { FarMark } from './far-marks';
+import type { WorldLabels } from './world-labels';
 import { CanvasReader } from './small-copy';
 import { PictureGate } from './picture-gate';
 import type { Profile } from './profile';
@@ -112,6 +113,8 @@ export class UiMirror {
   private readonly drawings: PageDrawings;
   /** Can the screen show what is out in the world? */
   worldSeen = false;
+  /** Names that the page puts over things in its world. */
+  labels: WorldLabels | null = null;
   private far: readonly FarMark[] = [];
   private readonly reader: CanvasReader;
   private readonly pieces: HudPieces;
@@ -271,8 +274,8 @@ export class UiMirror {
     if (!this.enabled()) { this.state = 'empty'; this.barShift = 0; this.far = []; this.fitter.restore(); return; }
     if (this.page.fitMenus) this.fitter.update(this.page.fitMenus);
     yield;
-    const world = this.game && this.worldSeen ? this.drawings.overWorld() : [];
-    const layout = yield* readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates, !!this.game, world);
+    const world = this.game && this.worldSeen ? this.drawings.overWorld() : [], names = this.game && this.labels ? yield* this.labels.finding() : [];
+    const layout = yield* readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates, !!this.game, names.length ? [...world, ...names] : world);
     yield;
     const found = this.game ? yield* this.canvases.finding(this.game) : [], sheet = this.game ? this.canvases.sheet : null;
     yield;
@@ -329,7 +332,8 @@ export class UiMirror {
       if (content.state === 'empty' && (content.drawings?.length || content.pictures?.length)) Object.assign(content, { state: 'hud', boxes: layout.boxes.filter((b) => !b.own) });
     }
     if (this.hole && !this.page.pictures && content.state === 'hud') content = this.aim.without(content, layout, this.hole, this.now());
-    this.far = world.length && content.state !== 'menu' && !settingsOpen && settings.hud ? yield* this.drawings.marks(world) : [];
+    const far = content.state !== 'menu' && !settingsOpen && settings.hud;
+    this.far = [...(far && world.length ? yield* this.drawings.marks(world) : []), ...(far && names.length ? yield* this.drawings.labels(names) : [])];
     if (this.page.picturesRedrawn) {
       for (const { canvas } of content.pictures ?? []) if ('getContext' in canvas) this.gate.hold(canvas);
       while (!this.gate.ready && this.now() - began < PICTURE_MS) yield true;

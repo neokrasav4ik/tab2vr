@@ -169,6 +169,20 @@ for (const px of ['window', 'eye'] as const) test(`a ring that the page draws ar
   expect(errors).toEqual([]);
 });
 
+test('a name that the page puts over something in its world with HTML is on it for each eye, and no menu', async ({ page }) => {
+  const errors = await open(page, 'mode=game&tags');
+  await enterVr(page);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, 'both eyes').toBeGreaterThan(100);
+  for (const x of [0.15, -0.2, 0.1]) {
+    await page.evaluate((x) => { const { red } = window.__fixture as unknown as { red: { position: { x: number } } }; red.position.x = x; }, x);
+    await expect.poll(async () => {
+      const name = await eyes(page, 'cyan'), box = await eyes(page, 'red'), off = (e: 'left' | 'right') => name[e].x - box[e].x;
+      return Math.max(Math.abs(off('left') + off('right')) / 5, Math.abs(off('left') - off('right')));
+    }, { message: `the box at ${x}`, timeout: 10_000 }).toBeLessThan(0.012);
+  }
+  expect(errors).toEqual([]);
+});
+
 test('a canvas is read without waiting for the graphics card, and what is read is the same', async ({ page }) => {
   await open(page, 'mode=composer&ui=canvas');
   await enterVr(page);

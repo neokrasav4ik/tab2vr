@@ -49,7 +49,7 @@ const EACH = new RegExp(flags(ONE), 'gu');
 const ACTS: Array<[Act, RegExp]> = ([
   ['other', 'record(?:ing)?|export'],
   ['again', 're-?start|try again|new (?:run|game|race|route)|start (?:race|over|again|the race)|retry|заново|рестарт'],
-  ['respawn', 'respawn|reset|recover|unstuck|back (?:on|to)(?: the)? (?:road|track)|flip (?:the )?(?:car|vehicle)|вернуть'],
+  ['respawn', 'respawn|reset|recover|unstuck|back (?:on|to)(?: the)? (?:road|track|trail|course|run|slope|piste)|flip (?:the )?(?:car|vehicle)|вернуть'],
   ['none', 'mute|volume|music|sound|audio|chat|talk|score ?board|leaderboard|full ?screen|hide|debug|photo|screenshot|save|quit|exit(?: game| to)|fps|language|skip|close|back|cancel|confirm|demo|watch|weather|colou?r|settings|options|звук'],
   ['handbrake', 'hand ?brake|e-?brake|drift|ручник'],
   ['missile', 'missiles?|torpedo(?:es)?|rockets?|bombs?|secondary|special|ракет'],
@@ -69,7 +69,7 @@ const ACTS: Array<[Act, RegExp]> = ([
   ['items', 'inventory|backpack|bag|craft|build|инвентарь'],
   ['horn', 'horn|honk|гудок'],
   ['car', '(?:enter|exit|get in|leave)(?:[ /]+(?:or |and )?(?:enter|exit|out|leave))?(?: of)?(?: the| a)? ?(?:car|vehicle)|car|vehicle'],
-  ['camera', 'cameras?|cam|(?:change |next |switch )?view|cockpit|камера|вид'],
+  ['camera', 'look (?:back|behind)|rear ?view|cameras?|cam|(?:change |next |switch )?view|cockpit|камера|вид'],
   ['pause', 'pause|menu|пауза|меню'],
   ['up', '(?:fly |go |move |thrust )?(?:ascend|upwards?)|(?:fly|go|move|thrust|altitude) up|rise|gain altitude|вверх|подн\\p{L}*'],
   ['down', '(?:fly |go |move |thrust )?(?:descend|downwards?)|(?:fly|go|move|thrust|altitude) down|lose altitude|вниз|опус\\p{L}*'],
@@ -311,6 +311,8 @@ export class KeyWords {
       }
     }
     end();
+    // <button><kbd>R</kbd><span></span></button>: the key of this very button, and its name comes later. It has nothing to do with the texts around it.
+    if (/^(?:button|a)$/.test(el.localName) && el.childNodes.length > 1 && all.some((p) => p && 'keys' in p) && !all.some((p) => p && 'text' in p)) return [null];
     return all.length > 12 ? [null] : all;
   }
 
@@ -346,9 +348,11 @@ export const seen = (el: Element): boolean => el.checkVisibility?.({ opacityProp
 /** "Buy/interact/revive" ends with a whole word. */
 const cut = (w: string): string => w.slice(0, 19).replace(/\/[^/]*$/, '').slice(0, 18);
 
+/** "Hold, then let go to jump": how it is pressed, and then what for. */
+const PRESSED_SO = /^(?:hold|tap|press)(?: (?:it )?down)?\s*[,;]\s*(?:(?:and|then)\s+)*(?:(?:let (?:it )?go|release)(?: it)?\s+(?=to\s))?/iu;
 /** Short enough for a small sign: "Jump / double jump / drop" → "Jump". */
 export function labelFrom(does: string): string {
-  const s = does.replace(/\([^)]*\)/g, '').trim().replace(/^(?:to|for)\s+(?=\p{L}{2})/iu, '').split(/\s*(?:[·•|;:,.]|\s\/\s|\s[—–-]\s)\s*/).find((p) => /\p{L}{2}/u.test(p)) ?? '';
+  const s = does.replace(/\([^)]*\)/g, '').trim().replace(PRESSED_SO, '').replace(/^(?:to|for)\s+(?=\p{L}{2})/iu, '').split(/\s*(?:[·•|;:,.]|\s\/\s|\s[—–-]\s)\s*/).find((p) => /\p{L}{2}/u.test(p)) ?? '';
   const words = s.split(/\s+/);
   let out = '';
   for (const w of words) { if (out && (out + ' ' + w).length > 18) break; out = out ? out + ' ' + w : w.length > 18 ? cut(w) : w; }

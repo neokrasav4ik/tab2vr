@@ -792,6 +792,8 @@ export function drawPageUi(
       ctx.restore();
     }
   };
+  const inside = (i: Rect, b: Rect) => i.x >= b.x - 2 && i.y >= b.y - 2 && i.x + i.w <= b.x + b.w + 2 && i.y + i.h <= b.y + b.h + 2;
+  const buttons = content.boxes.filter((b) => b.kind === 'button'), onButton = (d: Rect) => buttons.some((b) => inside(d, b)); // its icon: the colour of the button goes behind it
   const lighter = new Map<Rect, string>();
   const plates = content.boxes.filter((b) => b.kind === 'plate'), front = content.pictures?.filter((p) => !p.behind);
   toPicture();
@@ -811,8 +813,7 @@ export function drawPageUi(
       if (b.edge) { ctx.strokeStyle = b.edge; ctx.lineWidth = 2 * s; ctx.stroke(); }
     }
     paint(front?.filter((p) => !p.src));
-    if (content.drawings) paintDrawings(ctx, content.drawings, s);
-    const inside = (i: Rect, b: Rect) => i.x >= b.x - 2 && i.y >= b.y - 2 && i.x + i.w <= b.x + b.w + 2 && i.y + i.h <= b.y + b.h + 2;
+    if (content.drawings) paintDrawings(ctx, content.drawings.filter((d) => !onButton(d)), s);
     const onPlate = (i: Rect) => content.drawings?.some((d) => d.solid?.some((b) => inside(i, b))) || plates.some((b) => alphaOf(b.color ?? 'transparent') > 0.6 && inside(i, b));
     for (const p of content.pictures ?? []) { // a dark icon of a light tab can't be seen against a night
       if (!p.ink || p.clip || !isDark(p.ink) || onPlate(p)) continue;
@@ -854,6 +855,7 @@ export function drawPageUi(
       if (value) { ctx.fillStyle = '#ffc85a'; shape(x + w * 0.2, y + h * 0.2, w * 0.6, h * 0.6, 4); ctx.fill(); }
     }
   }
+  if (backdrop !== 'solid' && content.drawings) paintDrawings(ctx, content.drawings.filter(onButton), s);
   paint(front?.filter((p) => p.src)); // icons are often inside buttons
   ctx.textBaseline = 'middle';
   for (const i of content.items) {

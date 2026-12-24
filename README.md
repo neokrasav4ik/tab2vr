@@ -57,9 +57,9 @@ They need no browser flag:
 Click a line to open it: first the list, then a genre.
 
 <details>
-<summary><b>Games and sites (38)</b></summary>
+<summary><b>Games and sites (39)</b></summary>
 
-24 of them have their own settings built in. The other 14 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 15 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 <details>
 <summary><b>Racing and rally (7)</b></summary>
@@ -86,12 +86,13 @@ Click a line to open it: first the list, then a genre.
 </details>
 
 <details>
-<summary><b>Bikes and skateboards (4)</b></summary>
+<summary><b>Bikes, skateboards and skis (5)</b></summary>
 
 - [Ridgeline](https://ridgeline-mtb.vercel.app/): mountain bike runs down rocky trails, against the clock. Tricks, several trails and an online leaderboard<br><br><a href="https://ridgeline-mtb.vercel.app/"><img src="pictures/ridgeline.jpg" width="600" alt="Ridgeline"></a>
 - [Bike NYC](https://bikenyc.netlify.app/): ride a bike through a big New York: streets, parks, tricks and things to find. Pick a place on the map with the left stick and land with A. Then left stick: steer, right trigger: pedal, left trigger: brake, A: jump, B: use (dock or change the bike, go inside), X: wheelie, Y: view over the bars or from behind, right stick: look around, press it: bell, left grip: skid, right grip: stand on the pedals, press the left stick: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). The game is heavy and draws only about 30 new pictures of the street a second, on a flat screen too, so the street moves less smoothly than your head. A lower **Resolution** hardly helps<br><br><a href="https://bikenyc.netlify.app/"><img src="pictures/bike-nyc.jpg" width="600" alt="Bike NYC"></a>
 - [Golden Hour Skatepark](https://starknightt.github.io/skate-park/): a small skatepark by the sea at sunset, no goals and no clock. You see the skater from behind, and he keeps rolling by himself. Left stick: steer, up and down for faster and slower, A: jump, and a flip in the air, X: flip trick, B: grind a rail or a ledge, right grip: ride on two wheels, Y: he skates by himself, or you take over, left trigger: next time of day, right stick: turn the camera, press it to put the camera back behind him, left grip: menu, hold the left grip: back to the start, right trigger: help. The game lowers its own graphics when it runs slowly: to keep the best picture, set Graphics to High in its menu.<br><br><a href="https://starknightt.github.io/skate-park/"><img src="pictures/skatepark.jpg" width="600" alt="Golden Hour Skatepark"></a>
 - [Shopify BFCM](https://bfcm.shopify.com/): skateboarding through a bright city by the sea, seen from behind the skater. The page opens on a live globe of Black Friday sales: point at **Play the BFCM game** and pull the trigger. Left stick: push and steer, A, B, X or a trigger: jump, right stick: camera, Y: back to the globe. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://bfcm.shopify.com/"><img src="pictures/shopify-bfcm.jpg" width="600" alt="Shopify BFCM"></a>
+- [Ski the Alps](https://ski.freeappycontent.com/) \*: ski down real runs in Zermatt, Ischgl, Laax and Hoch-Ybrig, in sun, fog, storm or moonlight. Pick a picture and you are on the snow; the first load takes a minute. Left stick: turn and brake, right trigger: faster, right grip: hold and let go to jump, left grip: a trick, B: look back, X held: back on the run, Y: pause. The link opens the game itself; on [its page at AppBrain](https://games.appbrain.com/game/ski) it is in a frame that allows no VR<br><br><a href="https://ski.freeappycontent.com/"><img src="pictures/ski-the-alps.jpg" width="600" alt="Ski the Alps"></a>
 
 </details>
 

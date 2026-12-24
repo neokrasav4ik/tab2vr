@@ -1,6 +1,6 @@
 // Pages without a profile: what their HUD draws with SVG: a ring to aim with, a gauge, a face, the damage of a car. As vectors, not as pictures:
 // the shapes are compared from update to update like the texts, nothing has to be loaded, and they are sharp at any size.
-import { flat, isOverWorld, over, piecesOf, undo, type FarMark, type FarText, type Flat } from './far-marks';
+import { flat, isOverWorld, movedLabel, over, piecesOf, undo, type FarMark, type FarText, type Flat, type Shadow } from './far-marks';
 import type { PageArt } from './page-art';
 import { alphaOf, isHidden, PANEL_TAG, type Panels, type Picture, type Rect } from './page-ui';
 
@@ -15,11 +15,15 @@ const SMALL = 6; // px
 const FAINT = 0.1;
 const SHADE = 0.35; // of the window: a colour over more than that would only darken the game
 const PIECES = 40;
+const PARTS = 60; // of one name
 
 /** One shape: `d` in its own units, `m` to px of the page. */
 export interface Shape { d: string; m: number[]; fill?: string; rule?: CanvasFillRule; line?: string; w?: number; dash?: number[]; shift?: number; cap?: CanvasLineCap; join?: CanvasLineJoin; a?: number }
 /** `solid`: parts of it that texts can be read on; `open`: how far it goes, over its edges or not. */
 export interface Drawing extends Rect { shapes: Shape[]; solid?: Rect[]; open?: Rect }
+
+/** From where to where a container shows what is in it, px down the window. */
+type Cut = readonly [number, number] | null;
 
 const round = (n: number, to = 100): number => Math.round(n * to) / to;
 
@@ -89,6 +93,61 @@ export class PageDrawings {
     return out;
   }
 
+  /** The same of HTML: its words, what is behind them, and the icons between them. */
+  *labels(of: readonly HTMLElement[]): Generator<void, FarMark[]> {
+    const out: FarMark[] = [], opacities = new Map<Element, number>(), { win } = this, range = win.document.createRange();
+    for (const el of of) {
+      const by = movedLabel(el, win);
+      if (!by || !el.isConnected || this.opacityOf(el, opacities) < FAINT) continue;
+      yield;
+      const own = new win.DOMMatrixReadOnly(win.getComputedStyle(el).transform), r = el.getBoundingClientRect(), { left, top, transform } = el.style, [ox, oy] = win.getComputedStyle(el).transformOrigin.split(' ').map(parseFloat);
+      const px = (v: string) => (v.endsWith('px') ? parseFloat(v) : 0);
+      // Where it would be if the page had not moved it.
+      const root: Flat = [1, 0, 0, 1, round(r.left - px(left) - own.e - ox! * (1 - own.a), 10), round(r.top - px(top) - own.f - oy! * (1 - own.d), 10)];
+      const at = over(root, by), inv = undo(at), [kx, ky] = [1 / at[0], 1 / at[3]], shapes: Shape[] = [], texts: FarText[] = [];
+      if (transform && !(own.a > 0 && own.d > 0)) continue;
+      let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+      const local = (b: { left: number; top: number; width: number; height: number }, pad = 0) => {
+        const l = { x: (b.left - at[4]) * kx, y: (b.top - at[5]) * ky, w: b.width * kx, h: b.height * ky };
+        [x0, y0, x1, y1] = [Math.min(x0, l.x - pad), Math.min(y0, l.y - pad), Math.max(x1, l.x + l.w + pad), Math.max(y1, l.y + l.h + pad)];
+        return l;
+      };
+      const walker = win.document.createTreeWalker(el, win.NodeFilter.SHOW_ELEMENT | win.NodeFilter.SHOW_TEXT);
+      for (let n: Node | null = el, i = 0; n && i < PARTS; n = walker.nextNode(), i++) {
+        if (n.nodeType === 1) {
+          const e = n as Element, a = this.opacityOf(e, opacities);
+          if (a < FAINT || !e.checkVisibility({ visibilityProperty: true })) continue;
+          if (e instanceof win.SVGGeometryElement) {
+            const shape = this.shape(e, opacities);
+            if (shape) { local(e.getBoundingClientRect(), (shape.w ?? 0) + 1); shapes.push({ ...shape, m: over(inv, shape.m as unknown as Flat).map((v) => round(v, 1000)) }); }
+          }
+          if (!(e instanceof win.HTMLElement) && e.localName !== 'svg') continue;
+          const cs = win.getComputedStyle(e), fill = alphaOf(cs.backgroundColor) >= FAINT ? cs.backgroundColor : null, line = parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) >= FAINT ? cs.borderTopColor : null;
+          const b = e.getBoundingClientRect();
+          if ((!fill && !line) || b.width < 1 || b.height < 1) continue;
+          const l = local(b, 1), corner = cs.borderTopLeftRadius, radius = corner.endsWith('%') ? (parseFloat(corner) / 100) * Math.min(l.w, l.h) : parseFloat(corner) || 0, size: Record<string, number> = { x: round(l.x), y: round(l.y), width: round(l.w), height: round(l.h), rx: radius, ry: radius };
+          shapes.push({ d: outline('rect', (k) => size[k]!), m: [1, 0, 0, 1, 0, 0], ...(fill && { fill }), ...(line && { line, w: parseFloat(cs.borderTopWidth) }), ...(a < 1 && { a: round(a, 20) }) });
+          continue;
+        }
+        const parent = n.parentElement!, raw = n.textContent ?? '';
+        if (!raw.trim() || parent.closest('svg,style,script') || !parent.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+        const cs = win.getComputedStyle(parent), a = this.opacityOf(parent, opacities), shadow = shadowOf(cs.textShadow), size = parseFloat(cs.fontSize);
+        if (a < FAINT || alphaOf(cs.color) < FAINT) continue;
+        for (const { text, box: b } of linesOf(n as Text, range)) {
+          const l = local(b, 2 + (shadow ? shadow.blur + Math.max(Math.abs(shadow.x), Math.abs(shadow.y)) : 0));
+          texts.push({
+            text: this.words(cs.textTransform === 'uppercase' ? text.toUpperCase() : text), x: round(l.x), y: round(l.y + l.h / 2 + size * 0.35), m: [1, 0, 0, 1, 0, 0], a: round(a, 20), spacing: cs.letterSpacing === 'normal' ? '0px' : cs.letterSpacing,
+            font: `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`, fill: cs.color, ...(shadow && { shadow }),
+          });
+        }
+      }
+      if (!shapes.length && !texts.length) continue;
+      const box = { x: Math.floor(x0), y: Math.floor(y0), w: Math.ceil(x1) - Math.floor(x0), h: Math.ceil(y1) - Math.floor(y0) };
+      out.push({ el, root, box, shapes, texts, key: JSON.stringify([box, shapes, texts]) });
+    }
+    return out;
+  }
+
   private *texts(el: SVGTextElement, within: (m: DOMMatrix) => number[], opacities: Map<Element, number>): Generator<FarText> {
     let n = 0;
     for (const node of el.childNodes) {
@@ -110,8 +169,9 @@ export class PageDrawings {
   *reading(without: readonly Element[] = [], panels?: Panels): Generator<void, { drawings: Drawing[]; pictures: Picture[] }> {
     const { win } = this, drawings: Drawing[] = [], pictures: Picture[] = [], opacities = new Map<Element, number>();
     let n = 0;
+    const cuts = new Map<Element, Cut>();
     for (const [svg, box] of this.visible()) {
-      if (without.includes(svg)) continue;
+      if (without.includes(svg) || this.isCut(svg, box, cuts)) continue;
       yield;
       const place = { x: Math.round(box.left), y: Math.round(box.top), w: Math.round(box.width), h: Math.round(box.height) };
       if (svg.querySelector(COMPLEX)) {
@@ -137,6 +197,22 @@ export class PageDrawings {
       if (shapes.length) drawings.push({ ...place, shapes, ...(solid.length && { solid }), ...(open && { open: { x: Math.floor(left), y: Math.floor(top), w: Math.ceil(right) - Math.floor(left), h: Math.ceil(bottom) - Math.floor(top) } }) });
     }
     return { drawings, pictures };
+  }
+
+  /** In a list that scrolls, and scrolled out of it. */
+  private isCut(svg: Element, box: DOMRect, cuts: Map<Element, Cut>): boolean {
+    const { win } = this;
+    const cutOf = (el: Element | null): Cut => {
+      if (!el || el === win.document.body || el === win.document.documentElement) return null;
+      let cut = cuts.get(el);
+      if (cut === undefined) {
+        const { overflowY, position } = win.getComputedStyle(el), r = overflowY === 'visible' ? null : el.getBoundingClientRect(), outer = position === 'fixed' ? null : cutOf(el.parentElement);
+        cuts.set(el, (cut = r ? [Math.max(r.top, outer?.[0] ?? -Infinity), Math.min(r.bottom, outer?.[1] ?? Infinity)] : outer));
+      }
+      return cut;
+    };
+    const cut = /^(?:absolute|fixed)$/.test(win.getComputedStyle(svg).position) ? null : cutOf(svg.parentElement), y = box.top + box.height / 2;
+    return !!cut && (y < cut[0] || y > cut[1]);
   }
 
   private shape(el: SVGGeometryElement, opacities: Map<Element, number>): Shape | null {
@@ -196,6 +272,25 @@ export class PageDrawings {
   }
 }
 
+/** The first one that computed style names: `rgba(0, 0, 0, 0.6) 0px 1px 3px, …`. */
+export function shadowOf(value: string): Shadow | null {
+  const m = /^((?:rgba?|color|oklch|oklab|lab|lch|hsla?)\([^)]*\)|#\w+)\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+([\d.]+)px/.exec(value);
+  return m && alphaOf(m[1]!) >= FAINT ? { color: m[1]!, x: +m[2]!, y: +m[3]!, blur: +m[4]! } : null;
+}
+
+/** The lines that a text takes on the page. */
+function linesOf(node: Text, range: Range): Array<{ text: string; box: { left: number; top: number; width: number; height: number } }> {
+  const out: Array<{ text: string; box: { left: number; top: number; width: number; height: number } }> = [];
+  for (const m of (node.textContent ?? '').matchAll(/\S+/g)) {
+    range.setStart(node, m.index); range.setEnd(node, m.index + m[0].length);
+    const r = range.getBoundingClientRect(), last = out.at(-1);
+    if (r.width <= 0) continue;
+    if (last && Math.abs(last.box.top - r.top) < r.height / 2) { last.text += ' ' + m[0]; last.box.width = r.right - last.box.left; }
+    else out.push({ text: m[0], box: { left: r.left, top: r.top, width: r.width, height: r.height } });
+  }
+  return out;
+}
+
 export function withAlpha(color: string, k: number): string {
   return k >= 0.995 ? color : `color-mix(in srgb, ${color} ${Math.round(k * 100)}%, transparent)`;
 }
@@ -215,10 +310,11 @@ export function paintMark(ctx: CanvasRenderingContext2D, { box, shapes, texts }:
   const base = ctx.getTransform();
   for (const shape of shapes) paintShape(ctx, base, shape);
   ctx.setLineDash([]);
-  for (const { text, x, y, m, font, spacing, fill, line, w = 1, a } of texts) {
+  for (const { text, x, y, m, font, spacing, fill, line, w = 1, a, shadow } of texts) {
     ctx.setTransform(base);
     ctx.transform(...(m as unknown as Flat));
     Object.assign(ctx, { globalAlpha: a, font, letterSpacing: spacing, textAlign: 'left', textBaseline: 'alphabetic', lineJoin: 'round' });
+    Object.assign(ctx, { shadowColor: shadow?.color ?? 'transparent', shadowBlur: (shadow?.blur ?? 0) * s, shadowOffsetX: (shadow?.x ?? 0) * s, shadowOffsetY: (shadow?.y ?? 0) * s }); // no transform of the canvas counts for these
     if (line) { ctx.strokeStyle = line; ctx.lineWidth = w; ctx.strokeText(text, x, y); }
     if (fill) { ctx.fillStyle = fill; ctx.fillText(text, x, y); }
   }

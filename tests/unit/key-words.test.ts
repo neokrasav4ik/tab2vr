@@ -28,6 +28,10 @@ describe('what the keys of a page do, in its own words', () => {
     expect(list('<small>WASD drive · Space handbrake · V camera · F car · E interact · X punch · H horn · O photo · Esc pause</small>'))
       .toEqual({ Space: 'handbrake', V: 'camera', F: 'car', E: 'use', X: 'melee', H: 'horn', O: 'none' });
   });
+  it('how a key is pressed is not what it is for, and a key on a button belongs to that button', () => {
+    const w = read('<button><kbd>R</kbd><span></span></button><button>Jump</button><button><kbd>Shift</kbd> <span>180</span></button><button>Report a problem</button><div><span><b>Space</b> hold, then let go to jump</span><span><b>↓</b> brake</span><span><b>↑</b> gas</span><span><b>Shift</b> trick that suits the hill</span><span><b>Q</b> look back</span></div>');
+    expect(['Space', 'ShiftLeft', 'KeyQ', 'KeyR'].map((c) => [w.actOf(c), w.labelOf(c)])).toEqual([['jump', 'Jump'], ['other', 'Trick that suits'], ['camera', 'Look back'], [undefined, undefined]]);
+  });
   it('two keys with "or" between them do the same', () => {
     const w = read('<p><b>W A S D</b> walk &nbsp;·&nbsp; <b>Mouse</b> look · <b>E</b> or <b>click</b> use · <b>Shift</b> hurry · <b>Esc</b> pause</p>'.replaceAll('&nbsp;', ' '));
     expect(w.words.find((x) => x.code === 'KeyE')?.act).toBe('use');

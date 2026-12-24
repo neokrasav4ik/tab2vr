@@ -70,6 +70,7 @@ import { NO_WEBXR, OtherEngines, refusal, startAdvice, watchWorkers, type StartS
 import { UiMirror } from './ui-mirror';
 import type { Ray } from './flat-screen';
 import { VrScreen, type World } from './vr-screen';
+import { WorldLabels } from './world-labels';
 import { MarkPlaces, moved, over, type FarMark, type Sight } from './far-marks';
 import { WaitingRoom } from './waiting-room';
 import { WorldMaps, type MapCamera } from './world-maps';
@@ -348,6 +349,7 @@ export class Tab2VR {
         return looks;
       };
       this.ui.worldSeen = true;
+      this.ui.labels = new WorldLabels(win, () => this.markPlaces?.last ?? [], () => this.eyeFrames?.pictureSize ?? null);
       const by = (c: HTMLCanvasElement) => this.views.find((v) => v.renderer.domElement === c);
       this.ui.other = (c) => { const v = by(c); return !!v && !!this.active && v !== this.active; };
       this.ui.gameCanvas = () => { const c = this.active?.renderer.domElement; return c?.isConnected ? c : win.document.querySelector('canvas'); }; // some show their finished picture on another one
@@ -1784,6 +1786,7 @@ export class Tab2VR {
         owner: r, from: main, make: () => new VrScreen(win, r, main, target),
         draw: (screen, cursor, marks, shown) => { screen.draw(v.render, rig, cursor, laser, v.camera && (marks.length || this.ui.pointed) ? this.worldOf(v.camera, marks) : null, shown); },
       });
+      if (this.ui.labels && v.camera) (this.markPlaces ??= new MarkPlaces()).listenOn(v.camera, v.camera.position);
       this.help?.draw(r, main, target, v.render, rig, this.playing, this.rays, win.performance.now());
     } finally {
       v.depth--;
