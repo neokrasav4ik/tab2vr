@@ -59,6 +59,9 @@ export class KeySender {
   under: (() => { el: Element; x: number; y: number } | null) | null = null;
   /** Lets go of the mouse, if the page has it. */
   unlock: (() => boolean) | null = null;
+  /** The last key that was pressed for the page, and when. */
+  last: { code: string; at: number } | null = null;
+  private now = 0;
   private pressed = new Map<string, Element>();
   private controls: Array<{ control: Control; codes: string[]; turn: number }> = [];
   /** when buttons with a tap or a hold were pressed, and until when a tap lasts */
@@ -82,6 +85,7 @@ export class KeySender {
 
   /** Once per headset frame, after the pointer has taken what is meant for the screen in VR. */
   poll(pads: Pads, gate: InputGate, now = 0): void {
+    this.now = now;
     if (!this.controls.length && !this.chosen.size && !this.down.size) return;
     for (const c of this.waiting) if (!this.isActive(c, pads, gate, now)) this.waiting.delete(c);
     const next = new Set<string>(this.chosen); // two controls may share a key
@@ -153,6 +157,7 @@ export class KeySender {
 
   private key(type: 'keydown' | 'keyup', code: string): void {
     const { document: doc, KeyboardEvent } = this.win;
+    if (type === 'keydown') this.last = { code, at: this.now };
     const shiftKey = this.down.has('ShiftLeft') || this.down.has('ShiftRight');
     // Escape closes a <dialog> of the page by itself, but the browser does that only for a real key.
     const dialog = type === 'keydown' && code === 'Escape' ? [...doc.querySelectorAll<HTMLDialogElement>('dialog[open]')].filter((d) => d.matches(':modal')).at(-1) : undefined;

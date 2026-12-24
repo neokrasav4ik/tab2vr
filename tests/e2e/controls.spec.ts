@@ -338,3 +338,20 @@ test('a pause whose Resume does not ask for the mouse again: the ray is gone aft
     expect(await state(), 'and it stays a game').not.toBe('menu');
   }
 });
+
+test('on foot the page has the mouse, in the car it lets go of it: no menu comes of that, and the gamepad drives', async ({ page }) => {
+  await open(page, 'mode=shooter&drive=walk');
+  await expect.poll(() => channel(page)).toBe('gamepad');
+  await page.evaluate(() => {
+    addEventListener('keydown', (e) => { if (e.code === 'KeyE') setTimeout(() => document.exitPointerLock(), 300); });
+    void document.querySelector<HTMLElement>('canvas[data-engine]')!.requestPointerLock();
+  });
+  await expect.poll(() => channel(page)).toBe('mouse');
+  await page.waitForTimeout(4000); // the mouse on the desk
+  await button(page, 'a-button', 1);
+  await page.waitForTimeout(150);
+  await button(page, 'a-button', 0);
+  await expect.poll(() => page.evaluate(() => document.pointerLockElement)).toBeNull();
+  await expect.poll(() => channel(page), { timeout: 4000 }).toBe('gamepad');
+  expect((await report(page)).menuScreen.state).not.toBe('menu');
+});

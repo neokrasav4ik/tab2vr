@@ -30,6 +30,26 @@ describe('what a page is played with', () => {
     seldom.run(120, {}, (i) => ({ padReads: i % 30 ? 0 : 1 }));
     expect(seldom.c.channel).toBe('keys');
   });
+  it('knows the key that opens a car, also when the page only says what comes of it', () => {
+    const { c } = game();
+    expect(['KeyE', 'KeyF', 'KeyP'].map((k) => c.uses(k))).toEqual([true, false, false]);
+    c.words.readList([{ keys: 'E', does: 'Drive' }, { keys: 'F', does: 'Enter car' }, { keys: 'P', does: 'Pause' }]);
+    expect(['KeyE', 'KeyF', 'KeyP'].map((k) => c.uses(k))).toEqual([true, true, false]);
+  });
+  it('on foot the page has the mouse, in the car it lets go of it: the gamepad is back, but not in a menu', () => {
+    const { c, run } = game();
+    run(120, { padReads: 1 });
+    run(10, { locked: true });
+    expect(c.channel).toBe('mouse');
+    run(200, { locked: false, menu: true });
+    expect(c.channel, 'a pause').toBe('mouse');
+    run(30, { menu: false });
+    expect(c.channel, 'it may take the mouse again').toBe('mouse');
+    run(60);
+    expect(c.channel).toBe('gamepad');
+    run(10, { locked: true });
+    expect(c.channel, 'on foot again').toBe('mouse');
+  });
   it('a page that knows the gamepad only in the car: out of it the keys walk, and in it the gamepad is back', () => {
     const { c, run } = game();
     c.words.readList([{ keys: 'W S', does: 'Accel / brake' }, { keys: 'A D', does: 'Steer' }, { keys: 'Space', does: 'Drift' }, { keys: 'F', does: 'Exit car' }]);

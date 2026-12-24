@@ -86,6 +86,7 @@ const CONTROLS_KEY = 'tab2vr.controls';
 /** The middle of a HUD on a canvas, a fraction of its height: what the page has there to aim with. */
 const AIM_HOLE = 0.1;
 const WORDS_MS = 5000;
+const USED_MS = 2500; // the door of a car takes its time
 const LOOK = 1.8; // radians a second: the stick, where it turns the page's view
 const ADVICE = 'advice: '; // marks our own words in the log
 const RECENT = 1000; // ms: a page that has drawn its scene this lately is still showing it
@@ -331,11 +332,18 @@ export class Tab2VR {
     this.ui = new UiMirror(win, this.log, this.settings, this.panel, () => this.pointer.adjusting, this.profile ?? undefined);
     if (!this.own) {
       const freed = new FreedMouse();
+      let used = false;
+      if (this.lock) this.lock.onLeave = () => {
+        const { last } = this.keys;
+        const ago = last ? win.performance.now() - last.at : Infinity;
+        used = !!last && ago < USED_MS && !!this.controls?.uses(last.code);
+        this.log.note(`controls: the page has let go of the mouse${last ? `, ${Math.round(ago)} ms after ${last.code}${used ? ', used' : ''}` : ''}`);
+      };
       this.ui.guess = (l) => {
         const { lock } = this;
-        if (lock?.element) { freed.plays(sightOf(win, l)); return false; }
+        if (lock?.element) { used = false; freed.plays(sightOf(win, l)); return false; }
         const looks = guessMenu(win, l);
-        if (lock?.had) return freed.menu(sightOf(win, l), !!looks, win.performance.now());
+        if (lock?.had) return freed.menu(sightOf(win, l), !!looks, win.performance.now(), used);
         freed.reset();
         return looks;
       };

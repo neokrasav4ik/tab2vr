@@ -243,6 +243,9 @@ export class PointerLock {
   /** The page has asked for it at some time, also before the session. */
   wanted = false;
 
+  /** The page itself lets go of it now. */
+  onLeave: (() => void) | null = null;
+
   /** The page has it without having asked, see `lend`. */
   lent = false;
 
@@ -267,7 +270,7 @@ export class PointerLock {
       self.set(this);
       return Promise.resolve();
     } as typeof request;
-    const leave = () => { if (self.active) self.set(null); else (Document.prototype.exitPointerLock ?? exit).call(win.document); };
+    const leave = () => { if (self.active) { if (self.element) self.onLeave?.(); self.set(null); } else (Document.prototype.exitPointerLock ?? exit).call(win.document); };
     doc.exitPointerLock = this.leave = leave;
     const get = () => (self.active ? self.element : ((theirs()?.call(win.document) as Element | null | undefined) ?? null));
     Object.defineProperty(doc, 'pointerLockElement', { configurable: true, get });

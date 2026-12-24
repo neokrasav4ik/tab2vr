@@ -43,3 +43,11 @@ test('the menu was there a moment before the mouse was let go', () => {
   for (const at of [9200, 9700]) f.menu({ over: [hud], texts: 1 }, false, at);
   expect(f.menu({ over: [hud], texts: 1 }, false, 9800)).toBe(false);
 });
+
+test('the player got into a car: nothing has come, and it goes on at once', () => {
+  const f = played(), shop = {};
+  expect(f.menu({ over: [hud], texts: 1 }, false, 0, true), 'something may be about to come').toBe(true);
+  expect(f.menu({ over: [hud], texts: 1 }, false, 500, true)).toBe(false);
+  expect(f.menu({ over: [shop], texts: 4 }, false, 900, true), 'it was a shop').toBe(true);
+  expect(f.menu({ over: [shop], texts: 4 }, false, 9000, true)).toBe(true);
+});

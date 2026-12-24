@@ -366,6 +366,7 @@ const TRIES = 4, DEAF_PX = 600;
 const ANSWER = 300; // ms for the page to ask for the mouse after a click
 const UNREAD = 1000; // ms with the stick pushed
 const LISTEN = 1000; // ms: before that nobody can say whether the page reads the gamepad
+const FREE = 1000; // ms without the mouse and without a menu: the page is not about to take it again
 const STILL = 600; // ms without walking: the page's camera has caught up
 
 export class ControlChoice {
@@ -392,6 +393,9 @@ export class ControlChoice {
   private readonly noWalk = new DeafWatch(1500);
   private readonly noPad = new DeafWatch(6000);
   private padDeaf = false;
+  /** It was played with a gamepad before it caught the mouse. */
+  private hadPad = false;
+  private freeFor = 0;
   /** how long the player has pushed the stick without the page looking at the gamepad */
   private unread = 0;
   private began: number | null = null;
@@ -453,6 +457,9 @@ export class ControlChoice {
   /** Which ways of the left stick may be pressed for a part of the time: half of its way is half of a turn. */
   get smooth(): Smooth { return this.flies && this.keysFly ? 'both' : this.wheel ? 'sides' : 'none'; }
   get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, clicks: this.cares && !this.menu && !this.locked && !this.deafMouse && this.tries < TRIES, cursor: this.channel === 'keys' && this.cursor.steers, words: this.words }); }
+
+  /** Does this key use what stands before the player, a door or a car? */
+  uses(code: string): boolean { const act = this.words.actOf(code); return act && act !== 'other' ? act === 'use' || act === 'car' : code === 'KeyE'; }
 
   /** The page's words have changed. */
   learn(): void {
@@ -535,7 +542,7 @@ export class ControlChoice {
   }
 
   private chooseChannel(f: InputFacts, dt: number): void {
-    const set = (channel: Channel, why: string) => { if (this.channel !== channel) { this.channel = channel; this.why = why; } };
+    const set = (channel: Channel, why: string) => { if (this.channel !== channel) { this.hadPad ||= channel === 'gamepad'; this.channel = channel; this.why = why; } };
     if (this.channel === 'gamepad' && this.noPad.poll(!f.menu && (f.walks || f.drives), f.pos, dt, f.padSticks)) {
       this.padDeaf = true;
       return set(f.locked ? 'mouse' : 'keys', 'the page reads a gamepad, but nothing moves');
@@ -552,6 +559,9 @@ export class ControlChoice {
     if (pad && (this.person === 'third' || this.flies) && (f.locked || this.channel === 'mouse')) return set('gamepad', 'the page reads a gamepad and shows its hero');
     if (pad && this.rides && (f.locked || this.channel === 'mouse')) return set('gamepad', 'the page reads a gamepad, and there is nothing to aim at');
     if (f.locked && (this.channel !== 'gamepad' || (this.person === 'first' && !this.flies))) return set('mouse', 'the page has caught the mouse');
+    // Out of the car it had the mouse, at the wheel it has let go of it.
+    this.freeFor = this.channel === 'mouse' && !f.locked && !f.menu ? this.freeFor + dt : 0;
+    if (this.hadPad && pad && this.freeFor > FREE) return set('gamepad', 'the page has let go of the mouse and reads a gamepad');
     if (this.channel === 'mouse' && f.touch && this.deafMouse && !f.wanted) return set('keys', 'the page takes no notice of the mouse');
     if (this.channel === 'mouse' || !this.counted || f.now - this.began! < LISTEN) return;
     if (f.wanted && !this.readsPad) return set('mouse', 'the page plays with the mouse');
