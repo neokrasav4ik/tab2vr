@@ -2,6 +2,7 @@
 // The page's own camera stands in for the eye, so every shader stays as the page made it. For three.js's pair of eyes
 // the shaders are built anew, and some of the page's do not survive that.
 import { OwnPlace, type Drawing } from './own-place';
+import { GpuCanvas } from './gpu-canvas';
 import type { Color, Matrix4, Vector2 } from 'three';
 import type { CameraCopies } from './camera-copies';
 import { baseCtor, type Material, type Mesh, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
@@ -97,11 +98,13 @@ export class EyePipeline {
   private readonly homes = new OwnPlace();
   /** three.js wipes the picture before anything that is not in a scene. */
   private readonly stage: Scene;
+  private readonly canvas: GpuCanvas;
 
   constructor(private readonly renderer: WebGLRenderer, private readonly gpu: GpuRenderer, private readonly render: WebGLRenderer['render'], private readonly world: () => Scene | null, private readonly copies: CameraCopies, private readonly scale: () => number) {
     // Scene → Object3D → EventDispatcher → Object
     this.stage = new (baseCtor(world()!, 3) as new () => Scene)();
     this.homes.listen(gpu.backend as unknown as Drawing);
+    this.canvas = new GpuCanvas(renderer, gpu);
   }
 
   /** Can this full-screen quad be drawn for each eye? */
@@ -126,14 +129,18 @@ export class EyePipeline {
     const r = this.renderer, { autoClear } = r;
     const background = this.background();
     const home = camera.matrixWorld.elements.slice();
-    this.toEyes(eyes, target, (eye) => {
+    const [width, height] = this.size(target), other = width !== target.width || height !== target.height;
+    this.toEyes(eyes, target, (eye, i) => {
       if (this.frame) this.frame.frameId++; // what the page draws once a frame is drawn for every eye
       const back = lookThrough(camera, eye), copiesBack = this.copies.toEye(camera, this.world());
-      try {
+      const paint = () => {
         this.clear(background);
         r.autoClear = false;
         this.stage.children = [quad]; // not add(): the quad stays the page's
-        this.homes.during(camera, home, () => { this.render.call(r, this.stage, quadCamera); });
+        this.canvas.watch(quad, () => { this.homes.during(camera, home, () => { this.render.call(r, this.stage, quadCamera); }); });
+      };
+      try {
+        if (other && this.canvas.wanted(quad)) this.canvas.draw(target, i, width, height, paint); else paint();
       } finally { r.autoClear = autoClear; copiesBack(); back(); }
     });
   }
@@ -145,7 +152,7 @@ export class EyePipeline {
   }
 
   /** Draws into each eye's layer of the headset's buffer, with the headset itself out of three.js's sight. */
-  private toEyes(eyes: readonly Eye[], target: WebGLRenderTarget, draw: (eye: Eye) => void): void {
+  private toEyes(eyes: readonly Eye[], target: WebGLRenderTarget, draw: (eye: Eye, i: number) => void): void {
     const r = this.renderer, { gpu } = this;
     const { enabled } = r.xr, { depthBuffer } = target;
     const previous = r.getRenderTarget(), output = gpu.getOutputRenderTarget();
@@ -156,7 +163,7 @@ export class EyePipeline {
     try {
       withSize(r as unknown as SizedRenderer, ...this.size(target), () => eyes.forEach((eye, i) => {
         r.setRenderTarget(target, i);
-        draw(eye);
+        draw(eye, i);
       }));
     } finally {
       target.depthBuffer = depthBuffer;
@@ -202,6 +209,7 @@ export class EyePipeline {
   dispose(): void {
     for (const f of this.restore.splice(0)) f();
     this.homes.dispose();
+    this.canvas.dispose();
     this.last = this.frame = null;
   }
 

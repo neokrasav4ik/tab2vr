@@ -345,6 +345,32 @@ for (const [mode, picture] of [['raf', 'simple'], ['pipeline', 'full'], ['steps'
   expect(errors).toEqual([]);
 });
 
+test('a last step that takes its picture pixel by pixel fills the eye, however large the picture is', async ({ page }) => {
+  const errors = await open(page, 'mode=pipeline&pixels');
+  await enterVr(page);
+  const at = async (scale: number) => {
+    await page.evaluate((scale) => {
+      const { detail } = window.__tab2vr as unknown as { detail: { frame(): boolean; told: { scale: number; free: boolean } } };
+      detail.frame = () => false;
+      detail.told = { scale, free: false };
+    }, scale);
+    const before = await xrFrames(page);
+    await expect.poll(() => xrFrames(page), { timeout: 20_000 }).toBeGreaterThan(before + 3);
+    return eyes(page, 'red');
+  };
+  const own = await at(1);
+  expect(Math.min(own.left.count, own.right.count)).toBeGreaterThan(100);
+  for (const scale of [0.6, 1.2]) {
+    const red = await at(scale);
+    for (const e of ['left', 'right'] as const) {
+      expect(Math.abs(red[e].x - own[e].x), `${e} at ${scale}: x`).toBeLessThan(0.02);
+      expect(Math.abs(red[e].y - own[e].y), `${e} at ${scale}: y`).toBeLessThan(0.02);
+      expect(red[e].count / own[e].count, `${e} at ${scale}: as large`).toBeGreaterThan(0.6);
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
 test('a page that copies one camera to another in every frame: both eyes have the lens of the headset', async ({ page }) => {
   const errors = await open(page, 'mode=pipeline&camera=copied');
   await enterVr(page);

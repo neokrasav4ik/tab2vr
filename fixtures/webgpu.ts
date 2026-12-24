@@ -13,10 +13,11 @@
 //   ?ui=menu | hud | form | canvas               HTML interface over the canvas
 //   ?reversed                           a depth buffer the other way round: 1 is near, 0 is far
 //   ?behind                             a dark wall behind the red box
+//   ?pixels                             the last step of the pipeline takes its picture pixel by pixel, as sharpening does
 //   ?hardware                           no tone mapping and no antialiasing, and the canvas itself makes sRGB out of the page's linear colours
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
-import { Fn, float, getViewPosition, length, mix, normalize, pass, positionView, reflector, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
+import { Fn, float, getViewPosition, ivec2, length, mix, normalize, pass, positionView, reflector, rtt, screenCoordinate, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { mountPage, readPad } from './page';
 
@@ -93,7 +94,7 @@ if (params.has('sun')) {
 let pipeline: THREE.RenderPipeline | null = null;
 if (mode === 'pipeline' || mode === 'closed') {
   const world = pass(scene, camera).getTextureNode();
-  const picture = world.add(bloom(world, 0.3));
+  const made = world.add(bloom(world, 0.3)), picture = params.has('pixels') ? rtt(made).load(ivec2(screenCoordinate.xy)) : made;
   pipeline = new THREE.RenderPipeline(renderer, mode === 'closed' ? Fn(() => vec4(picture.rgb, world.a))() : picture);
 }
 const copied = { projectionInverse: uniform(new THREE.Matrix4()), world: uniform(new THREE.Matrix4()), position: uniform(new THREE.Vector3()) };
