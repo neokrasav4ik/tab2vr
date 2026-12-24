@@ -51,6 +51,7 @@ import { LensMask } from './lens-mask';
 import { HeadsetLayer, onlyCovers } from './headset-layer';
 import { Panel } from './panel';
 import { CameraSelector, classifyPass, isViewSized, isViewSizedIn, reflectsBelow, SceneSelector, type PassKind } from './passes';
+import { LoopWatch } from './aloft';
 import { AutoWatch, choosePicture, type Choice } from './auto-mode';
 import { FinishPass, PageFinish, type Finish } from './page-finish';
 import { PauseKey, type Shown } from './pause';
@@ -1045,6 +1046,7 @@ export class Tab2VR {
   private goAlong(): void {
     if (this.savedControls.rolls || !this.settings.levelHorizon) return;
     this.change({ levelHorizon: false });
+    try { safeLocalStorage()?.setItem(CONTROLS_KEY, JSON.stringify({ ...this.savedControls, rolls: true })); } catch { /* no room */ }
     this.log.note('controls: it rolls over, the horizon goes along');
   }
 
@@ -1055,6 +1057,7 @@ export class Tab2VR {
     try { if ([controls.words.read(body), this.help!.read(body)].some(Boolean)) { controls.learn(); this.log.note('controls: keys of the page: ' + controls.words); } } catch (e) { this.log.error('keys of the page', e); }
   }
 
+  private readonly loops = new LoopWatch();
   private get savedControls(): { rolls?: boolean } { return readJson(safeLocalStorage(), CONTROLS_KEY) ?? {}; }
   private saveControls(): void {
     const { controls } = this;
@@ -1298,7 +1301,7 @@ export class Tab2VR {
   resetSettings(): void {
     clearSettings();
     Object.assign(this.settings, loadSettings(this.firstSettings));
-    if (this.controls?.rolls) this.settings.levelHorizon = false;
+    if (this.controls?.rolls || this.savedControls.rolls) this.settings.levelHorizon = false;
     this.settingsChanged(Object.keys(this.settings));
   }
 
@@ -1549,8 +1552,9 @@ export class Tab2VR {
       if (this.menuPresses.poll(hands, this.ui.state === 'menu')) this.ui.hurry();
       this.placeEyes(v, frame);
       try { this.pollLaser(v.renderer.xr.getReferenceSpace(), frame); } catch (e) { this.log.error('controller pointer', e); }
-      if (this.controls && v.camera) {
-        const place = placeOf(v.camera);
+      const place = v.camera && placeOf(v.camera);
+      if (place && this.settings.levelHorizon && !this.ui.menu && this.loops.poll(place.dir, place.roll)) this.goAlong();
+      if (this.controls && place) {
         this.watchControls(place, hands);
         this.pollCursor(v, place.dir, hands);
       }
