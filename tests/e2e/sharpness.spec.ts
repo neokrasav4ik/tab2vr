@@ -43,6 +43,18 @@ const sharp = (page: Page) => page.evaluate(() => {
   return { x: width / eye.width, y: height / eye.height };
 });
 
+test('a page that takes the size of its window only in the next frame gets that of the eye, too', async ({ page }) => {
+  await open(page, 'limit=500&puts=frame');
+  await card(page, 2);
+  await expect.poll(async () => (await sharp(page)).y, { timeout: 12_000 }).toBeGreaterThan(1.1);
+  const { x, y } = await sharp(page);
+  expect(Math.abs(x / y - 1), 'the shape of the eye').toBeLessThan(0.02);
+  const { left, right } = await eyes(page, 'red');
+  expect(Math.min(left.count, right.count)).toBeGreaterThan(100);
+  await page.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(() => page.evaluate(() => { const { width, height } = (window as unknown as { __fixture: Inside }).__fixture.cabin.outside; return width / height; }), 'the page has its window again').toBeCloseTo(1280 / 720, 1);
+});
+
 test('a page with a limit for a monitor draws as sharp as the eye when the card is quick', async ({ page }) => {
   await open(page, 'limit=500');
   await page.waitForTimeout(300);

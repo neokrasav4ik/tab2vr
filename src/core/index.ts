@@ -1229,6 +1229,7 @@ export class Tab2VR {
       eyeFrames.last!.aside = (f) => numbers.aside(f);
       eyeFrames.last!.middle = () => eyeFrames.middle;
       this.eyeFrames.puts = true;
+      this.eyeFrames.frames = this.frames;
       this.eyeFrames.keepSize(before);
       this.eyeFrames.bend = new LensCheck(v.renderer, (k) => this.log.note(k ? `picture: the page bends it like a lens, x${k.toFixed(3)}: both eyes get even lenses` : 'picture: the page does not bend it any more'));
       if (bend) this.eyeFrames.bend.like(bend);

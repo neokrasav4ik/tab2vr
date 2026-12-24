@@ -371,9 +371,11 @@ const cabin = mode === 'cockpit' ? (() => {
     for (const t of [outside, inside]) t.setSize(Math.round(innerWidth * k), Math.round(innerHeight * k));
     for (const c of [camera, driver]) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }
   };
-  addEventListener('resize', () => { clearTimeout(waits); waits = window.setTimeout(() => {
-    fit();
-  }, 100); });
+  // `puts=frame`: the new size waits for the next frame, not for the window to come to rest.
+  addEventListener('resize', () => {
+    if (params.get('puts') === 'frame') { waits ||= requestAnimationFrame(() => { waits = 0; fit(); }); return; }
+    clearTimeout(waits); waits = window.setTimeout(() => { fit(); }, 100);
+  });
   return {
     asked: () => asked,
     outside, fit, bend: quad.material.uniforms['bend']!,

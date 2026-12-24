@@ -56,6 +56,18 @@ export class FrameQueue {
     return ran;
   }
 
+  /**
+   * What the page asks for while `run` runs comes before anything else in the next frame, inside `around`: many pages take a new size of their window
+   * only in the next frame, and it has to be the size they were told.
+   */
+  ahead(run: () => void, around: (cb: () => void) => void): void {
+    const last = this.nextId;
+    try { run(); } finally {
+      const all = [...this.queue], asked = all.filter(([id]) => id > last);
+      if (asked.length) this.queue = new Map([...asked.map(([id, cb]) => [id, (t: number) => { around(() => { cb(t); }); }] as const), ...all.filter(([id]) => id <= last)]);
+    }
+  }
+
   /** VR is over: hand the pending callbacks back to the browser. */
   release(): void {
     this.redirect = false;

@@ -44,6 +44,19 @@ describe('FrameQueue', () => {
     expect(cancelled).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledOnce();
   });
+  it('what the page puts off while it is told a size comes first, inside the wrapper, and can still be cancelled', () => {
+    const { win, q } = setup(), seen: string[] = [];
+    let inside = false;
+    q.redirect = true;
+    const note = (name: string) => () => { seen.push(`${name}${inside ? ' told' : ''}`); };
+    const old = win.requestAnimationFrame(note('old'));
+    win.requestAnimationFrame(note('page'));
+    let dropped = 0;
+    q.ahead(() => { win.cancelAnimationFrame(old); win.requestAnimationFrame(note('size')); dropped = win.requestAnimationFrame(note('dropped')); }, (cb) => { inside = true; cb(); inside = false; });
+    win.cancelAnimationFrame(dropped);
+    expect(q.flush(1)).toBe(2);
+    expect(seen).toEqual(['size told', 'page']);
+  });
   it('gives a callback another go when the page is not to blame, but not a second loop', () => {
     const { win, q, onError } = setup();
     q.redirect = true;

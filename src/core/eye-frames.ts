@@ -6,6 +6,7 @@ import { unround, withoutLimits, type Detail, type Told } from './detail';
 import { EyeSize, type Size } from './eye-size';
 import { withSize } from './eye-pipeline';
 import type { EyeNumbers } from './eye-numbers';
+import type { FrameQueue } from './loop';
 import type { FinishPass } from './page-finish';
 import type { LastPicture } from './last-picture';
 import { drawAim, drawMarks, type Mark } from './marks';
@@ -754,6 +755,8 @@ export class EyeFrames {
 
   /** `puts`: what the page puts off at a new size sees that size too. For pages without a profile. */
   puts = false;
+  /** The page's animation frames: the same for what it puts off until the next one of them. */
+  frames: FrameQueue | null = null;
   private gone = false;
 
   /** Pages look for visible things with the camera of the last frame: it already looks where the head looks now. */
@@ -996,11 +999,17 @@ export class EyeFrames {
     }
   }
 
+  /** What the page puts off until its next frame while `run` runs is about the size it is told now. */
+  private putOff(run: () => void): void {
+    if (this.puts && this.frames) this.frames.ahead(run, (cb) => { if (this.gone) cb(); else this.asEyeSized(cb); }); else run();
+  }
+
   private dispatch(waits = false): void {
     this.resizing = true;
     const { win } = this, { setTimeout } = win;
     // Many pages wait until the window has come to rest, and ask for its size only then.
-    if (waits && this.puts) win.setTimeout = ((f: unknown, ms?: number, ...args: unknown[]) => setTimeout.call(win, typeof f === 'function' ? () => { if (this.gone) f(...args); else this.later.push(() => { f(...args); }); } : f as () => void, ms, ...args)) as typeof win.setTimeout;
-    try { this.win.dispatchEvent(new this.win.Event('resize')); } finally { this.resizing = false; win.setTimeout = setTimeout; }
+    if (waits && this.puts) win.setTimeout = ((f: unknown, ms?: number, ...args: unknown[]) => setTimeout.call(win, typeof f === 'function' ? () => { if (this.gone) f(...args); else this.later.push(() => { this.putOff(() => { f(...args); }); }); } : f as () => void, ms, ...args)) as typeof win.setTimeout;
+    const tell = () => { this.win.dispatchEvent(new this.win.Event('resize')); };
+    try { if (waits) this.putOff(tell); else tell(); } finally { this.resizing = false; win.setTimeout = setTimeout; }
   }
 }
