@@ -47,6 +47,22 @@ test('a field that asks for a name gets one from the first press, the next press
   expect(await told()).toHaveLength(2);
 });
 
+test('a small field at the edge that asks for a name is a menu, a field of a chat is not', async ({ page }) => {
+  await open(page, 'three=three&ui=none');
+  const field = (id: string, hint: string) => page.evaluate(([id, hint]) => document.body.insertAdjacentHTML('beforeend',
+    `<input id="${id}" placeholder="${hint}" style="position:fixed;left:540px;top:620px;width:200px;height:40px">`), [id, hint] as const);
+  await field('say', 'Player chat');
+  await page.waitForTimeout(3500); // the mouse has just been used
+  expect(await mode(page)).toBe('off');
+  await page.evaluate(() => document.querySelector('#say')!.remove());
+  await field('who', 'Type Name');
+  await expect.poll(() => mode(page)).toBe('menu');
+  await aimAt(page, page.locator('#who')); await pull(page);
+  await expect(page.locator('#who')).toHaveValue('Player');
+  await page.evaluate(() => document.querySelector('#who')!.remove());
+  await expect.poll(() => mode(page), 'the game goes on').toBe('off');
+});
+
 for (const three of ['three', 'three-r150']) {
   test(`${three}: the page's menu works with a ray and the trigger`, async ({ page }, info) => {
     await open(page, `three=${three}&ui=form`);

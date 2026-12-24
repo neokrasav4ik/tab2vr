@@ -2,6 +2,7 @@
 // Browsers can't render HTML into a texture, so this is a simplified copy: text, buttons, form controls, selection.
 
 import type { Sight } from './freed-mouse';
+import { asksName } from './name-field';
 import { fillsOf, gradientColor, hasCut, shownPart, type Cut, type PageArt } from './page-art';
 import { paintDrawings, withAlpha, type Drawing } from './page-drawings';
 import { isLikelyKey, keyCapOf, makeRoom, type Edit, type Hints } from './hints';
@@ -738,6 +739,8 @@ function hasPanel(win: Window & typeof globalThis, width: number, height: number
     const top = doc.elementsFromPoint(x, y).find((e) => e.localName !== PANEL_TAG);
     return !!top && (el.contains(top) || (el as HTMLInputElement).labels?.[0]?.contains(top) === true) && el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   };
+  // The game asks who is playing and waits, however small the field is: nobody types a name while playing.
+  for (const el of doc.querySelectorAll('input')) if (asksName(el) && usable(el)) return true;
   const buttons = [...doc.querySelectorAll('button,a[href],[role="button"]')], texts = buttons.filter((b) => WORD.test(b.textContent ?? ''));
   if (texts.some((b) => GO.test(b.textContent!) && usable(b))) {
     let n = 0;
