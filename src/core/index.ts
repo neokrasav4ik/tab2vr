@@ -96,6 +96,7 @@ const CONTROLS_KEY = 'tab2vr.controls';
 const AIM_HOLE = 0.1;
 const WORDS_MS = 5000;
 const MANY_ELEMENTS = 2500; // no game: a page to read, where a press must not wait
+const PADDED_MS = 500; // a page lets go of the mouse in the next frame, but that may be a slow one
 const USED_MS = 2500; // the door of a car takes its time
 const LOOK = 1.8; // radians a second: the stick, where it turns the page's view
 const ADVICE = 'advice: '; // marks our own words in the log
@@ -351,8 +352,10 @@ export class Tab2VR {
       if (this.lock) this.lock.onLeave = () => {
         const { last } = this.keys;
         const ago = last ? win.performance.now() - last.at : Infinity;
-        const used = this.usedCar = !!last && ago < USED_MS && !!this.controls?.uses(last.code);
-        this.log.note(`controls: the page has let go of the mouse${last ? `, ${Math.round(ago)} ms after ${last.code}${used ? ', used' : ''}` : ''}`);
+        // Some let go of it as soon as somebody plays with a gamepad: that brings no menu either.
+        const padded = this.controls?.channel === 'gamepad' && win.performance.now() - this.paddedAt < PADDED_MS;
+        const used = this.usedCar = padded || (!!last && ago < USED_MS && !!this.controls?.uses(last.code));
+        this.log.note(`controls: the page has let go of the mouse${padded ? ' for the gamepad' : last ? `, ${Math.round(ago)} ms after ${last.code}${used ? ', used' : ''}` : ''}`);
       };
       this.ui.guess = (l) => {
         const { lock } = this;
@@ -392,6 +395,8 @@ export class Tab2VR {
   private refused: string | null = null;
   /** The page has let go of the mouse because the player used something. */
   private usedCar = false;
+  /** When the player last moved, turned or fired, and pressed nothing that could open a menu. */
+  private paddedAt = -Infinity;
   private refuse(why: string): void { this.refused = why; this.log.info(why); }
 
   private lookForHeadset(): void {
@@ -995,6 +1000,9 @@ export class Tab2VR {
       fires: !gate.all && !gate.hides('right', 0) && !!pads.right?.buttons[0]?.pressed,
       drives: !gate.all && [pads.left, pads.right].some((p) => p?.buttons[0]?.pressed),
     });
+    const pushed = [pads.left, pads.right].some((p) => p?.buttons.some((b, i) => i > 1 && b.pressed)); // not the triggers and grips
+    if (pushed) this.paddedAt = -Infinity;
+    else if (!gate.all && [pads.left, pads.right].some((p) => p && (p.buttons[0]?.pressed || Math.hypot(p.axes[2] ?? 0, p.axes[3] ?? 0) > 0.3))) this.paddedAt = at;
     if (this.mouseAim || this.stickLook) Object.assign((this.mouseAim ?? this.stickLook)!.options, { turn: controls.turn, keepsBack: !!(controls.keys['right-stick-up'] || controls.keys['right-stick-down']) });
     if (pads.left?.buttons[0]?.pressed || pads.right?.buttons[0]?.pressed) this.ui.aim.shotAt = at;
     if (controls.lends) lock.lend(this.ui.gameCanvas?.() ?? null);

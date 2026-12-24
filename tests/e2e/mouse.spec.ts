@@ -289,6 +289,35 @@ test('a game that has the mouse in a way of its own and reads a gamepad is playe
   expect(await channel()).toBe('gamepad');
 });
 
+test('a game that lets go of the mouse as soon as it is played with a gamepad goes on, and one that is paused shows its menu', async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=game&ui=hud');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await page.evaluate(() => {
+    let has: Element | null = null;
+    const tell = () => document.dispatchEvent(new Event('pointerlockchange'));
+    Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => has });
+    Element.prototype.requestPointerLock = function () { has = this; tell(); return Promise.resolve(); };
+    Document.prototype.exitPointerLock = () => { has = null; tell(); };
+  });
+  await enterVr(page);
+  const state = () => page.evaluate(() => { const r = window.__tab2vr.report() as unknown as { controls: { channel: string }; menuScreen: { state: string } }; return [r.controls.channel, r.menuScreen.state]; });
+  await expect.poll(async () => (await state())[0]).toBe('gamepad');
+  await lock(page, true);
+  await expect.poll(state).toEqual(['gamepad', 'hud']);
+  await page.evaluate(() => { window.__xrDevice.controllers.left!.updateAxes('thumbstick', 0, -1); });
+  await page.waitForTimeout(300);
+  await lock(page, false);
+  await page.waitForTimeout(1500);
+  expect(await state(), 'it is played on').toEqual(['gamepad', 'hud']);
+  await page.evaluate(() => { window.__xrDevice.controllers.left!.updateAxes('thumbstick', 0, 0); });
+  await lock(page, true);
+  await page.waitForTimeout(1000);
+  await lock(page, false);
+  await expect.poll(async () => (await state())[1], 'it was let go for another reason').toBe('menu');
+});
+
 test('a game that hands the mouse on to itself in a way of its own is played with the controllers, and gets its way back', async ({ page }) => {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
