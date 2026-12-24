@@ -46,6 +46,18 @@ describe('sharpness', () => {
     expect(new Set(sizes.slice(1000)).size, 'one try to do better').toBeLessThanOrEqual(2);
   });
 
+  it('a page that leaves out every sixth frame, to draw 60 a second, is not late', () => {
+    const d = new Detail(() => {}), sizes: number[] = [];
+    for (let i = 0, t = 0; i < 4000; i++) {
+      const s = 0.39 * d.told.scale;
+      t += PERIOD;
+      if (i % 6 !== 5) { sizes.push(s); if (i % 8 === 0) d.card(i < 800 ? 6 : 13.4); } // a card with little to do slows down, and seems busy
+      d.frame(i % 6 === 5 ? 0 : s, 1, PERIOD, t);
+    }
+    expect(sizes[600]).toBeGreaterThan(0.6);
+    expect(Math.min(...sizes.slice(700))).toBeGreaterThanOrEqual(sizes[600]!);
+  });
+
   /** The card says `ms(size, i)`; the script makes every third frame late from the 1000th on. */
   const lateScript = (ms: (size: number, i: number) => number) => {
     const d = new Detail(() => {}), sizes: number[] = [];

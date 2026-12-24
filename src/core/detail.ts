@@ -110,9 +110,9 @@ export class Detail {
    * two frames of the headset. True: tell the page.
    */
   frame(size: number, shape: number, period: number, now: number): boolean {
-    if (!size) return false;
     const took = now - this.last;
     this.last = now;
+    if (!size) return false; // the page has left this one out, to keep a rate of its own: the next one is not late for that
     if (!this.frames++) this.since = now;
     // Pages that find themselves too slow, or quick again, change their size on their own, and take it from the real window. That is seen at
     // once, and must not last. Those that do it again and again within moments are asked less often.
