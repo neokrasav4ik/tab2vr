@@ -469,6 +469,22 @@ test('many numbers on a HUD are no menu, also when the mouse goes through the pi
   await expect.poll(() => page.evaluate(() => { const { state, texts } = (window.__tab2vr.report() as unknown as { menuScreen: { state: string; texts: number } }).menuScreen; return state + (texts > 10); }), { timeout: 10_000 }).toBe('hudtrue');
 });
 
+test('a message at the side and a button with its keys are no menu, the same words in the middle are one', async ({ page }) => {
+  await open(page, 'mode=composer');
+  await page.evaluate(() => {
+    const W = innerWidth, H = innerHeight;
+    document.body.insertAdjacentHTML('beforeend', `<div id="note" role="button" style="position:fixed;left:20px;top:${H * 0.32}px;width:${W * 0.3}px;text-align:right;color:#fff"><p>INCOMING</p><p>NEW</p><p>MESSAGE</p><p>READ</p></div>
+      <button style="position:fixed;left:50%;top:60%;transform:translate(-50%);background:#123;color:#fff"><kbd>F</kbd> <kbd>E</kbd> <kbd>U</kbd> <span>DRIVE</span></button>
+      <button style="position:fixed;left:50%;top:78%;transform:translate(-50%);background:#123;color:#fff">CLICK TO LOOK AROUND</button>`);
+  });
+  await enterVr(page);
+  await page.waitForTimeout(4000); // the mouse has just been used
+  const screen = () => page.evaluate(() => (window.__tab2vr.report() as unknown as { menuScreen: { state: string; texts: number } }).menuScreen);
+  expect(await screen()).toEqual(expect.objectContaining({ state: 'hud', texts: 9 }));
+  await page.evaluate(() => { const { style } = document.getElementById('note')!; style.left = '35%'; style.pointerEvents = 'none'; document.getElementById('note')!.insertAdjacentHTML('beforeend', '<p>PRESS</p><p>ENTER</p>'); });
+  await expect.poll(async () => (await screen()).state).toBe('menu');
+});
+
 for (const query of ['mode=game', 'mode=shooter']) {
   test(`a page that looks itself for what is in view, before it places its camera, does so for both eyes: ${query}`, async ({ page }) => {
     const errors = await open(page, query + '&culls=early');

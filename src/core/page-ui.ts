@@ -38,7 +38,9 @@ export interface Box extends Rect {
   /** checkbox: 0 / 1; slider and bar: 0…1 */
   value?: number;
 }
-export interface Layout { width: number; height: number; items: TextItem[]; boxes: Box[]; dialog: boolean; panels?: Panels }
+export interface Layout { width: number; height: number; items: TextItem[]; boxes: Box[]; dialog: boolean; panels?: Panels;
+  /** whose the texts are */
+  from?: ReadonlyMap<TextItem | Box, Element> }
 
 /** Elements that are fading in or out are left out: they flickered. */
 const MIN_OPACITY = 0.5;
@@ -103,6 +105,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   };
 
   const from = new Map<TextItem | Box, Element>(), panels: Panels = [];
+  out.from = from;
   const isUnder = (it: TextItem | Box): boolean => { const el = from.get(it); return !!el && isHidden(win, panels, el, it); };
 
   const addText = (r: DOMRect, text: string, cs: CSSStyleDeclaration, opacity: number, own: boolean, zoom: number) => {
@@ -702,7 +705,22 @@ export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean |
   // The mouse may go through the game's picture too: then it is not among what lies under a point.
   if (!games && ![...win.document.querySelectorAll('canvas')].some((c) => c.clientWidth > width * 0.5 && c.clientHeight > height * 0.5 && c.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return undefined;
   // It lets the mouse through, but nobody could play behind it. A text of several lines comes in words: one shout across the window is no menu.
-  return l.items.reduce((n, i) => n + (i.own || !middle(i) ? 0 : i.backed ? 0.25 : 1), 0) > 5;
+  const texts = l.items.filter((i) => !i.own && middle(i)), much = (some: TextItem[]) => some.reduce((n, i) => n + (i.backed ? 0.25 : 1), 0) > MANY;
+  return much(texts) && much(texts.filter((i) => !isAside(win, l, i)));
+}
+
+const MANY = 5; // texts
+const NOTE = 0.1; // of the window: a message is smaller
+/** A text that reaches the middle, but does not stand between the player and the game: part of a small message at the side, or the key on a button that says what it does. */
+function isAside(win: Window & typeof globalThis, { from, width, height }: Layout, item: TextItem): boolean {
+  const el = from?.get(item);
+  if (!el) return false;
+  if ((item.key ?? item.text).length === 1 && WORD.test(el.closest('button,a[href],[role="button"]')?.textContent ?? '')) return true;
+  let card: Element | null = el;
+  while (card && !/^(?:fixed|absolute)$/.test(win.getComputedStyle(card).position)) card = card.parentElement;
+  if (!card) return false;
+  const r = card.getBoundingClientRect(), x = (r.x + r.width / 2) / width;
+  return r.width * r.height < width * height * NOTE && (x < 0.25 || x > 0.75);
 }
 
 /** What lies over the game where a menu would, and the texts there. What lets the mouse through is seen by its texts only. */
