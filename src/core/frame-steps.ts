@@ -8,6 +8,7 @@ import { holdMatrices, withSize } from './eye-pipeline';
 import { withBox, withWindow, standsWith } from './eye-frames';
 import { EyeMemory, isSummary, type PageTexture } from './eye-memory';
 import { eyeLens, EyeNumbers, shiftOf, type Made, type Target } from './eye-numbers';
+import { OwnPlace, type Updated } from './own-place';
 import type { Material, Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 import type { GpuRenderer } from './webgpu';
 
@@ -33,6 +34,8 @@ interface Step {
   by: object | null;
   object: Object3D | null;
   camera: PerspectiveCamera | null;
+  /** where the page has its camera then */
+  home: ArrayLike<number> | null;
   state: State;
   readings: Reading[] | null;
   writes: PageTexture[];
@@ -86,6 +89,7 @@ export class FrameSteps {
   running = false;
   private readonly numbers: EyeNumbers;
   private readonly memory: EyeMemory;
+  private readonly homes = new OwnPlace();
   private steps: Step[] = [];
   private eyes: readonly Eye[] = [];
   private target: WebGLRenderTarget | null = null;
@@ -202,7 +206,7 @@ export class FrameSteps {
     if (toScreen) this.finish(object);
     const state = this.stateNow(object, target);
     const step: Step = {
-      draw: () => { this.render.apply(r, args); }, by: state.quad?.material ?? object, object, camera: camera.isPerspectiveCamera ? camera : null, state, readings: [],
+      draw: () => { this.render.apply(r, args); }, by: state.quad?.material ?? object, object, camera: camera.isPerspectiveCamera ? camera : null, home: camera.isPerspectiveCamera ? camera.matrixWorld.elements.slice() : null, state, readings: [],
       writes: toScreen ? [] : texturesOf(target), toScreen,
     };
     this.live(step);
@@ -244,6 +248,7 @@ export class FrameSteps {
     for (const f of this.restore.splice(0)) f();
     this.numbers.dispose();
     this.memory.dispose();
+    this.homes.dispose();
     this.steps = [];
   }
 
@@ -372,7 +377,7 @@ export class FrameSteps {
     const back = camera ? this.through(camera, eye) : null;
     const quad = step.state.quad?.material, own = quad?.vertexNode;
     if (quad) quad.vertexNode = step.state.quad!.vertexNode;
-    try { if (step.toScreen) this.toScreen(i, step.draw); else this.apart(step.draw); } finally { if (quad) quad.vertexNode = own; back?.(); }
+    try { if (step.toScreen) this.toScreen(i, step.draw); else if (camera) this.homes.during(camera, step.home!, () => { this.apart(step.draw); }); else this.apart(step.draw); } finally { if (quad) quad.vertexNode = own; back?.(); }
   }
 
   /** The camera looks through an eye, with the page's depth and its shift by a part of a pixel. */
@@ -457,7 +462,7 @@ export class FrameSteps {
     r.clear = function (this: Computes, ...args: unknown[]) {
       const target = self.renderer.getRenderTarget() as WebGLRenderTarget | null;
       if (over || !self.running || !self.saw || self.noting || !target) return clear.apply(this, args);
-      self.live({ draw: () => { clear.apply(r, args); }, by: null, object: null, camera: null, state: self.stateNow(null, target), readings: [], writes: texturesOf(target), toScreen: false });
+      self.live({ draw: () => { clear.apply(r, args); }, by: null, object: null, camera: null, home: null, state: self.stateNow(null, target), readings: [], writes: texturesOf(target), toScreen: false });
     };
     this.restore.push(() => {
       over = true; // the page may have put a function of its own over ours meanwhile
@@ -470,7 +475,7 @@ export class FrameSteps {
   /** Work on the picture (glow) is a step like the others; a simulation is only done once. */
   private computes(run: () => unknown, by: object): unknown {
     let result: unknown;
-    const step: Step = { draw: () => { result = run(); }, by, object: null, camera: null, state: this.stateNow(null, this.renderer.getRenderTarget() as WebGLRenderTarget | null), readings: [], writes: [], toScreen: false };
+    const step: Step = { draw: () => { result = run(); }, by, object: null, camera: null, home: null, state: this.stateNow(null, this.renderer.getRenderTarget() as WebGLRenderTarget | null), readings: [], writes: [], toScreen: false };
     this.live(step);
     if (!step.readings?.some(({ value }) => isTexture(value) && this.memory.draws(value))) this.steps.pop();
     return result;
@@ -488,7 +493,7 @@ export class FrameSteps {
       if (!all) this.ofWorlds.set(scene, all = new Set());
       for (const g of object.getBindings()) for (const { textureNode, uniforms } of g.bindings) {
         if (textureNode && isTexture(textureNode.value) && isPicture(textureNode.value)) all.add(textureNode);
-        for (const { nodeUniform } of uniforms ?? []) this.numbers.seen(nodeUniform?.node?.value);
+        for (const { nodeUniform } of uniforms ?? []) if (nodeUniform?.node) { this.numbers.seen(nodeUniform.node.value); this.homes.watch(nodeUniform.node as Updated); }
       }
     } else if (draws <= FEW_DRAWS) this.noteBindings(object.getBindings());
   }

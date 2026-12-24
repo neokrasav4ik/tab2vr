@@ -8,11 +8,12 @@
 //   ?limit=1000000                     with steps: the world has at most so many pixels, but at least half as many along a side as the rest of the picture
 //   ?pairs                              with steps: like a slow page, draws the world in one frame, after the picture before, and shows it in the next
 //   ?fire                               the red box leaves a transparent hole in the picture, as fire may do
+//   ?sun                                a patch of sunlight on a wall right above the red box: the page knows how far it is from its camera, not where it is
 //   ?camera=copied                      the page has another camera for its own use, and copies it to the one that draws in every frame
 //   ?ui=menu | hud | form | canvas               HTML interface over the canvas
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
-import { Fn, float, getViewPosition, length, mix, normalize, pass, reflector, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
+import { Fn, float, getViewPosition, length, mix, normalize, pass, positionView, reflector, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { mountPage, readPad } from './page';
 
@@ -63,6 +64,18 @@ const mirror = new THREE.Mesh(new THREE.PlaneGeometry(3, 1), new THREE.MeshBasic
 mirror.add(mirrored.target);
 mirror.position.set(1.5, 0.6, -1);
 scene.add(mirror);
+
+const sunny = new THREE.Vector3(0, 2.2, 2.05), fromCamera = uniform(new THREE.Vector3());
+if (params.has('sun')) {
+  const turn = uniform(new THREE.Matrix4()).onRenderUpdate((frame, self) => {
+    const e = camera.matrixWorld.elements;
+    (self as unknown as { value: THREE.Matrix4 }).value.makeTranslation(-e[12]!, -e[13]!, -e[14]!).multiply(frame.camera!.matrixWorld);
+  });
+  const off = turn.mul(vec4(positionView, 1)).xyz.sub(fromCamera);
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(2, 0.5), new THREE.MeshBasicNodeMaterial({ colorNode: length(off).lessThan(0.15).select(vec4(0.45, 0, 0.45, 1), vec4(0.05, 0.05, 0.05, 1)) }));
+  wall.position.set(0, 2.2, 2.05);
+  scene.add(wall);
+}
 
 let pipeline: THREE.RenderPipeline | null = null;
 if (mode === 'pipeline' || mode === 'closed') {
@@ -158,6 +171,7 @@ function frame(time?: number): void {
   spinner.rotation.y += 0.02;
   if (director) camera.copy(director, false);
   camera.updateMatrixWorld();
+  fromCamera.value.copy(sunny).sub(camera.getWorldPosition(new THREE.Vector3()));
   copied.projectionInverse.value.copy(camera.projectionMatrixInverse);
   copied.world.value.copy(camera.matrixWorld);
   camera.getWorldPosition(copied.position.value);

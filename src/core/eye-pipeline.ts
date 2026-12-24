@@ -1,6 +1,7 @@
 // WebGPU pages that finish their picture themselves (outlines, glow, colours): the page's whole pipeline runs for each eye.
 // The page's own camera stands in for the eye, so every shader stays as the page made it. For three.js's pair of eyes
 // the shaders are built anew, and some of the page's do not survive that.
+import { OwnPlace, type Drawing } from './own-place';
 import type { Color, Matrix4, Vector2 } from 'three';
 import type { CameraCopies } from './camera-copies';
 import { baseCtor, type Material, type Mesh, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
@@ -93,12 +94,14 @@ export class EyePipeline {
   /** frames in a row that the page has not drawn */
   private skipped = 0;
   private readonly restore: Array<() => void> = [];
+  private readonly homes = new OwnPlace();
   /** three.js wipes the picture before anything that is not in a scene. */
   private readonly stage: Scene;
 
   constructor(private readonly renderer: WebGLRenderer, private readonly gpu: GpuRenderer, private readonly render: WebGLRenderer['render'], private readonly world: () => Scene | null, private readonly copies: CameraCopies, private readonly scale: () => number) {
     // Scene → Object3D → EventDispatcher → Object
     this.stage = new (baseCtor(world()!, 3) as new () => Scene)();
+    this.homes.listen(gpu.backend as unknown as Drawing);
   }
 
   /** Can this full-screen quad be drawn for each eye? */
@@ -122,6 +125,7 @@ export class EyePipeline {
   private drawQuad(quad: Object3D, quadCamera: QuadCamera, camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): void {
     const r = this.renderer, { autoClear } = r;
     const background = this.background();
+    const home = camera.matrixWorld.elements.slice();
     this.toEyes(eyes, target, (eye) => {
       if (this.frame) this.frame.frameId++; // what the page draws once a frame is drawn for every eye
       const back = lookThrough(camera, eye), copiesBack = this.copies.toEye(camera, this.world());
@@ -129,7 +133,7 @@ export class EyePipeline {
         this.clear(background);
         r.autoClear = false;
         this.stage.children = [quad]; // not add(): the quad stays the page's
-        this.render.call(r, this.stage, quadCamera);
+        this.homes.during(camera, home, () => { this.render.call(r, this.stage, quadCamera); });
       } finally { r.autoClear = autoClear; copiesBack(); back(); }
     });
   }
@@ -196,6 +200,7 @@ export class EyePipeline {
 
   dispose(): void {
     for (const f of this.restore.splice(0)) f();
+    this.homes.dispose();
     this.last = this.frame = null;
   }
 

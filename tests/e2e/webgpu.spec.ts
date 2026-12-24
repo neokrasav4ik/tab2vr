@@ -177,6 +177,28 @@ for (const [how, query] of [['', ''], [', shown one frame later', '&pairs']] as 
   expect(errors).toEqual([]);
 });
 
+for (const [mode, how] of [['steps', { frameSteps: true }], ['pipeline', { eyePipeline: true }]] as const) test(`sunlight that a page finds from its own camera falls on the same place for both eyes: ${mode}`, async ({ page }, info) => {
+  const errors = await open(page, `mode=${mode}&sun`);
+  await page.evaluate((how) => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], ...how }; }, how);
+  await enterVr(page);
+  // The patch is right above the red box, at the distance of its front.
+  const apart = async () => {
+    const box = await eyes(page, 'red'), sun = await eyes(page, 'magenta');
+    if (Math.min(box.left.count, box.right.count, sun.left.count, sun.right.count) < 100) return 1;
+    return Math.max(Math.abs(box.left.x - sun.left.x), Math.abs(box.right.x - sun.right.x));
+  };
+  await page.waitForTimeout(1500);
+  await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
+  await expect.poll(apart).toBeLessThan(0.01);
+  const sun = await eyes(page, 'magenta');
+  expect(sun.left.x - sun.right.x, 'and has depth').toBeGreaterThan(0.01);
+  expect(Math.abs(sun.left.count - sun.right.count), 'as large in both').toBeLessThan(sun.left.count * 0.1);
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  await page.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+  expect(errors).toEqual([]);
+});
+
 interface Tuned { card(ms: number): void; frame(size: number, shape: number, period: number, now: number): boolean }
 interface Vr { detail: Tuned | null; mainDrawn: boolean; frameStats: { end(now: number): void }; plain(): void; report(): { frames: { play: { gpuMs: number | null } | null; menu: { gpuMs: number | null } | null } } }
 /** The card seems to need this many ms for a world as sharp as the eye. Counts the frames without a picture. */
