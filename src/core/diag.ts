@@ -13,6 +13,8 @@ class Tally {
   readonly intervals = new Uint32Array(LONGEST + 1);
   private readonly scripts = new Uint32Array(LONGEST + 1);
   private readonly cards = new Uint32Array(LONGEST + 1);
+  /** in how many the page has drawn a new picture: it may have a limit of its own below the rate of the headset */
+  fresh = 0;
   private cardFrames = 0;
   private cardTime = 0;
   /** ms of the script by what it was busy with */
@@ -37,7 +39,7 @@ class Tally {
     let late = 0;
     if (period) for (let ms = Math.ceil(period * 1.5); ms <= LONGEST; ms++) late += this.intervals[ms]!;
     return {
-      frames: n, fps: +((n * 1000) / this.time).toFixed(1), latePercent: period ? +((late * 100) / n).toFixed(1) : null,
+      frames: n, fps: +((n * 1000) / this.time).toFixed(1), newFps: +((this.fresh * 1000) / this.time).toFixed(1), latePercent: period ? +((late * 100) / n).toFixed(1) : null,
       p95Ms: share(this.intervals, n, 0.95), worstMs: share(this.intervals, n, 1), jsMs: +(this.jsTime / n).toFixed(1), jsP95Ms: share(this.scripts, n, 0.95),
       jsParts: Object.fromEntries(Object.entries(this.parts).map(([k, ms]) => [k, +(ms / n).toFixed(1)])),
       gpuMs: this.cardFrames ? +(this.cardTime / this.cardFrames).toFixed(1) : null, gpuP95Ms: this.cardFrames ? share(this.cards, this.cardFrames, 0.95) : null,
@@ -86,6 +88,8 @@ export class FrameStats {
     const { parts } = this.menu ? this.menus : this.play;
     parts[what] = (parts[what] ?? 0) + ms;
   }
+  /** The page has drawn a new picture in this frame, and the headset does not get its last one again. */
+  fresh(): void { (this.menu ? this.menus : this.play).fresh++; }
   /** The graphics card has worked so long on a frame. */
   card(ms: number, menu: boolean): void { (menu ? this.menus : this.play).addCard(ms); }
 

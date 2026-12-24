@@ -188,6 +188,19 @@ export class VrScreen extends FlatScreen<MeshTile> {
     drawOver(this.renderer, render, this.scene, rig);
   }
 
+  /**
+   * Draws everything as large as nothing, in the first frame in VR: the graphics card makes the shader of these pictures now, while
+   * nothing moves yet, and not in the middle of the game when a menu first opens. All of ours have the same one, the cards as well.
+   */
+  prepare(render: WebGLRenderer['render'], rig: Rig): void {
+    const { cursor, ray, dot, group } = this;
+    this.aimed.visible = this.plane.visible = false;
+    cursor.visible = ray.visible = dot.visible = true;
+    group.matrix.makeScale(0, 0, 0);
+    group.matrixWorldNeedsUpdate = true;
+    drawOver(this.renderer, render, this.scene, rig);
+  }
+
   private drawWorld(world: World | null, rig: Rig): void {
     const { eye, meter } = rig, inside = (d: number) => Math.min(Math.max(d, eye.near * 1.2), eye.far * 0.9), distance = inside(FAR * meter), { win } = this;
     const size = { w: win.innerWidth, h: win.innerHeight }, marks = world?.marks ?? [];

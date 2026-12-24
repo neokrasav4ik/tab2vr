@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { aimAt, button, enterVr, eyes, frames, pull, xrFrames } from './helpers';
+import { aimAt, button, enterVr, expectReadyMenu, eyes, frames, noteShaders, pull, xrFrames } from './helpers';
 
 // WebGPU on the processor: works on any machine, slowly.
 test.use({ launchOptions: { args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } });
@@ -471,4 +471,11 @@ test('WebGPURenderer without WebGPU is not supported yet', async ({ page }) => {
   await open(page, 'mode=raf&webgl');
   await enter(page).click();
   await expect.poll(() => status(page)).toContain('without WebGPU');
+});
+
+test('the first menu in VR needs no new shader', async ({ page }) => {
+  await noteShaders(page);
+  await open(page, '');
+  await enterVr(page);
+  await expectReadyMenu(page);
 });

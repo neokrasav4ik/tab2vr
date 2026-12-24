@@ -208,6 +208,8 @@ export class EyeFrames {
   private screen: WebGLRenderTarget | null = null;
   /** The page has drawn its picture for this eye. */
   drawn = false;
+  /** In this frame the page has drawn a picture of its own, and not `last` for it. */
+  fresh = false;
   /** Show where the page's camera aims, when the head looks elsewhere, or the middle of what the head sees. */
   aiming: 'page' | 'head' | null = null;
   /**
@@ -373,6 +375,7 @@ export class EyeFrames {
     this.firstLens = eyes[0]!.projectionMatrix;
     this.wideLens = this.once || this.last?.ready ? aroundBoth(eyes.map((e) => e.projectionMatrix)) : null;
     this.world = [0, 0];
+    this.fresh = false;
     this.edges.turn(!!this.detail?.smooth);
     this.target = this.screen = target;
     this.placed = false;
@@ -411,6 +414,7 @@ export class EyeFrames {
               if (!i && this.applied) this.look(this.camera);
               if (!runs++) ran = n;
               this.last?.end(this.drawn);
+              if (this.drawn) this.fresh = true;
               if (!i && this.drawn) this.edges.endEye();
             }
             if (!this.drawn && tries > 1) this.rest = this.win.performance.now() + REST;

@@ -116,3 +116,23 @@ export async function pull(page: Page, hand: Hand = 'right'): Promise<void> {
   await button(page, 'trigger', 0, hand);
   await pass(page, 100, 2);
 }
+
+/** Before the page opens: who has asked for each shader. */
+export const noteShaders = (page: Page) => page.addInitScript(() => {
+  Error.stackTraceLimit = 80;
+  const made: string[] = Object.assign(window, { __made: [] as string[] }).__made, note = () => { made.push(new Error().stack ?? ''); };
+  const { linkProgram } = WebGL2RenderingContext.prototype;
+  WebGL2RenderingContext.prototype.linkProgram = function (p) { note(); linkProgram.call(this, p); };
+  if (!('GPUDevice' in window)) return;
+  const { createRenderPipeline } = GPUDevice.prototype;
+  GPUDevice.prototype.createRenderPipeline = function (d) { note(); return createRenderPipeline.call(this, d); };
+});
+
+/** The screen with the menu is shown, and its shader has been made in the first frame in VR. After `noteShaders`. */
+export async function expectReadyMenu(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => !!(window.__tab2vr as unknown as { ui: { visible: unknown } }).ui.visible), 'the screen is there').toBe(true);
+  await page.waitForTimeout(300);
+  const made = (await page.evaluate(() => (window as unknown as { __made: string[] }).__made)).filter((s) => /VrScreen|OverPictures/.test(s));
+  expect(made.filter((s) => /\.prepare/.test(s)).length, 'made in the first frame').toBeGreaterThan(0);
+  expect(made.filter((s) => !/\.prepare/.test(s))).toEqual([]);
+}

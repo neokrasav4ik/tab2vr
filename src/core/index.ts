@@ -79,6 +79,7 @@ import { asGpu, deviceDescription, gpuDescription, GpuDevices, gpuProblem, hasGp
 
 // By now the page and the browser are known to be fine: whatever is missing is on the headset's side.
 const QUICK = 9; // measured frames
+const SHADERS_DUE = 3000; // ms: after that the picture matters more than a smooth start
 const NO_SESSION = 'the headset did not let the page in: check that it is on and connected to the PC, wait a few seconds and press Enter VR again. If it keeps failing, restart the browser and the headset\'s link';
 /** Not one picture has come out: better the page on the monitor and a reason than a black headset. */
 const CANT_DRAW = 'tab2vr can\'t draw this game in VR: please press Copy diagnostics and send us the text';
@@ -835,6 +836,7 @@ export class Tab2VR {
     const card = (ms: number, menu: boolean) => { stats.card(ms, menu); if (!menu || this.played) this.detail?.card(ms); if (!v.gpu) this.sharpen(v, ms); };
     this.timer = v.gpu ? new GpuClock(v.gpu.backend.device as unknown as GPUDevice, card) : new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, card);
     this.idleFrames = 0;
+    this.shadersDue = null;
     this.failing = null;
     this.quiet = new QuietSession(v.renderer.xr, () => this.log.info('the page stops drawing for a headset: it is not told of ours'));
     this.active = v;
@@ -1538,6 +1540,7 @@ export class Tab2VR {
     this.inXrFrame = true;
     this.mainDrawn = false;
     this.pipelineLayers = 0;
+    const { repeated } = this.stats;
     if (v.gpu) keepPicture(v.gpu);
     try {
       const hands = readHands(this.session.inputSources);
@@ -1578,11 +1581,14 @@ export class Tab2VR {
         if (target && this.frameSteps.repeat(target, () => { v.renderer.clear(); })) { this.stats.repeated++; this.mainDrawn = true; }
       }
       else if (!this.mainDrawn && v.selector.main && v.camera) {
-        this.stats[this.pipelineLayers ? 'main' : 'repeated']++;
-        const { autoClear } = v.renderer;
-        if (this.pipelineLayers) v.renderer.autoClear = true; // as in the pipeline, whatever the page set for its own draws
-        try { this.drawXr(v, v.selector.main, v.camera, this.pipelineLayers || this.parts.all(v.camera.layers.mask)); } finally { v.renderer.autoClear = autoClear; }
+        const layers = this.pipelineLayers || this.parts.all(v.camera.layers.mask), { autoClear } = v.renderer;
+        if (this.pipelineLayers || !this.makesShaders(v, v.selector.main, v.camera, layers)) {
+          this.stats[this.pipelineLayers ? 'main' : 'repeated']++;
+          if (this.pipelineLayers) v.renderer.autoClear = true; // as in the pipeline, whatever the page set for its own draws
+          try { this.drawXr(v, v.selector.main, v.camera, layers); } finally { v.renderer.autoClear = autoClear; }
+        }
       }
+      if (this.mainDrawn && this.stats.repeated === repeated && (!this.eyeFrames || this.eyeFrames.fresh)) this.frameStats.fresh();
       this.tune(v, this.frameStats.began);
       const drawn = now();
       if (this.mainDrawn) { this.drawSight(v); this.drawScreen(v); }
@@ -1642,6 +1648,7 @@ export class Tab2VR {
         return over;
       });
       if (shown !== 'nothing') this.stats[shown]++;
+      if (shown === 'main') frameStats.fresh();
       this.idleFrames = vr.ran ? 0 : this.idleFrames + 1;
       if (this.idleFrames === 120) this.log.info('the page has stopped drawing frames: it is loading');
       if (frameStats.frames === 1) this.log.info('first frame drawn');
@@ -1729,7 +1736,7 @@ export class Tab2VR {
     if (a && b) this.eyeDistance = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) * 1000;
   }
 
-  private drawXr(v: View, scene: Scene, camera: PerspectiveCamera, layers: number): void {
+  private drawXr(v: View, scene: Scene, camera: PerspectiveCamera, layers: number, only?: () => void): void {
     if (!this.inXrFrame || !this.rig) return;
     this.needSmooth('the world comes without the page\'s picture');
     this.recenterIfAsked();
@@ -1744,6 +1751,7 @@ export class Tab2VR {
     try {
       const world = () => v.graphics.draw(this.frameStats.frames, settings, () => withEyeLayers(scene, layers, () => {
         const draw = () => { v.render.call(r, scene, rig.eye); };
+        if (only) return only();
         if (!v.gpu) return draw();
         this.solid ??= SolidPicture.for(scene);
         withOnePicture(v.gpu, () => { if (this.solid) this.solid.draw(scene, rig.eye, layers, rig.meter, draw); else draw(); });
@@ -1757,6 +1765,31 @@ export class Tab2VR {
       r.setRenderTarget(prev);
     }
     this.mainDrawn = true;
+  }
+
+  /** Until when the shaders for drawing straight to the headset are being made, ms. Null: nobody has asked for them in this session. */
+  private shadersDue: number | null = null;
+
+  /**
+   * The page's first frame often comes a little later than the headset's, and its world is drawn without its picture until then. That
+   * takes other shaders than the page's own, and waiting for them would hold up everything for a second or more. So they are made on
+   * the side, for the time when the page stops drawing. True: not yet.
+   */
+  private makesShaders(v: View, scene: Scene, camera: PerspectiveCamera, layers: number): boolean {
+    const r = v.renderer, now = () => this.win.performance.now();
+    if (!this.eyeFrames || v.gpu || !r.compileAsync) return false;
+    if (this.shadersDue !== null) return now() < this.shadersDue;
+    const due = this.shadersDue = now() + SHADERS_DUE;
+    const done = (e?: unknown) => {
+      if (e) this.log.error('shaders for the headset', e);
+      if (this.shadersDue === due) this.shadersDue = 0;
+    };
+    this.drawXr(v, scene, camera, layers, () => {
+      r.xr.updateCamera(this.rig!.eye); // a draw would have done it: from here on it is known where the head is
+      r.compileAsync(scene, this.rig!.eye).then(() => { done(); }, done);
+    });
+    this.mainDrawn = false;
+    return true;
   }
 
   /** The head pose is known only after the first draw, hence recentering from the second frame on. */
@@ -1799,7 +1832,7 @@ export class Tab2VR {
     const { rig, laser, win } = this, { main } = v.selector;
     try {
       this.ui.draw({
-        owner: r, from: main, make: () => new VrScreen(win, r, main, target),
+        owner: r, from: main, make: () => { const s = new VrScreen(win, r, main, target); s.prepare(v.render, rig); return s; },
         draw: (screen, cursor, marks, shown) => { screen.draw(v.render, rig, cursor, laser, v.camera && (marks.length || this.ui.pointed) ? this.worldOf(v.camera, marks) : null, shown); },
       });
       if (this.ui.labels && v.camera) (this.markPlaces ??= new MarkPlaces()).listenOn(v.camera, v.camera.position);

@@ -148,6 +148,11 @@ describe('diagnostics', () => {
     expect(Math.round(menu.fps)).toBe(90);
     expect(new FrameStats().summary(90)).toEqual({ play: null, menu: null });
   });
+  it('tells how many pictures the page itself has drawn', () => {
+    const f = new FrameStats();
+    for (let i = 0; i < 721; i++) { f.begin(1000 + (i * 1000) / 72); if (i % 6) f.fresh(); f.end(1000 + (i * 1000) / 72 + 3); }
+    expect(f.summary(72).play).toMatchObject({ fps: 72, newFps: 60 });
+  });
   it('knows how often the headset asks for a frame, whatever the headset says', () => {
     const period = (hz: number | null, ms: (i: number) => number) => {
       const f = new FrameStats();
