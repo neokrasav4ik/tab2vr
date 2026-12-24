@@ -255,6 +255,10 @@ export class PointerLock {
   /** What the page wanted to catch the mouse with when the browser said no, and it has not changed its mind since. */
   refused: Element | null = null;
   private asked: Element | null = null;
+  /** The headset has it, no longer the browser. */
+  private started = false;
+  /** What has the mouse as the browser sees it, and how to let go of it there. */
+  private browser: { has: () => Element | null; exit: () => void } = { has: () => null, exit: () => {} };
 
   /** `pointer`: the page is told about its moves as a browser does it, with events of the pointer, too. */
   constructor(private readonly win: Window & typeof globalThis, private readonly pointer = false) {
@@ -274,7 +278,7 @@ export class PointerLock {
       self.set(this);
       return Promise.resolve();
     } as typeof request;
-    listen.call(doc, 'pointerlockerror', () => { if (!self.active) self.refused = self.asked; });
+    listen.call(doc, 'pointerlockerror', () => { if (!self.started) self.refused = self.asked; });
     listen.call(doc, 'pointerlockchange', () => { self.refused = null; });
     const leave = () => {
       self.refused = null;
@@ -283,6 +287,21 @@ export class PointerLock {
     doc.exitPointerLock = this.leave = leave;
     const get = () => (self.active ? self.element : ((theirs()?.call(win.document) as Element | null | undefined) ?? null));
     Object.defineProperty(doc, 'pointerLockElement', { configurable: true, get });
+    // The browser takes the mouse away while VR starts: another window comes to the front, or a page has asked twice in a row and is
+    // without it for a moment. Many games stop there, as after Escape. From the start on only our own word counts.
+    win.addEventListener('pointerlockchange', (e) => {
+      if (!this.active || !e.isTrusted || this.ownWay) return;
+      const now = this.browser.has();
+      if (this.element || !now) return e.stopImmediatePropagation();
+      this.element = now; // asked for before the start, granted after it
+      this.had = true;
+      if (this.started) this.browser.exit();
+    }, true);
+    this.browsers = () => {
+      const own = Object.getOwnPropertyDescriptor(doc, 'pointerLockElement'), exit = Object.getOwnPropertyDescriptor(doc, 'exitPointerLock')?.value === leave ? Document.prototype.exitPointerLock : doc.exitPointerLock;
+      const has = own && own.get !== get ? () => (own.get ? own.get.call(doc) : own.value) : () => theirs()?.call(doc);
+      return { has: () => (has() as Element | null | undefined) ?? null, exit: () => exit.call(doc) };
+    };
     const ask = Element.prototype.requestPointerLock;
     this.takeOver = () => {
       const { document: doc } = win; // a frame may have got another one since, in the same window
@@ -297,27 +316,38 @@ export class PointerLock {
   private readonly leave: () => void;
   private readonly takeOver: () => (() => void) | null;
 
-  /** `takes`: what gets the mouse if nothing has it yet. */
-  start(takes?: string): void {
-    const { document: doc } = this.win, own = doc.pointerLockElement, exit = Object.getOwnPropertyDescriptor(doc, 'exitPointerLock')?.value === this.leave ? this.win.Document.prototype.exitPointerLock : doc.exitPointerLock;
+  private readonly browsers: () => PointerLock['browser'];
+
+  /** VR is being started: what the page has now it keeps, whatever the browser does until the headset is there. */
+  hold(): void {
+    if (this.active) return;
+    this.browser = this.browsers();
+    const own = this.win.document.pointerLockElement;
     this.restore = this.takeOver();
-    this.element = own ?? (takes ? doc.querySelector(takes) : null);
+    this.element = own;
     this.active = true;
-    this.had = !!this.element;
-    if (this.element && !own) this.tell();
-    if (own) exit.call(doc); // the page keeps it, the mouse is free
+    this.had = !!own;
   }
 
-  /** The page learns that it has lost the mouse, as after Escape. */
+  /** `takes`: what gets the mouse if nothing has it yet. */
+  start(takes?: string): void {
+    this.hold();
+    this.started = true;
+    this.had = !!this.element;
+    if (!this.element && takes && (this.element = this.win.document.querySelector(takes))) { this.had = true; this.tell(); }
+    if (this.browser.has()) this.browser.exit(); // the page keeps it, the mouse is free
+  }
+
+  /** The page learns that it has lost the mouse, as after Escape. If VR has not come about, it may still have it. */
   stop(): void {
     if (!this.active) return;
-    this.active = false;
+    this.active = this.started = false;
     this.restore?.();
     this.restore = null;
     const had = this.element;
     this.element = null;
     this.lent = false;
-    if (had) this.tell();
+    if (had && this.browser.has() !== had) this.tell();
   }
 
   /**

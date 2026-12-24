@@ -297,7 +297,7 @@ export class Tab2VR {
     this.keys = new KeySender(win, this.profile?.keys);
     if (isWheel(this.profile?.keys ?? {})) this.keys.smooth = 'sides';
     this.touch = new TouchScreen(win);
-    if (this.profile?.mouse || !this.own) this.lock = new PointerLock(win, !this.own);
+    this.lock = new PointerLock(win, !this.own);
     if (!this.own) {
       this.controls = new ControlChoice(readJson(safeLocalStorage(), CONTROLS_KEY) ?? {});
       this.gamepad.careful = true;
@@ -309,7 +309,7 @@ export class Tab2VR {
         return other;
       };
       this.gamepad.onUnseen = () => { if (this.controls?.channel === 'gamepad' && this.gamepad.start.looks === 'own') this.pressPause(); };
-      stayAwake(win, () => this.presenting);
+      stayAwake(win, () => this.presenting || !!this.entering);
       const page = new PagePointer(win), { lock, keys } = this;
       keys.unlock = () => !!lock?.letGo();
       this.cursor = new CursorSender(win, (x, y) => page.pick(x, y, false));
@@ -775,6 +775,7 @@ export class Tab2VR {
     const problem = this.gpuTrouble(v ?? undefined, device ?? null);
     if (problem) return this.refuse(problem);
     const entry = this.entering = new Entry(this.win);
+    this.lock?.hold();
     const { limits } = this;
     const restoreSize: (session?: XRSession) => void = v ? keepSize(v.renderer) : () => {};
     let session: XRSession | null = null;
@@ -808,6 +809,7 @@ export class Tab2VR {
       else if (!entry.cancelled) this.refuse(refusal(e, this.headset) ?? NO_SESSION);
     } finally {
       this.entering = null;
+      if (!this.session) this.attempt('mouse', () => this.lock?.stop());
       this.panel.refresh();
     }
   }
