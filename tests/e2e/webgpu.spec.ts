@@ -488,6 +488,23 @@ for (const warm of ['target', 'screen']) test(`VR begins while a page gets its s
   expect(errors).toEqual([]);
 });
 
+test('a page that draws what a wet street shows, and stands still for a moment: the world stays the world, both eyes have depth', async ({ page }) => {
+  const errors = await open(page, 'mode=pipeline&wet');
+  const rest = async () => { await page.evaluate(async () => { window.__fixture!.loading = true; await new Promise((r) => setTimeout(r, 900)); window.__fixture!.loading = false; }); };
+  await rest();
+  const n = await frames(page);
+  await expect.poll(() => frames(page)).toBeGreaterThan(n + 5);
+  await enterVr(page);
+  const apart = async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count) > 100 ? e.left.x - e.right.x : 0; };
+  await expect.poll(apart, 'both eyes have a view of their own').toBeGreaterThan(0.01);
+  expect((await page.evaluate(() => window.__tab2vr.report()) as { picture?: object }).picture).toMatchObject({ mode: 'full', why: 'the page has a pipeline' });
+  await rest();
+  const x = await xrFrames(page);
+  await expect.poll(() => xrFrames(page)).toBeGreaterThan(x + 10);
+  await expect.poll(apart, 'after a pause in VR').toBeGreaterThan(0.01);
+  expect(errors).toEqual([]);
+});
+
 test('a page that loads in VR: darkness instead of its half-ready scene, and its preparations go through', async ({ page }, info) => {
   const errors = await open(page, 'mode=closed');
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });

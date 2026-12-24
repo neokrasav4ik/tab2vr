@@ -65,6 +65,22 @@ describe('SceneSelector', () => {
     expect(run(50_000)).toBe(b);
     expect(run(null)).toBe(a);
   });
+  it('what the street reflects does not take over from the world when the page has stood still, and gives way to it', () => {
+    const world = a, wet = b, s = new SceneSelector<object>();
+    const frame = (t: number, weight: number | null = 100) => { s.seen(wet, t, weight && 80); s.seen(world, t, weight, true); return s.main; };
+    expect(frame(0), 'drawn first, before the world is known').toBe(world);
+    expect(s.seen(wet, 900, 80), 'after a pause').toBe(false);
+    expect(frame(900)).toBe(world);
+    expect(frame(2000, null), 'in VR').toBe(world);
+    for (let t = 3000; t < 3600; t += 16) s.seen(wet, t, 80);
+    expect(s.main, 'the world is gone').toBe(wet);
+    expect(frame(3700, null), 'and back').toBe(world);
+  });
+  it('a world drawn elsewhere, and heavy, stays before a small one that goes right into the picture', () => {
+    const s = new SceneSelector<object>();
+    for (let t = 0; t < 60; t++) { s.seen(a, t * 16, 50_000); expect(s.seen(b, t * 16, 12, true)).toBe(false); }
+    expect(s.seen(b, 961, null, true), 'in VR').toBe(false);
+  });
 });
 
 describe('CameraSelector', () => {

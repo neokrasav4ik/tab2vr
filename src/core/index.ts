@@ -153,6 +153,8 @@ interface View {
   /** render() calls we are inside of, and how many of them draw scenes */
   depth: number;
   scenes: number;
+  /** What the page draws now, with all that is drawn from inside it, goes to the screen. */
+  toScreen: boolean;
   device: object | null;
   /** any render target of the page */
   sample: WebGLRenderTarget | null;
@@ -492,7 +494,7 @@ export class Tab2VR {
     const v: View = {
       renderer, gpu, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: (how === 'late' && gpu?.getAnimationLoop?.()) || null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), reflections: new WeakSet(), camera: null,
-      canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
+      canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, toScreen: false, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
     this.log.info('renderer #' + ++this.found + ' found (' + how + '), ' + (gpu ? 'WebGPU, ' : '') + 'three r' + threeRevision(this.win));
@@ -571,6 +573,7 @@ export class Tab2VR {
     const target = r.getRenderTarget() as WebGLRenderTarget | null;
     const inVr = this.active === v;
     if (target && !inVr) v.sample ??= target;
+    if (v.depth === 1) v.toScreen = !target;
     if (!inVr) { v.canvasWidth = r.domElement.width; v.shape = r.domElement.width / r.domElement.height; }
     this.watchDevice(v);
 
@@ -602,7 +605,7 @@ export class Tab2VR {
         r.info.render.triangles;
       v.render.apply(r, args);
       if (v.depth === 1) v.chain?.note(scene, camera, target, r.info.render.triangles - before, this.win.performance.now(), [r.domElement.width / r.domElement.height, this.win.innerWidth / this.win.innerHeight]);
-      if (candidate && this.noteCandidate(v, scene, camera, width, r.info.render.triangles - before)) { v.buffered = target !== null; v.inside = v.depth > 1; }
+      if (candidate && this.noteCandidate(v, scene, camera, width, r.info.render.triangles - before, !!v.gpu && v.toScreen)) { v.buffered = target !== null; v.inside = v.depth > 1; }
       if (target === null && v.depth === 1 && this.picksPicture) v.finish?.drew();
       return;
     }
@@ -649,7 +652,7 @@ export class Tab2VR {
       try { if (v.gpu) withoutHeadset(v.gpu, draw); else draw(); } finally { r.xr.enabled = enabled; }
     }
     else if (v.gpu && info.toScreen && !info.isScene) {
-      if (this.eyePipeline?.takes(scene)) { this.stats.post--; this.stats.main++; this.drawEyes(v, (p, cam, eyes, to) => { p.draw(scene, camera, cam, eyes, to); return true; }); }
+      if (this.eyePipeline?.takes(scene)) { this.seePipeline(v, scene); this.stats.post--; this.stats.main++; this.drawEyes(v, (p, cam, eyes, to) => { p.draw(scene, camera, cam, eyes, to); return true; }); }
       else this.notePipeline(v, scene);
     }
   }
@@ -659,10 +662,7 @@ export class Tab2VR {
    * the page's frame: right now the renderer has the pipeline's colour settings, not the page's.
    */
   private notePipeline(v: View, quad: Scene): void {
-    this.seePipeline(v, quad);
-    for (const p of this.scenePasses.of(quad)) {
-      if (this.noteCandidate(v, p.scene, p.camera, v.canvasWidth, null)) this.pipelineLayers |= p.mask;
-    }
+    this.pipelineLayers |= this.seePipeline(v, quad);
   }
 
   /** The page's HUD, drawn with three.js: to the screen in VR, not into the eyes. */
@@ -750,14 +750,14 @@ export class Tab2VR {
     if (!this.headCamera?.applied || this.headCamera.camera !== camera) this.rig!.follow(camera, this.settings);
   }
 
-  private noteCandidate(v: View, scene: Scene, camera: PerspectiveCamera, width: number, triangles: number | null): boolean {
+  private noteCandidate(v: View, scene: Scene, camera: PerspectiveCamera, width: number, triangles: number | null, shown = false): boolean {
     if (!this.views.includes(v)) { // the page draws with it again after all
       if (isLost(v)) return false;
       v.dropped = false;
       this.views.push(v);
     }
     const prev = v.selector.main;
-    const isMain = v.selector.seen(scene, this.win.performance.now(), triangles);
+    const isMain = v.selector.seen(scene, this.win.performance.now(), triangles, shown);
     if (!isMain) return false;
     if (prev !== scene) v.cameras.reset();
     // The picture of the water may be larger than the player's: pages with a slow graphics card make only their own smaller.
@@ -1239,8 +1239,17 @@ export class Tab2VR {
     this.lean = v.gpu ? null : new LeanWorld(new Unseen(v.renderer), this.unseenShadows = new UnseenShadows(v.renderer));
   }
 
-  /** The page shows its world through a pipeline: while it was loading it may have drawn that otherwise, to get its shaders ready. */
-  private seePipeline(v: View, quad: Scene): void { v.inside ||= this.scenePasses.of(quad).some((p) => p.scene === v.selector.main); }
+  /**
+   * The page shows its world through a pipeline. While it was loading it may have drawn that otherwise, to get its shaders ready, or
+   * nothing but what a mirror shows. Returns the layers of the world.
+   */
+  private seePipeline(v: View, quad: Scene): number {
+    const passes = this.scenePasses.of(quad);
+    let mask = 0;
+    for (const p of passes) if (this.noteCandidate(v, p.scene, p.camera, v.canvasWidth, null, true)) mask |= p.mask;
+    if (mask) v.inside = true; else if (!passes.length) v.selector.stays(this.win.performance.now());
+    return mask;
+  }
 
   private useEyePipeline(v: View, gpu: GpuRenderer): void {
     this.copies = new CameraCopies(v.camera!);

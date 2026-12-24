@@ -17,6 +17,7 @@
 //   ?pixels                             the last step of the pipeline, or of the steps, takes its picture pixel by pixel, as sharpening does
 //   ?hardware                           no tone mapping and no antialiasing, and the canvas itself makes sRGB out of the page's linear colours
 //   ?lights=plain | clustered           red lights along a white wall, sorted by three.js into the parts of the picture they reach, or not
+//   ?wet                                before its pipeline the page draws what a wet street shows: a scene of its own, with the player's camera
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
 import { Fn, float, getViewPosition, ivec2, length, mix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
@@ -210,6 +211,8 @@ const state = mountPage(params);
 // It draws its scene without its pipeline first, to get the shaders ready.
 state.warming = params.has('warm');
 const warm = new THREE.RenderTarget(innerWidth, innerHeight);
+const wet = params.has('wet') ? { scene: new THREE.Scene(), target: new THREE.RenderTarget(innerWidth, innerHeight) } : null;
+if (wet) for (let i = 0; i < 3; i++) wet.scene.add(new THREE.Mesh(new THREE.TorusKnotGeometry(0.3), new THREE.MeshBasicNodeMaterial({ color: 0x004000 })));
 // While it loads, the page draws nothing, but gets the next scene ready between frames.
 state.worlds = 0;
 scene.onBeforeRender = () => { state.worlds!++; };
@@ -227,6 +230,7 @@ function frame(time?: number): void {
   copied.projectionInverse.value.copy(camera.projectionMatrixInverse);
   copied.world.value.copy(camera.matrixWorld);
   camera.getWorldPosition(copied.position.value);
+  if (wet) { renderer.setRenderTarget(wet.target); renderer.render(wet.scene, camera); renderer.setRenderTarget(null); }
   if (state.warming) { renderer.setRenderTarget(params.get('warm') === 'target' ? warm : null); renderer.render(scene, camera); renderer.setRenderTarget(null); }
   else if (pipeline) pipeline.render();
   else if (steps) steps();

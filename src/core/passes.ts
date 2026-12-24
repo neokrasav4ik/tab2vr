@@ -88,28 +88,47 @@ export class SceneSelector<S extends object> {
   private mainWeight = 0;
   private rival: S | null = null;
   private rivalCount = 0;
+  /** The main scene is in the picture that goes to the screen. */
+  private shown = false;
+  private next: S | null = null;
+  private nextSince = 0;
+  private readonly weights = new WeakMap<S, number>();
 
   /**
    * Call for every candidate scene. Returns true if it is (now) the main one.
    * `weight` is the triangle count of its last draw; pass null while in VR, so the view doesn't jump.
+   * `shown`: it is a part of the picture that goes to the screen. What a page draws elsewhere may be what a wet street reflects, from a
+   * scene made for that and with the player's camera: it does not take over from the world because the page has stood still for a moment.
    */
-  seen(scene: S, now: number, weight: number | null): boolean {
+  seen(scene: S, now: number, weight: number | null, shown = false): boolean {
+    if (weight !== null) this.weights.set(scene, weight);
     if (scene === this.main) {
       this.lastSeen = now;
+      this.shown ||= shown;
+      this.next = null;
       if (weight !== null) this.mainWeight = weight;
       return true;
     }
-    if (!this.main || now - this.lastSeen > STALE_MS) return this.take(scene, now, weight ?? 0);
+    const known = weight ?? this.weights.get(scene);
+    if (!this.main || (shown && !this.shown && (known === undefined || known * 2 >= this.mainWeight))) return this.take(scene, now, known ?? 0, shown);
+    if (now - this.lastSeen > STALE_MS) {
+      if (shown || !this.shown) return this.take(scene, now, weight ?? 0, shown);
+      if (this.next !== scene) { this.next = scene; this.nextSince = now; }
+      return now - this.nextSince > STALE_MS && this.take(scene, now, weight ?? 0, shown);
+    }
     if (weight === null || weight <= this.mainWeight * 2) {
       if (this.rival === scene) this.rival = null;
       return false;
     }
     if (this.rival !== scene) { this.rival = scene; this.rivalCount = 0; }
-    return ++this.rivalCount >= TAKEOVER_FRAMES && this.take(scene, now, weight);
+    return ++this.rivalCount >= TAKEOVER_FRAMES && this.take(scene, now, weight, shown);
   }
 
-  private take(scene: S, now: number, weight: number): true {
-    this.main = scene; this.lastSeen = now; this.mainWeight = weight; this.rival = null;
+  /** The page has drawn its picture, and does not say from which scene: it is still the same one. */
+  stays(now: number): void { this.lastSeen = now; }
+
+  private take(scene: S, now: number, weight: number, shown: boolean): true {
+    this.main = scene; this.lastSeen = now; this.mainWeight = weight; this.shown = shown; this.rival = this.next = null;
     return true;
   }
 }
