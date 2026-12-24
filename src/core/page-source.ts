@@ -20,7 +20,7 @@ export interface Said {
 }
 
 const PIECE = 1 << 18, OVERLAP = 2000; // letters
-const LARGEST = 24e6, MOST = 24, WRITTEN = 400; // files to fetch; scripts in the page itself, where games in one file have dozens
+const LARGEST = 24e6, MOST = 80, WRITTEN = 400; // files to fetch; scripts in the page itself, where games in one file have dozens
 const CODE = /^(?:Key[A-Z]|Digit\d|Arrow(?:Up|Down|Left|Right)|Space|Tab|Enter|Escape|(?:Shift|Control)(?:Left|Right))$/;
 /** ['Seal suit','H'] or ['[H]','Seal suit'] */
 const PAIR = /\[\s*(["'`])([^"'`<>{}\\\n]{1,48})\1\s*,\s*(["'`])([^"'`<>{}\\\n]{1,48})\3\s*\]/g;
@@ -164,6 +164,8 @@ const CALLS = /(?:\b\w{1,12}\(\s*(?:\w+\s*,\s*)?|buttons\[)(\d{1,2})[)\]](?:\??\
 const GIVES = /(?:^|[;,{(\s.])([A-Za-z]\w{1,24})\s*=\s*(?:[\w.]+\()?[^;{}=]{0,32}?(?:\b\w{1,8}\(|buttons\[)(\d{1,2})[)\]]/g;
 /** `{ handbrake: b(0) ? 1 : 0, horn: b(11) }` */
 const HOLDS = /[{,]\s*([A-Za-z]\w{2,24})\s*:\s*!{0,2}(?:\w{1,12}\(|(?:\w+\.)?buttons\[)(\d{1,2})[)\]](?:\??\.(?:pressed|value))?(?:\s*\?[^,{}:]{1,8}:[^,{}]{1,8})?\s*(?=[,}])/g;
+/** `{ drift: b(5) || b(7) }`: either of them */
+const EITHER = /[{,]\s*([A-Za-z]\w{2,24})\s*:\s*((?:\w{1,12}\(\d{1,2}\)\s*\|\|\s*){1,3}\w{1,12}\(\d{1,2}\))(?:\s*\?[^,{}:]{1,8}:[^,{}]{1,8})?\s*(?=[,}])/g;
 /** `on(9, "toggleAssists")` */
 const NAMED = /\(\s*(\d{1,2})\s*,\s*(["'`])([A-Za-z]\w{2,24})\2\s*\)/g;
 /** `[[0,'hand'],[1,'reset'],[2,'cam'],[9,'pause']]` */
@@ -219,6 +221,7 @@ export function readsIn(source: string): Said['pad'] {
     for (const [, button, , name] of near.matchAll(NAMED)) put(Number(button), name!);
     for (const [, button, name, way] of near.matchAll(CALLS)) put(Number(button), name!, way);
     for (const give of [GIVES, HOLDS]) for (const [, name, button] of near.matchAll(give)) put(Number(button), name!);
+    for (const [, name, all] of near.matchAll(EITHER)) for (const [, button] of all!.matchAll(/\((\d+)\)/g)) put(Number(button), name!);
     const all = Object.entries(pad), sure = all.filter(([, p]) => !/^(?:other|none|move)$/.test(actOf(p.name!)));
     // Names that nobody can read are left out: of short ones there are too many.
     if (sure.length >= 4) return Object.fromEntries(sure.concat(all.filter((p) => !sure.includes(p) && (listed.has(p[0]) || p[1].name!.includes(' ')))));

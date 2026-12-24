@@ -198,6 +198,30 @@ describe('flight and names of the buttons', () => {
     expect(choicesOf(s).map((c) => c.text)).toEqual(['Record run']);
     expect(choicesOf({ ...s, pad: new PadNames() }).map((c) => c.text)).toEqual(expect.arrayContaining(['Wipers', 'Record run', 'D-pad up']));
   });
+  it('a kart has its gas on A and drifts with the triggers: the gas and the brake come to the triggers, and what was there goes to A and B', () => {
+    const kart = 'pads = navigator.getGamepads(); this.pad = { steer, throttle: b(0) ? 1 : 0, brake: b(1) ? 1 : 0, drift: b(5) || b(7), item: b(4) || b(6) || b(3), back: b(2), pause: b(9), confirm: b(0) };';
+    const w = new KeyWords(), pad = new PadNames();
+    pad.take(readsIn(kart));
+    expect(pad.pedals(w)).toEqual({ 7: 0, 0: 7, 6: 1, 1: 6 });
+    const rows = rowsOf(state({ channel: 'gamepad', words: w, pad })).map((r) => `${r.hand} ${r.part} ${r.text}`);
+    expect(rows).toEqual(expect.arrayContaining(['right trigger Throttle', 'left trigger Brake', 'right lower Drift', 'right grip Drift']));
+    const hand = (pressed: number) => ({ axes: [0, 0, 0, 0], buttons: Array.from({ length: 6 }, (_, i) => ({ pressed: i === pressed, touched: false, value: +(i === pressed) })) });
+    const win = { performance: { now: () => 0 }, navigator: {} } as unknown as Window, pressed = (h: number) => {
+      const g = new VirtualGamepad(win, () => ({ inputSources: [{ handedness: 'right', gamepad: hand(h) }] }) as unknown as XRSession);
+      g.careful = true;
+      g.pedals = pad.pedals(w);
+      return g.read().buttons.flatMap((b, i) => (b.pressed ? i : []));
+    };
+    expect([pressed(0), pressed(4), pressed(1)], 'trigger, A, grip').toEqual([[0], [7], [5]]);
+  });
+  it('the triggers stay as they are where the page has something for them that must be there, or a weapon', () => {
+    const of = (names: Record<number, string>) => { const pad = new PadNames(); pad.take(Object.fromEntries(Object.entries(names).map(([b, name]) => [b, { name }]))); return pad.pedals(new KeyWords()); };
+    expect(of({ 0: 'gas', 2: 'fire', 3: 'boost', 7: 'brake' })).toEqual({});
+    expect(of({ 0: 'gas', 1: 'brake', 7: 'fire' })).toEqual({});
+    expect(of({ 0: 'handbrake', 6: 'brake', 7: 'gas' })).toEqual({});
+    expect(of({ 0: 'jump', 1: 'reload' })).toEqual({});
+    expect(of({ 0: 'throttle', 4: 'yaw left', 5: 'yaw right' })).toEqual({});
+  });
   it('a car on the keys: a key that the page is silent about is left alone, and the usual ones are named only if its scripts use them', () => {
     const w = new KeyWords();
     w.readList([{ keys: 'WASD', does: 'Drive' }, { keys: 'SPACE', does: 'Drift' }, { keys: 'SHIFT', does: 'Boost' }, { keys: 'ENTER', does: 'Select' }]);

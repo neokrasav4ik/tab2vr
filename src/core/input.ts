@@ -19,6 +19,9 @@ export const DEFAULT_BUTTONS: ButtonMap = {
 const Y = { button: 5, grip: 1, tap: 500, least: 120, most: 700 }; // ms
 export const CAREFUL_NAMES: Record<string, string> = { 3: 'left grip + Y', 9: 'Y' };
 
+/** … and what presses them then, in the words of the hints. */
+export const pedalNames = (pedals: Record<number, number>): Record<string, string> => Object.fromEntries(Object.entries(pedals).map(([place, button]) => [button, { 0: 'A', 1: 'B', 2: 'X', 4: 'left grip', 5: 'right grip', 6: 'left trigger', 7: 'right trigger' }[place] ?? place]));
+
 export type Pads = Partial<Record<Hand, Gamepad>>;
 
 export function readHands(sources: Iterable<XRInputSource> | undefined): Pads {
@@ -122,6 +125,8 @@ export class VirtualGamepad {
   ahead = 0;
   /** The D-pad takes the hero to the side: the left stick presses it. 'only': and that is all it does to the side. */
   sideways: 'only' | 'too' | null = null;
+  /** Triggers that are the gas and the brake, where the page has them on other buttons: which button of the page is pressed in place of which. */
+  pedals: Record<number, number> = {};
   /** Y was pressed for a pause. True: it has been seen to, and Start is not pressed. */
   onPause: (() => boolean) | null = null;
   /** Start was pressed, and the page has not looked at the gamepad all the time: it does not while a menu of its own is open. */
@@ -181,6 +186,8 @@ export class VirtualGamepad {
     const hands = readHands(this.session()?.inputSources), pad = buildGamepad(hands, this.map, this.win.performance.now(), this.gate);
     if (this.aimed) (pad.axes as number[]).fill(0, 2);
     if (!this.careful) return pad;
+    const was = [...pad.buttons];
+    for (const [place, button] of Object.entries(this.pedals)) (pad.buttons as GamepadButton[])[button] = was[Number(place)]!;
     if (this.ahead && Math.hypot(pad.axes[0]!, pad.axes[1]!) < 0.3) (pad.axes as number[])[1] = -this.ahead;
     const set = (i: number, on: boolean) => { (pad.buttons as GamepadButton[])[i] = { pressed: on, touched: on, value: +on }; };
     set(3, pad.buttons[3]!.pressed && !!hands.left?.buttons[Y.grip]?.pressed && !this.yHeld);

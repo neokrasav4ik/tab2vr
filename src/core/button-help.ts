@@ -55,6 +55,7 @@ export class ButtonHelp {
   private looks = false;
   private choices: ReturnType<typeof choicesOf> = [];
   private rows: ReturnType<typeof rowsOf> = [];
+  private pedals: Record<number, number> = {};
   shown: string | null = null;
 
   constructor(private readonly on: HelpHost) {}
@@ -73,14 +74,14 @@ export class ButtonHelp {
     if (!said || !this.newKeys) return false;
     this.newKeys = false;
     words.scripted = { ...(said.pause && { pause: said.pause }), ...(said.menu && { menu: true }), ...(said.uses && { uses: said.uses }) };
-    return [words.readList(said.keys), !!said.pause, !!said.uses].some(Boolean);
+    return [words.readList(said.keys), !!said.pause, !!said.uses, 7 in this.names.pedals(words)].some(Boolean);
   }
 
   /** The controls are others now, or their words. */
   changed(): void { this.stale = true; }
 
   begin(): void { this.aloft.forget(); this.stale = true; }
-  end(): void { this.shown = null; this.takeOff.stop(); this.hold(new Set()); this.on.gamepad.ahead = 0; this.on.gamepad.chosen.clear(); this.ring.open = false; }
+  end(): void { this.on.gamepad.pedals = {}; this.shown = null; this.takeOff.stop(); this.hold(new Set()); this.on.gamepad.ahead = 0; this.on.gamepad.chosen.clear(); this.ring.open = false; }
 
   private get state(): State {
     const { controls } = this.on;
@@ -108,7 +109,9 @@ export class ButtonHelp {
         for (const said of [...words.now, ...this.names.now]) { const id = said.join(), n = this.news.get(id) ?? 0; this.news.set(id, n + 1); if (n < 2) this.fresh = true; }
       }
     }
-    if (this.stale) { this.stale = false; this.rows = rowsOf(this.state); this.choices = choicesOf(this.state); if (this.choices.length) this.rows.push({ hand: 'right', part: 'stick', how: 'press + tilt', icon: '⭕', text: 'More' }); if (this.fresh && this.rows.some((r) => r.now)) this.cards?.watch.announce(now); this.fresh = false; }
+    if (this.stale) { this.stale = false; this.pedals = this.names.pedals(controls.words); this.rows = rowsOf(this.state); this.choices = choicesOf(this.state); if (this.choices.length) this.rows.push({ hand: 'right', part: 'stick', how: 'press + tilt', icon: '⭕', text: 'More' }); if (this.fresh && this.rows.some((r) => r.now)) this.cards?.watch.announce(now); this.fresh = false; }
+    // In a menu of the page A is still A.
+    gamepad.pedals = plays && controls.channel === 'gamepad' ? this.pedals : {};
     const was = this.ring.open, { took } = this.ring.poll(right, controls.channel ? this.choices.length : 0, now, gate.hides('right', 3));
     if (this.ring.open) {
       if (!was) keys.forget('right-stick-press');

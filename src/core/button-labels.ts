@@ -76,9 +76,11 @@ export function rowsOf(s: State): Row[] {
   if (s.aloft) rows.push({ hand: 'right', part: 'stick', how: '↑', icon: '⬆️', text: 'Fly up', now: true }, { hand: 'right', part: 'stick', how: '↓', icon: '⬇️', text: 'Fly down', now: true });
   if (s.channel === 'gamepad') {
     const PAD: Record<number, [Hand, Part, string]> = { 0: ['right', 'lower', ''], 1: ['right', 'upper', ''], 2: ['left', 'lower', ''], 3: ['left', 'upper', '+ grip'], 4: ['left', 'grip', ''], 5: ['right', 'grip', ''], 6: ['left', 'trigger', ''], 7: ['right', 'trigger', ''], 10: ['left', 'stick', 'press'], 11: ['right', 'stick', 'press'] };
-    for (const [button, [hand, part, how]] of Object.entries(PAD)) for (const held of [false, true]) {
-      const known = s.pad.of(Number(button), held, words), usual = !held && !known && wheels && !s.flies ? { 6: NAMES.brake!, 7: NAMES.gas! }[Number(button)] : undefined;
-      const said = !held && s.aloft && s.fly === Number(button) && !known?.now ? inAir : known ?? (usual && { icon: usual[0], text: usual[1] });
+    const pedals = s.pad.pedals(words);
+    for (const [place, [hand, part, how]] of Object.entries(PAD)) for (const held of [false, true]) {
+      const button = pedals[Number(place)] ?? Number(place);
+      const known = s.pad.of(button, held, words), usual = !held && !known && !(7 in pedals) && wheels && !s.flies ? { 6: NAMES.brake!, 7: NAMES.gas! }[button] : undefined;
+      const said = !held && s.aloft && s.fly === button && !known?.now ? inAir : known ?? (usual && { icon: usual[0], text: usual[1] });
       if (said) rows.push({ hand, part, how: held ? 'hold' : how, ...said });
     }
     if (!words.noPause) rows.push({ hand: 'left', part: 'upper', how: '', icon: '⏸️', text: 'Pause' });
@@ -172,6 +174,16 @@ export class PadNames {
     const [left, right] = [14, 15].map((b) => SIDEWAYS.exec(this.table[b]?.name ?? ''));
     const does = left?.[1] ?? left?.[2], same = does && does === (right?.[1] ?? right?.[2]);
     return same && /^l/.test(left![3]!) && /^r/.test(right![3]!) ? { does, only: !!left![1] } : null;
+  }
+
+  /** The trigger → the button of the page that it presses, and that button's own place → what was on the trigger. Everyone looks for the gas of a car
+   * on the right trigger, also where the page has it on A, as karts do. A page that knows what else to do with a trigger, a weapon above all, keeps it. */
+  pedals(words: KeyWords): Record<number, number> {
+    const at = (act: Act) => { const all = [0, 1, 2, 4, 5].filter((b) => this.actOf(b, words) === act); return all.length === 1 ? all[0]! : null; };
+    const [left, right] = [this.actOf(6, words), this.actOf(7, words)], taken = (act: Act | undefined) => !!act && /^(?:gas|brake|faster|slower|fire|aim|missile)$/.test(act);
+    const gas = at('gas'), brake = at('brake');
+    if (gas === null || this.flies || taken(right) || taken(left) || at('fire') !== null || words.words.some((w) => w.act === 'fire')) return {};
+    return { 7: gas, [gas]: 7, ...(brake !== null && { 6: brake, [brake]: 6 }) };
   }
 
   /** What a button is for, whatever the page calls it at this moment. */

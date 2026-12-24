@@ -22,7 +22,7 @@ import { GpuPage, type GpuPageInVr } from './gpu-page';
 import { type GpuOver, GpuScreen } from './gpu-screen';
 import { Graphics } from './graphics';
 import { HeadCamera } from './head-camera';
-import { CAREFUL_NAMES, HoldButton, MenuPresses, readHands, VirtualGamepad, type Hand } from './input';
+import { CAREFUL_NAMES, pedalNames, HoldButton, MenuPresses, readHands, VirtualGamepad, type Hand } from './input';
 import { ButtonHelp } from './button-help';
 import { ControlChoice, type Vec } from './controls';
 import { AimDepth } from './aim-depth';
@@ -1029,7 +1029,7 @@ export class Tab2VR {
     if (controls.wheel && this.keys.smooth === 'none') this.log.note('controls: the left stick is a wheel');
     this.keys.smooth = controls.smooth;
     this.ui.hole = controls.channel === 'mouse' ? AIM_HOLE : 0;
-    this.ui.setControls({ keys: controls.keys, mouse: controls.mouse ?? (controls.cursor.steers ? { turn: controls.turn } : undefined), ...(controls.channel === 'gamepad' && { padNames: CAREFUL_NAMES }) });
+    this.ui.setControls({ keys: controls.keys, mouse: controls.mouse ?? (controls.cursor.steers ? { turn: controls.turn } : undefined), ...(controls.channel === 'gamepad' && { padNames: { ...CAREFUL_NAMES, ...pedalNames(this.help?.names.pedals(controls.words) ?? {}) } }) });
     if (controls.rolls && !rolls) this.goAlong();
     if (channel === controls.channel && person === controls.person && flies === controls.flies && looks === !!controls.mouse) return;
     const { mouseAim: aim } = this;
