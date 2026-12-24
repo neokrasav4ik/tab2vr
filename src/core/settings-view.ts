@@ -99,7 +99,8 @@ export const SETTINGS_CSS = `
 @media (max-height:1040px){.settings{font-size:16px;padding:8px 18px}.settings .row{min-height:26px}.settings input[type=range]{height:24px}.settings input[type=checkbox]{width:22px;height:22px}
   .settings .choice button{padding:3px 4px}.settings .actions button{padding:7px 18px}}
 @media (max-height:880px){.settings{font-size:14px;padding:6px 16px}.settings .row{min-height:22px}.settings input[type=range]{height:20px}.settings input[type=checkbox]{width:18px;height:18px}
-  .settings .note,.settings .stats,.settings .choice button{font-size:13px}.settings .help,.settings .more{font-size:12px}.settings .choice button{padding:1px 4px}.settings .actions button{padding:5px 18px}}`;
+  .settings .note,.settings .stats,.settings .choice button{font-size:13px}.settings .help,.settings .more{font-size:12px}.settings .choice button{padding:1px 4px}.settings .actions button{padding:5px 18px}}
+@media (max-height:800px){.settings .row{min-height:20px}.settings input[type=range]{height:18px}.settings input[type=checkbox]{width:16px;height:16px}}`;
 
 export class SettingsView {
   readonly element: HTMLElement;
