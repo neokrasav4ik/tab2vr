@@ -103,3 +103,21 @@ for (const density of [1, 2]) {
     expect(errors).toEqual([]);
   });
 }
+
+test('what the page shows for one of its frames only, like the flash of a shot, is there for both eyes', async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=composer&flash=on');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyeFrames: true, pixelRatio: 1 }; });
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+  await page.waitForTimeout(500);
+  let seen = 0;
+  for (let i = 0; i < 30 && seen < 3; i++) {
+    const { left, right } = await eyes(page, 'red');
+    if (Math.max(left.count, right.count) < 100) continue;
+    seen++;
+    expect(Math.min(left.count, right.count), 'the other eye').toBeGreaterThan(Math.max(left.count, right.count) * 0.8);
+  }
+  expect(seen).toBeGreaterThan(0);
+});

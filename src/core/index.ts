@@ -1066,7 +1066,7 @@ export class Tab2VR {
     this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig!, this.settings, p.marks ?? [], p.drawsEvery, p.redraws, p.eyeLens, p.eyeTurn, p.eyeDensity);
     if (v.selector.main) this.eyeFrames.watchViews(v.selector.main);
     this.eyeFrames.last = new LastPicture(v.renderer, v.camera!, () => v.depth > 0);
-    this.eyeFrames.once = !!p.eyeOnce;
+    this.eyeFrames.once = p.eyeOnce ?? !p.eyeClock; // a page that runs again for the other eye has moved on: a flash that it shows for one frame is out by then
     this.eyeFrames.detail = this.detail = this.newDetail(); // what is known is about another way to draw
     if (this.picksPicture && this.finish) this.eyeFrames.finish = new FinishPass(v.renderer, this.finish);
     if (this.controls) this.eyeFrames.poses = this.controls.channel === 'mouse' ? 'none' : 'matrices';
@@ -1666,7 +1666,7 @@ export class Tab2VR {
     const start = this.win.performance.now();
     const frame = (n: number): number => {
       const run = () => this.runPage(v, time + n * eyeDelay);
-      if (eyeBudget) {
+      if (eyeBudget && !this.eyeFrames?.once) {
         const from = this.win.performance.now();
         return withClock(this.win, (now) => start + n * eyeDelay + (now - from) * 2, run);
       }

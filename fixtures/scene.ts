@@ -34,6 +34,7 @@
 //   ?trail=on                           composer: what has been seen fades out over the next frames
 //   ?drive=walk | steps | car | plane       game: W, A, S and D walk, drive a car, or steer what flies by itself
 //   ?cull=own                           looks up, and leaves out the red box itself when that is not in view
+//   ?flash=on                           the red box is there in every other frame only, like the flash of a shot
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
 //   ?ui=menu | hud | form | list | column | tools | result | map | canvas | eye-hud | picture | dash | beside      HTML interface over the canvas
 import * as THREE from 'three';
@@ -509,6 +510,7 @@ let redraws = 0;
 addEventListener('resize', () => { redraws = 4; });
 
 const rest = Number(params.get('every') ?? 0), copy = params.get('copy');
+const flash = params.get('flash') === 'on';
 let drawnAt = -Infinity;
 const goal = new THREE.Vector3(0, 1.6, 3);
 Object.assign(state, { goal });
@@ -546,6 +548,7 @@ function frame(time = 0): void {
     camera.updateWorldMatrix(true, false);
     red.visible = frustum.setFromProjectionMatrix(inView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)).intersectsObject(red);
   }
+  if (flash) red.visible = state.frames % 2 === 1;
   spinner.rotation.y += 0.02;
   if (cabin) cabin.render();
   else if (engine) engine.render();
