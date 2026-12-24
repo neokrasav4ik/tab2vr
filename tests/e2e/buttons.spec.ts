@@ -143,3 +143,18 @@ test('a crosshair in the middle, two lines of CSS on an empty element, is on the
   const lines = () => page.evaluate(() => ((window.__tab2vr as unknown as { ui: { last: { boxes: Array<Record<string, unknown>> } | null } }).ui.last?.boxes ?? []).filter((b) => b['color'] === 'rgb(255, 255, 255)').map((b) => [b['w'], b['h']]));
   await expect.poll(lines, { timeout: 15000 }).toEqual([[2, 22], [22, 2]]);
 });
+
+test('a slanted button whose colour the page lays under the words with ::after has it in VR, too', async ({ page }) => {
+  await page.route(/\/\?/, async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, body: await r.text() + `<style>.big{position:relative;z-index:0;width:260px;height:68px;border:0;background:none;color:#141919;font-size:24px}.big::before,.big::after{content:'';position:absolute;inset:-4px;background:#141919;transform:skew(-12deg);z-index:-2}
+      .big::after{inset:0;background:linear-gradient(165deg,#ffed64,#ffed64);z-index:-1}</style><div style="position:fixed;left:200px;top:200px"><button class="big">Play again</button><p class="big" style="margin:20px 0">Not a button</p></div>` });
+  });
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=raf');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+  const yellow = () => page.evaluate(() => ((window.__tab2vr as unknown as { ui: { last: { boxes: Array<Record<string, unknown>> } | null } }).ui.last?.boxes ?? []).filter((b) => b['w'] === 260 && b['h'] === 68).map((b) => [b['kind'], b['color']]));
+  await expect.poll(yellow, { timeout: 15000 }).toEqual([['button', 'rgba(255, 237, 100, 1)'], ['plate', 'rgba(255, 237, 100, 1)']]);
+});

@@ -207,7 +207,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
 
   /** What it has of its own: a colour, an edge. Over most of the window it would only darken the game, but it hides what is under it all the same. */
   const readPlate = (el: HTMLElement) => {
-    const cs = win.getComputedStyle(el), filling = fillingOf(el, cs, win), color = filling ?? colorOf(cs);
+    const cs = win.getComputedStyle(el), filling = fillingOf(el, cs, win), color = filling ?? colorOf(cs) ?? (cs.position !== 'static' && el.firstChild && el.offsetWidth * el.offsetHeight <= width * height * 0.35 ? backOf(el, win) : null);
     const edge = filling ? colorOf(cs) ?? undefined : parseFloat(cs.borderTopWidth) && parseFloat(cs.borderBottomWidth) && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 ? cs.borderTopColor : undefined;
     const smears = blurOf(cs) >= UNREADABLE;
     if ((!color && !edge && !smears) || cs.visibility !== 'visible' || cs.display === 'contents' || (!edge && !smears && isShade(el, cs))) return;
@@ -249,7 +249,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     // A focused game container is not a selected menu item.
     if (selected && r.width * r.height < width * height * 0.5 && tag !== 'canvas') box('selected');
     if (button && !plate) {
-      const color = coloured ? colorOf(cs) : cs.backgroundColor; // of a gradient, its average
+      const color = coloured ? colorOf(cs) ?? backOf(el, win) : cs.backgroundColor; // of a gradient, its average
       if (color && alphaOf(color) > 0.1 && cutOf(cs.clipPath, r.width, r.height) >= MOST) box('button', { color });
     }
     if (input) {
@@ -428,7 +428,7 @@ export function fillingOf(el: Element, cs: CSSStyleDeclaration, win: Pick<Window
 }
 
 /** What a page hangs on an element with `::before` and `::after`: a box of its own, without words. Crosshairs are often nothing else. */
-export interface Hung { /** px of the element, from its edge */ x: number; y: number; w: number; h: number; fill?: string; line?: string; /** px, of the line */ wide: number; round: number; /** a b c d e f, around its own point */ turn: number[]; a: number }
+export interface Hung { /** px of the element, from its edge */ x: number; y: number; w: number; h: number; fill?: string; line?: string; /** px, of the line */ wide: number; round: number; /** a b c d e f, around its own point */ turn: number[]; a: number; z: number }
 export function hungOn(el: Element, win: Pick<Window, 'getComputedStyle'>): Hung[] {
   const out: Hung[] = [], px = (v: string) => parseFloat(v) || 0;
   for (const which of ['::before', '::after']) {
@@ -441,9 +441,17 @@ export function hungOn(el: Element, win: Pick<Window, 'getComputedStyle'>): Hung
     const of = win.getComputedStyle(el), x = px(of.borderLeftWidth) + px(cs.left) + px(cs.marginLeft), y = px(of.borderTopWidth) + px(cs.top) + px(cs.marginTop);
     const corner = cs.borderTopLeftRadius, m = /^matrix\(([^)]*)\)$/.exec(cs.transform)?.[1]!.split(',').map(Number) ?? [1, 0, 0, 1, 0, 0], [ox = w / 2, oy = h / 2] = cs.transformOrigin.split(' ').map(px);
     const [a, b, c, d, e, f] = m as [number, number, number, number, number, number], [cx, cy] = [x + ox, y + oy];
-    out.push({ x, y, w, h, ...(fill && { fill }), ...(line && { line }), wide: px(cs.borderTopWidth), round: Math.min(w / 2, h / 2, corner.endsWith('%') ? (px(corner) / 100) * Math.min(w, h) : px(corner)), turn: [a, b, c, d, cx + e - a * cx - c * cy, cy + f - b * cx - d * cy], a: +cs.opacity });
+    out.push({ x, y, w, h, ...(fill && { fill }), ...(line && { line }), wide: px(cs.borderTopWidth), round: Math.min(w / 2, h / 2, corner.endsWith('%') ? (px(corner) / 100) * Math.min(w, h) : px(corner)), turn: [a, b, c, d, cx + e - a * cx - c * cy, cy + f - b * cx - d * cy], a: +cs.opacity, z: parseInt(cs.zIndex) || 0 });
   }
   return out;
+}
+
+/** The colour that an element without one gets from a `::before` or `::after` laid under its words, all over it: that is how pages make slanted buttons, or two colours that fade into each other. */
+export function backOf(el: Element, win: Pick<Window, 'getComputedStyle'>): string | null {
+  const w = (el as HTMLElement).offsetWidth, h = (el as HTMLElement).offsetHeight;
+  const all = hungOn(el, win).filter(({ fill, a, turn: [kx, b, , ky], ...of }) => fill && alphaOf(fill) * a > 0.5 && Math.abs(b!) < 0.01 && of.w * kx! >= w * 0.8 && of.h * ky! >= h * 0.8);
+  const top = all.reduce<Hung | null>((over, one) => (over && over.z > one.z ? over : one), null);
+  return top && (top.a < 0.95 ? withAlpha(top.fill!, Math.round(top.a * 10) / 10) : top.fill!);
 }
 
 /** Its corners, px of the page: the element may be shown larger or smaller than it is. */
