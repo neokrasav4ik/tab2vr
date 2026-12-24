@@ -44,7 +44,7 @@ import { keepPicturesNear, patchPageScripts } from './page-scripts';
 import { applyPageSettings } from './page-settings';
 import { PagePointer } from './page-pointer';
 import { guessMenu, sightOf } from './page-ui';
-import { FreedMouse } from './freed-mouse';
+import { FreedMouse, Walk } from './freed-mouse';
 import { stayAwake } from './stay-awake';
 import { TouchScreen } from './touch-screen';
 import { anglesOf, anglesOfRay, MouseAim, PointerLock, Probe, StickLook, type MouseLook } from './mouse-look';
@@ -361,7 +361,13 @@ export class Tab2VR {
         const { lock } = this;
         if (lock?.element) { this.usedCar = false; freed.plays(sightOf(win, l)); return false; }
         const looks = guessMenu(win, l);
-        if (lock?.had) return freed.menu(sightOf(win, l), !!looks, win.performance.now(), this.usedCar);
+        if (lock?.had) {
+          const sight = sightOf(win, l);
+          if (this.walks === 'asks') freed.asked();
+          if (this.walks === 'goes' && freed.walked(sight)) this.log.note('controls: the player walks without the mouse, the game goes on');
+          this.walks = null;
+          return freed.menu(sight, !!looks, win.performance.now(), this.usedCar);
+        }
         freed.reset();
         return looks;
       };
@@ -397,6 +403,9 @@ export class Tab2VR {
   private usedCar = false;
   /** When the player last moved, turned or fired, and pressed nothing that could open a menu. */
   private paddedAt = -Infinity;
+  private readonly walk = new Walk();
+  /** What the player has done since the page was last looked at, while it did not have the mouse. */
+  private walks: 'goes' | 'asks' | null = null;
   private refuse(why: string): void { this.refused = why; this.log.info(why); }
 
   private lookForHeadset(): void {
@@ -1000,6 +1009,9 @@ export class Tab2VR {
       fires: !gate.all && !gate.hides('right', 0) && !!pads.right?.buttons[0]?.pressed,
       drives: !gate.all && [pads.left, pads.right].some((p) => p?.buttons[0]?.pressed),
     });
+    const goes = this.walk.goes({ x: place.pos[0], z: place.pos[2] }, { x: place.dir[0], z: place.dir[2] }, -y, at);
+    if (stick?.buttons[5]?.pressed && !gate.all) this.walks = 'asks';
+    else if (goes && !lock.element && lock.had && this.ui.menu && this.walks !== 'asks') this.walks = 'goes';
     const pushed = [pads.left, pads.right].some((p) => p?.buttons.some((b, i) => i > 1 && b.pressed)); // not the triggers and grips
     if (pushed) this.paddedAt = -Infinity;
     else if (!gate.all && [pads.left, pads.right].some((p) => p && (p.buttons[0]?.pressed || Math.hypot(p.axes[2] ?? 0, p.axes[3] ?? 0) > 0.3))) this.paddedAt = at;

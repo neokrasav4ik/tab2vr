@@ -330,6 +330,42 @@ test('a game that lets go of the mouse as soon as it is played with a gamepad go
   await expect.poll(async () => (await state())[1], 'the game is over while he walks').toBe('menu');
 });
 
+test('a game that is paused and goes on without the mouse, with more on its screen than before: it is no menu once the player walks', async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=game&ui=hud');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await page.evaluate(() => {
+    let has: Element | null = null;
+    const tell = () => document.dispatchEvent(new Event('pointerlockchange'));
+    Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => has });
+    Element.prototype.requestPointerLock = function () { has = this; tell(); return Promise.resolve(); };
+    Document.prototype.exitPointerLock = () => { has = null; tell(); };
+  });
+  await enterVr(page);
+  const state = () => page.evaluate(() => (window.__tab2vr.report() as unknown as { menuScreen: { state: string } }).menuScreen.state);
+  await lock(page, true);
+  await expect.poll(state).toBe('hud');
+  await page.waitForTimeout(500);
+  await page.evaluate(() => {
+    const list = document.createElement('div');
+    list.style.cssText = 'position:fixed;left:28%;top:28%;width:12%;z-index:99999;color:#fff';
+    list.innerHTML = ['Move', 'Jump', 'Look', 'Fire', 'Use', 'Map', 'Bag', 'Run'].map((t) => `<p style="margin:2px">${t}</p>`).join('');
+    document.body.append(list);
+    const { camera } = window.__fixture as unknown as { camera: { position: { z: number } } };
+    setInterval(() => { if ((navigator.getGamepads()[0]?.axes[1] ?? 0) < -0.5) camera.position.z -= 0.05; }, 20);
+    document.exitPointerLock();
+  });
+  await expect.poll(state, 'it was let go of').toBe('menu');
+  await page.waitForTimeout(1500);
+  expect(await state(), 'nobody walks').toBe('menu');
+  await page.evaluate(() => { window.__xrDevice.controllers.left!.updateAxes('thumbstick', 0, -1); });
+  await expect.poll(state, 'he walks').toBe('hud');
+  await page.evaluate(() => { window.__xrDevice.controllers.left!.updateAxes('thumbstick', 0, 0); });
+  await page.waitForTimeout(1500);
+  expect(await state(), 'and stands').toBe('hud');
+});
+
 test('a game that hands the mouse on to itself in a way of its own is played with the controllers, and gets its way back', async ({ page }) => {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
