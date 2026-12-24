@@ -50,7 +50,7 @@ test('a field that asks for a name gets one from the first press, the next press
 test('a small field at the edge that asks for a name is a menu, a field of a chat is not', async ({ page }) => {
   await open(page, 'three=three&ui=none');
   const field = (id: string, hint: string) => page.evaluate(([id, hint]) => document.body.insertAdjacentHTML('beforeend',
-    `<input id="${id}" placeholder="${hint}" style="position:fixed;left:540px;top:620px;width:200px;height:40px">`), [id, hint] as const);
+    `<input id="${id}" placeholder="${hint}" style="position:fixed;z-index:1000;left:540px;top:620px;width:200px;height:40px">`), [id, hint] as const);
   await field('say', 'Player chat');
   await page.waitForTimeout(3500); // the mouse has just been used
   expect(await mode(page)).toBe('off');
