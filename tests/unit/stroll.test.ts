@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Raycaster, Vector2 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { ControlChoice, layoutOf } from '../../src/core/controls';
+import { ControlChoice, layoutOf, OwnWay } from '../../src/core/controls';
 import { HandPick } from '../../src/core/hand-pick';
 import { movesIn } from '../../src/core/page-source';
 import { Rig } from '../../src/core/rig';
@@ -78,6 +78,13 @@ describe('pages in which nothing can walk', () => {
     for (const s of ["if(e.code==='KeyW')go()", 'case"w":go();break;case"a":l();break;case"s":b();break;case"d":r()', 'keys={ArrowUp:1}', "e.key==='w'", 'e.keyCode===38', '"ArrowLeft"===e.key', 'switch(c){case 87:up()}']) expect(movesIn(s), s).toBe(true);
     for (const s of ['this.keys={LEFT:`ArrowLeft`,UP:`ArrowUp`,RIGHT:`ArrowRight`,BOTTOM:`ArrowDown`},this.x=1', 'gh=[`x`,`y`,`z`,`w`]', 'n!==`w`&&n!==`b`', '["Shift","Control"].includes(e.key)']) expect(movesIn(s), s).toBe(false);
   });
+  it('a page that answers to the stick after all walks itself; one that is on its way anyway says nothing', () => {
+    const run = (speed: (t: number) => number) => { const w = new OwnWay(); let x = 0; for (let t = 0; t < 4000; t += 14) { x += speed(t) * 0.014; w.poll((t > 1000 && t < 1800) || (t > 2500 && t < 3300), [x, 0, 0], t); } return [w.walks, w.free]; };
+    expect(run(() => 0), 'a board').toEqual([false, true]);
+    expect(run((t) => ((t > 1100 && t < 1900) || (t > 2600 && t < 3400) ? 3 : 0)), 'a game').toEqual([true, false]);
+    expect(run((t) => (t > 1100 && t < 1900 ? 3 : 0)), 'its camera went off just then').toEqual([false, true]);
+    expect(run(() => 2), 'a flight over it').toEqual([false, false]);
+  });
   it('only then the keys that others have are left alone', () => {
     const c = new ControlChoice();
     c.channel = 'keys';
@@ -86,7 +93,7 @@ describe('pages in which nothing can walk', () => {
     expect(c.strolls, 'nobody has read the scripts yet').toBe(false);
     c.words.scripted = { moves: false };
     expect(c.strolls).toBe(true);
-    expect(c.keys).toEqual({ 'right-trigger': 'Button0', 'y-tap': 'Pause' });
+    expect(c.keys).toMatchObject({ 'right-trigger': 'Button0', 'y-tap': 'Pause', 'left-stick-up': 'KeyW+ArrowUp' });
     c.words.readList([{ keys: 'W A S D', does: 'Move' }]);
     expect(c.strolls).toBe(false);
     expect(layoutOf('keys')['left-stick-up']).toBe('KeyW');

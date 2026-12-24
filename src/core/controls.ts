@@ -70,7 +70,6 @@ function firesOnly(words: KeyWords): boolean {
 export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, clicks: shoots, cursor, words, strolls }: Style = {}): KeyMap {
   if (channel === 'gamepad' && shoots) return { [TRIGGER]: 'Button0' };
   if (!channel || channel === 'gamepad') return {};
-  if (strolls) return { [TRIGGER]: 'Button0', 'y-tap': words?.pauseKey || 'Pause' };
   const mouse = channel === 'mouse', map: KeyMap = { ...WALK }, taken = new Set<string>(), acts = new Map<Control, Act>();
   // Where the cursor leads, a click is only needed if no key does the same: buttons do not change places once that is found out.
   const clicks = (button: string) => mouse || (!!cursor && !words?.either[button]);
@@ -122,6 +121,12 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   }
   // Two uses of one button: the short one must not come with the long one.
   for (const c of SECOND) if (map[c] && map[timed(c, 'hold')]) { map[timed(c, 'tap')] = map[c]!; delete map[c]; }
+  if (strolls) {
+    // Its scripts may still not have said all: the page hears of the sticks and buttons as any other does, and only the clicks stay free of keys.
+    for (const [way, letter] of [['up', 'W'], ['down', 'S'], ['left', 'A'], ['right', 'D']] as const) map[`left-stick-${way}`] = `Key${letter}+${ARROWS[`Key${letter}`]}`;
+    map[TRIGGER] = 'Button0';
+    delete map['left-trigger'];
+  }
   map['y-tap'] = (!mouse && words?.pauseKey) || 'Pause';
   if (menu) map[TRIGGER] = 'Button0';
   // The left stick moves it, and that is the arrows: a letter that the page names is something else, and has its own button.
@@ -269,6 +274,32 @@ export class DeafWatch {
     this.ms = this.way = this.uses = 0;
     this.from = this.last = null;
     return true;
+  }
+}
+
+const PROOF = 600; // ms
+/** Does the page's camera go when the left stick is pushed? It may be on a way of its own just then, which says nothing. */
+export class OwnWay {
+  /** It has answered: the page can walk after all. */
+  walks = false;
+  /** This push has been looked at for long enough, or an earlier one has shown that there is no answer. */
+  free = false;
+  private sure = false;
+  /** pushes that the camera went along with: once may be chance */
+  private answers = 0;
+  private answered = false;
+  private readonly past: Array<{ pos: Vec; at: number }> = [];
+  private push: { pos: Vec; at: number; before: number } | null = null;
+  poll(asks: boolean, pos: Vec, now: number): void {
+    const { past } = this;
+    past.push({ pos, at: now });
+    while (past.length > 2 && now - past[1]!.at >= PROOF) past.shift();
+    if (!asks) { this.push = null; this.answered = false; this.free = this.sure; return; }
+    if (this.sure || this.walks) return;
+    this.push ??= { pos, at: now, before: distance(pos, past[0]!.pos) };
+    const { push } = this, way = distance(pos, push.pos);
+    if (this.answered || way > push.before * 3 + 0.05) { if (!this.answered) { this.answered = true; this.walks = ++this.answers > 1; } }
+    else if (now - push.at >= PROOF) { this.free = true; this.sure = push.before < 0.02 && way < 0.02; }
   }
 }
 
@@ -471,7 +502,10 @@ export class ControlChoice {
   readonly glide = GLIDE;
   /** The page has no way to move about, and tab2vr gives it one. */
   canStroll = false;
-  get strolls(): boolean { return this.canStroll && this.channel === 'keys' && !this.flies && !this.cursor.steers && this.words.still; }
+  private readonly own = new OwnWay();
+  /** The page does not answer to the left stick: the player may go. */
+  get goes(): boolean { return this.strolls && this.own.free; }
+  get strolls(): boolean { return this.canStroll && !this.own.walks && this.channel === 'keys' && !this.flies && !this.cursor.steers && this.words.still; }
   /** The right stick has something else to do: then it does not move the cursor. */
   stickTaken = false;
   /** The left stick turns wheels. */
@@ -529,6 +563,7 @@ export class ControlChoice {
     this.cares = f.cares;
     if (f.fires && !this.pulls && this.channel === 'gamepad' && !f.menu && !f.locked) this.tries++;
     this.watchTouch(f);
+    if (this.strolls) this.own.poll(f.walks && !f.menu, f.pos, f.now);
     this.pulls = f.fires;
     if (f.walks) this.walkedAt = f.now;
     this.countReads(f.padReads);

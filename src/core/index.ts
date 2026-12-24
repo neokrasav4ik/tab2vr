@@ -1136,7 +1136,7 @@ export class Tab2VR {
     const pos = camera.position.clone(), look = camera.quaternion.clone();
     rig.headInWorld(pos, look);
     const e = pos.set(0, 0, -1).applyQuaternion(look), way = this.stroll.poll(at('left'), at('right'), Math.atan2(-e.x, -e.z), Math.asin(Math.max(-1, Math.min(1, e.y))), this.win.performance.now());
-    if (way) rig.go(way.move, way.turn);
+    if (way) rig.go(controls.goes ? way.move : [0, 0, 0], way.turn); // the first time it is waited for whether the page does it
   }
 
   private middleOf(v: View): { x: number; y: number } { const { x, y, w, h } = this.areaOf(v); return { x: x + w / 2, y: y + h / 2 }; }

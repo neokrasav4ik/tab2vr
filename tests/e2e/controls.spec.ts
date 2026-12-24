@@ -475,6 +475,25 @@ test('a board where a drag turns the camera: a hand that shakes as it pulls the 
   expect([to.clicks - from.clicks, to.turned - from.turned]).toEqual([4, 0]);
 });
 
+for (const drive of ['board', 'walk'] as const) test(`scripts that name no keys for moving, ${drive === 'board' ? 'and nothing walks: the left stick takes the player himself, and a click means what the hand points at from there' : 'but the page does walk: it is left alone'}`, async ({ page }) => {
+  await open(page, `mode=game&pad=off&drive=${drive}`);
+  await expect.poll(() => channel(page)).toBe('keys');
+  // the fixture's scripts do name keys
+  await page.evaluate(() => { const { controls } = window.__tab2vr as unknown as { controls: { words: { scripted: object }; learn(): void } }; Object.defineProperty(controls.words, 'scripted', { get: () => ({ moves: false }), set() {} }); controls.learn(); });
+  const strolls = async () => ((await report(page)).controls as unknown as { strolls: boolean }).strolls;
+  await expect.poll(strolls).toBe(true);
+  await expect.poll(async () => ((await report(page)) as unknown as { buttons: { rows: string[] } }).buttons.rows.slice(0, 3).join(), 'and the pictures say so').toMatch(/Move.*Turn/);
+  // how far the player has gone from the page's camera
+  const off = () => page.evaluate(() => { const { gone } = (window.__tab2vr as unknown as { rig: { gone: { x: number; z: number } } }).rig; return [gone.x, gone.z]; });
+  for (let i = 0; i < 2; i++) { await stick(page, 0, -1); await page.waitForTimeout(1300); await stick(page, 0, 0); await page.waitForTimeout(700); }
+  const [x, z] = await off();
+  if (drive === 'walk') { expect(await strolls()).toBe(false); expect(Math.hypot(x!, z!)).toBeLessThan(0.1); return; }
+  expect(z!).toBeLessThan(-1);
+  await button(page, 'trigger', 1); await page.waitForTimeout(150); await button(page, 'trigger', 0);
+  await expect.poll(() => page.evaluate(() => (window.__fixture as unknown as { board: { clicks: number } }).board.clicks)).toBe(1);
+  expect((await report(page)).log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
+});
+
 test('a pause whose Resume does not ask for the mouse again: the ray is gone after it, stays in a submenu, and all that a second time', async ({ page }) => {
   await open(page, 'mode=shooter&drive=walk');
   await page.evaluate(() => {
