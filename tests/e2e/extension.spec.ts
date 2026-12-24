@@ -35,6 +35,7 @@ test('extension: runs only on sites that are turned on', async ({ baseURL }, inf
     await page.keyboard.press('Alt+x');
     const enter = page.getByRole('button', { name: 'Enter VR' });
     await expect(enter).toBeVisible();
+    await enter.hover();
     await page.getByRole('button', { name: '×' }).click();
     await expect(enter).toBeHidden();
     // The popup asks for the active tab; opened as a page, that would be itself.

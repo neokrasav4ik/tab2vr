@@ -1,6 +1,7 @@
 // The settings part of the panel. It is also shown on the screen in VR, where there is no keyboard
 // and native drop-down lists are invisible: hence big controls and no <select>.
 import type { Tab2VR } from './index';
+import { LIT } from './page-ui';
 import type { Settings } from './settings';
 
 type Keys<T> = { [K in keyof Settings]: Settings[K] extends T ? K : never }[keyof Settings];
@@ -77,30 +78,35 @@ const CONTROLS: Control[] = [
   { kind: 'check', key: 'antialias', webgl: true, label: 'MSAA 4×', note: () => 'after a page reload' },
 ];
 
+// Large enough for the ray of a controller: see panel.ts. A window that is too low for all of it gets fewer rows at a time, not smaller ones.
 export const SETTINGS_CSS = `
-.settings{margin-top:8px;padding:10px 20px;border-radius:14px;background:rgba(10,12,16,.94);color:#fff;
-  font:18px/1.2 system-ui,sans-serif;max-height:calc(100vh - 80px);box-sizing:border-box;display:flex;flex-direction:column;user-select:none}
+.settings{width:min(49em,96vw);margin-top:8px;padding:.5em .8em;border-radius:.8em;background:rgba(10,12,16,.94);max-height:calc(100vh - 24px - 3.5em);box-sizing:border-box;display:flex;flex-direction:column}
 /* Only the settings scroll. The buttons under them are always there: in VR nothing would tell that there is something below. */
-.settings .rows{overflow:auto;min-height:0}
-.settings .more{text-align:center;font-size:14px;color:#ffd36b}
-.settings .row{display:grid;grid-template-columns:190px 380px 230px;gap:14px;align-items:center;min-height:32px}
-.settings .stats{color:#ffd36b;font-size:15px;margin-bottom:4px;font-variant-numeric:tabular-nums}
-.settings .note{opacity:.8;font-size:15px}
-.settings .help{margin-bottom:6px;font-size:14px;opacity:.8}
+.settings .list{display:flex;gap:.6em;min-height:0}
+.settings .rows{flex:1;min-width:0;overflow:auto;scrollbar-width:none}
+.settings .more{display:flex;flex-direction:column;gap:.6em;width:3.4em}
+.settings .more button{flex:1;padding:0;font-size:1.3em;min-height:0}
+.settings .row{display:grid;grid-template-columns:10em minmax(0,1fr) 11.5em;gap:.8em;align-items:center;min-height:3em;padding:0 .6em;border-radius:.5em}
+.settings label[${LIT}]{background:rgba(255,255,255,.14);box-shadow:inset 0 0 0 2px #ffc85a}
+.settings label.row{cursor:pointer}
+.settings .stats{color:#ffd36b;font-size:.8em;font-variant-numeric:tabular-nums}
+.settings .note{opacity:.8;font-size:.8em}
+.settings .help{font-size:.8em;opacity:.8}
 .settings [hidden]{display:none}
-.settings input{margin:0;accent-color:#2a6df4;cursor:pointer}
-.settings input[type=range]{width:100%;height:28px}
-.settings input[type=checkbox]{width:25px;height:25px}
-.settings .choice{display:flex;gap:6px}
-.settings .choice button{flex:1;padding:5px 4px;font-size:15px}
+.settings input{font:inherit;margin:0;accent-color:#2a6df4;cursor:pointer}
+.settings input[type=checkbox]{width:1.9em;height:1.9em}
+.settings input[type=range]{appearance:none;width:100%;height:3em;background:none}
+.settings input[type=range]::-webkit-slider-runnable-track{height:.5em;border-radius:.25em;background:linear-gradient(90deg,#2a6df4 var(--at,0%),#6b7080 var(--at,0%))}
+.settings input[type=range]::-webkit-slider-thumb{appearance:none;width:1.7em;height:1.7em;margin-top:-.6em;border-radius:50%;background:#fff}
+.settings .choice{display:flex;gap:.45em}
+.settings .choice button{flex:1 1 auto;min-width:0;min-height:0;height:2.7em;padding:0 .5em;font-size:.95em}
 .settings .choice button[aria-pressed=true]{background:#2a6df4}
-.settings .actions{display:flex;gap:10px;justify-content:center;margin-top:6px}
-.settings .actions button{padding:9px 18px}
-@media (max-height:1040px){.settings{font-size:16px;padding:8px 18px}.settings .row{min-height:26px}.settings input[type=range]{height:24px}.settings input[type=checkbox]{width:22px;height:22px}
-  .settings .choice button{padding:3px 4px}.settings .actions button{padding:7px 18px}}
-@media (max-height:880px){.settings{font-size:14px;padding:6px 16px}.settings .row{min-height:22px}.settings input[type=range]{height:20px}.settings input[type=checkbox]{width:18px;height:18px}
-  .settings .note,.settings .stats,.settings .choice button{font-size:13px}.settings .help,.settings .more{font-size:12px}.settings .choice button{padding:1px 4px}.settings .actions button{padding:5px 18px}}
-@media (max-height:800px){.settings .row{min-height:20px}.settings input[type=range]{height:18px}.settings input[type=checkbox]{width:16px;height:16px}}`;
+.settings .actions{display:flex;gap:.6em;justify-content:center;margin-top:.5em}
+/* A screen in VR that is higher than three quarters of its width gets narrower, and all of it smaller. */
+:host([vr][settings]){font-size:18px}
+:host([vr]) .settings{max-height:min(100vh - 24px - 3.5em,31em)}
+@media (max-width:940px){.settings .row{grid-template-columns:8em minmax(0,1fr) 7em}.settings .actions button{padding:0 .5em}}
+@media (max-height:480px){.settings .stats,.settings .help{display:none}}`;
 
 export class SettingsView {
   readonly element: HTMLElement;
@@ -108,6 +114,8 @@ export class SettingsView {
   private readonly rows: HTMLElement;
   /** there are more settings than fit the window */
   private readonly more: HTMLElement;
+  private readonly up: HTMLButtonElement;
+  private readonly down: HTMLButtonElement;
   private readonly inVr: HTMLElement[] = [];
   private readonly updates: Array<() => void> = [];
 
@@ -120,7 +128,14 @@ export class SettingsView {
     this.rows.append(...CONTROLS.map((c) => this.row(c)));
     this.rows.addEventListener('scroll', () => this.showMore());
     this.more = this.make('div', 'more');
-    this.element.append(this.stats, help, this.rows, this.more);
+    this.up = this.button('▲', () => this.scroll(-1));
+    this.down = this.button('▼', () => this.scroll(1));
+    this.up.title = 'Settings above';
+    this.down.title = 'Settings below';
+    this.more.append(this.up, this.down);
+    const list = this.make('div', 'list');
+    list.append(this.rows, this.more);
+    this.element.append(this.stats, help, list);
     const actions = this.make('div', 'actions');
     const point = this.button('Point at the page', () => app.pointAtPage());
     this.inVr.push(point, help);
@@ -147,9 +162,16 @@ export class SettingsView {
 
   private showMore(): void {
     const { scrollTop, scrollHeight, clientHeight } = this.rows;
-    const below = scrollHeight - clientHeight - scrollTop > 2;
     this.more.hidden = scrollHeight <= clientHeight + 2;
-    setText(this.more, below ? '▾ more settings below' : '▴ more settings above');
+    this.up.disabled = scrollTop <= 2;
+    this.down.disabled = scrollHeight - clientHeight - scrollTop <= 2;
+  }
+
+  /** The last row that was seen stays in sight. */
+  private scroll(way: number): void {
+    const { rows } = this, row = [...rows.children].find((r) => r.clientHeight)?.clientHeight ?? 0;
+    rows.scrollTop += way * Math.max(row, rows.clientHeight - row);
+    this.showMore();
   }
 
   private row(c: Control): HTMLElement {
@@ -176,12 +198,14 @@ export class SettingsView {
       this.updates.push(() => { input.checked = app.settings[c.key] !== !!c.invert; });
     } else {
       Object.assign(input, { type: 'range', min: String(c.min), max: String(c.max), step: String(c.step) });
+      const fill = () => input.style.setProperty('--at', ((+input.value - c.min) / (c.max - c.min)) * 100 + '%');
       input.addEventListener('input', () => {
+        fill();
         const v = +input.value;
         app.change({ [c.key]: c.log ? +(2 ** v).toPrecision(3) : c.maxIsOff && v >= c.max ? 0 : v });
       });
       input.addEventListener('change', () => input.blur()); // or the arrow keys would move it during play
-      this.updates.push(() => { const v = app.settings[c.key]; input.value = String(c.log ? Math.log2(v) : c.maxIsOff && !v ? c.max : v); });
+      this.updates.push(() => { const v = app.settings[c.key]; input.value = String(c.log ? Math.log2(v) : c.maxIsOff && !v ? c.max : v); fill(); });
     }
     return input;
   }

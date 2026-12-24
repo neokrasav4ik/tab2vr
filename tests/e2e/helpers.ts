@@ -49,7 +49,7 @@ export async function eyes(page: Page, color: 'red' | 'yellow' | 'magenta' | 'cy
     const { data: px } = ctx.getImageData(0, 0, c.width, c.height);
     const half = c.width / 2;
     const out = [{ count: 0, x: 0, y: 0 }, { count: 0, x: 0, y: 0 }];
-    for (let y = 60; y < c.height; y++) { // below the panel
+    for (let y = 80; y < c.height; y++) { // below the panel
       for (let x = 0; x < c.width; x++) {
         const i = (y * c.width + x) * 4;
         const [r, g, b] = [px[i]! > 110, px[i + 1]! > 110, px[i + 2]! > 110];
@@ -106,6 +106,7 @@ export async function aim(page: Page, x: number, y: number, hand: Hand = 'right'
 }
 
 export async function aimAt(page: Page, target: Locator, hand: Hand = 'right'): Promise<void> {
+  await target.evaluate((e) => { if (e.closest('.rows')) e.scrollIntoView({ block: 'nearest' }); }); // our settings are a long list
   const b = (await target.boundingBox())!;
   await aim(page, b.x + b.width / 2, b.y + b.height / 2, hand);
 }

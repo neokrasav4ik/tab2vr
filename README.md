@@ -38,7 +38,7 @@
 | Size of the menus in VR | | settings: **Menu size**, **Settings size**, **Menu distance** |
 | HUD during play | Alt+U | settings |
 | Use any part of the page | mouse | settings: **Point at the page**, then trigger: click, stick: scroll, B: back to the game |
-| Hide the panel | Alt+H | × on the panel. To bring it back: hold the right stick, or click the tab2vr icon and press **Show the panel** |
+| Hide the panel | Alt+H | point at the panel, then × under it. To bring it back: hold the right stick, or click the tab2vr icon and press **Show the panel** |
 
 During play the controllers act as a standard gamepad. For some games that only know the keyboard, the controllers press keys instead: the sticks walk and turn, the buttons do what the game's keys do. In shooters that need a mouse, the right controller aims. Where a game's hints name a key, the screen in VR names the button of the controller: `A` instead of `E`, `Right trigger` instead of `LMB`. The page's menus appear on a screen in front of you: press things on it with a controller or with the mouse.
 Settings are remembered for each site. **Auto sharpness** makes the picture as sharp and smooth as your graphics card can do in time, even where the page itself draws less; in the first seconds in VR you can see it getting clearer. If the picture stutters all the same, lower **Resolution** (then press **Restart VR**, if the panel asks for it) or make shadows cheaper. If the picture is dark and harsh compared with the page, try **Film colours**. In shooters where your right hand aims, **Steady aim** leaves out its trembling: more is calmer but slower. If the hands and the weapon look too large, make **Weapon size** smaller. If something goes wrong, press **Copy diagnostics** and attach the text to an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
@@ -280,7 +280,7 @@ reg delete "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\kernel" /v Glo
 
 ## Report a problem
 
-1. Right after the problem, press **Copy diagnostics** in the tab2vr panel at the top of the page. If the panel is hidden, click the tab2vr icon and press **Show the panel**.
+1. Right after the problem, point at the tab2vr panel at the top of the page and press **Copy diagnostics** under it. If the panel is hidden, click the tab2vr icon and press **Show the panel**.
 2. Open an [issue](https://github.com/neokrasav4ik/tab2vr/issues/new/choose), paste the text and say which game it was and what you saw.
 
 tab2vr sends nothing by itself. The text contains the address of the page (without anything after `?`), your browser, graphics card, controllers, settings, frame times and a log, which may include error messages of the page. Look through it before you post it: issues are public.

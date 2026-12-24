@@ -127,8 +127,10 @@ export class LaserPointer {
         const before = this.control;
         this.look(hit, x, y, now);
         if (this.control && this.control !== before) this.pulse(pads[hand], 0.15);
+        const lights = this.control !== before && (mode === 'settings' || hit.y < 0); // ours show at once what the ray is on
         // In a menu, moves over the scene itself would turn the game's camera.
         this.page.move(mode === 'menu' && !this.control ? null : this.under, x, y);
+        if (lights) this.on.changed();
       }
       // A trigger pulled before the ray came to a button belongs to the game.
       if (edges[hand] && this.under && (this.control || mode === 'page')) {

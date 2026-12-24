@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 // What the panel says while there is no VR: why, and what to do.
-const said = (page: Page) => page.locator('.bar > span').first();
+const said = (page: Page) => page.locator('.bar span');
 const enter = (page: Page) => page.getByRole('button', { name: 'Enter VR' });
 
 async function open(page: Page, url: string, headset = true): Promise<void> {
@@ -15,7 +15,8 @@ for (const [engine, text] of [['unity', 'made with Unity'], ['babylon', 'made wi
   test(`a page of another engine says so: ${engine}`, async ({ page }) => {
     await open(page, '/other.html?engine=' + engine);
     await expect(said(page)).toContainText(text, { timeout: 12_000 });
-    await expect(said(page), 'the whole text can be read').toHaveClass(/long/);
+    await expect(said(page)).toBeVisible();
+    expect(await said(page).evaluate((e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight), 'the whole text can be read').toBe(true);
     await expect(enter(page)).toBeDisabled();
   });
 }
@@ -29,6 +30,9 @@ test('a page without 3D says what is needed', async ({ page }) => {
 test('a game that is ready says what to press', async ({ page }) => {
   await open(page, '/');
   await expect(said(page)).toHaveText('Ready: press Enter VR and put on the headset');
+  await expect(said(page), 'only when somebody asks: the row is over the game').toBeHidden();
+  await enter(page).hover();
+  await expect(said(page)).toBeVisible();
   await expect(enter(page)).toBeEnabled();
 });
 
@@ -73,6 +77,7 @@ test('the diagnostics tell why, and not who', async ({ page, context, baseURL })
     (window as unknown as { __copied: string }).__copied = '';
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t: string) => { (window as unknown as { __copied: string }).__copied = t; } } });
   });
+  await enter(page).hover({ force: true });
   await page.getByRole('button', { name: 'Copy diagnostics' }).click();
   const copied = await page.evaluate(() => (window as unknown as { __copied: string }).__copied);
   const report = JSON.parse(copied) as { start: { other: { name: string }; says: string } };

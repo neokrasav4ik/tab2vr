@@ -13,7 +13,7 @@ const at = (page: Page, url: string): Frame => page.frames().find((f) => f.url()
 /** Does tab2vr run in the game's frame? Unknown while the page is being reloaded. */
 const reached = (page: Page) => at(page, GAME)?.evaluate(() => '__tab2vr' in window).catch(() => null);
 const enter = (frame: Frame) => frame.getByRole('button', { name: 'Enter VR' });
-const said = (frame: Frame) => frame.locator('.bar > span');
+const said = (frame: Frame) => frame.locator('.bar span');
 
 async function open(page: Page, url: string): Promise<void> {
   await page.addInitScript({ path: 'dist/test/emulator.js' });

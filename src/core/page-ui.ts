@@ -7,6 +7,8 @@ import { paintDrawings, withAlpha, type Drawing } from './page-drawings';
 import { isLikelyKey, keyCapOf, makeRoom, type Edit, type Hints } from './hints';
 
 export const PANEL_TAG = 'tab2vr-panel';
+/** The attribute of what is under the mouse or the ray on our panel. */
+export const LIT = 'data-lit';
 
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface TextItem extends Rect {
@@ -240,14 +242,16 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     const button = tag === 'button' || el.getAttribute('role') === 'button' || (input && /^(button|submit|reset)$/.test(input.type));
     const full = bars && !own && el.matches(bars) ? el.firstElementChild : null;
     const plate = !!plates && !own && el.matches(plates);
-    const selected = !own && (el.matches(SELECTED) || el === doc.activeElement);
+    const selected = own ? el.hasAttribute(LIT) : el.matches(SELECTED) || el === doc.activeElement;
     if (coloured && !own && !button && !selected && !input && el instanceof win.HTMLElement) { readPlate(el); if (!el.firstChild) readHung(el); return; }
     if (!button && !selected && !plate && !full && !input && tag !== 'select' && tag !== 'textarea') return;
     const r = el.getBoundingClientRect();
     const { opacity, clip } = inherited(el);
     const cs = win.getComputedStyle(el);
     if (cs.visibility !== 'visible' || opacity < MIN_OPACITY || !shown(r, clip)) return;
-    const box = (kind: Box['kind'], more: Partial<Box> = {}) => out.boxes.push({ ...rect(r), kind, own, ...more });
+    // The list of our settings is longer than its window: a button at its edge must not be drawn over what is next to it.
+    const seen = own && clip && (button || selected) ? new win.DOMRect(r.left, Math.max(r.top, clip.top), r.width, Math.min(r.bottom, clip.bottom) - Math.max(r.top, clip.top)) : r;
+    const box = (kind: Box['kind'], more: Partial<Box> = {}) => out.boxes.push({ ...rect(seen), kind, own, ...more });
 
     if (plate) {
       const color = colorOf(cs), edge = parseFloat(cs.borderTopWidth) && alphaOf(cs.borderTopColor) > 0.1 ? cs.borderTopColor : undefined;

@@ -156,7 +156,7 @@ test('everything in the settings can be done from a controller', async ({ page }
   expect(await errors(page)).toEqual([]);
 });
 
-for (const height of [600, 760, 950, 1200]) {
+for (const height of [480, 600, 760, 950, 1200]) {
   test(`the buttons under the settings are always there, window of ${height} px`, async ({ page }, info) => {
     await page.setViewportSize({ width: 1280, height });
     await open(page, 'three=three');
@@ -168,10 +168,24 @@ for (const height of [600, 760, 950, 1200]) {
     const seen = await page.evaluate(() => {
       const root = document.querySelector('tab2vr-panel')!.shadowRoot!, rows = root.querySelector('.rows')!, last = root.querySelector('.settings')!.getBoundingClientRect();
       const { going, screen } = (window.__tab2vr as unknown as { ui: { going: unknown; screen: { shape: { view: { h: number } } } } }).ui;
-      return { fits: rows.scrollHeight <= rows.clientHeight + 2, bottom: last.bottom, view: screen.shape.view.h * innerHeight, busy: !!going };
+      const { shape } = screen as unknown as { shape: { width: number; distance: number } }, px = (h: number) => (h / (last.width + 32)) * shape.width / shape.distance * 57.3;
+      const low = [...root.querySelectorAll('.settings button, .settings .row')].map((e) => e.getBoundingClientRect().height).filter((h) => h);
+      return { least: Math.min(...low), degrees: px(Math.min(...low)), rows: rows.clientHeight / (rows.querySelector('.row')!.clientHeight || 1), bottom: last.bottom, view: screen.shape.view.h * innerHeight, busy: !!going };
     });
     expect(seen.bottom).toBeLessThan(height);
-    if (height >= 760) expect(seen.fits, 'all of the settings, too').toBe(true);
+    expect(seen.least, 'large enough for a ray, px').toBeGreaterThan(43);
+    expect(seen.degrees, 'and in VR, degrees').toBeGreaterThan(2);
+    expect(seen.rows).toBeGreaterThan(2);
+    // All of the settings can be reached with the trigger alone.
+    const last = page.getByLabel('MSAA'), down = page.getByRole('button', { name: '▼' });
+    await expect(last).not.toBeInViewport();
+    for (let i = 0; i < 20 && (await down.isEnabled()); i++) { await aimAt(page, down); await pull(page); }
+    await expect(last).toBeInViewport();
+    await expect(down).toBeDisabled();
+    await aimAt(page, last);
+    await expect.poll(() => page.evaluate(() => document.querySelector('tab2vr-panel')!.shadowRoot!.querySelector('[data-lit]')?.textContent), 'the ray lights up what it is on').toContain('MSAA');
+    await pull(page);
+    await expect(last).toBeChecked();
     for (const name of ['Restart VR', 'Point at the page', 'Reset view', 'Defaults', 'Close']) {
       const b = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
       expect(b.y + b.height, name).toBeLessThan(seen.bottom);
@@ -194,6 +208,7 @@ test('settings size and distance: the screen waits until the slider is let go', 
   expect(before.width, 'smaller than the menus of the page').toBeLessThan(1.51);
   await info.attach('settings', { body: await page.screenshot(), contentType: 'image/png' });
 
+  await page.getByLabel('Settings size').scrollIntoViewIfNeeded();
   const b = (await page.getByLabel('Settings size').boundingBox())!;
   await aim(page, b.x + b.width / 2, b.y + b.height / 2);
   await button(page, 'trigger', 1);
@@ -298,6 +313,7 @@ for (const side of [0, 0.5, -0.5]) {
       const { settings, rig, ui: { screen } } = window.__tab2vr as unknown as { settings: { worldScale: number }; rig: { meter: number }; ui: { screen: { pos: { x: number; y: number; z: number } } } };
       return { scale: settings.worldScale, meter: rig.meter, pos: [screen.pos.x, screen.pos.y, screen.pos.z] };
     });
+    await page.getByLabel('World scale').scrollIntoViewIfNeeded();
     const b = (await page.getByLabel('World scale').boundingBox())!;
     const y = b.y + b.height / 2;
     let applied = 1;
@@ -349,7 +365,7 @@ test('the panel does not cover the buttons of the page', async ({ page }) => {
   // Where the panel shows its last message, there is nothing of ours to press.
   await page.evaluate(() => {
     const host = document.querySelector('tab2vr-panel')!;
-    const last = host.shadowRoot!.querySelector('.bar > span')!.getBoundingClientRect();
+    const last = host.shadowRoot!.querySelector('.bar span')!.getBoundingClientRect();
     const b = Object.assign(document.createElement('button'), { id: 'under', textContent: 'X' });
     b.style.cssText = `position:fixed;z-index:1001;left:${last.left + 5}px;top:${last.top}px;width:40px;height:${last.height}px`;
     document.body.append(b);

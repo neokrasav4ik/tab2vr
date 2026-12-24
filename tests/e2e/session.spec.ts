@@ -5,7 +5,7 @@ import { button, enterVr, eyes, frames, xrFrames } from './helpers';
 interface Win { __sessions: XRSession[]; __ended: number; __answer?: () => void }
 const presenting = (page: Page) => page.evaluate(() => window.__tab2vr.presenting);
 const log = (page: Page) => page.evaluate(() => window.__tab2vr.log.lines.join('\n'));
-const status = (page: Page) => page.locator('.bar > span').innerText();
+const status = (page: Page) => page.locator('.bar span').innerText();
 const enter = (page: Page) => page.getByRole('button', { name: 'Enter VR' });
 const canvas = (page: Page) => page.evaluate(() => { const c = document.querySelector('canvas')!; return [c.width, c.height]; });
 const ended = (page: Page) => page.evaluate(() => (window as unknown as Win).__ended);
@@ -348,6 +348,7 @@ test('the hidden panel tells how to get it back', async ({ page }) => {
   await open(page);
   const hint = page.locator('.hint');
   await expect(hint).toBeHidden();
+  await enter(page).hover();
   await page.getByRole('button', { name: '×' }).click();
   await expect(enter(page)).toBeHidden();
   await expect(hint).toContainText('Alt+H shows it again');
