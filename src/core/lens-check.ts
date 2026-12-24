@@ -118,11 +118,12 @@ export class LensCheck {
     if (this.looking || known.straight) this.grid.draw(mesh!, draw); else draw();
   }
 
-  /** After the picture of a frame. `into`: what the page draws to the screen meanwhile goes to that target. */
-  poll(last: LastPicture, into: (target: WebGLRenderTarget, draw: () => void) => void): void {
+  /** After the picture of a frame. `into`: what the page draws to the screen meanwhile goes to that target. A world that goes to the screen itself has no lens. */
+  poll(last: LastPicture, screen: WebGLRenderTarget, into: (target: WebGLRenderTarget, draw: () => void) => void): void {
     this.frame++;
     this.watch(last.numbers());
     if (this.sent) return this.read();
+    if (!last.hasSteps(screen)) return;
     const net = !this.wanted && this.untried;
     if (!net && (!this.wanted || --this.waits > 0)) return;
     if (net) this.untried = false;
@@ -138,7 +139,7 @@ export class LensCheck {
       if (!to) return;
       this.looking = net ? 'straight' : 'bent';
       this.tried = [];
-      try { into(to, () => last.through((world) => this.paint(world && spots, world))); } finally { this.looking = null; }
+      try { into(to, () => last.through((world) => this.paint(world && spots, world), screen)); } finally { this.looking = null; }
       r.setRenderTarget(to);
       const buffer = gl.createBuffer()!, bound = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);

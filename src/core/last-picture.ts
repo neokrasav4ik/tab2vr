@@ -210,6 +210,8 @@ export class LastPicture {
   /** One of the page's own buffers for its picture. */
   someTarget(): WebGLRenderTarget | null { return this.calls.find((c) => c.args && c.target && !(c.target as { isWebGLCubeRenderTarget?: boolean }).isWebGLCubeRenderTarget)?.target ?? null; }
   get isPlaying(): boolean { return this.playing; }
+  /** The page draws its world into a buffer, and steps bring that to the screen. */
+  hasSteps(screen: WebGLRenderTarget): boolean { return this.calls.some((c) => c.args?.[1] === this.camera && !!c.target && c.target !== screen); }
   /** What the page hands to the shaders of its steps. */
   *numbers(): Iterable<{ value: unknown }> { for (const c of this.calls) for (const { uniform } of c.uniforms) yield uniform; }
 
@@ -340,7 +342,7 @@ export class LastPicture {
    * The page's steps once more, but instead of its world they get what `paint` puts into the page's buffers: shows what the steps do with a place
    * in the picture. Whatever has been drawn into those buffers is drawn anew in the page's next frame.
    */
-  through(paint: (world: boolean) => void): void {
+  through(paint: (world: boolean) => void, screen: WebGLRenderTarget): void {
     const now = this.call(null, [], false), painted = new Set<unknown>();
     this.playing = true;
     try {
@@ -351,7 +353,7 @@ export class LastPicture {
         const camera = c.args?.[1] as PerspectiveCamera | undefined, world = camera === this.camera;
         if (!c.args) this.redo(c);
         else if (!camera!.isPerspectiveCamera) this.draw(c, c.args);
-        else if (c.target && (world || !painted.has(c.target))) { painted.add(c.target); paint(world); }
+        else if (c.target && c.target !== screen && (world || !painted.has(c.target))) { painted.add(c.target); paint(world); }
       }
     } finally {
       this.playing = false;

@@ -50,6 +50,20 @@ function noting(render: (renderer: WebGLRenderer) => void) {
   return { last, renderer, on: (t: WebGLRenderTarget) => { target = t; } };
 }
 
+it('looking for a lens leaves alone what the page draws straight to the headset, and wipes only its buffers', () => {
+  const screen = new WebGLRenderTarget(8, 8), buffer = new WebGLRenderTarget(8, 8), scene = new Scene();
+  const look = (...targets: WebGLRenderTarget[]) => {
+    const { last, renderer, on } = noting(() => {}), wiped: unknown[] = [], { camera } = last as unknown as { camera: PerspectiveCamera };
+    last.begin(0);
+    for (const t of targets) { on(t); last.note([scene, camera] as never, false); }
+    last.end(true);
+    last.through(() => { wiped.push(renderer.getRenderTarget()); }, screen);
+    return [last.hasSteps(screen), wiped];
+  };
+  expect(look(screen)).toEqual([false, []]);
+  expect(look(buffer, screen)).toEqual([true, [buffer]]);
+});
+
 describe('when the frames of a page are noted', () => {
   const run = (always = false) => {
     let drawn = 0;
