@@ -64,15 +64,19 @@ export interface State {
   leaves?: boolean;
   /** nothing in the page can walk: the sticks take the player himself about */
   strolls?: boolean;
+  /** … and he has not tried these sticks yet */
+  untried?: { left: boolean; right: boolean };
+  /** the page takes its camera somewhere by itself */
+  waits?: boolean;
   /** the button that was called "Fly" the last time he was in the air */
   fly?: Press | null;
 }
 
 export function rowsOf(s: State): Row[] {
   if (s.strolls) return [
-    { hand: 'left', part: 'stick', how: '', icon: '🚶', text: 'Move' }, { hand: 'left', part: 'stick', how: 'hold', icon: '↩️', text: 'Back to start' },
-    { hand: 'right', part: 'stick', how: '←→', icon: '🔃', text: 'Turn' }, { hand: 'right', part: 'stick', how: '↑↓', icon: '↕️', text: 'Up / down' },
-    { hand: 'right', part: 'trigger', how: '', icon: '👆', text: 'Pick' }, ...(s.words.noPause ? [] : [{ hand: 'left', part: 'upper', how: '', icon: '⏸️', text: 'Pause' } as const]),
+    { hand: 'left', part: 'stick', how: '', icon: '🚶', text: 'Move', ...(s.untried?.left && { now: true }) }, { hand: 'left', part: 'stick', how: 'hold', icon: '↩️', text: 'Back to start' },
+    { hand: 'right', part: 'stick', how: '←→', icon: '🔃', text: 'Turn', ...(s.untried?.right && { now: true }) }, { hand: 'right', part: 'stick', how: '↑↓', icon: '↕️', text: 'Up / down' },
+    s.waits ? { hand: 'right', part: 'trigger', how: '', icon: '⏳', text: 'Wait a moment', now: true } : { hand: 'right', part: 'trigger', how: '', icon: '👆', text: 'Pick' }, ...(s.words.noPause ? [] : [{ hand: 'left', part: 'upper', how: '', icon: '⏸️', text: 'Pause' } as const]),
   ];
   const { keys, words } = s, rows: Row[] = [], turns = { icon: '🔃', text: s.looks && !s.aims ? 'Look' : 'Turn' };
   const wheels = s.drives || (s.channel === 'gamepad' && drivesPad(s)), inAir = { icon: '✈️', text: 'Fly', now: true };

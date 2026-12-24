@@ -2,6 +2,7 @@
 import { AloftWatch, Climb, TakeOff, type AirKeys, type Press } from './aloft';
 import { airKeys, choicesOf, PadNames, rowsOf, type State } from './button-labels';
 import type { ControlChoice, Vec } from './controls';
+import { FirstSteps, OwnFlight } from './first-steps';
 import type { Ray } from './flat-screen';
 import { GpuPictures } from './gpu-screen';
 import { type CardPicture, HandCards, type Head, Ring } from './hand-cards';
@@ -16,6 +17,7 @@ const RETRY_MS = 1000; // the page had nothing yet to make the pictures from
 const CHOSEN_MS = 140; // how long the page sees what was chosen from the ring
 const NOW_MS = 300; // the page's hints for the moment are looked at so often
 const SOON_MS = 60; // while he takes off
+const AFTER = 1500; // the pictures stay so long after the last thing they had to say about the sticks
 const TIMES = 3; // the news that he flies is told so often, and then only shown
 
 export interface HelpHost {
@@ -31,6 +33,8 @@ export class ButtonHelp {
   readonly names = new PadNames();
   readonly aloft = new AloftWatch();
   readonly ring = new Ring();
+  private readonly steps = new FirstSteps();
+  private readonly flight = new OwnFlight();
   private readonly climb = new Climb();
   private readonly takeOff = new TakeOff();
   /** what is pressed for the take-off */
@@ -80,16 +84,16 @@ export class ButtonHelp {
   /** The controls are others now, or their words. */
   changed(): void { this.stale = true; }
 
-  begin(): void { this.aloft.forget(); this.stale = true; }
+  begin(): void { this.aloft.forget(); this.flight.stop(); this.stale = true; }
   end(): void { this.on.gamepad.pedals = {}; this.shown = null; this.takeOff.stop(); this.hold(new Set()); this.on.gamepad.ahead = 0; this.on.gamepad.chosen.clear(); this.ring.open = false; }
 
   private get state(): State {
     const { controls } = this.on;
-    return { channel: controls.channel, keys: controls.keys, words: controls.words, pad: this.names, aims: this.aims, looks: this.looks, aloft: this.aloft.aloft, drives: controls.wheel || controls.words.drives, flies: controls.flies, strolls: controls.strolls, leaves: this.leaves, fly: this.air.known ?? null };
+    return { channel: controls.channel, keys: controls.keys, words: controls.words, pad: this.names, aims: this.aims, looks: this.looks, aloft: this.aloft.aloft, drives: controls.wheel || controls.words.drives, flies: controls.flies, strolls: controls.strolls, untried: { left: this.steps.untried('left'), right: this.steps.untried('right') }, waits: this.flight.on, leaves: this.leaves, fly: this.air.known ?? null };
   }
 
   /** Once per headset frame, before the page reads its controls. */
-  poll(pads: Pads, place: { pos: Vec; pitch: number; yaw: number }, plays: boolean, aims: boolean, looks: boolean, now: number): void {
+  poll(pads: Pads, place: { pos: Vec; dir: Vec; pitch: number; yaw: number }, plays: boolean, aims: boolean, looks: boolean, now: number): void {
     const { controls, gamepad, keys } = this.on, { gate } = gamepad;
     if (aims !== this.aims || looks !== this.looks) { this.aims = aims; this.looks = looks; this.stale = true; }
     const { left, right } = pads, moves = Math.hypot(left?.axes[2] ?? 0, left?.axes[3] ?? 0) > 0.3;
@@ -99,6 +103,7 @@ export class ButtonHelp {
       this.stale = true;
       if (this.aloft.aloft) { this.on.note('controls: he flies, the right stick takes him up and down'); if (this.told++ < TIMES) this.cards?.watch.announce(now); }
     }
+    this.watchStroll(pads, place, plays && controls.strolls, now);
     this.rise(right, plays && aims, moves, now);
     if (plays && now - this.nowAt > (this.takeOff.pressed.size ? SOON_MS : NOW_MS)) {
       this.nowAt = now;
@@ -123,6 +128,17 @@ export class ButtonHelp {
     const set: Set<string | number> = it.button !== undefined ? gamepad.chosen : keys.chosen, what = it.button ?? it.code!;
     set.add(what);
     this.on.win.setTimeout(() => set.delete(what), CHOSEN_MS);
+  }
+
+  private watchStroll({ left, right }: Pads, place: { pos: Vec; dir: Vec }, on: boolean, now: number): void {
+    const { controls, gamepad: { gate } } = this.on, { steps, flight } = this, before = `${steps.untried('left')}${steps.untried('right')}${flight.on}`;
+    if (!on) flight.stop();
+    else {
+      const [x, y] = gate.hides('right', 'stick') ? [0, 0] : [right?.axes[2] ?? 0, right?.axes[3] ?? 0], went = !gate.hides('left', 'stick') && Math.hypot(left?.axes[2] ?? 0, left?.axes[3] ?? 0) > 0.3;
+      flight.poll(place.pos, place.dir, !!right?.buttons[0]?.pressed || !!left?.buttons[0]?.pressed, now);
+      if (steps.poll(went && controls.goes, Math.abs(x) > 0.3 && Math.abs(x) > Math.abs(y), now) || flight.on) this.cards?.watch.announce(now, AFTER);
+    }
+    if (`${steps.untried('left')}${steps.untried('right')}${flight.on}` !== before) this.stale = true;
   }
 
   private hangs = false;
