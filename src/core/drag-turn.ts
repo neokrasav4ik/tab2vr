@@ -24,8 +24,11 @@ export class DragTurn {
   private way = -1;
   private gain = GAIN;
   private time = 0;
-  private held: { x: number; path: number; since: number; yaw: number; turned: number } | null = null;
+  private held: { button: 0 | 2; x: number; path: number; since: number; yaw: number; turned: number } | null = null;
   private mark: { path: number; turned: number; at: number; way: number; fresh: boolean } | null = null;
+
+  /** The try told nothing, and the mouse has been brought back to where it was taken: only the button is still down. */
+  private back = false;
 
   get holds(): boolean { return this.held !== null; }
 
@@ -36,26 +39,37 @@ export class DragTurn {
   poll(stick: number, yaw: number, may: boolean, alone: boolean, speed: number, now: number): DragMove | null {
     const dt = Math.min(50, Math.max(0, now - this.time)), { held } = this;
     this.time = now;
-    if (!may || Math.abs(stick) < DEADZONE || !(this.works || (alone && !this.deaf)) || (held && Math.abs(held.x) > FAR)) return this.stop();
+    if (!may || Math.abs(stick) < DEADZONE || !(this.works || (alone && !this.deaf)) || (held && Math.abs(held.x) > FAR)) return this.leave();
     if (!held) {
-      this.held = { x: 0, path: 0, since: now, yaw, turned: 0 };
+      this.held = { button: this.button, x: 0, path: 0, since: now, yaw, turned: 0 };
       this.mark = null;
       return { do: 'down', button: this.button, dx: 0 };
     }
     held.turned += wrap(yaw - held.yaw);
     held.yaw = yaw;
-    if (!this.works && this.judge(held, now)) return this.stop();
+    if (this.back || (!this.works && this.judge(held, now))) return this.leave();
     if (this.works) this.measure(held, Math.sign(stick), alone, now);
     const dx = this.works ? (-curve(stick) * speed * dt) / 1000 / (this.way * this.gain) : Math.sign(stick) * TRY * dt;
     held.x += dx;
     held.path += Math.abs(dx);
-    return { do: 'move', button: this.button, dx };
+    return { do: 'move', button: held.button, dx };
   }
 
+  /** The end of a drag. What a try has moved instead of the view, a gun for one, goes back first. */
+  private leave(): DragMove | null {
+    const { held } = this;
+    if (!held || this.works || this.back || !held.x) return this.stop();
+    this.back = true;
+    return { do: 'move', button: held.button, dx: -held.x };
+  }
+
+  /** The button goes up at once. */
   stop(): DragMove | null {
-    if (!this.held) return null;
+    const { held } = this;
+    if (!held) return null;
     this.held = this.mark = null;
-    return { do: 'up', button: this.button, dx: 0 };
+    this.back = false;
+    return { do: 'up', button: held.button, dx: 0 };
   }
 
   /** True: this button does nothing, or it was not to be told. */

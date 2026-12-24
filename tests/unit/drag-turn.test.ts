@@ -39,8 +39,17 @@ describe('the right stick as a drag of the picture', () => {
     expect(p.d.deaf).toBe(true);
     expect(p.done.filter((m) => m.do === 'down').map((m) => m.button)).toEqual([0, 2]);
     expect(p.count('up')).toBe(2);
+    expect(p.done.filter((m) => m.do === 'up').map((m) => m.button), 'the button that was pressed is the one that goes up').toEqual([0, 2]);
+    for (const b of [0, 2]) expect(p.done.filter((m) => m.do === 'move' && m.button === b).reduce((x, m) => x + m.dx, 0), 'a gun that the try has swung is back where it was').toBeCloseTo(0);
     p.run(100, 0); p.run(3000, -1);
     expect(p.count('down')).toBe(2);
+  });
+
+  it('a push too short to tell anything leaves nothing moved either', () => {
+    const p = page(0);
+    p.run(150, 1); p.run(100, 0);
+    expect([p.d.holds, p.count('down'), p.count('up')]).toEqual([false, 1, 1]);
+    expect(p.done.reduce((x, m) => x + m.dx, 0)).toBeCloseTo(0);
   });
 
   it('does nothing while the stick rests, belongs to something else, or the player walks and nothing is known yet', () => {
