@@ -183,6 +183,18 @@ test('a name that the page puts over something in its world with HTML is on it f
   expect(errors).toEqual([]);
 });
 
+for (const three of ['three', 'three-r150']) test(`${three}: a page that asks the camera of an eye where it looks: both eyes stay with the player`, async ({ page }) => {
+  const errors = await open(page, `three=${three}&mode=raf&asks=eye`);
+  await enterVr(page);
+  for (let i = 0; i < 4; i++) {
+    const { left, right } = await eyes(page, 'red');
+    expect(Math.min(left.count, right.count)).toBeGreaterThan(100);
+    expect(Math.abs(left.count / right.count - 1), 'as near for both').toBeLessThan(0.15);
+    expect(left.x - right.x, 'stereo').toBeGreaterThan(0.01);
+  }
+  expect(errors).toEqual([]);
+});
+
 test('a canvas is read without waiting for the graphics card, and what is read is the same', async ({ page }) => {
   await open(page, 'mode=composer&ui=canvas');
   await enterVr(page);

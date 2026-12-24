@@ -67,6 +67,7 @@ import { SolidGlass } from './solid-glass';
 import { SolidPicture } from './solid-picture';
 import { threeRevision, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 import { GRAPHICS_BACK, GRAPHICS_LOST, isOutOfMemory, OUT_OF_MEMORY } from './trouble';
+import { placeEyesInWorld } from './eye-places';
 import { reverseEyes } from './reversed-depth';
 import { QuietSession } from './quiet-session';
 import { HeadsetTarget, modernXr } from './old-three';
@@ -836,7 +837,7 @@ export class Tab2VR {
       this.autoWatch = new AutoWatch();
       this.log.info(`picture: ${this.auto!.mode}, ${this.auto!.why}`);
     }
-    { const old = v.gpu ? null : modernXr(v.renderer, v.camera!), lens = reverseEyes(v.renderer, v.camera!), colors = v.gpu && finishColors(v.gpu, v.renderer.domElement, () => { v.render.call(v.renderer, v.selector.main!, v.camera!); }), texture = v.gpu && holdTexture(v.gpu, threeRevision(this.win)); this.restoreOldXr = () => { texture?.(); colors?.(); lens(); old?.(); }; }
+    { const old = v.gpu ? null : modernXr(v.renderer, v.camera!), places = placeEyesInWorld(v.renderer), lens = reverseEyes(v.renderer, v.camera!), colors = v.gpu && finishColors(v.gpu, v.renderer.domElement, () => { v.render.call(v.renderer, v.selector.main!, v.camera!); }), texture = v.gpu && holdTexture(v.gpu, threeRevision(this.win)); this.restoreOldXr = () => { texture?.(); colors?.(); lens(); places(); old?.(); }; }
     this.rig = new Rig(v.camera!, this.profile?.followPitch);
     this.orbit.forget();
     if (this.controls) this.rig.stand = (pos, look) => {

@@ -35,6 +35,7 @@
 //   ?drive=walk | steps | car | plane       game: W, A, S and D walk, drive a car, or steer what flies by itself
 //   ?cull=own                           looks up, and leaves out the red box itself when that is not in view
 //   ?flash=on                           the red box is there in every other frame only, like the flash of a shot
+//   ?asks=eye                           before every second draw it asks the camera it gets where that looks
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
 //   ?ui=menu | hud | form | list | column | tools | named | broad | icons | result | map | canvas | eye-hud | picture | dash | beside      HTML interface over the canvas
 import * as THREE from 'three';
@@ -83,6 +84,14 @@ mirror.position.set(0, 0.6, -1);
 scene.add(mirror);
 
 // A flat overlay drawn over the finished picture.
+if (new URLSearchParams(location.search).get('asks') === 'eye') {
+  const asker = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Array(9).fill(0), 3)), new THREE.MeshBasicMaterial()), to = new THREE.Vector3();
+  let turn = false;
+  asker.onBeforeRender = (_r, _s, camera) => { if ((turn = !turn)) return; camera.getWorldDirection(to); };
+  asker.frustumCulled = false;
+  asker.renderOrder = -100;
+  scene.add(asker);
+}
 const hud = new THREE.Scene();
 const hudCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 const badge = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), new THREE.MeshBasicMaterial({ color: 0xff00ff }));
