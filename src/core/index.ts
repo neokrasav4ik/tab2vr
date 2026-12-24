@@ -33,6 +33,7 @@ import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
 import { LateReads } from './late-reads';
 import { LayerParts, withEyeLayers } from './layers';
 import { LastPicture } from './last-picture';
+import { LeanWorld } from './lean-world';
 import { coversPicture } from './overlays';
 import { capturePageErrors, Log, readJson, safeLocalStorage } from './log';
 import { hookMath } from './math-hooks';
@@ -227,6 +228,7 @@ export class Tab2VR {
   private detail: Detail | null = null;
   private finish: Finish | null = null;
   private maps: WorldMaps | null = null;
+  private lean: LeanWorld | null = null;
   private frameSteps: FrameSteps | null = null;
   private readonly scenePasses = new ScenePasses();
   private readonly devices: GpuDevices;
@@ -624,7 +626,8 @@ export class Tab2VR {
     if (map && this.maps && v.depth === 1) return this.drawMap(v, args, target!);
     this.maps?.touched(target);
     const draw = () => {
-      const run = () => { v.render.apply(r, args); };
+      const own = () => { v.render.apply(r, args); }, scene = args[0] as Scene;
+      const run = this.lean ? () => { this.lean!.draw(scene, v.depth === 1 ? eyeFrames!.last?.now ?? null : null, own); } : own;
       if (this.profile?.handCamera && !main) eyeFrames!.asEye(args[1] as PerspectiveCamera, run, apart, !this.picksPicture ? null : args[0] as Scene); else run();
     }, drawn = () => { if (v.depth === 1) eyeFrames!.withNumbers(v.selector.main, draw, args[1] as PerspectiveCamera); else draw(); };
     this.stats[main ? 'main' : toScreen ? 'post' : 'aux']++;
@@ -1077,6 +1080,8 @@ export class Tab2VR {
       if (v.chain) this.eyeFrames.setSides(v.chain.seen, v.chain.world);
     }
     this.maps = new WorldMaps(v.renderer);
+    this.lean?.dispose();
+    this.lean = v.gpu ? null : new LeanWorld();
   }
 
   /** Without a profile nobody has said what else the page does: a menu may be drawn otherwise than the game, and with another camera. */
@@ -1459,6 +1464,7 @@ export class Tab2VR {
     this.attempt('film', () => film?.dispose());
     this.attempt('head camera', () => headCamera?.dispose());
     this.attempt('maps', () => maps?.dispose());
+    this.attempt('lean world', () => { this.lean?.dispose(); this.lean = null; });
     this.attempt('eye frames', () => eyeFrames?.dispose());
     this.attempt('aim', () => { this.aimDepth?.dispose(); this.aimDepth = null; });
     this.attempt('shaders', () => patches?.restore());

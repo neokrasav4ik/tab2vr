@@ -157,6 +157,8 @@ export class LastPicture {
   private noted: Call[] | null = null;
   private playing = false;
   private eye = 0;
+  /** Stands for the draw that is going on, the page's own and the same once more for the other eye. */
+  now: object | null = null;
   /** What a value would be for each eye, if it can be told how the page has made it. */
   live: ((value: unknown) => ((eye: number) => Matrix4 | Vector3) | null) | null = null;
   /** The middle of the lens that the page's camera has got for this eye. */
@@ -214,9 +216,10 @@ export class LastPicture {
 
   /** The page draws something, on its own and not from inside of another draw. `follows`: with a camera that stands where its first one does. */
   note(args: RenderArgs, follows: boolean, side = false): void {
+    if (!this.playing) this.now = null;
     if (this.playing || !this.noted) return;
     if (this.always && (args[0] as Scene).isScene) { this.poses.find(args[0]); this.poses.draws(); }
-    this.noted.push(this.call(args, [], follows, side));
+    this.noted.push(this.now = this.call(args, [], follows, side));
   }
 
   /** The page's frame is over. `drawn`: with a picture. */
@@ -227,7 +230,7 @@ export class LastPicture {
       const root = rootOf(args![0]);
       if (roots.has(root)) this.shared.add(root); else roots.add(root);
     }
-    this.noted = null;
+    this.noted = this.now = null;
   }
 
   /** The same picture from where the page's camera is now. `stand`: draws with a camera put where that one is. `eye`: which one that is.
@@ -244,11 +247,13 @@ export class LastPicture {
       for (const c of this.calls) {
         if (done.has(c)) continue;
         this.set(c);
+        this.now = apart ? c : null; // else the page has gone on since
         const draw = () => this.redo(c);
         if (c.follows) stand(c.args![1] as PerspectiveCamera, draw); else draw();
       }
     } finally {
       this.playing = this.apart = false;
+      this.now = null;
       this.poses.rest();
       this.set(now);
     }
