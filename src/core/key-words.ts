@@ -338,10 +338,14 @@ export class KeyWords {
       out.push({ ...pair, pressed, el, ...(told && { told: true }), held: HELD.test(part.slice(0, part.search(EACH_ONE))) });
       found++;
     }
-    return found ? [null] : [{ text }];
+    if (found) return [null];
+    const next = NEXT_ONES.exec(text);
+    return next ? [{ text: next[1]! }, null, { text: next[2]! }] : [{ text }];
   }
 }
 
+/** Between two keys: "[Esc] menu · manual gearbox: [Q]". The first is about the key before it, and the colon hands the other to the next one. */
+const NEXT_ONES = /^(.*\p{L}.*?)\s*[·•|]\s*([^·•|]*\p{L}[^·•|]*:)$/su;
 const SPOT = 160; // letters: more is a list or a whole screen
 export const seen = (el: Element): boolean => el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true;
 

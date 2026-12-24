@@ -146,3 +146,12 @@ describe('what the keys of a page do, in its own words', () => {
     expect(names()).toEqual(named);
   });
 });
+
+it('a caption with a colon is about the keys after it, what stands before the dot is about the key before', () => {
+  // The page has other lists as well, in which the key comes last.
+  const others = ['Crouch', 'Reload', 'Jump'].map((t, i) => `<div><span>${t}</span><kbd>${'XRT'[i]}</kbd></div>`).join('');
+  const w = read(others + '<div><span><kbd>C</kbd> camera · <kbd>N</kbd> sound · <kbd>Esc</kbd> menu · manual gearbox: <kbd>Q</kbd> <kbd>E</kbd> · <kbd>Space</kbd> handbrake</span></div>');
+  expect(w.pauseKey, 'Escape').toBe(null);
+  expect(w.words.filter((x) => x.act === 'pause')).toEqual([]);
+  expect(w.words.find((x) => x.code === 'Space')?.act).toBe('handbrake');
+});
