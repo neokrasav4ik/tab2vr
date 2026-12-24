@@ -167,6 +167,20 @@ test('an icon from the common set of the page is in VR, too', async ({ page }) =
   expect(await errors(page)).toEqual([]);
 });
 
+test('a choice at the side is a menu, a switch of two is not', async ({ page }) => {
+  await open(page, 'ui=none');
+  await enterVrByKey(page);
+  const show = (names: string[]) => page.evaluate((names) => {
+    document.getElementById('choice')?.remove();
+    document.body.insertAdjacentHTML('beforeend', `<div id="choice" style="position:fixed;left:10px;top:200px;pointer-events:none">${names.map((n) => `<label style="display:block;pointer-events:auto"><input type="radio" name="side" style="opacity:0;position:absolute">${n}</label>`).join('')}</div>`);
+  }, names);
+  await show(['Slow', 'Fast']);
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'hud', texts: 2 });
+  await show(['White', 'Black', 'Neither']);
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  expect(await errors(page)).toEqual([]);
+});
+
 test('a menu at the side is a menu, buttons of the HUD are not', async ({ page }) => {
   await page.addInitScript(() => {
     addEventListener('DOMContentLoaded', () => { document.body.insertAdjacentHTML('beforeend', `

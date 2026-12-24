@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { gradientColor, shownPart } from '../../src/core/page-art';
+import { fillsOf, gradientColor, shownPart } from '../../src/core/page-art';
 import { drawPageUi, type Box } from '../../src/core/page-ui';
 
 it('a gradient becomes a plate of its average colour', () => {
@@ -7,6 +7,17 @@ it('a gradient becomes a plate of its average colour', () => {
   expect(gradientColor('linear-gradient(90deg, rgba(200, 0, 0, 0.5), rgba(0, 0, 0, 0))')).toBe('rgba(200, 0, 0, 0.25)');
   expect(gradientColor('none')).toBeNull();
   expect(gradientColor('url("a.webp")')).toBeNull();
+});
+
+it('a line under the words is not what they stand on', () => {
+  const gold = 'linear-gradient(rgb(217, 184, 102), rgb(217, 184, 102))', dark = 'linear-gradient(rgb(0, 0, 0), rgb(9, 9, 9))';
+  const fills = (backgroundImage: string, backgroundSize: string, backgroundRepeat: string) => fillsOf({ backgroundImage, backgroundSize, backgroundRepeat });
+  expect(fills(gold, '100% 1px', 'no-repeat')).toBe('none');
+  expect(fills(gold, '100% 1px', 'repeat-x')).toBe('none');
+  expect(fills(gold, '0% 100%', 'no-repeat')).toBe('none'); // it comes in from the side under the mouse
+  expect(fills(gold, '100% 4px', 'repeat')).toBe(gold); // stripes all over it
+  expect(fills(gold, 'auto', 'repeat')).toBe(gold);
+  expect(fills(`${gold}, ${dark}`, '100% 2px, auto', 'no-repeat, repeat')).toBe(dark);
 });
 
 it('one picture out of a sheet of many', () => { // six in a row, three rows

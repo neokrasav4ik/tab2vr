@@ -2,7 +2,7 @@
 // Browsers can't render HTML into a texture, so this is a simplified copy: text, buttons, form controls, selection.
 
 import type { Sight } from './freed-mouse';
-import { gradientColor, hasCut, shownPart, type Cut, type PageArt } from './page-art';
+import { fillsOf, gradientColor, hasCut, shownPart, type Cut, type PageArt } from './page-art';
 import { paintDrawings, withAlpha, type Drawing } from './page-drawings';
 import { isLikelyKey, keyCapOf, makeRoom, type Edit, type Hints } from './hints';
 
@@ -409,7 +409,7 @@ export function isAbove(win: Window, a: Element, b: Element): boolean {
 
 /** The colour of what is behind the contents of an element. */
 function colorOf(cs: CSSStyleDeclaration): string | null {
-  return alphaOf(cs.backgroundColor) > 0.1 ? cs.backgroundColor : gradientColor(cs.backgroundImage);
+  return alphaOf(cs.backgroundColor) > 0.1 ? cs.backgroundColor : gradientColor(fillsOf(cs));
 }
 
 /** How much of its box a shape that is cut out as a polygon takes, 0–1. A corner of a sheet must not be shown as a whole rectangle. */
@@ -783,6 +783,7 @@ export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean |
   const n = covered.filter(Boolean).length;
   if (covered[0] || n >= 4) return true;
   if (hasPanel(win, width, height)) return true;
+  if (hasChoice(win)) return true;
   // The mouse may go through the game's picture too: then it is not among what lies under a point.
   if (!games && ![...win.document.querySelectorAll('canvas')].some((c) => c.clientWidth > width * 0.5 && c.clientHeight > height * 0.5 && c.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return undefined;
   // It lets the mouse through, but nobody could play behind it. A text of several lines comes in words: one shout across the window is no menu.
@@ -790,6 +791,21 @@ export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean |
   return much(texts) && much(texts.filter((i) => !isAside(win, l, i)));
 }
 
+/** Buttons of which one is always pressed in, with their words: a player chooses the side or the difficulty there. Nobody does that in the middle of the game, wherever they stand. */
+function hasChoice(win: Window & typeof globalThis): boolean {
+  const groups = new Map<string, number>(), sees = { opacityProperty: true, visibilityProperty: true };
+  for (const input of win.document.querySelectorAll<HTMLInputElement>('input[type="radio"]:enabled')) {
+    // The round button itself is often hidden, and the words are what one presses.
+    const label = input.labels?.[0] ?? input, r = label.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    if (!r.width || !r.height || x < 0 || y < 0 || x > win.innerWidth || y > win.innerHeight || !label.checkVisibility(sees) || label.closest('[inert]')) continue;
+    const n = (groups.get(input.name) ?? 0) + 1;
+    if (n >= CHOICES) return true;
+    groups.set(input.name, n);
+  }
+  return false;
+}
+
+const CHOICES = 3; // two are a switch, which may stand in the HUD
 const MANY = 5; // texts
 const NOTE = 0.1; // of the window: a message is smaller
 /** A text that reaches the middle, but does not stand between the player and the game: part of a small message at the side, or the key on a button that says what it does. */

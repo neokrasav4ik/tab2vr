@@ -19,6 +19,22 @@ export function gradientColor(image: string): string | null {
   return `rgba(${sum.slice(0, 3).map((n) => Math.round(n / alpha)).join(', ')}, ${Math.round((alpha / colors.length) * 100) / 100})`;
 }
 
+const SLIVER = 10; // %
+const LINE = 6; // px: thinner than that, a gradient is a line under the words or at the side of them
+
+/** The pictures of a background without those that are only a line, or not there until the mouse comes: they are not what the words stand on. */
+export function fillsOf({ backgroundImage, backgroundSize, backgroundRepeat }: Pick<CSSStyleDeclaration, 'backgroundImage' | 'backgroundSize' | 'backgroundRepeat'>): string {
+  if (!backgroundImage.includes('gradient(')) return backgroundImage;
+  const sizes = (backgroundSize || 'auto').split(','), repeats = (backgroundRepeat || 'repeat').split(',');
+  return layersOf(backgroundImage).filter((_, i) => {
+    const repeat = repeats[i % repeats.length]!.trim().replace('repeat-x', 'repeat no-repeat').replace('repeat-y', 'no-repeat repeat').split(' '), size = sizes[i % sizes.length]!.trim().split(' ');
+    return ![0, 1].some((way) => {
+      const m = /^([\d.]+)(px|%)$/.exec(size[way] ?? '');
+      return !!m && (repeat[way] ?? repeat[0]) === 'no-repeat' && +m[1]! <= (m[2] === '%' ? SLIVER : LINE);
+    });
+  }).join() || 'none';
+}
+
 /** `value` of a CSS length or percentage; `whole`: what 100 % are. Null: neither of them. */
 const lengthOf = (value: string | undefined, whole: number): number | null => {
   const m = /^(-?[\d.]+)(px|%)$/.exec(value ?? '');
