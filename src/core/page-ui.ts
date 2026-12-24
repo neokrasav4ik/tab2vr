@@ -2,7 +2,7 @@
 // Browsers can't render HTML into a texture, so this is a simplified copy: text, buttons, form controls, selection.
 
 import type { Sight } from './freed-mouse';
-import { gradientColor, shownPart, type PageArt } from './page-art';
+import { gradientColor, hasCut, shownPart, type Cut, type PageArt } from './page-art';
 import { paintDrawings, withAlpha, type Drawing } from './page-drawings';
 import { isLikelyKey, keyCapOf, makeRoom, type Edit, type Hints } from './hints';
 
@@ -35,6 +35,8 @@ export interface Box extends Rect {
   /** plate: how round its corners are, px, and the colour of its edge */
   round?: number;
   edge?: string;
+  /** plate: the shape its colour is cut into, its middle counted from the corner of the box */
+  cut?: Cut;
   /** checkbox: 0 / 1; slider and bar: 0…1 */
   value?: number;
 }
@@ -59,7 +61,7 @@ export function readPageUi(win: Window & typeof globalThis, cover?: string, hint
 
 // `coloured`: every element with a colour behind it is shown with that: a bar, the panel under a number.
 /** The same in small steps: big pages take longer than there is between two frames of the headset. */
-export function* readingPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints, pinned?: string, bars?: string, plates?: string, coloured = false, without: readonly Element[] = []): Generator<void, Layout> {
+export function* readingPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints, pinned?: string, bars?: string, plates?: string, coloured = false, without: readonly Element[] = [], art?: PageArt): Generator<void, Layout> {
   const doc = win.document;
   const width = win.innerWidth, height = win.innerHeight;
   const out: Layout = { width, height, items: [], boxes: [], dialog: false };
@@ -215,6 +217,12 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     if (opacity < MIN_OPACITY || cutOf(cs.clipPath, b.width, b.height) < MOST) return;
     const [l, t, r, d] = [Math.max(b.left, clip?.left ?? 0), Math.max(b.top, clip?.top ?? 0), Math.min(b.right, clip?.right ?? width), Math.min(b.bottom, clip?.bottom ?? height)];
     if (r - l < 1 || d - t < 1) return;
+    const cut = art?.cutOf(el, cs);
+    if (cut === null) return; // a shape that isn't known yet: the whole box would be a block of colour in front of the game
+    if (cut) {
+      if (color && b.width * b.height <= width * height * 0.35) out.boxes.push({ x: l, y: t, w: r - l, h: d - t, kind: 'plate', own: false, color: opacity < 0.95 ? withAlpha(color, Math.round(opacity * 10) / 10) : color, cut: { ...cut, x: (b.left + b.right) / 2 - l, y: (b.top + b.bottom) / 2 - t } });
+      return;
+    }
     const dark = smears && opacity >= 0.95 ? 1 : color ? alphaOf(color) * opacity : 0;
     const hides = dark >= FAINT && (r - l) * (d - t) > width * height * PANEL && (dark >= 0.85 && b.width * b.height <= width * height * 0.35 || isWhole(cs, smears));
     if (b.width * b.height > width * height * 0.35 || (!color && !edge)) {
@@ -250,7 +258,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     if (selected && r.width * r.height < width * height * 0.5 && tag !== 'canvas') box('selected');
     if (button && !plate) {
       const color = coloured ? colorOf(cs) ?? backOf(el, win) : cs.backgroundColor; // of a gradient, its average
-      if (color && alphaOf(color) > 0.1 && cutOf(cs.clipPath, r.width, r.height) >= MOST) box('button', { color });
+      if (color && alphaOf(color) > 0.1 && cutOf(cs.clipPath, r.width, r.height) >= MOST && !(art && hasCut(cs))) box('button', { color });
     }
     if (input) {
       if (input.type === 'checkbox' || input.type === 'radio') box('check', { value: +input.checked });
@@ -828,6 +836,21 @@ export function contentIn(content: Content, part: Rect): Content {
   return out;
 }
 
+/** A colour in the shape of a picture. */
+function paintCut(ctx: CanvasRenderingContext2D, box: Rect, cut: Cut, color: string, s: number): void {
+  const w = Math.ceil(cut.w * s), h = Math.ceil(cut.h * s), sheet = w > 0 && h > 0 ? new OffscreenCanvas(w, h) : null, c = sheet?.getContext('2d');
+  if (!sheet || !c) return;
+  c.drawImage(cut.canvas, cut.from.x, cut.from.y, cut.from.w, cut.from.h, 0, 0, w, h);
+  c.globalCompositeOperation = 'source-in';
+  c.fillStyle = color;
+  c.fillRect(0, 0, w, h);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(box.x * s, box.y * s, box.w * s, box.h * s); ctx.clip();
+  ctx.transform(...cut.turn, (box.x + cut.x) * s, (box.y + cut.y) * s);
+  ctx.drawImage(sheet, -w / 2, -h / 2);
+  ctx.restore();
+}
+
 /** The backing of what is dark. */
 const LIGHT = 'rgba(255,255,255,0.75)';
 
@@ -864,7 +887,7 @@ export function drawPageUi(
   const inside = (i: Rect, b: Rect) => i.x >= b.x - 2 && i.y >= b.y - 2 && i.x + i.w <= b.x + b.w + 2 && i.y + i.h <= b.y + b.h + 2;
   const buttons = content.boxes.filter((b) => b.kind === 'button'), onButton = (d: Rect) => buttons.some((b) => inside(d, b)); // its icon: the colour of the button goes behind it
   const lighter = new Map<Rect, string>();
-  const plates = content.boxes.filter((b) => b.kind === 'plate'), front = content.pictures?.filter((p) => !p.behind);
+  const plates = content.boxes.filter((b) => b.kind === 'plate' && !b.cut), front = content.pictures?.filter((p) => !p.behind);
   toPicture();
   ctx.globalAlpha = 1;
   ctx.clearRect(0, 0, width, height);
@@ -881,6 +904,7 @@ export function drawPageUi(
       if (b.color) { ctx.fillStyle = b.color; ctx.fill(); }
       if (b.edge) { ctx.strokeStyle = b.edge; ctx.lineWidth = 2 * s; ctx.stroke(); }
     }
+    for (const b of content.boxes) if (b.cut && b.color) paintCut(ctx, b, b.cut, b.color, s);
     paint(front?.filter((p) => !p.src));
     if (content.drawings) paintDrawings(ctx, content.drawings.filter((d) => !onButton(d)), s);
     const onPlate = (i: Rect) => content.drawings?.some((d) => d.solid?.some((b) => inside(i, b))) || plates.some((b) => alphaOf(b.color ?? 'transparent') > 0.6 && inside(i, b));

@@ -285,7 +285,7 @@ export class UiMirror {
     if (this.page.fitMenus) this.fitter.update(this.page.fitMenus);
     yield;
     const world = this.game && this.worldSeen ? this.drawings.overWorld() : [], names = this.game && this.labels ? yield* this.labels.finding(!this.hole) : [];
-    const layout = yield* readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates, !!this.game, names.length ? [...world, ...names] : world);
+    const layout = yield* readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates, !!this.game, names.length ? [...world, ...names] : world, this.art);
     yield;
     const found = this.game ? yield* this.canvases.finding(this.game) : [], sheet = this.game ? this.canvases.sheet : null;
     yield;

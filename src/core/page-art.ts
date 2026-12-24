@@ -56,8 +56,14 @@ export function layersOf(list: string): string[] {
   return [...out, list.slice(from).trim()];
 }
 
+/** What a colour is cut out with: a picture of `w` by `h` px round the middle `x`, `y`, turned by the page as in `turn`. */
+export interface Cut { canvas: HTMLImageElement; src: string; from: Rect; w: number; h: number; x: number; y: number; turn: [number, number, number, number] }
+
 /** `src`: it looks the same until that changes. `from`: the part of it that shows. `ink`: the text colour, if it is drawn in that. */
 export interface Art { canvas: HTMLImageElement; src: string; from?: Rect; ink?: string; /** a colour over it */ shade?: string }
+
+/** Is its colour cut out with a picture? A gradient only fades it at an edge. */
+export function hasCut(cs: Pick<CSSStyleDeclaration, 'maskImage'>): boolean { return !!cs.maskImage && cs.maskImage.includes('url('); }
 
 /** Pictures made of what can't be drawn on a canvas as it is. They take a moment to load, and are there in one of the next updates. */
 export class PageArt {
@@ -70,16 +76,31 @@ export class PageArt {
     const cs = this.win.getComputedStyle(el);
     if (el.localName === 'svg') return this.drawing(el as SVGSVGElement, cs);
     // Often there is a gradient over it, to make the texts stand out.
-    const images = cs.backgroundImage === 'none' ? [] : layersOf(cs.backgroundImage), layer = images.findIndex((i) => i.startsWith('url('));
-    const url = /^url\("([^"]+)"\)/.exec(images[layer] ?? '')?.[1];
-    if (!url || (!url.startsWith('data:') && new URL(url, el.baseURI).origin !== this.win.location.origin)) return null; // another site's would spoil our canvas
-    const canvas = this.load(url);
+    const found = this.layerOf(el as HTMLElement, cs.backgroundImage, cs.backgroundSize, cs.backgroundPosition);
+    if (!found) return null;
+    const { layer, images, ...picture } = found, shade = layer > 0 ? gradientColor(images.slice(0, layer).join()) : null;
+    return { ...picture, ...(shade && { shade }) };
+  }
+
+  /** The picture that cuts the colour of an element into a shape: an icon, a blot of paint. Undefined: there is none. Null: not here yet, or it can't be drawn. */
+  cutOf(el: HTMLElement, cs: CSSStyleDeclaration): Omit<Cut, 'x' | 'y'> | null | undefined {
+    if (!hasCut(cs)) return undefined;
+    const found = this.layerOf(el, cs.maskImage, cs.maskSize, cs.maskPosition);
+    if (!found) return null;
+    const { canvas, src, from } = found, m = cs.transform.startsWith('matrix(') ? cs.transform.slice(7, -1).split(',').map(Number) : [];
+    return { canvas, src, from, w: el.offsetWidth, h: el.offsetHeight, turn: [m[0] ?? 1, m[1] ?? 0, m[2] ?? 0, m[3] ?? 1] };
+  }
+
+  /** The first picture of a CSS list, if it is loaded. */
+  private layerOf(el: HTMLElement, list: string, size: string, position: string): { canvas: HTMLImageElement; src: string; from: Rect; layer: number; images: string[] } | null {
+    const images = list === 'none' ? [] : layersOf(list), layer = images.findIndex((i) => i.startsWith('url('));
+    const src = /^url\("([^"]+)"\)/.exec(images[layer] ?? '')?.[1];
+    if (!src || (!src.startsWith('data:') && new URL(src, el.baseURI).origin !== this.win.location.origin)) return null; // another site's would spoil our canvas
+    const canvas = this.load(src);
     if (!canvas) return null;
-    const { offsetWidth: w, offsetHeight: h } = el as HTMLElement;
-    const of = (list: string) => { const all = list.split(','); return all[layer % all.length]!.trim(); };
-    const from = shownPart({ w, h }, { w: canvas.naturalWidth, h: canvas.naturalHeight }, of(cs.backgroundSize), of(cs.backgroundPosition));
-    const shade = layer > 0 ? gradientColor(images.slice(0, layer).join()) : null;
-    return { canvas, src: url, from, ...(shade && { shade }) };
+    const of = (all: string[]) => all[layer % all.length]!.trim();
+    const from = shownPart({ w: el.offsetWidth, h: el.offsetHeight }, { w: canvas.naturalWidth, h: canvas.naturalHeight }, of(size.split(',')), of(position.split(',')));
+    return { canvas, src, from, layer, images };
   }
 
   /** On its own, an icon knows nothing of the page's styles: it takes its colours along. */

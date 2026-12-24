@@ -337,6 +337,27 @@ test('a shadow that fades away in a corner and a corner that is turned over are 
   expect((await boxes()).filter((w) => w === 600 || w === 167)).toEqual([]);
 });
 
+test('a colour that a page cuts out with a picture keeps that shape: a blot of paint on the screen is no square', async ({ page }) => {
+  const errors = await open(page, 'mode=composer');
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="blot" style="position:fixed;left:480px;top:200px;width:300px;height:300px;background-color:#0ff"></div>'));
+  await enterVr(page);
+  const seen = async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); };
+  await expect.poll(seen, 'a square without the picture').toBeGreaterThan(1000);
+  const whole = await seen(), left = async () => (await seen()) / whole;
+  await page.evaluate(() => { // the picture: only its upper left quarter is there
+    const paint = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), c = paint.getContext('2d')!;
+    c.fillRect(0, 0, 32, 32);
+    document.getElementById('blot')!.style.cssText += `;mask:url("${paint.toDataURL()}") center / contain no-repeat;transform:rotate(180deg)`;
+  });
+  await expect.poll(left, 'a quarter of it').toBeLessThan(0.35);
+  await expect.poll(left).toBeGreaterThan(0.15);
+  const { x, y } = await page.evaluate(() => { const b = (window.__tab2vr as unknown as { ui: { last: { boxes: Array<{ cut?: { x: number; y: number; turn: number[] } }> } } }).ui.last.boxes.find((o) => o.cut)!.cut!; return { x: b.x, y: b.turn[0]! }; });
+  expect([Math.round(x), Math.round(y)], 'turned as on the page').toEqual([150, -1]);
+  await page.evaluate(() => { document.getElementById('blot')!.style.maskImage = 'url("/nothing-here.png")'; });
+  await expect.poll(left, 'nothing while the picture is not there, as on the page').toBeLessThan(0.02);
+  expect(errors.filter((e) => !/404/.test(e))).toEqual([]);
+});
+
 test('a button that a page fills with a gradient is filled in VR too: dark letters on a dark panel are not all there is', async ({ page }) => {
   const errors = await open(page, 'mode=composer');
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;left:300px;top:200px;width:600px;height:300px;background:#112"><button style="position:absolute;left:150px;top:100px;width:300px;height:100px;border:0;color:#112;background:linear-gradient(110deg,#0ff,#0ef)">NEW GAME</button></div>'));
