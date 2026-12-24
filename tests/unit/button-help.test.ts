@@ -198,6 +198,13 @@ describe('flight and names of the buttons', () => {
     expect(choicesOf(s).map((c) => c.text)).toEqual(['Record run']);
     expect(choicesOf({ ...s, pad: new PadNames() }).map((c) => c.text)).toEqual(expect.arrayContaining(['Wipers', 'Record run', 'D-pad up']));
   });
+  it('a race without a pause that begins anew with Start: several buttons for one thing, and Y does not press Start', () => {
+    const w = new KeyWords(), pad = new PadNames();
+    pad.take(padIn('P={handbrake:[0,5],restart:[3,9],brake:6,throttle:7},F=1'));
+    expect(pad.startIsOther(w)).toBe(true);
+    expect([0, 5, 3, 9].map((b) => pad.of(b, false, w)?.text)).toEqual(['Handbrake', 'Handbrake', 'Restart', 'Restart']);
+    expect(padIn('P={handbrake:[0,5],restart:[3,9],width:6,height:7}')).toEqual({});
+  });
   it('a kart has its gas on A and drifts with the triggers: the gas and the brake come to the triggers, and what was there goes to A and B', () => {
     const kart = 'pads = navigator.getGamepads(); this.pad = { steer, throttle: b(0) ? 1 : 0, brake: b(1) ? 1 : 0, drift: b(5) || b(7), item: b(4) || b(6) || b(3), back: b(2), pause: b(9), confirm: b(0) };';
     const w = new KeyWords(), pad = new PadNames();

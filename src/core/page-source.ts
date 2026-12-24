@@ -135,8 +135,12 @@ function eachIn(text: string): Said['pad'] {
 /** {mode:'auto',stick:9,hand:5,wipe:1,pause:9,restart:3}: the buttons that a player may choose, among other settings. The pause is where every gamepad has it. */
 function settingsIn(text: string): Said['pad'] {
   for (const [found] of text.matchAll(/\{[^{}()]{30,400}\}/g)) {
-    const table = found.replace(/:\s*\[\s*(\d{1,2})\s*\]/g, ':$1'); // {gas:[0],pause:[9]}: there may be several for each
-    if (!/[{,]\s*(?:pause|menu|start)\s*:\s*9\s*[,}]/.test(table)) continue;
+    let table = found.replace(/:\s*\[\s*(\d{1,2})\s*\]/g, ':$1'); // {gas:[0],pause:[9]}: there may be several for each
+    if (!/[{,]\s*(?:pause|menu|start)\s*:\s*9\s*[,}]/.test(table)) {
+      // {handbrake:[0,5],restart:[3,9],brake:6,throttle:7}: known by the pedals. A race that has no pause may begin anew with Start.
+      if (!/[{,]\s*(?:gas|throttle|accelerate|accel)\s*:\s*7\s*[,}]/i.test(table) || !/[{,]\s*brakes?\s*:\s*6\s*[,}]/i.test(table)) continue;
+      table = table.replace(/([A-Za-z_]\w{1,24})(["']?\s*:\s*)\[\s*(\d{1,2}(?:\s*,\s*\d{1,2}){1,3})\s*\]/g, (_, name: string, _is: string, all: string) => all.split(',').map((n) => `${name}:${n.trim()}`).join(','));
+    }
     const pad: Said['pad'] = {};
     let twice = false;
     for (const [, name, n] of table.matchAll(/[{,]\s*["']?([A-Za-z_]\w{1,24})["']?\s*:\s*(\d+)\s*(?=[,}])/g)) {
