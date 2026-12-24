@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { ArrayCamera, Frustum, FrustumArray, PerspectiveCamera, Vector3 } from 'three';
-import { givePlanes } from '../../src/core/cull-planes';
+import { ArrayCamera, Frustum, FrustumArray, Mesh, PerspectiveCamera, Scene, Vector3 } from 'three';
+import { CullPlanes, givePlanes } from '../../src/core/cull-planes';
 
 const eyesAt = (x: number) => {
   const eye = (off: number) => { const c = new PerspectiveCamera(90, 1, 0.1, 100); c.position.x = x + off; c.updateMatrixWorld(); return c; };
@@ -31,4 +31,22 @@ test('a pair of pictures gets the planes of one that holds both eyes, and they f
   other.setFromArrayCamera(eyesAt(0));
   expect(sees(other, 0, -5), 'each pair has its own').toBe(true);
   expect(sees(pair, 0, -5)).toBe(false);
+});
+
+test('before the headset has said where it is, no object of the page is asked; from the next frame on it gets planes', () => {
+  const scene = new Scene(), mesh = new Mesh(), asked: unknown[] = [], pair = new FrustumArray();
+  mesh.intersectsFrustum = (f) => { asked.push((f as unknown as Frustum).planes); return true; };
+  scene.add(mesh);
+  // What three.js does in a frame.
+  const frame = (camera: ArrayCamera) => new CullPlanes().draw(scene, () => camera, 1, () => {
+    pair.setFromArrayCamera(camera);
+    if (scene.visible) for (const o of [...scene.children]) o.intersectsFrustum(pair as never);
+  });
+  frame(new ArrayCamera([]));
+  expect(asked).toEqual([]);
+  expect(scene.visible).toBe(true);
+  frame(eyesAt(0));
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toHaveLength(6);
+  expect(scene.children).toEqual([mesh]);
 });

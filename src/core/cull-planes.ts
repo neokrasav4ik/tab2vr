@@ -39,6 +39,13 @@ export class CullPlanes {
   private asked = false;
 
   draw(scene: Scene, camera: () => ArrayCamera, layers: number, draw: () => void): void {
+    // The headset has not said yet where it is: there are no eyes, so no planes either, and nothing would be drawn. Nobody is asked.
+    if (!camera().cameras.length) {
+      const { visible } = scene;
+      scene.visible = false;
+      try { draw(); } finally { scene.visible = visible; }
+      return;
+    }
     const probe = this.asked ? null : this.probe(scene, camera);
     if (!probe) return draw();
     probe.layers.mask = layers;
