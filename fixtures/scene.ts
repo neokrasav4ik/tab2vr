@@ -34,7 +34,7 @@
 //   ?pad=off | keys                     never asks for a gamepad; keys: asks, but its pause is only on the keyboard
 //   ?blur=on                            composer: smears its picture by how far each point has moved since the last frame
 //   ?trail=on                           composer: what has been seen fades out over the next frames
-//   ?drive=walk | steps | car | plane       game: W, A, S and D walk, drive a car, or steer what flies by itself
+//   ?drive=walk | steps | car | plane | board     game: W, A, S and D walk, drive a car, or steer what flies by itself
 //   ?cull=own                           looks up, and leaves out the red box itself when that is not in view
 //   ?flash=on                           the red box is there in every other frame only, like the flash of a shot
 //   ?asks=eye                           before every second draw it asks the camera it gets where that looks
@@ -476,8 +476,18 @@ if (drive === 'drag') {
   canvas.addEventListener('pointermove', (e) => { if (drag.held) look.yaw += e.movementX * by; });
   canvas.addEventListener('pointerup', () => { drag.held = false; });
 }
+// A board: a click picks a square, a drag turns the camera round it.
+const board = { clicks: 0, turned: 0 };
+if (drive === 'board') {
+  Object.assign(state, { board });
+  const el = renderer.domElement, down = { x: 0, y: 0, at: 0, on: false };
+  el.addEventListener('pointerdown', (e) => { Object.assign(down, { x: e.clientX, y: e.clientY, at: e.clientX, on: true }); });
+  el.addEventListener('pointermove', (e) => { if (!down.on) return; board.turned += Math.abs(e.clientX - down.at); look.yaw -= (e.clientX - down.at) * 0.005; down.at = e.clientX; });
+  el.addEventListener('pointerup', (e) => { down.on = false; if (Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 6) board.clicks++; });
+}
 function move(): void {
   if (!drive) return;
+  if (drive === 'board') { camera.rotation.set(0, look.yaw, 0); return; }
   const way = (a: string, b: string) => Number(keys.has(a)) - Number(keys.has(b));
   if (drive === 'steps') { camera.translateZ(-way('KeyW', 'KeyS') * 0.05); return; } // the player is nowhere but in the camera
   if (drive === 'walk') { camera.position.z -= way('KeyW', 'KeyS') * 0.05; red.position.x -= way('KeyD', 'KeyA') * 0.05; return; }

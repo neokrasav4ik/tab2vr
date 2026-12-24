@@ -1076,7 +1076,7 @@ export class Tab2VR {
     const ray = cursor.deaf || cursor.leans ? null : this.aimRay, hand = this.cursorHand.poll(ray && anglesOfRay(ray.dir), this.settings.steadyAim, now);
     const at = cursor.poll(
       { x: Math.max(-1, Math.min(1, hand.x + (free ? pad?.axes[2] ?? 0 : 0))), y: Math.max(-1, Math.min(1, hand.y + (free ? pad?.axes[3] ?? 0 : 0))) }, this.cursorArea.area, anglesOfRay(dir),
-      Math.hypot(left?.[2] ?? 0, left?.[3] ?? 0) < 0.3, now,
+      Math.hypot(left?.[2] ?? 0, left?.[3] ?? 0) < 0.3, now, this.keys.holds('Button0') || this.keys.holds('Button2'),
     );
     this.ui.pointed = !!cursor.point && !cursor.leans && sender.seen;
     if (at) sender.move(at, +drags + 2 * +this.keys.holds('Button2'), now, cursor.asks ? () => cursor.read() : null);

@@ -22,6 +22,8 @@ const NEAR = 0.1; // radians: flying straight on. A hand that sinks slowly takes
 const SINKS = 4000; // ms
 const LEANS = 0.02; // radians
 const WINDOW = Math.PI / 2; // radians: as wide as a window looks to a hand that drags in it
+const SLOP = 40, TAP = 250; // px, ms: a hand shakes as it pulls the trigger. Less than this is a click where the cursor was, more is a drag
+const SWINGS = 0.02; // radians
 export interface Point { x: number; y: number }
 export interface Area { x: number; y: number; w: number; h: number }
 
@@ -77,6 +79,9 @@ export class CursorStick {
   leans = false;
   /** The stick was held, and nobody has asked where the cursor is. */
   private mute = false;
+  /** A drag turns the page's camera, as round a model: with the hand it would throw the player's whole world about. */
+  swings = false;
+  private press: { hand: Point; since: number; drags: boolean; view: Angles } | null = null;
   private votes = 0;
   private rests = 0;
   /** how it looked with the cursor in the middle */
@@ -115,8 +120,11 @@ export class CursorStick {
   }
   private grip: Point | 'middle' | null = null;
 
-  /** Once per headset frame of the game. `alone`: nothing else that the player does turns the view. Returns where the cursor goes, if it moves. */
-  poll(stick: Point, area: Area, view: Angles, alone: boolean, now: number): Point | null {
+  /**
+   * Once per headset frame of the game. `alone`: nothing else that the player does turns the view; `held`: a button of the mouse is down.
+   * Returns where the cursor goes, if it moves.
+   */
+  poll(stick: Point, area: Area, view: Angles, alone: boolean, now: number, held = false): Point | null {
     const dt = Math.max(1, now - this.time), long = Math.hypot(stick.x, stick.y), before = Math.hypot(this.stick.x, this.stick.y);
     this.time = now;
     this.stick = stick;
@@ -135,9 +143,19 @@ export class CursorStick {
     if (this.stays && this.at && (long < DEADZONE || now - this.sprung < SPRUNG)) return null;
     const far = long < DEADZONE ? 0 : ((Math.min(1, long) - DEADZONE) / (1 - DEADZONE)) ** CURVE / long;
     const to = { x: area.x + (area.w / 2) * (1 + stick.x * far * REACH), y: area.y + (area.h / 2) * (1 + stick.y * far * REACH) };
+    if (this.clicks(to, view, alone, now, held)) return null;
     if (this.at && Math.hypot(to.x - this.at.x, to.y - this.at.y) < LEAST) return null;
     if (this.at || long >= DEADZONE) this.sent++; // the first one only takes it to the middle
     return this.at = to;
+  }
+
+  /** The button is down, and the cursor stays where it was pressed. */
+  private clicks(to: Point, view: Angles, alone: boolean, now: number, held: boolean): boolean {
+    if (!held || !this.at || this.steers) { this.press = null; return false; }
+    const p = this.press ??= { hand: to, since: now, drags: false, view };
+    if (!p.drags) { p.view = view; p.drags = !this.swings && now - p.since > TAP && Math.hypot(to.x - p.hand.x, to.y - p.hand.y) > SLOP; }
+    else if (alone && Math.hypot(wrap(view.yaw - p.view.yaw), view.pitch - p.view.pitch) > SWINGS) { this.swings = true; p.drags = false; p.hand = to; }
+    return !p.drags;
   }
 
   private watch(stick: Point, long: number, view: Angles, alone: boolean, now: number): void {

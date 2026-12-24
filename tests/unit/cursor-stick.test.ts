@@ -77,6 +77,37 @@ describe('the right stick as the cursor', () => {
   });
 });
 
+describe('a press where the cursor is', () => {
+  const begin = () => { const c = new CursorStick(); let now = 0; const step = (x: number, held: boolean, yaw = 0) => c.poll({ x, y: 0 }, AREA, { yaw, pitch: 0 }, true, now += 14, held); step(0, false); c.read(); step(0.5, false); return { c, step }; };
+  it('a hand that shakes as it pulls the trigger clicks: the cursor stays until the button is up', () => {
+    const { c, step } = begin(), at = c.point;
+    for (let i = 0; i < 40; i++) expect(step(0.5 + (i % 2 ? 0.02 : -0.02), true)).toBe(null);
+    expect(c.point).toEqual(at);
+    expect(step(0.53, false)).not.toBe(null);
+  });
+  it('a hand that goes on is a drag', () => {
+    const { step } = begin();
+    let moved = 0;
+    for (let i = 0; i < 60; i++) if (step(0.5 + i * 0.005, true)) moved++;
+    expect(moved).toBeGreaterThan(10);
+  });
+  it('a drag that turns the camera is stopped, and there is no other one', () => {
+    const { c, step } = begin();
+    let yaw = 0;
+    const drag = () => { let moved = 0; for (let i = 0; i < 80; i++) { if (step(0.4 + i * 0.006, true, yaw)) { yaw += 0.005; moved++; } } step(0.4, false, yaw); return moved; };
+    drag();
+    expect(c.swings).toBe(true);
+    expect(Math.abs(yaw)).toBeLessThan(0.05);
+    expect(drag()).toBe(0);
+  });
+  it('a rudder is still led while the trigger is held', () => {
+    const p = page(rudder);
+    p.run(1000, 1); p.run(200, 0); p.run(1000, -1);
+    expect(p.c.steers).toBe(true);
+    expect(p.c.poll({ x: 0.9, y: 0 }, AREA, { yaw: 0, pitch: 0 }, true, 1e5, true)).not.toBe(null);
+  });
+});
+
 describe('the right controller as the cursor', () => {
   /** `shake`: radians, as a hand held out in the air. */
   const held = (shake = 0) => {

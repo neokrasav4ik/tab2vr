@@ -458,6 +458,23 @@ test('a gun that is aimed by dragging the mouse: the right hand drags it while t
   await button(page, 'trigger', 0);
 });
 
+test('a board where a drag turns the camera: a hand that shakes as it pulls the trigger clicks, and the world stays where it is', async ({ page }) => {
+  await open(page, 'mode=game&pad=off&drive=board');
+  const board = () => page.evaluate(() => ({ ...(window.__fixture as unknown as { board: { clicks: number; turned: number } }).board }));
+  await expect.poll(() => channel(page)).toBe('keys');
+  await page.evaluate(() => {
+    const c = window.__xrDevice.controllers.right!, deg = Math.PI / 180;
+    setInterval(() => { const t = performance.now() / 1000, a = (3 * Math.sin(t * 2) + 0.5 * Math.sin(t * 50)) * deg / 2, b = (-34 + 0.5 * Math.sin(t * 43)) * deg / 2;
+      c.quaternion.set(Math.cos(a) * Math.sin(b), Math.sin(a) * Math.cos(b), -Math.sin(a) * Math.sin(b), Math.cos(a) * Math.cos(b)); }, 11);
+  });
+  await page.waitForTimeout(2500); // the hand comes to rest, and the page is asked whether it listens
+  for (let i = 0; i < 3; i++) { await button(page, 'trigger', 1); await page.waitForTimeout(200); await button(page, 'trigger', 0); await page.waitForTimeout(700); } // the first ones may be spent on finding out whether it wants the mouse
+  const from = await board();
+  for (let i = 0; i < 4; i++) { await button(page, 'trigger', 1); await page.waitForTimeout(200); await button(page, 'trigger', 0); await page.waitForTimeout(300); }
+  const to = await board();
+  expect([to.clicks - from.clicks, to.turned - from.turned]).toEqual([4, 0]);
+});
+
 test('a pause whose Resume does not ask for the mouse again: the ray is gone after it, stays in a submenu, and all that a second time', async ({ page }) => {
   await open(page, 'mode=shooter&drive=walk');
   await page.evaluate(() => {
