@@ -39,7 +39,8 @@ import { FrameQueue, withClock, withLateClock } from './loop';
 import { keepPicturesNear, patchPageScripts } from './page-scripts';
 import { applyPageSettings } from './page-settings';
 import { PagePointer } from './page-pointer';
-import { guessMenu } from './page-ui';
+import { guessMenu, sightOf } from './page-ui';
+import { FreedMouse } from './freed-mouse';
 import { stayAwake } from './stay-awake';
 import { anglesOf, anglesOfRay, MouseAim, PointerLock, Probe, StickLook, type MouseLook } from './mouse-look';
 import { AimTrace } from './aim-trace';
@@ -325,7 +326,15 @@ export class Tab2VR {
     this.panel = new Panel(win, this);
     this.ui = new UiMirror(win, this.log, this.settings, this.panel, () => this.pointer.adjusting, this.profile ?? undefined);
     if (!this.own) {
-      this.ui.guess = (l) => (this.lock?.element ? false : this.lock?.had || guessMenu(win, l));
+      const freed = new FreedMouse();
+      this.ui.guess = (l) => {
+        const { lock } = this;
+        if (lock?.element) { freed.plays(sightOf(win, l)); return false; }
+        const looks = guessMenu(win, l);
+        if (lock?.had) return freed.menu(sightOf(win, l), !!looks, win.performance.now());
+        freed.reset();
+        return looks;
+      };
       this.ui.worldSeen = true;
       const by = (c: HTMLCanvasElement) => this.views.find((v) => v.renderer.domElement === c);
       this.ui.other = (c) => { const v = by(c); return !!v && !!this.active && v !== this.active; };

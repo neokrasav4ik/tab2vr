@@ -303,3 +303,38 @@ for (const by of ['hand', 'stick'] as const) test(`a bird that flies to the curs
   expect(await keys(page), 'and no gas with it').toEqual([]);
   expect((await report(page)).log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
 });
+
+test('a pause whose Resume does not ask for the mouse again: the ray is gone after it, stays in a submenu, and all that a second time', async ({ page }) => {
+  await open(page, 'mode=shooter&drive=walk');
+  await page.evaluate(() => {
+    const game = document.querySelector<HTMLElement>('canvas[data-engine]')!, menu = document.createElement('div');
+    menu.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:none;place-content:center;background:#000a';
+    menu.innerHTML = '<div id="first"><h1>Paused</h1><button id="go">Resume</button><button id="more">Options</button></div><div id="second" hidden><p>Nothing here</p><button id="back">Fine</button></div>';
+    document.body.append(menu);
+    const $ = (id: string) => menu.querySelector<HTMLElement>('#' + id)!;
+    const show = (id: 'first' | 'second' | null) => { menu.style.display = id ? 'grid' : 'none'; for (const p of ['first', 'second']) $(p).hidden = p !== id; };
+    $('go').onclick = () => show(null);
+    $('more').onclick = () => show('second');
+    $('back').onclick = () => show('first');
+    Object.assign(window, { __pause: () => { document.exitPointerLock(); show('first'); }, __shown: () => menu.style.display === 'grid' });
+    void game.requestPointerLock();
+  });
+  const state = () => report(page).then((r) => r.menuScreen.state), ray = () => page.evaluate(() => (window.__tab2vr as unknown as { pointer: { mode: string } }).pointer.mode);
+  const press = (id: string) => page.evaluate((i) => document.getElementById(i)!.click(), id);
+  const pause = () => page.evaluate(() => (window as unknown as { __pause(): void }).__pause());
+  await expect.poll(() => page.evaluate(() => !!document.pointerLockElement)).toBe(true);
+  await expect.poll(state, 'the mouse on the desk has been still for a while').not.toBe('menu');
+  for (const time of ['first', 'second']) {
+    await pause();
+    await expect.poll(ray, `the ${time} pause`).toBe('menu');
+    await press('more');
+    await page.waitForTimeout(1200);
+    expect(await ray(), 'a submenu').toBe('menu');
+    await press('back');
+    await page.waitForTimeout(300);
+    await press('go');
+    await expect.poll(ray, `after the ${time} Resume`).toBe('off');
+    await page.waitForTimeout(700);
+    expect(await state(), 'and it stays a game').not.toBe('menu');
+  }
+});

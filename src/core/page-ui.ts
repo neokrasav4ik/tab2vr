@@ -1,6 +1,7 @@
 // Reads the page's HTML interface (menus, HUD) as a list of texts and boxes, and draws it on a canvas.
 // Browsers can't render HTML into a texture, so this is a simplified copy: text, buttons, form controls, selection.
 
+import type { Sight } from './freed-mouse';
 import { gradientColor, shownPart, type PageArt } from './page-art';
 import { paintDrawings, withAlpha, type Drawing } from './page-drawings';
 import { isLikelyKey, keyCapOf, makeRoom, type Edit, type Hints } from './hints';
@@ -702,6 +703,16 @@ export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean |
   if (!games && ![...win.document.querySelectorAll('canvas')].some((c) => c.clientWidth > width * 0.5 && c.clientHeight > height * 0.5 && c.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return undefined;
   // It lets the mouse through, but nobody could play behind it. A text of several lines comes in words: one shout across the window is no menu.
   return l.items.reduce((n, i) => n + (i.own || !middle(i) ? 0 : i.backed ? 0.25 : 1), 0) > 5;
+}
+
+/** What lies over the game where a menu would, and the texts there. What lets the mouse through is seen by its texts only. */
+export function sightOf(win: Window & typeof globalThis, l: Layout): Sight {
+  const { width, height } = l, over = POINTS.map(([x, y]) => {
+    const el = win.document.elementsFromPoint(x * width, y * height).find((e) => e.localName !== PANEL_TAG && e.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+    return el && el.localName !== 'canvas' && el !== win.document.body && el !== win.document.documentElement && !el.querySelector('canvas') ? el : null;
+  });
+  const texts = l.items.filter((i) => { const x = i.x + i.w / 2, y = i.y + i.h / 2; return !i.own && x > width * 0.25 && x < width * 0.75 && y > height * 0.25 && y < height * 0.75; }).length;
+  return { over, texts };
 }
 
 /** Is the page showing a menu, or is it the HUD during play? `menu`: the site's profile knows, no need to guess. `pictures`: the HUD has some, even if there is no text. */

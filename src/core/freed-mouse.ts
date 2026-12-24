@@ -1,0 +1,46 @@
+// Pages without a profile that have caught the mouse. When they let go of it, they show a menu. Some never ask for it again after "Resume":
+// they are played on with the gamepad. So the menu is over when all that came with it is gone, whatever it says and whoever closed it.
+
+/** What is to be seen of the page. `over`: what lies over the game, where a menu would; the first is what lies over its middle. `texts`: how many there are in the middle. */
+export interface Sight { over: ReadonlyArray<object | null>; texts: number }
+
+const FEW = 2; // texts: a message may come and go
+const STAYS = 400; // ms: one menu fades out before the next one comes
+const MANY = 4; // of the places looked at: a message at the side takes fewer
+
+export class FreedMouse {
+  /** The last two looks at the game: the menu may have come a moment before the mouse was let go. */
+  private last: Sight | null = null;
+  private play: Sight | null = null;
+  /** Something has come since the mouse was let go. */
+  private came = false;
+  private goneAt: number | null = null;
+  /** The menu has been closed, and the game goes on without the mouse. */
+  private on = false;
+
+  /** The page has the mouse: this belongs to the game. */
+  plays(sight: Sight): void {
+    this.play = this.last ?? sight;
+    this.last = sight;
+    this.came = this.on = false;
+    this.goneAt = null;
+  }
+
+  /** It had the mouse, and has let go of it. `looks`: the page looks like a menu by itself. */
+  menu({ over, texts }: Sight, looks: boolean, now: number): boolean {
+    const fresh = over.map((el) => !!el && !this.play?.over.includes(el)), n = fresh.filter(Boolean).length;
+    if (looks || (this.on ? fresh[0] || n >= MANY : n || texts > (this.play?.texts ?? 0) + FEW)) {
+      this.came = true;
+      this.on = false;
+      this.goneAt = null;
+      return true;
+    }
+    if (this.on) return false;
+    if (!this.came) return true; // nothing to be seen of it yet, or it is drawn into the game's own picture
+    this.goneAt ??= now;
+    return !(this.on = now - this.goneAt >= STAYS);
+  }
+
+  /** Another session: nothing is known of the page. */
+  reset(): void { this.play = this.last = null; this.came = this.on = false; this.goneAt = null; }
+}
