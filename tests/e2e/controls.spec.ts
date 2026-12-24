@@ -366,7 +366,16 @@ test('on foot the page has the mouse, in the car it lets go of it: no menu comes
   await button(page, 'a-button', 1);
   await page.waitForTimeout(150);
   await button(page, 'a-button', 0);
-  await expect.poll(() => page.evaluate(() => document.pointerLockElement)).toBeNull();
-  await expect.poll(() => channel(page), { timeout: 4000 }).toBe('gamepad');
-  expect((await report(page)).menuScreen.state).not.toBe('menu');
+  const seat = await page.evaluate(() => new Promise<{ after: number; menu: boolean }>((ok) => {
+    let left = 0, menu = false;
+    const look = () => {
+      const now = performance.now(), { controls, menuScreen } = window.__tab2vr.report() as unknown as { controls: { channel: string }; menuScreen: { state: string } };
+      if (!document.pointerLockElement) left ||= now;
+      if (left) menu ||= menuScreen.state === 'menu';
+      if (left && (controls.channel === 'gamepad' || now - left > 5000)) ok({ after: now - left, menu }); else setTimeout(look, 20);
+    };
+    look();
+  }));
+  expect(seat.menu).toBe(false);
+  expect(seat.after, 'the trigger is the gas soon after he has sat down').toBeLessThan(900);
 });

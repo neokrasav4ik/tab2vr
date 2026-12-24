@@ -360,6 +360,8 @@ export interface InputFacts {
   touch?: boolean;
   /** The page has the mouse without having asked for it. */
   lent?: boolean;
+  /** It has let go of the mouse because the player used something, a car for instance. */
+  used?: boolean;
 }
 
 const TRIES = 4, DEAF_PX = 600;
@@ -367,6 +369,7 @@ const ANSWER = 300; // ms for the page to ask for the mouse after a click
 const UNREAD = 1000; // ms with the stick pushed
 const LISTEN = 1000; // ms: before that nobody can say whether the page reads the gamepad
 const FREE = 1000; // ms without the mouse and without a menu: the page is not about to take it again
+const SEATED = 250; // ms: the same, when the player got into a car
 const STILL = 600; // ms without walking: the page's camera has caught up
 
 export class ControlChoice {
@@ -561,7 +564,7 @@ export class ControlChoice {
     if (f.locked && (this.channel !== 'gamepad' || (this.person === 'first' && !this.flies))) return set('mouse', 'the page has caught the mouse');
     // Out of the car it had the mouse, at the wheel it has let go of it.
     this.freeFor = this.channel === 'mouse' && !f.locked && !f.menu ? this.freeFor + dt : 0;
-    if (this.hadPad && pad && this.freeFor > FREE) return set('gamepad', 'the page has let go of the mouse and reads a gamepad');
+    if (this.hadPad && pad && this.freeFor > (f.used ? SEATED : FREE)) return set('gamepad', 'the page has let go of the mouse and reads a gamepad');
     if (this.channel === 'mouse' && f.touch && this.deafMouse && !f.wanted) return set('keys', 'the page takes no notice of the mouse');
     if (this.channel === 'mouse' || !this.counted || f.now - this.began! < LISTEN) return;
     if (f.wanted && !this.readsPad) return set('mouse', 'the page plays with the mouse');

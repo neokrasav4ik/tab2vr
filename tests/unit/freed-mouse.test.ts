@@ -46,8 +46,8 @@ test('the menu was there a moment before the mouse was let go', () => {
 
 test('the player got into a car: nothing has come, and it goes on at once', () => {
   const f = played(), shop = {};
-  expect(f.menu({ over: [hud], texts: 1 }, false, 0, true), 'something may be about to come').toBe(true);
-  expect(f.menu({ over: [hud], texts: 1 }, false, 500, true)).toBe(false);
+  expect(f.menu({ over: [hud], texts: 1 }, false, 0, true)).toBe(false);
+  expect(f.menu({ over: [hud, {}], texts: 5 }, false, 500, true), 'a message: how to drive').toBe(false);
   expect(f.menu({ over: [shop], texts: 4 }, false, 900, true), 'it was a shop').toBe(true);
   expect(f.menu({ over: [shop], texts: 4 }, false, 9000, true)).toBe(true);
 });

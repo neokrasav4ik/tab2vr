@@ -26,8 +26,9 @@ export class FreedMouse {
     this.goneAt = null;
   }
 
-  /** It had the mouse, and has let go of it. `looks`: the page looks like a menu by itself. `used`: it did so because the player used something, a car for instance: that brings no menu, unless one is to be seen. */
+  /** It had the mouse, and has let go of it. `looks`: the page looks like a menu by itself. `used`: it did so because the player used something, a car for instance: that brings no menu, unless one is to be seen. He sits at the wheel at once, so nothing is waited for. */
   menu({ over, texts }: Sight, looks: boolean, now: number, used = false): boolean {
+    if (used && !this.came) this.on = true;
     const fresh = over.map((el) => !!el && !this.play?.over.includes(el)), n = fresh.filter(Boolean).length;
     if (looks || (this.on ? fresh[0] || n >= MANY : n || texts > (this.play?.texts ?? 0) + FEW)) {
       this.came = true;
@@ -36,7 +37,7 @@ export class FreedMouse {
       return true;
     }
     if (this.on) return false;
-    if (!this.came && !used) return true; // nothing to be seen of it yet, or it is drawn into the game's own picture
+    if (!this.came) return true; // nothing to be seen of it yet, or it is drawn into the game's own picture
     this.goneAt ??= now;
     return !(this.on = now - this.goneAt >= STAYS);
   }

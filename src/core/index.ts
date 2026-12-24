@@ -336,18 +336,17 @@ export class Tab2VR {
     this.ui = new UiMirror(win, this.log, this.settings, this.panel, () => this.pointer.adjusting, this.profile ?? undefined);
     if (!this.own) {
       const freed = new FreedMouse();
-      let used = false;
       if (this.lock) this.lock.onLeave = () => {
         const { last } = this.keys;
         const ago = last ? win.performance.now() - last.at : Infinity;
-        used = !!last && ago < USED_MS && !!this.controls?.uses(last.code);
+        const used = this.usedCar = !!last && ago < USED_MS && !!this.controls?.uses(last.code);
         this.log.note(`controls: the page has let go of the mouse${last ? `, ${Math.round(ago)} ms after ${last.code}${used ? ', used' : ''}` : ''}`);
       };
       this.ui.guess = (l) => {
         const { lock } = this;
-        if (lock?.element) { used = false; freed.plays(sightOf(win, l)); return false; }
+        if (lock?.element) { this.usedCar = false; freed.plays(sightOf(win, l)); return false; }
         const looks = guessMenu(win, l);
-        if (lock?.had) return freed.menu(sightOf(win, l), !!looks, win.performance.now(), used);
+        if (lock?.had) return freed.menu(sightOf(win, l), !!looks, win.performance.now(), this.usedCar);
         freed.reset();
         return looks;
       };
@@ -378,6 +377,8 @@ export class Tab2VR {
   private asked = false;
   /** why the last press did nothing: other lines of the log must not push it off the panel */
   private refused: string | null = null;
+  /** The page has let go of the mouse because the player used something. */
+  private usedCar = false;
   private refuse(why: string): void { this.refused = why; this.log.info(why); }
 
   private lookForHeadset(): void {
@@ -967,7 +968,7 @@ export class Tab2VR {
     const { channel, person, flies, rolls } = controls, looks = !!controls.mouse, stick = pads.left, free = !gate.all && !gate.hides('left', 'stick');
     const [x, y] = free ? [stick?.axes[2] ?? 0, stick?.axes[3] ?? 0] : [0, 0];
     const changed = controls.poll({
-      now: this.win.performance.now(), locked: !!lock.element, ownLock: lock.ownWay, wanted: lock.wanted, cares: lock.cares, touch: this.touch.there, lent: lock.lent, padReads: this.gamepad.takeReads(), padSticks: this.gamepad.takeSticks(), menu: this.ui.menu && !lock.element,
+      now: this.win.performance.now(), locked: !!lock.element, ownLock: lock.ownWay, wanted: lock.wanted, cares: lock.cares, touch: this.touch.there, lent: lock.lent, used: this.usedCar, padReads: this.gamepad.takeReads(), padSticks: this.gamepad.takeSticks(), menu: this.ui.menu && !lock.element,
       ...place, yaw: anglesOfRay(place.dir).yaw, walks: Math.hypot(x, y) > 0.3, forward: y < -0.6, side: x, ahead: -y,
       fires: !gate.all && !gate.hides('right', 0) && !!pads.right?.buttons[0]?.pressed,
       drives: !gate.all && [pads.left, pads.right].some((p) => p?.buttons[0]?.pressed),

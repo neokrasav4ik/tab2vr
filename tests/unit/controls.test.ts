@@ -49,6 +49,8 @@ describe('what a page is played with', () => {
     expect(c.channel).toBe('gamepad');
     run(10, { locked: true });
     expect(c.channel, 'on foot again').toBe('mouse');
+    run(30, { locked: false, used: true });
+    expect(c.channel, 'he has just got into the car').toBe('gamepad');
   });
   it('a page that knows the gamepad only in the car: out of it the keys walk, and in it the gamepad is back', () => {
     const { c, run } = game();
