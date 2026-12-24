@@ -52,6 +52,8 @@ export interface Style {
   /** the page goes where the cursor is: the buttons of the mouse are pressed there */
   cursor?: boolean;
   words?: KeyWords;
+  /** nothing in the page can walk: the sticks move the player himself, and the keys that others have mean nothing here */
+  strolls?: boolean;
 }
 
 /** A page that has caught the mouse shoots with it, unless it clearly names another key. */
@@ -65,9 +67,10 @@ function firesOnly(words: KeyWords): boolean {
   return !words.way && words.words.some((w) => w.act === 'fire' && w.told && !w.code.startsWith('Button')) && !words.words.some((w) => /^(?:gas|brake|handbrake|gear|horn|car)$/.test(w.act));
 }
 
-export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, clicks: shoots, cursor, words }: Style = {}): KeyMap {
+export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, clicks: shoots, cursor, words, strolls }: Style = {}): KeyMap {
   if (channel === 'gamepad' && shoots) return { [TRIGGER]: 'Button0' };
   if (!channel || channel === 'gamepad') return {};
+  if (strolls) return { [TRIGGER]: 'Button0', 'y-tap': words?.pauseKey || 'Pause' };
   const mouse = channel === 'mouse', map: KeyMap = { ...WALK }, taken = new Set<string>(), acts = new Map<Control, Act>();
   // Where the cursor leads, a click is only needed if no key does the same: buttons do not change places once that is found out.
   const clicks = (button: string) => mouse || (!!cursor && !words?.either[button]);
@@ -466,13 +469,16 @@ export class ControlChoice {
   readonly drag = new DragTurn();
   /** How fast the right stick turns the view evenly, radians a second. */
   readonly glide = GLIDE;
-  /** The right stick presses keys: then it does not move the cursor. */
+  /** The page has no way to move about, and tab2vr gives it one. */
+  canStroll = false;
+  get strolls(): boolean { return this.canStroll && this.channel === 'keys' && !this.flies && !this.cursor.steers && this.words.still; }
+  /** The right stick has something else to do: then it does not move the cursor. */
   stickTaken = false;
   /** The left stick turns wheels. */
   get wheel(): boolean { return !this.flies && this.wheels.wheel && (this.channel === 'keys' || (this.channel === 'mouse' && this.person === 'third')); }
   /** Which ways of the left stick may be pressed for a part of the time: half of its way is half of a turn. */
   get smooth(): Smooth { return this.flies && this.keysFly ? 'both' : this.wheel ? 'sides' : 'none'; }
-  get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, clicks: this.cares && !this.menu && !this.locked && !this.deafMouse && this.tries < TRIES, cursor: this.channel === 'keys' && this.cursor.steers, words: this.words }); }
+  get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, clicks: this.cares && !this.menu && !this.locked && !this.deafMouse && this.tries < TRIES, cursor: this.channel === 'keys' && this.cursor.steers, words: this.words, strolls: this.strolls }); }
 
   /** Does this key use what stands before the player, a door or a car? */
   uses(code: string): boolean { const act = this.words.actOf(code); return act && act !== 'other' ? act === 'use' || act === 'car' : code === 'KeyE'; }
@@ -516,7 +522,7 @@ export class ControlChoice {
     const dt = Math.min(100, f.now - this.last);
     this.last = f.now;
     this.began ??= f.now;
-    const state = () => [this.channel, this.person, this.arrows, this.menu, this.wheel, this.flies, this.rolls, this.keysFly, this.locked, this.cares, this.deafMouse, this.tries < TRIES, this.cursor.steers].join(), before = state(), news = this.news;
+    const state = () => [this.channel, this.person, this.arrows, this.menu, this.wheel, this.flies, this.rolls, this.keysFly, this.locked, this.cares, this.deafMouse, this.tries < TRIES, this.cursor.steers, this.strolls].join(), before = state(), news = this.news;
     this.news = false;
     this.menu = f.menu;
     this.locked = f.locked;
@@ -543,7 +549,7 @@ export class ControlChoice {
     const plays = !f.menu && (this.channel === 'keys' || (this.channel === 'mouse' && f.locked));
     if (this.noWalk.poll(plays && !this.flies && f.forward, f.pos, dt)) this.arrows = !this.arrows;
     const changed = news || before !== state();
-    if (changed) this.stickTaken = Object.keys(this.keys).some((c) => /^right-stick-(?:up|down|left|right)$/.test(c));
+    if (changed) this.stickTaken = this.strolls || Object.keys(this.keys).some((c) => /^right-stick-(?:up|down|left|right)$/.test(c));
     return changed;
   }
 

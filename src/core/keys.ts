@@ -57,6 +57,8 @@ export class KeySender {
   private readonly turning = new Map<string, number>();
   /** Pages without a profile: what a button of the mouse presses while the page has not caught it, px of the window. */
   under: (() => { el: Element; x: number; y: number } | null) | null = null;
+  /** The page hears of a button of the mouse: there may be something to prepare for that. */
+  around: (tell: () => void) => void = (tell) => tell();
   /** A short press of a button is over. */
   onTap: ((control: string) => void) | null = null;
   /** Lets go of the mouse, if the page has it. */
@@ -191,10 +193,12 @@ export class KeySender {
     if (down) this.pressed.set(code, to); else this.pressed.delete(code);
     const button = Number(code.at(-1));
     const init = { bubbles: true, cancelable: true, composed: true, view: this.win, clientX: at?.x ?? 0, clientY: at?.y ?? 0, button, buttons: down ? [1, 4, 2][button] ?? 0 : 0, detail: 1 };
-    to.dispatchEvent(new PointerEvent(down ? 'pointerdown' : 'pointerup', { ...init, detail: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
-    to.dispatchEvent(new MouseEvent(down ? 'mousedown' : 'mouseup', init));
-    if (button === 0 && !down) to.dispatchEvent(new MouseEvent('click', init));
-    if (button === 2 && down) to.dispatchEvent(new MouseEvent('contextmenu', init));
+    this.around(() => {
+      to.dispatchEvent(new PointerEvent(down ? 'pointerdown' : 'pointerup', { ...init, detail: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+      to.dispatchEvent(new MouseEvent(down ? 'mousedown' : 'mouseup', init));
+      if (button === 0 && !down) to.dispatchEvent(new MouseEvent('click', init));
+      if (button === 2 && down) to.dispatchEvent(new MouseEvent('contextmenu', init));
+    });
   }
 
   /** For the element that has the mouse: outside play nobody does, and the ray is the mouse. */

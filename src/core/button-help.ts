@@ -73,8 +73,8 @@ export class ButtonHelp {
     const { said } = this, { words } = this.on.controls;
     if (!said || !this.newKeys) return false;
     this.newKeys = false;
-    words.scripted = { ...(said.pause && { pause: said.pause }), ...(said.menu && { menu: true }), ...(said.uses && { uses: said.uses }) };
-    return [words.readList(said.keys), !!said.pause, !!said.uses, 7 in this.names.pedals(words)].some(Boolean);
+    words.scripted = { ...(said.pause && { pause: said.pause }), ...(said.menu && { menu: true }), ...(said.uses && { uses: said.uses }), ...(said.moves !== undefined && { moves: said.moves }) };
+    return [words.readList(said.keys), !!said.pause, !!said.uses, 7 in this.names.pedals(words), said.moves === false].some(Boolean);
   }
 
   /** The controls are others now, or their words. */
@@ -85,7 +85,7 @@ export class ButtonHelp {
 
   private get state(): State {
     const { controls } = this.on;
-    return { channel: controls.channel, keys: controls.keys, words: controls.words, pad: this.names, aims: this.aims, looks: this.looks, aloft: this.aloft.aloft, drives: controls.wheel || controls.words.way === 'drive', flies: controls.flies, leaves: this.leaves, fly: this.air.known ?? null };
+    return { channel: controls.channel, keys: controls.keys, words: controls.words, pad: this.names, aims: this.aims, looks: this.looks, aloft: this.aloft.aloft, drives: controls.wheel || controls.words.way === 'drive', flies: controls.flies, strolls: controls.strolls, leaves: this.leaves, fly: this.air.known ?? null };
   }
 
   /** Once per headset frame, before the page reads its controls. */

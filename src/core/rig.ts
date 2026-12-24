@@ -18,6 +18,11 @@ export class Rig {
   stand: ((pos: Vector3, look: Quaternion) => void) | null = null;
   /** How much higher than the player the page's camera is now, because of its bobbing. */
   high = 0;
+  /** How far the player has gone from the page's camera on his own, scene units and radians. */
+  private readonly gone: Vector3;
+  private goneYaw = 0;
+  /** where the body would be without the point of recentering */
+  private readonly stood: Vector3;
   private readonly walk = new SteadyWalk();
   private readonly body: PerspectiveCamera;
   private readonly pos: Vector3;
@@ -32,6 +37,7 @@ export class Rig {
   /** Recentering point, real meters. */
   private readonly center: Vector3;
   private readonly centerQuat: Quaternion;
+  private readonly turned: Quaternion;
   /** Where the body stood when the page drew its world last. */
   private kept: Matrix4 | null = null;
 
@@ -44,9 +50,9 @@ export class Rig {
     const V = cam.position.constructor as new (x?: number, y?: number, z?: number) => Vector3;
     const M = cam.matrix.constructor as new () => Matrix4;
     this.pos = new V(); this.scl = new V(); this.one = new V(1, 1, 1);
-    this.center = new V();
+    this.center = new V(); this.gone = new V(); this.stood = new V();
     this.quat = new (cam.quaternion.constructor as new () => Quaternion)();
-    this.centerQuat = this.quat.clone();
+    this.centerQuat = this.quat.clone(); this.turned = this.quat.clone();
     this.eul = new (cam.rotation.constructor as new () => Euler)();
     this.mat = new M(); this.tmp = new M(); this.recenterInv = new M(); this.head = new M();
   }
@@ -64,7 +70,8 @@ export class Rig {
     if (this.heading !== null) this.stand?.(this.pos, this.quat);
     if (this.heading !== null) this.quat.setFromEuler(this.eul.set(0, this.heading, 0, 'YXZ'));
     else if (s.levelHorizon) this.keepYaw(this.pitch);
-    this.mat.compose(this.pos, this.quat, this.one);
+    if (this.goneYaw) this.quat.premultiply(this.turned.setFromEuler(this.eul.set(0, this.goneYaw, 0, 'YXZ')));
+    this.mat.compose(this.stood.copy(this.pos.add(this.gone)), this.quat, this.one);
     const up = s.up + (s.chase ? s.chaseUp : 0);
     const back = (s.chase ? s.chaseBack : 0) - s.forward;
     if (up || back) this.mat.multiply(this.tmp.makeTranslation(0, up, back));
@@ -76,6 +83,21 @@ export class Rig {
     this.eye.far = s.drawDistance ? Math.min(cam.far, s.drawDistance) : cam.far;
     this.eye.layers.mask = cam.layers.mask;
   }
+
+  /** The player goes his own way from the page's camera: `move` in meters, along the axes of the world; he turns where he stands, not round that camera. */
+  go(move: readonly [number, number, number], turn: number): void {
+    if (turn) {
+      const { stood } = this;
+      this.tmp.multiplyMatrices(this.body.matrixWorld, this.head).decompose(this.pos, this.quat, this.scl); // the head, which is not where the body is
+      const x = stood.x - this.pos.x, z = stood.z - this.pos.z, [c, s] = [Math.cos(turn), Math.sin(turn)];
+      this.gone.x += x * c + z * s - x;
+      this.gone.z += z * c - x * s - z;
+      this.goneYaw += turn;
+    }
+    this.gone.x += move[0] * this.meter; this.gone.y += move[1] * this.meter; this.gone.z += move[2] * this.meter;
+  }
+  /** Back to the page's camera. */
+  goBack(): void { this.gone.set(0, 0, 0); this.goneYaw = 0; }
 
   /** The page draws its world from here. */
   keep(): void { (this.kept ??= this.mat.clone()).copy(this.mat); }
@@ -110,12 +132,21 @@ export class Rig {
     quaternion.setFromEuler(this.eul);
   }
 
+  /** From where the head is to where the hand points: a camera there sees in its middle what the player sees in that direction. `ray`: in the headset's space. */
+  pointing(ray: { dir: readonly [number, number, number] }, to: Matrix4): Matrix4 {
+    const [x, y, z] = ray.dir;
+    this.tmp.multiplyMatrices(this.body.matrixWorld, this.head).decompose(this.pos, this.quat, this.scl);
+    to.makeRotationFromEuler(this.eul.set(Math.atan2(y, Math.hypot(x, z)), Math.atan2(-x, -z), 0, 'YXZ')).premultiply(this.body.matrixWorld);
+    return to.setPosition(this.pos);
+  }
+
   /** The current head position and heading become "straight ahead". */
   recenter(): void {
     this.eye.matrix.decompose(this.pos, this.quat, this.scl);
     this.keepYaw();
     this.center.copy(this.pos).divideScalar(this.meter);
     this.centerQuat.copy(this.quat);
+    this.goBack();
     this.kept = null;
   }
 

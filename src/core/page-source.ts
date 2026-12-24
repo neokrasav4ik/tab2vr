@@ -17,6 +17,8 @@ export interface Said {
   menu?: boolean;
   /** which of the keys that mean the same in every car are used at all; the wheel, where it changes the weapon */
   uses?: string[];
+  /** The scripts name keys that usually move something. False: all of them have been read, and none does. */
+  moves?: boolean;
 }
 
 const PIECE = 1 << 18, OVERLAP = 2000; // letters
@@ -38,6 +40,19 @@ const MENU = /\bEscape["'`]?\s*:\s*(?:\(\w*\)\s*=>\s*)?\{?\s*(?:[\w$]+\.)*(?:ope
 const IN_CARS = /["'`](Key[CR])["'`]/g;
 /** The wheel goes through the weapons, and is not only there to zoom. */
 const WHEEL = /["'`]wheel["'`]\s*,(?:(?!addEventListener)[^]){0,400}?weapon/i;
+/** Letters and arrows for moving about, however they are written; not the ones that three.js's own camera controls keep in a table and mostly never listen to. */
+const OWN_TABLE = /\{\s*LEFT\s*:\s*["'`]ArrowLeft["'`][^{}]{0,120}\}/g;
+const MOVES = /["'`](?:Key[WASD]|Arrow(?:Up|Down|Left|Right))["'`]|\b(?:Key[WASD]|Arrow(?:Up|Down|Left|Right))\s*:|\bkey(?:\.toLowerCase\(\))?\s*===?\s*["'`](?:[wW]|Up)["'`]|["'`][wW]["'`]\s*===?\s*[\w$.]+\.key\b|(?:keyCode|which)\s*===?\s*(?:87|38|37)\b|\bcase\s*(?:87|38)\s*:/;
+/** A single letter may be anything: the fourth number of a vector, the white side. All four beside each other are for walking. */
+const FOUR = [/["'`]a["'`]/i, /["'`]s["'`]/i, /["'`]d["'`]/i], NEAR = 160; // letters
+export function movesIn(text: string): boolean {
+  const own = text.replace(OWN_TABLE, '');
+  if (MOVES.test(own)) return true;
+  for (const { index } of own.matchAll(/["'`][wW]["'`]/g)) { const near = own.slice(Math.max(0, index - NEAR), index + NEAR); if (FOUR.every((r) => r.test(near))) return true; }
+  return false;
+}
+/** Scripts from elsewhere that are no game: those of a library, or that count visitors. */
+const NO_GAME = /(?:^|\.)(?:googletagmanager\.com|google-analytics\.com|cloudflareinsights\.com|plausible\.io|unpkg\.com|jsdelivr\.net|cdnjs\.cloudflare\.com|esm\.sh|gstatic\.com)$/;
 export const wheelIn = (text: string): boolean => WHEEL.test(text);
 export const menuIn = (text: string): boolean => MENU.test(text);
 /** What the numbers in a table of settings are about, where they are no buttons. */
@@ -233,17 +248,19 @@ export function readsIn(source: string): Said['pad'] {
 export function readSources(win: Window & typeof globalThis, done: (said: Said) => void): void {
   const { document: doc, location } = win, said: Said = { keys: [], pad: {} };
   const waits: Array<string | URL> = [];
-  let files = 0;
+  let files = 0, whole = true; // whole: nothing of the page's own has been left out
   for (const s of [...doc.scripts].slice(0, WRITTEN)) {
     if (/json|importmap|shader/i.test(s.type)) continue;
     if (!s.src) { waits.push(s.textContent ?? ''); continue; }
     const url = new URL(s.src, location.href);
     if (url.origin === location.origin && files++ < MOST) waits.push(url);
+    else if (url.origin === location.origin || !NO_GAME.test(url.hostname)) whole = false;
   }
   // What the scripts of the page have brought in themselves.
   const known = new Set(waits.map(String));
   for (const { name } of win.performance.getEntriesByType('resource')) {
-    if (known.has(name) || !name.startsWith(location.origin + '/') || !/\.m?js(?:$|\?)/.test(name) || files++ >= MOST) continue;
+    if (known.has(name) || !name.startsWith(location.origin + '/') || !/\.m?js(?:$|\?)/.test(name)) continue;
+    if (files++ >= MOST) { whole = false; continue; }
     known.add(name);
     waits.push(new URL(name));
   }
@@ -251,12 +268,14 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   const found = (p: Said['pad']) => (Object.keys(p).length ? p : null);
   const lines: string[] = [], translated = /^en/i.test(doc.documentElement.lang);
   const read = (text: string, at: number) => {
+    if (text.length > LARGEST) whole = false;
     if (at >= text.length || text.length > LARGEST) return void next();
     const piece = text.slice(at, at + PIECE + OVERLAP);
     if (!said.keys.length) said.keys = pairsIn(piece);
     said.flyKey ??= flyKeyIn(piece);
     said.pause ??= pauseKeyIn(piece);
     said.menu ||= menuIn(piece);
+    said.moves ||= movesIn(piece);
     for (const [, code] of piece.matchAll(IN_CARS)) if (!said.uses?.includes(code!)) (said.uses ??= []).push(code!);
     if (!said.uses?.includes('Wheel') && wheelIn(piece)) (said.uses ??= []).push('Wheel');
     said.flies ||= !!said.flyKey || TAKES_OFF.test(piece);
@@ -268,10 +287,10 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   };
   const next = async (): Promise<void> => {
     const from = waits.shift();
-    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!Object.keys(said.pad).length) said.pad = reads; return done(said); }
+    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (waits.length || !whole) said.moves ||= undefined; else said.moves ??= false; if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!Object.keys(said.pad).length) said.pad = reads; return done(said); }
     if (typeof from === 'string') return read(from, 0);
     let text = '';
-    try { const r = await win.fetch(from, { cache: 'force-cache' }); if (r.ok) text = await r.text(); } catch { /* the page forbids it */ }
+    try { const r = await win.fetch(from, { cache: 'force-cache' }); if (r.ok) text = await r.text(); else whole = false; } catch { whole = false; /* the page forbids it */ }
     read(text, 0);
   };
   void next();

@@ -28,6 +28,8 @@ import { ControlChoice, type Vec } from './controls';
 import { AimDepth } from './aim-depth';
 import { Orbit } from './orbit';
 import { CullPlanes } from './cull-planes';
+import { HandPick } from './hand-pick';
+import { Stroll } from './stroll';
 import { CursorHand, CursorSender, type Area } from './cursor-stick';
 import { DragSender } from './drag-turn';
 import { isWheel, KeySender } from './keys';
@@ -201,6 +203,8 @@ export class Tab2VR {
   private readonly cursorHand = new CursorHand();
   /** … and the right stick as a drag of the picture, for those that turn with that */
   private dragger: DragSender | null = null;
+  private readonly stroll = new Stroll();
+  private readonly pick = new HandPick();
   private markPlaces: MarkPlaces | null = null;
   private cursorArea: { area: Area; until: number } | null = null;
   private readonly pauseKey = new PauseKey();
@@ -335,7 +339,9 @@ export class Tab2VR {
       keys.unlock = () => !!lock?.letGo();
       this.cursor = new CursorSender(win, (x, y) => page.pick(x, y, false));
       this.dragger = new DragSender(win);
+      keys.around = (tell) => { const camera = this.active?.camera; if (camera) this.pick.during(camera, false, tell); else tell(); };
       keys.under = () => {
+        if (this.pick.works && this.active && !this.pointer.target) return { el: this.active.renderer.domElement, ...this.middleOf(this.active) };
         const { x, y } = this.controls?.cursor.point ?? { x: win.innerWidth / 2, y: win.innerHeight / 2 }, el = page.pick(x, y, false);
         return this.pointer.target ?? (el && { el, x, y });
       };
@@ -1066,6 +1072,15 @@ export class Tab2VR {
     const { controls, cursor: sender, gamepad: { gate } } = this, pad = pads.right;
     if (!controls || !sender) return;
     if (!controls.hasCursor || gate.all) { this.endDrag(); return this.leaveCursor(); }
+    if (controls.strolls && v.camera && this.rig && this.aimRay) {
+      const held = this.keys.holds('Button0'), news = !held && this.pick.aim(this.rig.pointing(this.aimRay, v.camera.matrixWorld.clone())); // a hand shakes as it pulls the trigger: until the button is up it points where it did
+      if (this.pick.works) {
+        this.endDrag();
+        this.ui.pointed = true;
+        if (news) this.pick.during(v.camera, true, () => sender.move(this.middleOf(v), 0, this.win.performance.now(), null));
+        return;
+      }
+    } else this.pick.stop();
     if (this.pollDrag(v, dir, pads)) return;
     const now = this.win.performance.now(), { cursor } = controls, known = cursor.steers;
     if (!this.cursorArea || now > this.cursorArea.until) this.cursorArea = { area: this.areaOf(v), until: now + 1000 };
@@ -1108,7 +1123,23 @@ export class Tab2VR {
 
   /** The player holds the button of the mouse to drag with the hand. */
   private gripped = false;
-  private leaveCursor(): void { this.ui.pointed = false; if (this.gripped) { this.gripped = false; this.controls?.cursor.drag(false); } if (this.cursorArea) { this.cursorArea = null; this.controls?.cursor.begin(); this.cursorHand.begin(); } }
+  private leaveCursor(): void { this.pick.stop(); this.ui.pointed = false; if (this.gripped) { this.gripped = false; this.controls?.cursor.drag(false); } if (this.cursorArea) { this.cursorArea = null; this.controls?.cursor.begin(); this.cursorHand.begin(); } }
+
+  /** Where nothing can walk the sticks take the player himself about. */
+  private pollStroll(camera: PerspectiveCamera, pads: ReturnType<typeof readHands>): void {
+    const { controls, rig, gamepad: { gate } } = this;
+    if (!controls || !rig) return;
+    controls.canStroll = true;
+    if (!controls.strolls) rig.goBack(); // the page can do it itself after all
+    if (!controls.strolls || !this.playing) return this.stroll.stop();
+    const at = (hand: Hand) => { const pad = pads[hand]; return gate.hides(hand, 'stick') || pad?.buttons[3]?.pressed ? { x: 0, y: 0 } : { x: pad?.axes[2] ?? 0, y: pad?.axes[3] ?? 0 }; };
+    const pos = camera.position.clone(), look = camera.quaternion.clone();
+    rig.headInWorld(pos, look);
+    const e = pos.set(0, 0, -1).applyQuaternion(look), way = this.stroll.poll(at('left'), at('right'), Math.atan2(-e.x, -e.z), Math.asin(Math.max(-1, Math.min(1, e.y))), this.win.performance.now());
+    if (way) rig.go(way.move, way.turn);
+  }
+
+  private middleOf(v: View): { x: number; y: number } { const { x, y, w, h } = this.areaOf(v); return { x: x + w / 2, y: y + h / 2 }; }
 
   /** What of the window the game is drawn on. */
   private areaOf(v: View): Area {
@@ -1669,6 +1700,7 @@ export class Tab2VR {
       if (this.controls && place) {
         this.watchControls(place, hands);
         this.pollCursor(v, place.dir, hands);
+        this.pollStroll(v.camera!, hands);
       }
       this.keys.poll(hands, this.gamepad.gate, now());
       this.gamepad.poll(hands, now());
@@ -1979,12 +2011,12 @@ export class Tab2VR {
   /** What the page sees its world through, now that its frame is over, and what it saw it through while it drew. */
   private worldOf(camera: PerspectiveCamera, marks: readonly FarMark[]): World {
     camera.updateWorldMatrix(true, false);
-    const own = camera.projectionMatrix.elements, page = { world: camera.matrixWorld.elements, lens: own, own }, seen = this.eyeFrames?.sight;
+    const own = camera.projectionMatrix.elements, home = { world: camera.matrixWorld.elements, lens: own, own }, page = { ...home, world: (this.pick.world ?? camera.matrixWorld).elements }, seen = this.eyeFrames?.sight;
     const { innerWidth: w, innerHeight: h } = this.win, places = marks.map((m) => over(m.root, moved(m.el, this.win))), size = this.eyeFrames?.pictureSize ?? { w, h };
-    const sight: Sight = seen ? { world: seen.world.elements, lens: seen.lens.elements, own } : page, known = this.markPlaces ??= new MarkPlaces();
+    const sight: Sight = seen ? { world: seen.world.elements, lens: seen.lens.elements, own } : home, known = this.markPlaces ??= new MarkPlaces();
     const far = marks.length ? known.poll(places, { w, h }, size, sight.lens, camera, camera.position) : [];
     if (seen && known.ofEye) sight.size = size;
-    return { marks, places, far, sight, page, point: this.ui.pointed ? this.controls?.cursor.point ?? null : null };
+    return { marks, places, far, sight, page, point: !this.ui.pointed ? null : this.pick.world ? { x: w / 2, y: h / 2 } : this.controls?.cursor.point ?? null };
   }
 
   // ------------------------------------------------------------- diagnostics
@@ -2000,7 +2032,7 @@ export class Tab2VR {
       version: this.version, url: origin + pathname, browser: this.win.navigator.userAgent,
       three: threeRevision(this.win), api: this.usesWebGpu ? 'WebGPU' : 'WebGL', xrGpuBinding: hasGpuBinding(this.win),
       webGpuSession: !!this.session?.enabledFeatures?.includes('webgpu'), gpu, renderers: this.views.length, direct: this.isDirect ? direct!.found : null, sceneFound: this.ready, inVr: this.presenting, frame: this.framed.report, start: { ...this.startState, says: this.trouble ?? this.framed.advice ?? this.advice ?? this.log.last() },
-      profile: this.own?.id ?? null, picture: this.auto && { mode: this.auto.mode, why: this.auto.why }, buttons: this.help?.report, controls: this.controls && { channel: this.controls.channel, person: this.controls.person, arrows: this.controls.arrows, flies: this.controls.flies, words: String(this.controls.words), keys: this.controls.keys, wheel: this.controls.wheel, turn: +this.controls.turn.toFixed(5), why: this.controls.why }, settings: this.settings, xr: this.xrInfo && { ...this.xrInfo, ...this.headsetLayer?.now, samples: this.headsetLayer?.now.smooth ? 'yes' : 'no' },
+      profile: this.own?.id ?? null, picture: this.auto && { mode: this.auto.mode, why: this.auto.why }, buttons: this.help?.report, controls: this.controls && { channel: this.controls.channel, person: this.controls.person, arrows: this.controls.arrows, flies: this.controls.flies, strolls: this.controls.strolls, words: String(this.controls.words), keys: this.controls.keys, wheel: this.controls.wheel, turn: +this.controls.turn.toFixed(5), why: this.controls.why }, settings: this.settings, xr: this.xrInfo && { ...this.xrInfo, ...this.headsetLayer?.now, samples: this.headsetLayer?.now.smooth ? 'yes' : 'no' },
       sharpness: this.detail && { now: +this.detail.now.toFixed(2), own: +this.detail.own.toFixed(2), told: +this.detail.told.scale.toFixed(2), smooth: this.detail.smooth, canSmooth: this.detail.canSmooth, fixed: this.detail.fixed },
       eyeDistanceMm: this.eyeDistance && +this.eyeDistance.toFixed(1), lensMask: this.lensMask.report,
       frames: { count: f.frames, intervalMs: +f.interval.toFixed(2), jsMs: +f.js.toFixed(2), headsetHz: hz, ...f.summary(hz) },

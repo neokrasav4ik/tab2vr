@@ -1,0 +1,94 @@
+import { PerspectiveCamera, Raycaster, Vector2 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { ControlChoice, layoutOf } from '../../src/core/controls';
+import { HandPick } from '../../src/core/hand-pick';
+import { movesIn } from '../../src/core/page-source';
+import { Rig } from '../../src/core/rig';
+import { Stroll } from '../../src/core/stroll';
+
+const NONE = { x: 0, y: 0 }, SETTINGS = { levelHorizon: true, up: 0, chase: false, chaseUp: 0, chaseBack: 0, forward: 0, drawDistance: 0 };
+/** Pushes the sticks for so long and says how far that is. */
+function go(ms: number, left = NONE, right = NONE, yaw = 0, pitch = 0) {
+  const s = new Stroll(), sum = [0, 0, 0, 0];
+  for (let t = 0; t <= ms; t += 10) { const g = s.poll(left, right, yaw, pitch, t); if (g) { g.move.forEach((v, i) => { sum[i]! += v; }); sum[3]! += g.turn; } }
+  return sum as [number, number, number, number];
+}
+
+describe('pages in which nothing can walk', () => {
+  it('the left stick goes where the head looks, slowly at first', () => {
+    const [x, y, z] = go(500, { x: 0, y: -1 });
+    expect([x, y]).toEqual([0, 0].map((v) => expect.closeTo(v, 5)));
+    expect(z).toBeCloseTo(-1, 1);
+    expect(go(500, { x: 0, y: -1 }, NONE, Math.PI / 2)[0], 'to the left').toBeCloseTo(-1, 1);
+    expect(go(500, { x: 1, y: 0 })[0], 'a step to the right').toBeCloseTo(1, 1);
+    expect(-go(5000, { x: 0, y: -1 })[2], 'far away things are reached, too').toBeGreaterThan(30);
+  });
+  it('down to a board he looks at, but not into the ground on a walk', () => {
+    expect(go(1000, { x: 0, y: -1 }, NONE, 0, -1)[1]).toBeLessThan(-1);
+    expect(go(1000, { x: 0, y: -1 }, NONE, 0, -0.2)[1]).toBeCloseTo(0, 5);
+  });
+  it('the right stick turns or lifts, not both', () => {
+    const turn = go(1000, NONE, { x: 1, y: 0.3 });
+    expect(turn[3]).toBeCloseTo(-1.8, 1);
+    expect(turn[1]).toBe(0);
+    expect(go(500, NONE, { x: 0.2, y: -1 })[1]).toBeGreaterThan(0.3);
+    expect(go(1000, { x: 0.1, y: 0.1 }, { x: 0.1, y: 0 })).toEqual([0, 0, 0, 0]);
+  });
+  it('he turns where he stands, also away from the middle of his room, and recentering takes him back', () => {
+    const cam = new PerspectiveCamera(), rig = new Rig(cam as never), at = () => { const p = cam.position.clone(), q = cam.quaternion.clone(); rig.headInWorld(p, q); return { p: p.toArray(), yaw: Math.atan2(2 * (q.w * q.y), 1 - 2 * q.y * q.y) }; };
+    cam.position.set(3, 5, 7);
+    const eye = new PerspectiveCamera();
+    rig.scaleEyes({ matrix: eye.matrix, cameras: [] } as never, [{ transform: { position: { x: 0.8, y: 1.6, z: -0.5 } } }] as never);
+    const draw = () => rig.follow(cam as never, SETTINGS as never);
+    draw();
+    const from = at();
+    rig.go([1, 0, 2], 0); draw();
+    expect(at().p).toEqual([from.p[0]! + 1, from.p[1]!, from.p[2]! + 2].map((v) => expect.closeTo(v, 5)));
+    const here = at();
+    for (let i = 0; i < 3; i++) { rig.go([0, 0, 0], 0.4); draw(); }
+    expect(at().p).toEqual(here.p.map((v) => expect.closeTo(v, 5)));
+    expect(at().yaw - here.yaw).toBeCloseTo(1.2, 5);
+    rig.goBack(); draw();
+    expect(at().p).toEqual(from.p.map((v) => expect.closeTo(v, 5)));
+  });
+  it('a click means what he sees where his hand points, wherever he has gone; the page has its camera back at once', () => {
+    const cam = new PerspectiveCamera(), rig = new Rig(cam as never), pick = new HandPick(), ray = new Raycaster();
+    cam.position.set(0, 30, 20); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
+    rig.scaleEyes({ matrix: new PerspectiveCamera().matrix, cameras: [] } as never, [{ transform: { position: { x: 0.2, y: 1.5, z: 0 } } }] as never);
+    rig.follow(cam as never, SETTINGS as never);
+    rig.go([5, -20, 0], 0); rig.follow(cam as never, SETTINGS as never);
+    const home = cam.matrixWorld.toArray(), look = () => { cam.updateMatrixWorld(); ray.setFromCamera(new Vector2(0, 0), cam); };
+    expect(pick.aim(rig.pointing({ dir: [0, -1, 0] }, cam.matrixWorld.clone() as never) as never)).toBe(true);
+    pick.during(cam as never, true, look);
+    expect(ray.ray.origin.toArray()).toEqual([5.2, 11.5, 20].map((v) => expect.closeTo(v, 4)));
+    expect(ray.ray.direction.toArray()).toEqual([0, -1, 0].map((v) => expect.closeTo(v, 4)));
+    expect(pick.known).toBe(true);
+    expect(pick.aim(pick.world!.clone()), 'nothing new').toBe(false);
+    look();
+    expect(ray.ray.origin.y).toBeCloseTo(30, 4);
+    expect(cam.matrixWorld.toArray()).toEqual(home);
+    expect(Object.hasOwn(cam, 'updateMatrixWorld')).toBe(false);
+  });
+  it('a page that does not look through its camera then keeps the usual cursor', () => {
+    const cam = new PerspectiveCamera(), pick = new HandPick();
+    for (let i = 0; i < 40; i++) { const m = cam.matrixWorld.clone().makeRotationY(i / 10); if (pick.aim(m as never) && pick.works) pick.during(cam as never, true, () => {}); }
+    expect(pick.works).toBe(false);
+  });
+  it('knows pages with keys for moving about from those without', () => {
+    for (const s of ["if(e.code==='KeyW')go()", 'case"w":go();break;case"a":l();break;case"s":b();break;case"d":r()', 'keys={ArrowUp:1}', "e.key==='w'", 'e.keyCode===38', '"ArrowLeft"===e.key', 'switch(c){case 87:up()}']) expect(movesIn(s), s).toBe(true);
+    for (const s of ['this.keys={LEFT:`ArrowLeft`,UP:`ArrowUp`,RIGHT:`ArrowRight`,BOTTOM:`ArrowDown`},this.x=1', 'gh=[`x`,`y`,`z`,`w`]', 'n!==`w`&&n!==`b`', '["Shift","Control"].includes(e.key)']) expect(movesIn(s), s).toBe(false);
+  });
+  it('only then the keys that others have are left alone', () => {
+    const c = new ControlChoice();
+    c.channel = 'keys';
+    expect(c.keys['left-stick-up']).toBe('KeyW');
+    c.canStroll = true;
+    expect(c.strolls, 'nobody has read the scripts yet').toBe(false);
+    c.words.scripted = { moves: false };
+    expect(c.strolls).toBe(true);
+    expect(c.keys).toEqual({ 'right-trigger': 'Button0', 'y-tap': 'Pause' });
+    c.words.readList([{ keys: 'W A S D', does: 'Move' }]);
+    expect(c.strolls).toBe(false);
+    expect(layoutOf('keys')['left-stick-up']).toBe('KeyW');
+  });
+});
