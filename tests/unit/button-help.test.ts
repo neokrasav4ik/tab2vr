@@ -319,6 +319,17 @@ describe('flight and names of the buttons', () => {
     expect(readsIn(shuto)).toEqual({ 0: { name: 'handbrake' }, 1: { name: 'reset' }, 2: { name: 'camera' }, 3: { name: 'race' }, 6: { name: 'brake' }, 7: { name: 'gas' }, 9: { name: 'pause' } });
     expect(readsIn('navigator.getGamepads();a=b(1);c=d(2);if(e(3))f();g=h(4)')).toEqual({});
   });
+  it('one lever on both triggers: a plane goes faster and slower, a car has its gas and its brake', () => {
+    const page = (rest: string) => `if(!navigator.getGamepads)return;let e=Array.from(navigator.getGamepads()).find(e=>!!e&&e.connected);if(!e)return;let t=e.buttons[7]?.value??0,r=e.buttons[6]?.value??0;(0,q.setAxes)({${rest}});let n=e.buttons[13]?.pressed??!1`;
+    const plane = readsIn(page('roll:P(e.axes[0]??0),pitch:P(e.axes[1]??0),throttle:t-r'));
+    expect(plane).toEqual({ 6: { name: 'throttle down' }, 7: { name: 'throttle up' } });
+    const pad = new PadNames(); pad.take(plane);
+    expect(rowsOf(state({ channel: 'gamepad', flies: true, pad })).map((r) => `${r.hand} ${r.part} ${r.text}`)).toEqual(expect.arrayContaining(['right trigger Throttle up', 'left trigger Throttle down', 'left stick Steer']));
+    expect(readsIn(page('steer:e.axes[0],throttle:t-r'))).toEqual({ 6: { name: 'brake' }, 7: { name: 'gas' } });
+    expect(readsIn('p=navigator.getGamepads()[0];this.thrust = clamp(p.buttons[7].value - p.buttons[6].value);s.pitch=p.axes[1];')).toEqual(plane);
+    expect(readsIn(page('zoom:t-r')), 'not a lever').toEqual({});
+    expect(readsIn(page('pitch:1,throttle:r-t')), 'the other way round: unknown').toEqual({});
+  });
   it('buttons that a page calls by their letters', () => {
     const page = `i.drift=a.has('Space')||this.touchDrift||!!n?.a,i.boost=a.has('ShiftLeft')||!!n?.x,i.fire=this.fire||a.has('KeyJ')||!!n?.rt,i.special=a.has('KeyF')||!!n?.lb,this.lookBack=a.has('KeyC')||!!n?.b,
       (this.missileEdge||n?.rb&&!this.padPrev[5])&&(i.missile=!0),(this.switchEdge||n?.y&&!this.padPrev[3])&&(i.switchTarget=!0),n?.start&&!this.padPrev[9]&&(this.pausePressed=!0)}

@@ -280,19 +280,32 @@ function inTurn(near: string): Said['pad'] {
   return {};
 }
 
+/** `t = pad.buttons[7].value, r = pad.buttons[6].value; … throttle: t - r`: one lever for both triggers, pulled up by the right one and down by the left one. */
+const LEVER = /\b(?:throttle|thrust|accel(?:erate|eration)?|power|gas)\s*[:=](?!=)\s*(?:[\w$.]+\()?([\w$.?]+(?:\[7\][\w$.?]*)?)\s*-\s*([\w$.?]+(?:\[6\][\w$.?]*)?)\s*[,;)}\n]/gi;
+function leverIn(near: string): Said['pad'] {
+  const from = new Map([...near.matchAll(/(?<![\w$.])([\w$]+)\s*=\s*[\w$.?]*\bbuttons(?:\?\.)?\[([67])\]/g)].map((m) => [m[1]!, m[2]!]));
+  const of = (term: string) => /\bbuttons(?:\?\.)?\[([67])\]/.exec(term)?.[1] ?? from.get(term);
+  for (const [, up, down] of near.matchAll(LEVER)) {
+    if (of(up!) !== '7' || of(down!) !== '6') continue;
+    const air = /\b(?:pitch|roll|yaw)\b/i.test(near); // a car has a gas and a brake there
+    return { 6: { name: air ? 'throttle down' : 'brake' }, 7: { name: air ? 'throttle up' : 'gas' } };
+  }
+  return {};
+}
+
 /** `if (press(3)) recover(); gas = b(7)`: what a page that names nothing does with the buttons, right where it reads them. */
 export function readsIn(source: string): Said['pad'] {
   if (!source.includes('getGamepads')) return {};
   const text = numbered(source);
   for (let at = text.indexOf('getGamepads'); at >= 0; at = text.indexOf('getGamepads', at + 1500)) {
-    const near = text.slice(at, at + 1500), pad: Said['pad'] = {};
+    const near = text.slice(at, at + 1500), lever = leverIn(near), pad: Said['pad'] = { ...lever };
     const put = (button: number, name: string, way?: string) => {
       const step = /^(?:shift|gear)_?(up|down)$/i.exec(name)?.[1];
       const said = step ? 'gear ' + step.toLowerCase() : /shift|gear/i.test(name) && way ? (way === '1' ? 'gear up' : 'gear down') : spoken(name).split(' ').map((w) => SHORT[w] ?? w).join(' ').replace(/^(?:pad|btn|button) (?=\w)/, '').replace(/^back$/, 'look back');
       if (button < 16 && !pad[button]) pad[button] = { name: { up: 'gas', down: 'brake' }[said] && button > 5 && button < 8 ? (said === 'up' ? 'gas' : 'brake') : said };
     };
     const turn = inTurn(near);
-    if (Object.keys(turn).length) return turn;
+    if (Object.keys(turn).length) return { ...lever, ...turn };
     const listed = new Set<string>(); // on purpose, and not only what is called there
     for (const [, button, name] of (ROW.exec(near)?.[0] ?? '').matchAll(/(\d{1,2})\s*,\s*["'`](\w+)/g)) if (!/^(?:up|down|left|right)$/i.test(name!)) { listed.add(button!); put(Number(button), name!); }
     for (const [, button, , name] of near.matchAll(NAMED)) put(Number(button), name!);
@@ -302,6 +315,7 @@ export function readsIn(source: string): Said['pad'] {
     const all = Object.entries(pad), sure = all.filter(([, p]) => !/^(?:other|none|move)$/.test(actOf(p.name!)));
     // Names that nobody can read are left out: of short ones there are too many.
     if (sure.length >= 4) return Object.fromEntries(sure.concat(all.filter((p) => !sure.includes(p) && (listed.has(p[0]) || p[1].name!.includes(' ')))));
+    if (7 in lever) return lever; // enough to go by, also alone
   }
   return lettersIn(text);
 }
