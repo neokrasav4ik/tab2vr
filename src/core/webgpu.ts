@@ -5,6 +5,7 @@ import type { Log } from './log';
 
 export const MIN_REVISION = 185; // the first three.js that can give a WebGPU picture to a headset
 const NO_TONE_MAPPING = 0;
+const LINEAR = 'srgb-linear';
 
 /** The parts of WebGPURenderer we use on top of what it has in common with WebGLRenderer. */
 export interface GpuRenderer {
@@ -90,6 +91,21 @@ export function deviceDescription(device: Pick<GpuDevice, 'adapterInfo'> | undef
   return ['WebGPU', i?.vendor, i?.architecture, i?.description].filter(Boolean).join(' ');
 }
 
+/**
+ * A page may leave the last step of its colours to the browser: its canvas is written through an sRGB view, and three.js gives it linear colours.
+ * The headset's picture has no such view, there three.js takes that step itself. Returns how to put it back.
+ * `draw`: a frame of the page's world. In r186 the headset stays black if three.js takes that step there for the first time.
+ */
+export function finishColors(r: GpuRenderer, canvas: HTMLCanvasElement, draw: () => void): () => void {
+  const { outputColorSpace } = r;
+  if (outputColorSpace !== LINEAR) return () => {};
+  const context = canvas.getContext('webgpu') as (GPUCanvasContext & { getConfiguration?(): GPUCanvasConfiguration | null }) | null; // the one it has
+  if (![...(context?.getConfiguration?.()?.viewFormats ?? [])].some((f) => f.endsWith('-srgb'))) return () => {};
+  r.outputColorSpace = 'srgb';
+  draw();
+  return () => { r.outputColorSpace = outputColorSpace; };
+}
+
 /** The headset takes one picture. A page that draws several at once (colours, outlines…) may leave the renderer set up for that. */
 export function withOnePicture(r: GpuRenderer, draw: () => void): void {
   const mrt = r.getMRT();
@@ -105,7 +121,7 @@ export function withPlainOutput(r: GpuRenderer, draw: () => void): void {
   const { toneMapping, outputColorSpace, dithering } = r;
   const target = r.getOutputRenderTarget();
   const depthBuffer = target?.depthBuffer;
-  Object.assign(r, { toneMapping: NO_TONE_MAPPING, outputColorSpace: 'srgb-linear', dithering: false });
+  Object.assign(r, { toneMapping: NO_TONE_MAPPING, outputColorSpace: LINEAR, dithering: false });
   // three.js takes the eyes one by one only when there is a depth buffer; it had none if the picture came from another buffer.
   if (target) target.depthBuffer = true;
   try { withOnePicture(r, draw); } finally {

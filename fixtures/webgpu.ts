@@ -13,6 +13,7 @@
 //   ?ui=menu | hud | form | canvas               HTML interface over the canvas
 //   ?reversed                           a depth buffer the other way round: 1 is near, 0 is far
 //   ?behind                             a dark wall behind the red box
+//   ?hardware                           no tone mapping and no antialiasing, and the canvas itself makes sRGB out of the page's linear colours
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
 import { Fn, float, getViewPosition, length, mix, normalize, pass, positionView, reflector, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
@@ -21,9 +22,18 @@ import { mountPage, readPad } from './page';
 
 const params = new URLSearchParams(location.search);
 const mode = params.get('mode') ?? 'raf';
-const renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: params.has('webgl'), reversedDepthBuffer: params.has('reversed') });
+const renderer = new THREE.WebGPURenderer({ antialias: !params.has('hardware'), forceWebGL: params.has('webgl'), reversedDepthBuffer: params.has('reversed') });
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+if (params.has('hardware')) {
+  const context = renderer.domElement.getContext('webgpu') as unknown as GPUCanvasContext, configure = context.configure.bind(context), current = context.getCurrentTexture.bind(context);
+  const format = navigator.gpu.getPreferredCanvasFormat(), encoded = (format + '-srgb') as GPUTextureFormat;
+  context.configure = (o) => configure({ ...o, format, viewFormats: [encoded] });
+  context.getCurrentTexture = () => { const t = current(), view = t.createView.bind(t); t.createView = (d) => view({ ...d, format: encoded }); return t; };
+  (renderer.backend as unknown as { utils: { getPreferredCanvasFormat(): string } }).utils.getPreferredCanvasFormat = () => encoded;
+  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+}
 renderer.shadowMap.enabled = true;
 document.body.append(renderer.domElement);
 

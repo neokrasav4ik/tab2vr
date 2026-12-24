@@ -107,6 +107,30 @@ test('a page whose renderer we have found late goes on in VR and after it', asyn
   expect(errors).toEqual([]);
 });
 
+for (const mode of ['raf', 'pipeline']) test(`${mode}: colours that the canvas itself finishes are the same in VR, and after it`, async ({ page }) => {
+  const errors = await open(page, `mode=${mode}&hardware`);
+  const sky = async () => { // the background, above everything
+    const png = (await page.screenshot({ clip: { x: 100, y: 80, width: 8, height: 8 } })).toString('base64');
+    return page.evaluate(async (png) => {
+      const picture = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob()), c = new OffscreenCanvas(8, 8).getContext('2d')!;
+      c.drawImage(picture, 0, 0);
+      return [...c.getImageData(4, 4, 1, 1).data].slice(0, 3);
+    }, png);
+  };
+  const near = (a: number[], b: number[]) => { for (const [i, v] of a.entries()) expect(Math.abs(v - b[i]!), `${a} and ${b}`).toBeLessThan(16); };
+  const flat = await sky();
+  expect(errors).toEqual([]);
+  if (mode === 'raf') near(flat, [0x40, 0x60, 0xa0]); // the other one has a glow
+  await enterVr(page);
+  await page.waitForTimeout(1000);
+  near(await sky(), flat);
+  await page.getByRole('button', { name: 'Exit VR' }).click();
+  await expect(enter(page)).toBeVisible();
+  await page.waitForTimeout(500);
+  near(await sky(), flat);
+  expect(errors).toEqual([]);
+});
+
 test("the page's own pipeline for each eye", async ({ page }, info) => {
   const errors = await open(page, 'mode=closed&ui=menu');
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
