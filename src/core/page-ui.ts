@@ -41,6 +41,8 @@ export interface Box extends Rect {
   edge?: string;
   /** plate: the shape its colour is cut into, its middle counted from the corner of the box */
   cut?: Cut;
+  /** what lies over a part of it and lets nothing through */
+  without?: Rect[];
   /** checkbox: 0 / 1; slider and bar: 0…1 */
   value?: number;
 }
@@ -312,6 +314,10 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     yield;
     out.items = out.items.filter((i) => !isUnder(i));
     out.boxes = out.boxes.filter((b) => !isUnder(b));
+    for (const b of out.boxes) {
+      const el = from.get(b), over = el ? coveredBy(win, panels, el, b) : [];
+      if (over.length) b.without = over;
+    }
   }
   if (hints) out.items = joinSticks(out.items, hints);
   makeRoom(out.items, width);
@@ -388,6 +394,12 @@ export function isHidden(win: Window, panels: Panels, el: Element, at: Rect): bo
   const left = (of: Panels) => of.reduce((n, { dark }) => n * (1 - dark), 1) <= LEFT + 1e-6;
   return left(over) && left(over.filter((p) => isAbove(win, p.el, el))); // asking what is above takes the most time
 }
+/** The panels that lie over a part of it and let nothing through: a window over the cards of a menu. That part is not on the screen either. */
+export function coveredBy(win: Window, panels: Panels, el: Element, at: Rect): Rect[] {
+  return panels.filter(({ el: p, box: b, dark }) => dark >= SOLID && b !== at && b.x < at.x + at.w && b.x + b.w > at.x && b.y < at.y + at.h && b.y + b.h > at.y &&
+    !p.contains(el) && !el.contains(p) && isAbove(win, p, el)).map(({ box: { x, y, w, h } }) => ({ x, y, w, h }));
+}
+const SOLID = 0.85; // of what is behind it
 const PANEL = 0.04; // of the window: a smaller one is a bar or a button
 
 /** Is `a` painted over `b`? Neither holds the other. */
@@ -574,7 +586,7 @@ export function anyVisible(doc: Document, selector: string): boolean {
 }
 
 /** Canvases, images, icons (svg) and elements with a picture behind them that the profile wants to see on the screen. `within`: only those inside elements that match it. Yields after each. */
-export function* readingPictures(doc: Document, selector: string | readonly Element[], within?: string, hole?: number, art?: PageArt): Generator<void, Picture[]> {
+export function* readingPictures(doc: Document, selector: string | readonly Element[], within?: string, hole?: number, art?: PageArt, panels?: Panels): Generator<void, Picture[]> {
   const out: Picture[] = [], clips: Clips = new Map();
   // A page may keep hundreds of icons in menus that are closed: they are not even looked at.
   const open = within && typeof selector === 'string' ? [...doc.querySelectorAll(within)].filter((el) => el.checkVisibility()) : null;
@@ -586,6 +598,10 @@ export function* readingPictures(doc: Document, selector: string | readonly Elem
     if (typeof selector !== 'string' && !fills(el.getBoundingClientRect(), doc)) {
       const back = colorOf(doc.defaultView!.getComputedStyle(el));
       if (back) for (const p of pictures) p.back = back;
+    }
+    if (panels?.length) for (const p of pictures) {
+      const over = coveredBy(doc.defaultView!, panels, el, p);
+      if (over.length) p.without = [...(p.without ?? []), ...over];
     }
     out.push(...pictures);
     yield;
@@ -905,6 +921,18 @@ export function drawPageUi(
   const shape = (x: number, y: number, w: number, h: number, r: number) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
   const toView = () => ctx.setTransform(1, 0, 0, 1, -view.x * s - part.x, -view.y * s - part.y);
   const toPicture = () => ctx.setTransform(1, 0, 0, 1, -part.x, -part.y);
+  const leave = (all: Rect, r: Rect) => { // the part of `all` under `r` stays as it is
+    const x = Math.max(all.x, r.x), y = Math.max(all.y, r.y), w = Math.min(all.x + all.w, r.x + r.w) - x, h = Math.min(all.y + all.h, r.y + r.h) - y;
+    if (w <= 0 || h <= 0) return;
+    ctx.beginPath(); ctx.rect(all.x * s, all.y * s, all.w * s, all.h * s); ctx.rect(x * s, y * s, w * s, h * s); ctx.clip('evenodd');
+  };
+  const uncovered = (b: Box, draw: () => void) => {
+    if (!b.without) return draw();
+    ctx.save();
+    for (const r of b.without) leave({ x: b.x - 16, y: b.y - 16, w: b.w + 32, h: b.h + 32 }, r); // with its edge
+    draw();
+    ctx.restore();
+  };
   const paint = (pictures: Picture[] = []) => {
     for (const p of pictures) {
       ctx.save();
@@ -913,7 +941,7 @@ export function drawPageUi(
       if (p.clip) { ctx.beginPath(); ctx.rect(p.clip.x * s, p.clip.y * s, p.clip.w * s, p.clip.h * s); ctx.clip(); }
       const a = p.h * (p.hole ?? 0);
       for (const r of [...(a ? [{ x: p.x + (p.w - a) / 2, y: p.y + (p.h - a) / 2, w: a, h: a }] : []), ...(p.without ?? [])]) {
-        ctx.beginPath(); ctx.rect(p.x * s, p.y * s, p.w * s, p.h * s); ctx.rect(r.x * s, r.y * s, r.w * s, r.h * s); ctx.clip('evenodd');
+        leave(p, r);
       }
       if (p.back) { ctx.fillStyle = p.back; ctx.fillRect(p.x * s, p.y * s, p.w * s, p.h * s); }
       if (p.from) ctx.drawImage(p.canvas, p.from.x, p.from.y, p.from.w, p.from.h, p.x * s, p.y * s, p.w * s, p.h * s);
@@ -937,11 +965,11 @@ export function drawPageUi(
     }
     toView();
     paint(content.pictures?.filter((p) => p.behind));
-    for (const b of plates) {
+    for (const b of plates) uncovered(b, () => {
       shape(b.x * s, b.y * s, b.w * s, b.h * s, Math.min(b.round ?? 0, b.h / 2) * s);
       if (b.color) { ctx.fillStyle = b.color; ctx.fill(); }
       if (b.edge) { ctx.strokeStyle = b.edge; ctx.lineWidth = 2 * s; ctx.stroke(); }
-    }
+    });
     for (const b of content.boxes) if (b.cut && b.color) paintCut(ctx, b, b.cut, b.color, s);
     paint(front?.filter((p) => !p.src));
     if (content.drawings) paintDrawings(ctx, content.drawings.filter((d) => !onButton(d)), s);
@@ -964,7 +992,7 @@ export function drawPageUi(
   }
   toView();
   const order: Box['kind'][] = ['button', 'bar', 'range', 'selected', 'check'];
-  for (const b of content.boxes.filter((o) => o.kind !== 'plate' && o.kind !== 'text').sort((a, c) => order.indexOf(a.kind) - order.indexOf(c.kind))) {
+  for (const b of content.boxes.filter((o) => o.kind !== 'plate' && o.kind !== 'text').sort((a, c) => order.indexOf(a.kind) - order.indexOf(c.kind))) uncovered(b, () => {
     const [x, y, w, h] = [b.x * s, b.y * s, b.w * s, b.h * s];
     const value = Math.max(0, Math.min(1, b.value ?? 0));
     if (b.kind === 'button') { ctx.fillStyle = b.color ?? '#444'; shape(x, y, w, h, 8); ctx.fill(); }
@@ -985,7 +1013,7 @@ export function drawPageUi(
       shape(x, y, w, h, 6); ctx.stroke();
       if (value) { ctx.fillStyle = '#ffc85a'; shape(x + w * 0.2, y + h * 0.2, w * 0.6, h * 0.6, 4); ctx.fill(); }
     }
-  }
+  });
   if (backdrop !== 'solid' && content.drawings) paintDrawings(ctx, content.drawings.filter(onButton), s);
   paint(front?.filter((p) => p.src)); // icons are often inside buttons
   ctx.textBaseline = 'middle';

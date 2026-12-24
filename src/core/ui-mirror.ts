@@ -323,7 +323,7 @@ export class UiMirror {
     }
     if (this.game && !settingsOpen && content.state === 'menu') {
       const own = yield* this.ofMenus.finding();
-      const pictures = own.length ? yield* readingPictures(this.win.document, own, undefined, undefined, this.art) : [];
+      const pictures = own.length ? yield* readingPictures(this.win.document, own, undefined, undefined, this.art, layout.panels) : [];
       if (pictures.length) content.pictures = [...pictures.map((p) => ({ ...p, behind: this.ofMenus.isBackground(p) })), ...(content.pictures ?? [])];
     }
     if (!this.page.pictures && content.state === 'hud' && content.pictures) {
