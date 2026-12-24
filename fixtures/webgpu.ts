@@ -15,10 +15,12 @@
 //   ?behind                             a dark wall behind the red box
 //   ?pixels                             the last step of the pipeline, or of the steps, takes its picture pixel by pixel, as sharpening does
 //   ?hardware                           no tone mapping and no antialiasing, and the canvas itself makes sRGB out of the page's linear colours
+//   ?lights=plain | clustered           red lights along a white wall, sorted by three.js into the parts of the picture they reach, or not
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
 import { Fn, float, getViewPosition, ivec2, length, mix, normalize, pass, positionView, reflector, rtt, screenCoordinate, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
+import { ClusteredLighting } from 'three/examples/jsm/lighting/ClusteredLighting.js';
 import { mountPage, readPad } from './page';
 
 const params = new URLSearchParams(location.search);
@@ -35,6 +37,7 @@ if (params.has('hardware')) {
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 }
+if (params.get('lights') === 'clustered') (renderer as unknown as { lighting: object }).lighting = new ClusteredLighting();
 renderer.shadowMap.enabled = true;
 document.body.append(renderer.domElement);
 
@@ -89,6 +92,18 @@ if (params.has('sun')) {
   const wall = new THREE.Mesh(new THREE.PlaneGeometry(2, 0.5), new THREE.MeshBasicNodeMaterial({ colorNode: length(off).lessThan(0.15).select(vec4(0.45, 0, 0.45, 1), vec4(0.05, 0.05, 0.05, 1)) }));
   wall.position.set(0, 2.2, 2.05);
   scene.add(wall);
+}
+if (params.has('lights')) {
+  scene.remove(red, spinner);
+  lamp.intensity = 0;
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(12, 6), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+  wall.position.set(0, 1.6, -1);
+  scene.add(wall);
+  for (let i = -3; i <= 3; i++) {
+    const light = new THREE.PointLight(0xff0000, 6, 0.9);
+    light.position.set(i * 1.1, 1.6 + (i % 2) * 0.8, -0.6);
+    scene.add(light);
+  }
 }
 
 let pipeline: THREE.RenderPipeline | null = null;

@@ -371,6 +371,36 @@ for (const mode of ['pipeline', 'steps']) test(`${mode}: a last step that takes 
   expect(errors).toEqual([]);
 });
 
+for (const mode of ['pipeline', 'steps']) test(`${mode}: lights that three.js sorts by parts of the picture reach as far as others, with the lenses of a headset`, async ({ page: plain, context }) => {
+  const seen: Array<Awaited<ReturnType<typeof eyes>>> = [];
+  for (const lights of ['plain', 'clustered']) {
+    const page = lights === 'plain' ? plain : await context.newPage();
+    const errors = await open(page, `mode=${mode}&lights=${lights}`);
+    await page.evaluate(() => {
+      const own = Object.getOwnPropertyDescriptor(XRView.prototype, 'projectionMatrix')!;
+      Object.defineProperty(XRView.prototype, 'projectionMatrix', { configurable: true, get(this: XRView) {
+        const m = new Float32Array(own.get!.call(this) as Float32Array);
+        m[8] = this.eye === 'left' ? -0.2424 : 0.2424;
+        m[9] = -0.193;
+        return m;
+      } });
+    });
+    await enterVr(page);
+    await keepSize(page);
+    const before = await xrFrames(page);
+    await expect.poll(() => xrFrames(page), { timeout: 20_000 }).toBeGreaterThan(before + 3);
+    await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); }, { timeout: 20_000 }).toBeGreaterThan(1000);
+    seen.push(await eyes(page, 'red'));
+    expect(errors).toEqual([]);
+    await page.close();
+  }
+  const [plainly, sorted] = seen as [typeof seen[0], typeof seen[0]];
+  for (const e of ['left', 'right'] as const) {
+    expect(sorted[e].count / plainly[e].count, `${e}: as much light`).toBeGreaterThan(0.95);
+    expect(sorted[e].count / plainly[e].count, `${e}: as much light`).toBeLessThan(1.05);
+  }
+});
+
 test('a page that copies one camera to another in every frame: both eyes have the lens of the headset', async ({ page }) => {
   const errors = await open(page, 'mode=pipeline&camera=copied');
   await enterVr(page);
