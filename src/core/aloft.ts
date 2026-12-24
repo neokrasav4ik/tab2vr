@@ -49,22 +49,22 @@ export class AloftWatch {
 
 const POLE = 0.85; // how much of straight up or down it looks there
 const HOP = 0.5; // radians between two frames: more is another view, not a flight
-const TURNED = 3; // frames
+const PAST = 0.995; // the same, for being past it: whoever looks straight up with the mouse trembles there
 
 /** The page's camera has gone over the top of a loop: past straight up it hangs upside down. A cut to another view or a roll to the side is not that. */
 export class LoopWatch {
   private dir: Vec | null = null;
   private climbs = false;
-  private frames = 0;
 
   /** `roll`: 0 upright, ±π upside down. True once it is over the top. */
   poll(dir: Vec, roll: number): boolean {
     const was = this.dir, upside = Math.abs(roll) > Math.PI / 2;
     this.dir = dir;
-    if (!was || was[0] * dir[0] + was[1] * dir[1] + was[2] * dir[2] < Math.cos(HOP)) { this.climbs = false; this.frames = 0; return false; }
-    if (!upside) { this.climbs = Math.abs(dir[1]) > POLE; this.frames = 0; return false; }
-    if (!this.climbs) return false;
-    return ++this.frames === TURNED;
+    if (!was || was[0] * dir[0] + was[1] * dir[1] + was[2] * dir[2] < Math.cos(HOP)) { this.climbs = false; return false; }
+    if (!upside) { this.climbs = Math.abs(dir[1]) > POLE; return false; }
+    if (!this.climbs || Math.abs(dir[1]) > PAST) return false;
+    this.climbs = false;
+    return true;
   }
 }
 

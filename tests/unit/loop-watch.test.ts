@@ -16,6 +16,10 @@ it('over the top of a loop, upwards or downwards: said once', () => {
 it('steep, but not over it; a roll to the side; a cut to a view that hangs upside down', () => {
   const steep = new LoopWatch();
   expect(pitched(steep, 0, 1.5) + pitched(steep, 1.5, -1.5)).toBe(0);
+  const mouse = new LoopWatch(); // held at the very top, a hair to this side and to that
+  let past = pitched(mouse, 0, 1.55);
+  for (let i = 0; i < 50; i++) if (mouse.poll([0, 1, 1e-9], i % 2 ? Math.PI : 0)) past++;
+  expect(past).toBe(0);
   const rolls = new LoopWatch();
   let seen = 0;
   for (let r = 0; r < 6; r += 0.05) if (rolls.poll([0, 0, -1], Math.atan2(Math.sin(r), Math.cos(r)))) seen++;
