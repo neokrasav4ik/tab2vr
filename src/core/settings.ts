@@ -30,6 +30,8 @@ export interface Settings {
 
   /** Take only position and heading from the page's camera, keeping the horizon level. */
   levelHorizon: boolean;
+  /** Leave out the bobbing of the page's camera in step with the walk; jumps, stairs and bumps stay. */
+  steadyWalk: boolean;
   /** View offset along the body axes, meters. */
   forward: number;
   up: number;
@@ -60,7 +62,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
   fullPicture: true, framebufferScale: 1, autoSharp: true, frameRate: 0, hideLayers: true, antialias: false,
   shadows: true, softShadows: true, shadowSize: 0, shadowEvery: 1, drawDistance: 0, exposure: 1, filmColors: false,
-  levelHorizon: true, forward: 0, up: 0, worldScale: 1, chase: false, chaseBack: 2.6, chaseUp: 0.9, steadyAim: 1, weaponParallax: 0.35, weaponSize: 0.8,
+  levelHorizon: true, steadyWalk: true, forward: 0, up: 0, worldScale: 1, chase: false, chaseBack: 2.6, chaseUp: 0.9, steadyAim: 1, weaponParallax: 0.35, weaponSize: 0.8,
   menuScreen: true, menuWidth: 2.4, settingsWidth: 1.5, menuDistance: 1.6, hud: true,
 };
 

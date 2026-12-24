@@ -67,6 +67,7 @@ const CONTROLS: Control[] = [
   },
   { kind: 'check', key: 'chase', label: 'View from behind' },
   { kind: 'check', key: 'levelHorizon', label: 'Level horizon' },
+  { kind: 'check', key: 'steadyWalk', label: 'No head bobbing', note: ({ settings: { steadyWalk: on } }) => (on ? 'walking does not shake the view' : 'as in the game') },
   { kind: 'check', key: 'menuScreen', label: 'Page menus in VR' },
   { kind: 'range', key: 'menuWidth', label: 'Menu size', min: 1, max: 4, step: 0.1, note: meters('menuWidth') },
   { kind: 'range', key: 'settingsWidth', label: 'Settings size', min: 0.8, max: 3, step: 0.1, note: meters('settingsWidth') },

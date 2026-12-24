@@ -1,6 +1,7 @@
 // Rig for pages without three.js: the head on top of the page's camera, in whatever world the page has.
 import { add, cross, dot, isRightHanded, normalize, scale, type Pose, type Vec } from './gpu-camera';
 import type { Settings } from './settings';
+import { SteadyWalk } from './steady-walk';
 
 interface Place { position: { x: number; y: number; z: number }; orientation: { x: number; y: number; z: number; w: number } }
 
@@ -25,20 +26,28 @@ export function levelled(page: Pose, up: Vec, pitch = 0): Pose {
 export class GpuRig {
   /** Units of the page's world in a real meter. */
   meter = 1;
+  private readonly walk = new SteadyWalk();
   private body: Pose | null = null;
   /** Recentering: where the head was, meters, and which way it looked, radians. */
   private center: Vec = [0, 0, 0];
   private yaw = 0;
 
-  constructor(private readonly up: Vec, private readonly pitch = 0) {}
+  private readonly across: readonly [Vec, Vec];
+
+  constructor(private readonly up: Vec, private readonly pitch = 0) {
+    const e = normalize(cross(up, Math.abs(up[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
+    this.across = [e, cross(up, e)];
+  }
 
   /** Does it know the page's camera yet? */
   get standing(): boolean { return !!this.body; }
 
   follow(page: Pose, s: Settings): void {
+    const { at } = page, tall = dot(at, this.up), flat = add(at, scale(this.up, -tall)), [e, n] = this.across;
+    const high = s.steadyWalk ? this.walk.poll(dot(flat, e), tall, dot(flat, n), performance.now(), this.meter) : 0;
     const b = s.levelHorizon ? levelled(page, this.up, this.pitch) : page;
     const up = s.up + (s.chase ? s.chaseUp : 0), forward = s.forward - (s.chase ? s.chaseBack : 0);
-    this.body = { ...b, at: add(b.at, scale(b.up, up), scale(b.forward, forward)) };
+    this.body = { ...b, at: add(b.at, scale(b.up, up), scale(b.forward, forward), scale(this.up, -high)) };
   }
 
   /** An eye or a hand of the headset in the page's world. */
