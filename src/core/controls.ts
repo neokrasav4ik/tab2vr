@@ -113,7 +113,8 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   for (const c of SECOND) if (map[c] && map[timed(c, 'hold')]) { map[timed(c, 'tap')] = map[c]!; delete map[c]; }
   map['y-tap'] = (!mouse && words?.pauseKey) || 'Pause';
   if (menu) map[TRIGGER] = 'Button0';
-  return arrows ? Object.fromEntries(Object.entries(map).map(([c, codes]) => [c, codes.replace(/Key[WASD]/, (k) => (words?.actOf(k) || (rolls && rolls.includes(k)) ? k : ARROWS[k]!))])) : map;
+  // The left stick moves it, and that is the arrows: a letter that the page names is something else, and has its own button.
+  return arrows ? Object.fromEntries(Object.entries(map).map(([c, codes]) => [c, codes.replace(/Key[WASD]/, (k) => (!c.startsWith('left-stick') && (words?.actOf(k) || (rolls && rolls.includes(k))) ? k : ARROWS[k]!))])) : map;
 }
 
 const TURN = 0.0022; // radians for a pixel of the mouse: what most pages take

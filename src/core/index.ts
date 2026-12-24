@@ -95,6 +95,7 @@ const CONTROLS_KEY = 'tab2vr.controls';
 /** The middle of a HUD on a canvas, a fraction of its height: what the page has there to aim with. */
 const AIM_HOLE = 0.1;
 const WORDS_MS = 5000;
+const MANY_ELEMENTS = 2500; // no game: a page to read, where a press must not wait
 const USED_MS = 2500; // the door of a car takes its time
 const LOOK = 1.8; // radians a second: the stick, where it turns the page's view
 const ADVICE = 'advice: '; // marks our own words in the log
@@ -377,6 +378,7 @@ export class Tab2VR {
     win.addEventListener('pagehide', () => this.exit('the page is closed'));
     watchWorkers(win);
     this.lookForHeadset();
+    if (!this.own) for (const type of ['pointerdown', 'keydown']) win.addEventListener(type, () => this.readBeforeStart(), true);
     win.navigator.xr?.addEventListener?.('devicechange', () => this.lookForHeadset());
     win.addEventListener('focus', () => { if (this.headset === false && !this.session) this.lookForHeadset(); }); // connected meanwhile
   }
@@ -1086,6 +1088,14 @@ export class Tab2VR {
   }
 
   private readonly loops = new LoopWatch();
+  /** Many pages list their keys only beside the button that starts the game, and take the list away with it: it is read before that press does anything. */
+  private readBeforeStart(): void {
+    const now = this.win.performance.now();
+    if (this.presenting || now - this.wordsAt < 1000 || this.win.document.getElementsByTagName('*').length > MANY_ELEMENTS) return;
+    this.wordsAt = now;
+    this.readWords();
+  }
+
   private get savedControls(): { rolls?: boolean } { return readJson(safeLocalStorage(), CONTROLS_KEY) ?? {}; }
   private saveControls(): void {
     const { controls } = this;

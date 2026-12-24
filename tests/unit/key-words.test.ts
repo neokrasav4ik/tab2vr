@@ -161,7 +161,7 @@ describe('a flight simulator', () => {
   it('has pairs of arrows for pitch and roll, and letters for the throttle and the rudder', () => {
     const w = read(row('Mouse', 'Steer (aim to fly)') + row('↑ / ↓', 'Pitch (climb / dive)') + row('← / →', 'Roll (bank)') + row('Z / S', 'Throttle up / down') + row('Q / D', 'Rudder (yaw)') + row('F / G', 'Flaps down / up') + row('Esc', 'Pause'));
     expect(String(w)).toBe('fly (arrows), roll KeyQ/KeyD: KeyZ faster, KeyS slower, KeyF gear');
-    expect(layoutOf('keys', { flies: true, arrows: w.arrows, words: w })).toMatchObject({ 'left-stick-up': 'ArrowUp', 'left-stick-left': 'ArrowLeft', 'left-trigger': 'KeyZ', 'left-grip': 'KeyS', 'right-stick-left': 'KeyQ', 'right-stick-right': 'KeyD' });
+    expect(layoutOf('keys', { flies: true, arrows: w.arrows, words: w })).toMatchObject({ 'left-stick-up': 'ArrowUp', 'left-stick-down': 'ArrowDown', 'left-stick-left': 'ArrowLeft', 'left-stick-right': 'ArrowRight', 'left-trigger': 'KeyZ', 'left-grip': 'KeyS', 'right-stick-left': 'KeyQ', 'right-stick-right': 'KeyD' });
   });
   it('W and S for the throttle, A and D for the rudder stay what moves it', () => expect(String(read(row('W / S', 'Throttle up / down') + row('A / D', 'Rudder (yaw)')))).toBe('fly: '));
 });

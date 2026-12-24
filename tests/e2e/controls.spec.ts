@@ -251,6 +251,26 @@ test('a page that has something else on Start, and its pause on the keyboard: Y 
   expect(await page.evaluate(() => [...(window as unknown as { __seen: Set<string> }).__seen])).toEqual(['Escape']);
 });
 
+test('a list of keys that goes away when the game starts has been read by then', async ({ page }) => {
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+    const title = document.createElement('div'), start = document.createElement('button');
+    title.style.cssText = 'position:fixed;left:40px;top:40px;z-index:9';
+    title.innerHTML = '<div><span>↑ / ↓</span><span>Pitch (climb / dive)</span></div><div><span>← / →</span><span>Roll (bank)</span></div><div><span>Z / S</span><span>Throttle up / down</span></div><div><span>Q / D</span><span>Rudder (yaw)</span></div>';
+    start.textContent = 'Take off';
+    start.onclick = () => title.remove();
+    title.append(start);
+    document.body.append(title);
+  }));
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=game&pad=off');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await page.getByText('Take off').click();
+  await enterVr(page);
+  await expect.poll(() => channel(page)).toBe('keys');
+  await expect.poll(() => report(page).then((r) => (r.controls as unknown as { keys: Record<string, string> }).keys)).toMatchObject({ 'left-stick-up': 'ArrowUp', 'left-trigger': 'KeyZ', 'left-grip': 'KeyS', 'right-stick-left': 'KeyQ' });
+});
+
 test('the gear beside the speed is no key', async ({ page }) => {
   await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
     const hud = document.createElement('div');
