@@ -101,3 +101,25 @@ it('what a game says for a moment is no answer to Y', () => {
   for (let i = 0; i < 2; i++) after(w, 'escape', says, (t) => t / 100, ['escape']);
   expect(w.none).toBe(true);
 });
+
+/** Y at `from`, watched for `ms`; `at`: where the camera is. */
+const press = (w: PauseWays, by: 'escape' | 'key', from: number, at: (t: number) => number, ms = 5000) => { w.pressed(from, by, { menu: false, texts: 4 }); for (let t = from; t < from + ms; t += 50) w.poll(t, same(), [at(t), 0, 0], () => ['key', 'escape']); };
+it('a pause without a menu whose camera glides to its rest: every Y stops the game or starts it again', () => {
+  const w = new PauseWays(), glides = (from: number) => (t: number) => 1 - Math.exp((from - t) / 300), flies = (t: number) => t / 100;
+  for (let i = 0; i < 4; i++) {
+    press(w, 'key', i * 10_000, glides(i * 10_000));
+    expect(w.way, `pause ${i}`).toBeNull();
+    press(w, 'key', i * 10_000 + 5000, flies);
+    expect(w.way, `and on ${i}`).toBeNull();
+  }
+  expect(w.none).toBe(false);
+});
+it('a pause whose camera the player still moves is left for another way, and found again when that does nothing', () => {
+  const w = new PauseWays();
+  press(w, 'key', 0, (t) => Math.min(t, 4000) / 100);
+  expect(w.way).toBe('escape');
+  press(w, 'escape', 5000, () => 40);
+  expect(w.way, 'it stood still before and after').toBe('key');
+  press(w, 'key', 10_000, (t) => t / 100);
+  expect(w.way, 'that has started the game again').toBe('key');
+});

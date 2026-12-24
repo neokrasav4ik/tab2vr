@@ -62,6 +62,8 @@ export class PauseKey {
 export type Way = 'start' | 'escape' | 'key';
 const WATCH = 1500; // ms: so long we look whether the game goes on
 const STEP = 1e-4;
+const FADES = 1 / 4; // a camera that glides to its rest is slower at the end by more than that: the game has stopped
+const STILL = 700; // ms without a move: it stood still already when Y was pressed
 
 /** What a page says of its pause may be wrong or missing. What counts is what comes of it: no menu after Y, and the game goes on, then the
  * next Y tries another way. A game that stands still may have stopped without a word: nothing is changed then, for Y has to start it again. */
@@ -74,33 +76,55 @@ export class PauseWays {
   none = false;
   private readonly tried = new Set<Way>();
   private misses = 0;
-  private asked: { at: number; by: Way; /** pressed just before it, and nothing came of that */ before: readonly Way[]; /** pressed again too soon: a pause may have come and gone */ twice: boolean; /** the page has let go of the mouse, as for a menu */ lets: boolean; shown: Shown; from: number | null; pos: readonly number[]; polls: number; moves: number } | null = null;
+  /** The last Y may have stopped the game: the next one starts it again, and says nothing of its way. */
+  private stopped = false;
+  /** The way before this one, where one press was enough to leave it: it may have been the right one after all. */
+  private left: Way | null = null;
+  private place: readonly number[] = [];
+  private movedAt = -Infinity;
+  private asked: { at: number; by: Way; /** the game stood still when it was pressed */ stood: boolean; /** it may only end a pause */ ends: boolean; /** how far the camera went in the first and in the last third of the watch */ went: [number, number]; /** pressed just before it, and nothing came of that */ before: readonly Way[]; /** pressed again too soon: a pause may have come and gone */ twice: boolean; /** the page has let go of the mouse, as for a menu */ lets: boolean; shown: Shown; from: number | null; pos: readonly number[]; polls: number; moves: number } | null = null;
 
   /** Y was pressed and has done this. */
   pressed(now: number, by: Way, shown: Shown): void {
     const was = this.asked;
-    this.asked = shown.menu || this.sure ? null : { at: now, by, before: was && was.by !== by ? [...was.before, was.by] : [], twice: was?.by === by, lets: false, shown, from: null, pos: [], polls: 0, moves: 0 };
+    this.asked = shown.menu || this.sure ? null : { at: now, by, stood: now - this.movedAt > STILL, ends: this.stopped || (!!was?.ends && was.by !== by), went: [0, 0], before: was && was.by !== by ? [...was.before, was.by] : [], twice: was?.by === by, lets: false, shown, from: null, pos: [], polls: 0, moves: 0 };
+    this.stopped = false;
   }
 
   /** `pos`: where the game has its camera. True once: another way from now on. */
   poll(now: number, shown: Shown, pos: readonly number[], ways: () => readonly Way[]): boolean {
+    if (this.place.length !== pos.length || pos.some((v, i) => Math.abs(v - this.place[i]!) > STEP)) this.movedAt = now;
+    this.place = [...pos];
     const { asked } = this;
     if (!asked) return false;
     if (shown.menu) { this.asked = null; this.sure = true; const other = this.way !== asked.by; this.way = asked.by; const back = this.none; this.none = false; return other || back; }
     if (asked.by === 'start' && asked.shown.caught && !shown.caught) asked.lets = true;
     if (now - asked.at < WAIT || (shown.looks ?? LOOKS) - (asked.shown.looks ?? 0) < LOOKS) return false;
-    if (asked.from !== null) { asked.polls++; if (pos.some((v, i) => Math.abs(v - asked.pos[i]!) > STEP)) asked.moves++; }
+    if (asked.from !== null) {
+      asked.polls++;
+      if (pos.some((v, i) => Math.abs(v - asked.pos[i]!) > STEP)) asked.moves++;
+      const third = Math.floor((now - asked.from) * 3 / WATCH);
+      if (third !== 1) asked.went[third ? 1 : 0] += Math.hypot(...pos.map((v, i) => v - asked.pos[i]!));
+    }
     asked.from ??= now;
     asked.pos = [...pos];
     if (now - asked.from < WATCH) return false;
     this.asked = null;
     const all = ways(), next = all[(all.indexOf(asked.by) + 1) % all.length];
     // More to read than before, and it stays: something has come up. What a game says for a moment comes and goes.
-    if (asked.lets || shown.texts - asked.shown.texts > FEW || asked.moves < asked.polls / 2) return false;
+    const rests = asked.moves < asked.polls / 2 || asked.went[1] < asked.went[0] * FADES;
+    if (asked.lets || shown.texts - asked.shown.texts > FEW || rests) {
+      this.stopped = !asked.ends;
+      // It stood still before and does so after, and this way is a new one: the press before may have been the pause.
+      const back = rests && asked.stood && asked.by === this.way && this.left && all.includes(this.left) ? this.left : null;
+      if (back) { this.way = back; this.left = null; this.stopped = true; }
+      return !!back;
+    }
+    if (asked.ends) return false;
     const { none } = this, other = !!next && next !== asked.by;
     if (!asked.twice) { this.misses++; for (const w of [...asked.before, asked.by]) this.tried.add(w); }
     this.none ||= this.misses > 1 && all.every((w) => this.tried.has(w));
-    if (other) this.way = next;
+    if (other) { this.left = asked.by; this.way = next; }
     return other || this.none !== none;
   }
 }
