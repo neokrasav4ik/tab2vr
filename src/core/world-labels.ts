@@ -8,6 +8,7 @@ const NEAR = 1.5; // px: pages round
 const SURE = 4; // times that something in a container stood at a calculated place
 const MOST = 40;
 const LARGE = 0.35; // of the window
+const SIGHT = 0.12; // of its height
 /** What can be pressed has to stay within reach of the laser, and pictures are not drawn out there. */
 const NOT_THERE = 'button,a[href],input,select,textarea,[role="button"],[onclick],img,canvas,video,picture,iframe';
 
@@ -23,15 +24,30 @@ export class WorldLabels {
     return !!(el.textContent ?? '').trim() && [el, ...el.querySelectorAll('*')].slice(0, 20).every((e) => this.win.getComputedStyle(e).backgroundImage === 'none');
   }
 
-  /** Those that stand for things in the world. */
-  *finding(): Generator<void, HTMLElement[]> {
+  /**
+   * The page's own sight, which it moves over its picture to where the next shot goes: with a stick or the mouse, while the view stays. It belongs on
+   * the page's line of fire, or it would be beside what is aimed at. Nothing but a small mark, alone in a layer as large as the window.
+   */
+  private isSight(el: HTMLElement): boolean {
+    const { win } = this, { innerWidth: w, innerHeight: h } = win, by = movedLabel(el, win), box = el.parentElement!;
+    if (!by || !el.style.transform || by[4] < 0 || by[5] < 0 || by[4] > w || by[5] > h || (el.textContent ?? '').trim() || el.childElementCount > 6 || el.matches(NOT_THERE) || el.querySelector(NOT_THERE)) return false;
+    const r = el.getBoundingClientRect(), over = box.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4 || r.width > h * SIGHT || r.height > h * SIGHT || Math.abs(r.width - r.height) > 2 || over.width < w * 0.9 || over.height < h * 0.9) return false;
+    // It is moved to the place it points at, and stands around that.
+    if (Math.abs(r.x + r.width / 2 - over.x - by[4]) > 2 || Math.abs(r.y + r.height / 2 - over.y - by[5]) > 2) return false;
+    return win.getComputedStyle(el).pointerEvents === 'none' && el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  }
+
+  /** Those that stand for things in the world. `sights`: the page's own sight as well, where there is none of ours. */
+  *finding(sights = false): Generator<void, HTMLElement[]> {
     const { win } = this, { innerWidth: w, innerHeight: h, document: doc } = win, points = this.points();
     const sizes = [{ w, h }, this.eye()].filter((s): s is Size => !!s), places = sizes.flatMap((s) => points.map(([x, y]) => [((x + 1) / 2) * s.w, ((1 - y) / 2) * s.h] as const));
-    const found: HTMLElement[] = [];
+    const found: HTMLElement[] = [], aims: HTMLElement[] = [];
     let n = 0;
     for (const el of doc.querySelectorAll<HTMLElement>('[style*="translate"],[style*="left:"]')) {
       if (++n % 20 === 0) yield;
       if (!(el instanceof win.HTMLElement) || el.localName === PANEL_TAG || !el.parentElement) continue;
+      if (sights && aims.length < 2 && this.isSight(el)) { aims.push(el); continue; } // of several, none: sparks, snow
       const box = el.parentElement, sure = (this.votes.get(box) ?? 0) >= SURE;
       if (!this.known.has(el) || !sure) {
         const at = places.length ? movedLabel(el, win) : null;
@@ -45,6 +61,6 @@ export class WorldLabels {
       }
       if (found.length < MOST) found.push(el);
     }
-    return found.filter((el) => (this.votes.get(el.parentElement!) ?? 0) >= SURE && !found.some((o) => o !== el && o.contains(el)));
+    return [...(aims.length === 1 ? aims : []), ...found.filter((el) => (this.votes.get(el.parentElement!) ?? 0) >= SURE && !found.some((o) => o !== el && o.contains(el)))];
   }
 }

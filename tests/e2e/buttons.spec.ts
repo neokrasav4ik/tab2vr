@@ -106,3 +106,25 @@ test('a hero who hops from cover to cover with the D-pad does it with the left s
   await push(0, 1);
   await expect.poll(pad).toEqual({ pressed: [], axes: [0, 1] });
 });
+
+test("the page's own crosshair, two rings of CSS that it moves with the stick, stands out in the world and not on the HUD", async ({ page }) => {
+  await page.route(/\/\?/, async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, body: await r.text() + `<style>#aim{position:absolute;left:0;top:0;width:34px;height:34px;margin:-17px 0 0 -17px;pointer-events:none}#aim::before,#aim::after{content:'';position:absolute;inset:0;border-radius:50%}
+      #aim::before{border:2.5px solid #fff}#aim::after{inset:14px;background:#ff3b2f}</style><div style="position:fixed;inset:0;pointer-events:none"><div id="aim" style="transform:translate(640px,360px)"></div></div>
+      <script>setInterval(() => { const p = navigator.getGamepads()[0]; window.at = [640 + 300 * (p ? p.axes[2] : 0), 360]; document.querySelector('#aim').style.transform = 'translate(' + window.at[0].toFixed(1) + 'px,360.0px)'; }, 16)</script>` });
+  });
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=raf');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+  const far = () => page.evaluate(() => { const [m, ...more] = (window.__tab2vr as unknown as { ui: { far: Array<{ el: Element; shapes: Array<Record<string, unknown>>; box: Record<string, number> }> } }).ui.far; return m ? { id: m.el.id, more: more.length, box: m.box, shapes: m.shapes.map(({ fill, line, w }) => ({ fill, line, w })) } : null; });
+  await expect.poll(far, { timeout: 15000 }).toMatchObject({ id: 'aim', more: 0, shapes: [{ line: 'rgb(255, 255, 255)', w: 2.5 }, { fill: 'rgb(255, 59, 47)' }] });
+  const { box } = (await far())!;
+  expect(Math.abs(box['x']! + box['w']! / 2), 'around the place it is moved to').toBeLessThan(1.1);
+  await page.evaluate(() => window.__xrDevice.controllers.right!.updateAxes('thumbstick', 0.8, 0));
+  await expect.poll(() => page.evaluate(() => (window as unknown as { at: number[] }).at[0])).toBeGreaterThan(800);
+  await page.waitForTimeout(500);
+  expect(await far()).toMatchObject({ id: 'aim', more: 0 });
+});

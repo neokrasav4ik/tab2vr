@@ -411,6 +411,25 @@ export function fillingOf(el: Element, cs: CSSStyleDeclaration, win: Pick<Window
   return null;
 }
 
+/** What a page hangs on an element with `::before` and `::after`: a box of its own, without words. Crosshairs are often nothing else. */
+export interface Hung { /** px of the element, from its edge */ x: number; y: number; w: number; h: number; fill?: string; line?: string; /** px, of the line */ wide: number; round: number; /** a b c d e f, around its own point */ turn: number[]; a: number }
+export function hungOn(el: Element, win: Pick<Window, 'getComputedStyle'>): Hung[] {
+  const out: Hung[] = [], px = (v: string) => parseFloat(v) || 0;
+  for (const which of ['::before', '::after']) {
+    const cs = win.getComputedStyle(el, which);
+    if (!/^["']["']$/.test(cs.content) || cs.position !== 'absolute' || cs.display === 'none' || cs.visibility !== 'visible' || +cs.opacity < MIN_OPACITY) continue;
+    const line = px(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 ? cs.borderTopColor : undefined, fill = colorOf(cs) ?? undefined;
+    const inner = cs.boxSizing === 'border-box', more = (a: string, b: string, c: string, d: string) => (inner ? 0 : px(a) + px(b) + px(c) + px(d));
+    const w = px(cs.width) + more(cs.borderLeftWidth, cs.borderRightWidth, cs.paddingLeft, cs.paddingRight), h = px(cs.height) + more(cs.borderTopWidth, cs.borderBottomWidth, cs.paddingTop, cs.paddingBottom);
+    if ((!line && !fill) || w < 0.5 || h < 0.5) continue;
+    const of = win.getComputedStyle(el), x = px(of.borderLeftWidth) + px(cs.left) + px(cs.marginLeft), y = px(of.borderTopWidth) + px(cs.top) + px(cs.marginTop);
+    const corner = cs.borderTopLeftRadius, m = /^matrix\(([^)]*)\)$/.exec(cs.transform)?.[1]!.split(',').map(Number) ?? [1, 0, 0, 1, 0, 0], [ox = w / 2, oy = h / 2] = cs.transformOrigin.split(' ').map(px);
+    const [a, b, c, d, e, f] = m as [number, number, number, number, number, number], [cx, cy] = [x + ox, y + oy];
+    out.push({ x, y, w, h, ...(fill && { fill }), ...(line && { line }), wide: px(cs.borderTopWidth), round: Math.min(w / 2, h / 2, corner.endsWith('%') ? (px(corner) / 100) * Math.min(w, h) : px(corner)), turn: [a, b, c, d, cx + e - a * cx - c * cy, cy + f - b * cx - d * cy], a: +cs.opacity });
+  }
+  return out;
+}
+
 /** Its corners, px of the page: the element may be shown larger or smaller than it is. */
 function roundOf(cs: CSSStyleDeclaration, el: Element, r: { width: number; height: number }): number {
   const v = cs.borderTopLeftRadius, n = parseFloat(v) || 0;

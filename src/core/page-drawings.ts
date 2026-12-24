@@ -2,7 +2,7 @@
 // the shapes are compared from update to update like the texts, nothing has to be loaded, and they are sharp at any size.
 import { flat, isOverWorld, movedLabel, over, piecesOf, undo, type FarMark, type FarText, type Flat, type Shadow } from './far-marks';
 import type { PageArt } from './page-art';
-import { alphaOf, isHidden, PANEL_TAG, type Panels, type Picture, type Rect } from './page-ui';
+import { alphaOf, hungOn, isHidden, PANEL_TAG, type Panels, type Picture, type Rect } from './page-ui';
 
 const SHAPES = 'path,circle,ellipse,rect,line,polyline,polygon';
 /** What isn't there itself, only what it is used for. */
@@ -124,6 +124,13 @@ export class PageDrawings {
           if (!(e instanceof win.HTMLElement) && e.localName !== 'svg') continue;
           const cs = win.getComputedStyle(e), fill = alphaOf(cs.backgroundColor) >= FAINT ? cs.backgroundColor : null, line = parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) >= FAINT ? cs.borderTopColor : null;
           const b = e.getBoundingClientRect();
+          if (!e.firstChild) for (const p of hungOn(e, win)) { // a crosshair is often nothing else
+            const [sx, sy] = [b.width / (e as HTMLElement).offsetWidth || at[0], b.height / (e as HTMLElement).offsetHeight || at[3]], away = Math.hypot(p.w, p.h) / 2, mid = { x: p.x + p.w / 2, y: p.y + p.h / 2 };
+            const [ta, tb, tc, td, te, tf] = p.turn as [number, number, number, number, number, number], c = { x: ta * mid.x + tc * mid.y + te, y: tb * mid.x + td * mid.y + tf };
+            local({ left: b.left + (c.x - away) * sx, top: b.top + (c.y - away) * sy, width: 2 * away * sx, height: 2 * away * sy }, p.wide);
+            const inside = p.line ? p.wide / 2 : 0, size: Record<string, number> = { x: p.x + inside, y: p.y + inside, width: p.w - 2 * inside, height: p.h - 2 * inside, rx: Math.max(0, p.round - inside), ry: Math.max(0, p.round - inside) }, o = a * p.a;
+            shapes.push({ d: outline('rect', (k) => size[k]!), m: over([sx * kx, 0, 0, sy * ky, (b.left - at[4]) * kx, (b.top - at[5]) * ky], p.turn as unknown as Flat).map((v) => round(v, 1000)), ...(p.fill && { fill: p.fill }), ...(p.line && { line: p.line, w: p.wide }), ...(o < 1 && { a: round(o, 20) }) });
+          }
           if ((!fill && !line) || b.width < 1 || b.height < 1) continue;
           const l = local(b, 1), corner = cs.borderTopLeftRadius, radius = corner.endsWith('%') ? (parseFloat(corner) / 100) * Math.min(l.w, l.h) : parseFloat(corner) || 0, size: Record<string, number> = { x: round(l.x), y: round(l.y), width: round(l.w), height: round(l.h), rx: radius, ry: radius };
           shapes.push({ d: outline('rect', (k) => size[k]!), m: [1, 0, 0, 1, 0, 0], ...(fill && { fill }), ...(line && { line, w: parseFloat(cs.borderTopWidth) }), ...(a < 1 && { a: round(a, 20) }) });
