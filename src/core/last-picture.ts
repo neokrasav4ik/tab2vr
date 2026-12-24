@@ -85,6 +85,14 @@ function picturesOf(m: Material): Uniform[] {
   return Object.keys(own).filter((k) => (own[k] as Texture | null)?.isTexture).map((k) => ({ get value() { return own[k]; }, set value(v) { own[k] = v; } }));
 }
 
+/** What a material hands to its shader. Pages add their own to the materials of three.js while those are compiled, and only three.js knows them then. */
+function givenTo(m: WithUniforms, renderer: WebGLRenderer): Uniform[] {
+  if (m.uniforms) return Object.values(m.uniforms);
+  const { properties } = renderer as unknown as { properties?: { get(o: object): { uniforms?: Record<string, Uniform> } } };
+  const all = Object.hasOwn(m, 'onBeforeCompile') ? properties?.get(m).uniforms : undefined;
+  return all ? [...picturesOf(m), ...Object.values(all).filter((u) => (u?.value as Texture | null)?.isTexture)] : picturesOf(m);
+}
+
 /** A page may give three.js a uniform that only works its value out, anew each time it is read: there is nothing to put back. */
 function settable(uniform: Uniform): boolean {
   for (let o: object | null = uniform; o; o = Object.getPrototypeOf(o) as object | null) {
@@ -140,16 +148,17 @@ export function lasting<T extends Step>(calls: readonly T[]): Set<T> {
   return found;
 }
 
-type Reads = Pick<Call, 'target' | 'uniforms'>;
+type Reads = Pick<Call, 'target' | 'uniforms' | 'shows'>;
 const FEW = 16; // pixels: that only says how bright the whole view is, and has to be the same for both eyes
 /**
- * What the page smooths its picture with: it reads these before it has drawn them in this frame, so they hold the picture of the frame before.
+ * What the page smooths its picture with, or what a shiny floor in its world reflects: it reads these before it has drawn them in this frame,
+ * so they hold the picture of the frame before.
  * `of`: the buffer that a texture belongs to.
  */
 export function memories<T extends Reads>(calls: readonly T[], of: (texture: unknown) => WebGLRenderTarget | undefined): Set<WebGLRenderTarget> {
   const found = new Set<WebGLRenderTarget>(), drawn = new Set<unknown>();
-  for (const { target, uniforms } of calls) {
-    for (const { value } of uniforms) { const t = of(value); if (t && !drawn.has(t) && t.width * t.height > FEW) found.add(t); }
+  for (const { target, uniforms, shows } of calls) {
+    for (const { value } of [...uniforms, ...shows]) { const t = of(value); if (t && !drawn.has(t) && t.width * t.height > FEW) found.add(t); }
     drawn.add(target);
   }
   return found;
@@ -418,11 +427,11 @@ export class LastPicture {
       scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,
       hidden: often ? hiddenIn(scene) : null, worn: object && (often || !camera!.isPerspectiveCamera) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,
       uniforms: object && !camera!.isPerspectiveCamera ? this.uniformsOf(object) : [],
-      shows: object && camera!.isPerspectiveCamera && this.twins.size ? this.shownIn(object) : [],
+      shows: object && camera!.isPerspectiveCamera && this.always ? this.shownIn(object) : [],
     };
   }
 
-  /** Only the pictures of which the second eye has its own: all others are drawn anew for it, or are the same for both. */
+  /** The page's own pictures that things in its world show. */
   private shownIn(object: Object3D): Call['shows'] {
     let known = this.windows.get(object);
     if (!known || !known.left--) {
@@ -432,12 +441,12 @@ export class LastPicture {
         for (const m of (material ? [material].flat() : []) as WithUniforms[]) {
           if (seen.has(m)) continue;
           seen.add(m);
-          for (const u of m.uniforms ? Object.values(m.uniforms) : picturesOf(m)) if (this.owners.has(u.value as object) && settable(u)) uniforms.add(u);
+          for (const u of givenTo(m, this.renderer)) if (this.owners.has(u.value as object) && settable(u)) uniforms.add(u);
         }
       });
       this.windows.set(object, (known = { left: LOOK, uniforms: [...uniforms] }));
     }
-    return known.uniforms.filter(({ value }) => this.twins.has(this.owners.get(value as object)!)).map((uniform) => ({ uniform, value: uniform.value }));
+    return known.uniforms.map((uniform) => ({ uniform, value: uniform.value }));
   }
 
   private set({ state, target, face, level, color: { alpha, ...color } }: Call): void {

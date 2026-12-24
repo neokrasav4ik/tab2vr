@@ -291,6 +291,29 @@ describe('a page that smooths its picture with the one of the frame before', () 
       [old, next] = [next, old];
     }
   });
+  it.each(['a shader of its own', 'a material of three.js that the page adds to'])('a floor that reflects the frame before shows each eye its own: %s', (kind) => {
+    const [a, b] = [0, 1].map(() => new WebGLRenderTarget(64, 64)) as [WebGLRenderTarget, WebGLRenderTarget], before = { value: null as Texture | null };
+    const own = kind === 'a shader of its own', material = own ? new ShaderMaterial({ uniforms: { before } }) : new MeshBasicMaterial();
+    if (!own) material.onBeforeCompile = (shader) => { shader.uniforms.before = before; };
+    const world = new Scene().add(new Mesh(new PlaneGeometry(), material)), log: string[] = [], drawn = new Map<Texture | null, string>();
+    const { last, renderer, on } = noting(() => {}), camera = new PerspectiveCamera();
+    let who = 'left', [old, next] = [a, b];
+    const paint = () => { log.push(`${who} reflects ${drawn.get(before.value) ?? 'nothing'}`); drawn.set((renderer.getRenderTarget() as WebGLRenderTarget).texture, who); };
+    Object.assign(renderer, { render: paint, properties: { get: (o: unknown) => (o === material ? { uniforms: { before } } : {}) } });
+    for (let frame = 0; frame < 130; frame++) {
+      last.begin(frame, true);
+      [who, before.value] = ['left', old.texture];
+      on(next);
+      last.note([world, camera] as never, true);
+      paint();
+      last.end(true);
+      who = 'right';
+      last.play((_, d) => d(), 1, true);
+      expect(before.value, 'the page keeps its own').toBe(old.texture);
+      [old, next] = [next, old];
+    }
+    expect(log.slice(-4)).toEqual(['left reflects left', 'right reflects right', 'left reflects left', 'right reflects right']);
+  });
   it('one pixel says how bright the view is: that stays the same for both', () => {
     expect(run(6, 1).log[0]).toBe('left right');
   });
