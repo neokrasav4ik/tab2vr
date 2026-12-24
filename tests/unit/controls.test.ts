@@ -167,6 +167,11 @@ describe('the person', () => {
     expect(phone.c.lends, 'it may still ask').toBe(false);
     phone.run(30, { fires: false });
     expect(phone.c.lends).toBe(true);
+    phone.run(60, { locked: true, lent: true });
+    phone.run(60, { locked: false, lent: false });
+    expect([phone.c.channel, phone.c.lends], 'the player has paused').toEqual(['mouse', false]);
+    phone.run(5, { fires: true }); phone.run(30, { fires: false });
+    expect(phone.c.lends, 'and goes on').toBe(true);
     desk.run(5, click); desk.run(60, { fires: false });
     expect(desk.c.lends, 'no touch screen').toBe(false);
     asks.run(5, { ...click, touch: true }); asks.run(60, { fires: false, wanted: true, locked: true });

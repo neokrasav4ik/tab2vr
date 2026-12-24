@@ -464,7 +464,7 @@ export class ControlChoice {
   private news = false;
 
   private watchTouch(f: InputFacts): void {
-    const may = !!f.touch && f.cares && !f.wanted && !f.locked && !f.menu && this.channel === 'keys' && !this.deafMouse;
+    const may = !!f.touch && f.cares && !f.wanted && !f.locked && !f.menu && (this.channel === 'keys' || this.channel === 'mouse') && !this.deafMouse;
     if (!may) this.clickedAt = null;
     else if (f.fires && !this.pulls) this.clickedAt ??= f.now;
     this.lends = this.clickedAt !== null && f.now - this.clickedAt > ANSWER;

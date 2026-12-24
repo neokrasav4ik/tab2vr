@@ -32,6 +32,14 @@ for (const way of ['live', 'load']) {
     const before = await yaw(page);
     await page.evaluate(() => window.__xrDevice.controllers.right!.updateAxes('thumbstick', -1, 0));
     await expect.poll(async () => (await yaw(page)) - before, 'the stick turns the body').toBeGreaterThan(0.4);
+    await page.evaluate(() => window.__xrDevice.controllers.right!.updateAxes('thumbstick', 0, 0));
+    await page.evaluate(() => document.exitPointerLock());
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => document.pointerLockElement), 'a pause').toBeNull();
+    await button(page, 'trigger', 1);
+    await page.waitForTimeout(100);
+    await button(page, 'trigger', 0);
+    await expect.poll(() => page.evaluate(() => document.pointerLockElement?.localName), 'the game goes on').toBe('canvas');
     await page.evaluate(() => window.__tab2vr.exit('test'));
     await expect.poll(() => lists(page), 'the page is as it was').toEqual({ points: 2, coarse: true, wide: true });
     expect(await page.evaluate(() => [Object.hasOwn(navigator, 'maxTouchPoints'), document.pointerLockElement])).toEqual([false, null]);
