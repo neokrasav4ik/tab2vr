@@ -18,23 +18,28 @@ const SLOWEST = 60; // ms: a page that draws less often than the headset shows t
 const STOOD = 300; // ms
 const CUT = 1; // meters between two pictures: another place
 
+const PACE = 5; // meters a second: a way is as long as the time it takes at this speed
+const BETTER = 0.02; // of the movement: so much more the other clock has to explain to be taken
+
 interface Sample { t: number; y: number; far: number }
 interface Wave { part: number; now: number; size: number }
+/** What the step goes by: some games count the time, others the way, and there it is slower in a turn or along a wall. */
+type Clock = (s: Sample) => number;
 
 const TERMS = 6;
 
 /** Least squares of a line and a wave through the heights. `part`: how much of the movement round the line it explains, 0..1. */
-export function waveOf(samples: readonly Sample[], hz: number): Wave | null {
-  const last = samples[samples.length - 1]!, m = new Float64Array(TERMS * (TERMS + 1)), row = new Float64Array(TERMS + 1), w = hz * 2 * Math.PI / 1000;
+export function waveOf(samples: readonly Sample[], hz: number, clock: Clock = (s) => s.t): Wave | null {
+  const last = samples[samples.length - 1]!, m = new Float64Array(TERMS * (TERMS + 1)), row = new Float64Array(TERMS + 1), w = hz * 2 * Math.PI / 1000, end = clock(last);
   const fill = (s: Sample) => {
-    const a = (s.t - last.t) * w, c = Math.cos(a), n = Math.sin(a);
-    row[0] = 1; row[1] = (s.t - last.t) / 1000; row[2] = c; row[3] = n; row[4] = c * c - n * n; row[5] = 2 * c * n; row[6] = s.y - last.y;
+    const u = clock(s) - end, a = u * w, c = Math.cos(a), n = Math.sin(a);
+    row[0] = 1; row[1] = u / 1000; row[2] = c; row[3] = n; row[4] = c * c - n * n; row[5] = 2 * c * n; row[6] = s.y - last.y;
   };
   const weight = (s: Sample) => Math.exp((s.t - last.t) / RECENT);
   for (const s of samples) {
     fill(s);
     const k = weight(s);
-    for (let i = 0; i < TERMS; i++) for (let j = i; j <= TERMS; j++) m[i * 7 + j]! += k * row[i]! * row[j]!;
+    for (let i = 0; i < TERMS; i++) { const r = k * row[i]!; for (let j = i; j <= TERMS; j++) m[i * 7 + j]! += r * row[j]!; }
   }
   for (let i = 0; i < TERMS; i++) for (let j = 0; j < i; j++) m[i * 7 + j] = m[j * 7 + i]!;
   const line = solve(m.slice(), 2), all = solve(m, TERMS);
@@ -64,18 +69,57 @@ function solve(m: Float64Array, n: number): Float64Array | null {
   return Float64Array.from({ length: n }, (_, i) => m[i * 7 + 6]! / m[i * 7 + i]!);
 }
 
+/** The step by one clock: how often it comes, and since when. */
+class Step {
+  /** Waves a second of its clock. */
+  hz = 0;
+  /** The step that was taken away last: the player stops and goes on at the same pace. */
+  known = 0;
+  private turn = 0;
+  private since = 0;
+
+  constructor(private readonly clock: Clock) {}
+
+  /** How fast its clock goes now, against the time. */
+  pace(samples: readonly Sample[]): number {
+    const a = samples[0]!, b = samples[samples.length - 1]!;
+    return b.t > a.t ? (this.clock(b) - this.clock(a)) / (b.t - a.t) : 0;
+  }
+
+  find(samples: readonly Sample[], sure: boolean): Wave | null {
+    const last = samples[samples.length - 1]!, span = (this.clock(last) - this.clock(samples[0]!)) / 1000;
+    if (!(span > 0)) return null;
+    const slowest = Math.max(FIRST, TWICE / span); // a wave has to come twice
+    if (this.known && span * this.known > AGAIN) this.hz ||= this.known;
+    else if (slowest > LAST) return null;
+    let best: Wave | null = null, hz = 0;
+    const take = (f: number, by = 0) => { const w = waveOf(samples, f, this.clock); if (w && w.part > (best?.part ?? 0) + by) { best = w; hz = f; } };
+    if (this.hz) for (const k of [0.985, 1, 1.015]) take(Math.max(FIRST, Math.min(LAST, this.hz * k)));
+    if (!best || (best as Wave).part < SURE[0]) {
+      if (slowest > LAST || this.turn++ % 4) return best; // looking through all of them is not for every picture
+      best = null;
+      for (let f = LAST; f >= slowest; f /= STEP) take(f, 0.02); // twice as slow a wave fits too, by its overtone: the quicker one is the step
+    }
+    if (Math.abs(hz - this.hz) > 0.06 * hz) this.since = last.t;
+    this.hz = hz;
+    // At the slow end anything smooth fits, and a wave that is another one every moment is the ground.
+    if (hz < FIRST * 1.01 || last.t - this.since < SETTLE) return null;
+    if (sure && best && (best as Wave).part > SURE[1]) this.known = hz;
+    return best;
+  }
+}
+
 export class SteadyWalk {
   private samples: Sample[] = [];
   private at: readonly [number, number, number] | null = null;
-  private hz = 0;
-  /** The step that was taken away last: the player stops and goes on at the same pace. */
-  private known = 0;
+  private meter = 1;
+  private readonly steps = [new Step((s) => s.t), new Step((s) => s.far / this.meter / PACE * 1000)] as const;
+  private step: Step = this.steps[0];
+  private other = 0;
   private strength = 0;
   private out = 0;
   private raw = 0;
   private gap = 0;
-  private turn = 0;
-  private since = 0;
   private asked = 0;
   private moved = 0;
 
@@ -86,6 +130,7 @@ export class SteadyWalk {
       if (now <= last.t || (x === at[0] && y === at[1] && z === at[2] && now - last.t < SLOWEST)) { this.asked = Math.max(this.asked, now); return this.out; }
     }
     this.asked = now;
+    this.meter = meter;
     const way = at ? Math.hypot(x - at[0], z - at[2]) : 0;
     if (last && at && (idle > PAUSE || Math.hypot(way, y - at[1]) > CUT * meter)) this.reset();
     if (way > 0) this.moved = now;
@@ -97,7 +142,7 @@ export class SteadyWalk {
     const wave = this.find(meter), dt = last ? Math.min(0.05, (now - last.t) / 1000) : 0;
     const want = wave ? Math.max(0, Math.min(1, (wave.part - SURE[0]) / (SURE[1] - SURE[0]))) : 0;
     this.strength += Math.max(-FADE * dt, Math.min(TRUST * dt, want - this.strength));
-    const raw = wave ? wave.now * this.strength : 0, most = wave && !still ? 4 * Math.PI * this.hz * wave.size * dt : 0;
+    const raw = wave ? wave.now * this.strength : 0, most = wave && !still ? 4 * Math.PI * this.step.hz * this.step.pace(samples) * wave.size * dt : 0;
     if (Math.abs(raw - this.raw) > most) this.gap += this.raw - raw; // found, lost or another one: the view glides over, it does not hop
     this.raw = raw;
     this.out = raw + this.gap;
@@ -105,30 +150,17 @@ export class SteadyWalk {
     return this.out;
   }
 
-  reset(): void { this.samples.length = 0; this.at = null; this.hz = this.strength = this.out = this.raw = this.gap = 0; }
+  reset(): void { this.samples.length = 0; this.at = null; for (const s of this.steps) s.hz = 0; this.strength = this.out = this.raw = this.gap = 0; }
 
   private find(meter: number): Wave | null {
-    const { samples } = this, first = samples[0]!, last = samples[samples.length - 1]!, span = (last.t - first.t) / 1000;
+    const { samples, steps } = this, first = samples[0]!, last = samples[samples.length - 1]!, span = (last.t - first.t) / 1000;
     const speed = span > 0 ? (last.far - first.far) / span / meter : 0;
-    if (samples.length < 20 || speed > WALK[1] || (speed < WALK[0] && !this.known)) { this.hz = 0; return null; }
-    const slowest = Math.max(FIRST, TWICE / span); // a wave has to come twice
-    if (this.known && span * this.known > AGAIN) this.hz ||= this.known;
-    else if (slowest > LAST) return null;
-    let best: Wave | null = null, hz = 0;
-    const take = (f: number, by = 0) => { const w = waveOf(samples, f); if (w && w.part > (best?.part ?? 0) + by) { best = w; hz = f; } };
-    if (this.hz) for (const k of [0.985, 1, 1.015]) take(Math.max(FIRST, Math.min(LAST, this.hz * k)));
-    if (!best || (best as Wave).part < SURE[0]) {
-      if (slowest > LAST || this.turn++ % 4) return best && this.fits(best, meter); // looking through all of them is not for every picture
-      best = null;
-      for (let f = LAST; f >= slowest; f /= STEP) take(f, 0.02); // twice as slow a wave fits too, by its overtone: the quicker one is the step
+    if (samples.length < 20 || speed > WALK[1] || (speed < WALK[0] && !this.step.known)) { for (const s of steps) s.hz = 0; return null; }
+    let wave = this.step.find(samples, this.strength > 0.9);
+    if (this.other++ % 2) { // the other clock is only looked at now and then
+      const step = steps[0] === this.step ? steps[1] : steps[0], found = step.find(samples, false);
+      if ((found?.part ?? 0) > (wave?.part ?? 0) + BETTER) { this.step = step; wave = found; }
     }
-    if (Math.abs(hz - this.hz) > 0.06 * hz) this.since = last.t;
-    this.hz = hz;
-    // At the slow end anything smooth fits, and a wave that is another one every moment is the ground.
-    if (hz < FIRST * 1.01 || last.t - this.since < SETTLE) return null;
-    if (this.strength > 0.9 && best && (best as Wave).part > SURE[1]) this.known = hz;
-    return best && this.fits(best, meter);
+    return wave && wave.size > SMALL * meter && wave.size < LARGE * meter ? wave : null;
   }
-
-  private fits(w: Wave, meter: number): Wave | null { return w.size > SMALL * meter && w.size < LARGE * meter ? w : null; }
 }

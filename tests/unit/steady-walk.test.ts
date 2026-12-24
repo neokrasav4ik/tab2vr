@@ -28,6 +28,18 @@ describe('the step of a walk', () => {
   });
 });
 
+it('the step of a game that counts the way, not the time: slower in a turn, faster on the straight', () => {
+  const w = new SteadyWalk(), out: Array<{ t: number; page: number; ours: number }> = [];
+  for (let i = 0, way = 0; i < 12 * HZ; i++) {
+    const t = i / HZ;
+    way += (5 + 3 * Math.sin(t * 1.9)) / HZ;
+    const page = 1.7 + 0.04 * Math.sin(way * 0.35 * 2 * Math.PI);
+    out.push({ t, page, ours: page - w.poll(way, page, 0, 1000 + t * 1000) });
+  }
+  const r = after(out, 6);
+  expect(swing(r.map((s) => s.ours))).toBeLessThan(0.3 * swing(r.map((s) => s.page)));
+});
+
 describe('what is no step stays', () => {
   const same = (r: ReturnType<typeof walk>, by: number) => { for (const s of r) expect(Math.abs(s.ours - s.page), `at ${s.t}`).toBeLessThan(by); };
   const jump = (t: number, at: number) => { const u = t - at; return u > 0 && u < 0.8 ? 5 * u * (0.8 - u) : 0; };
