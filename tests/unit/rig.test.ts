@@ -16,3 +16,12 @@ it('goes back to where the page drew its world last, until the player looks for 
   rig.recenter();
   expect(rig.stay()).toBe(false);
 });
+
+it('just past the top of a loop the front is where it was, and does not turn round', () => {
+  const cam = new PerspectiveCamera(), rig = new Rig(cam as never), ahead = () => { const e = rig.world.elements; return [-e[8]!, -e[10]!] as const; };
+  for (let a = 1.2; a < Math.PI / 2 + 0.18; a += 0.02) {
+    cam.rotation.set(a, 0, 0); cam.updateMatrixWorld(true);
+    rig.follow(cam as never, SETTINGS as never);
+    expect(ahead()[1], `at ${a}`).toBeCloseTo(-1, 3);
+  }
+});

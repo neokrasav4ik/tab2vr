@@ -4,6 +4,9 @@ import type { Settings } from './settings';
 import { SteadyWalk } from './steady-walk';
 import { cloneCamera, type PerspectiveCamera } from './three';
 
+/** How much of straight up: a camera a little past it hangs upside down and has not turned round, its front is still where it was. */
+const OVER = 0.98;
+
 export class Rig {
   /** Camera to render with: three.js replaces it with the stereo pair, relative to its parent (the rig). */
   readonly eye: PerspectiveCamera;
@@ -117,8 +120,9 @@ export class Rig {
   }
 
   private keepYaw(pitch = 0): void {
+    const { x, y, z, w } = this.quat, over = 2 * (x * x + z * z) > 1 && Math.abs(2 * (w * x - y * z)) > OVER;
     this.eul.setFromQuaternion(this.quat, 'YXZ');
-    this.eul.set(this.eul.x * pitch, this.eul.y, 0, 'YXZ');
+    this.eul.set(this.eul.x * pitch, this.eul.y + (over ? Math.PI : 0), 0, 'YXZ');
     this.quat.setFromEuler(this.eul);
   }
 }
