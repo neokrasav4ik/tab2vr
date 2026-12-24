@@ -57,3 +57,13 @@ it('a fast graphics card gets the best picture of the page, also where the first
   expect(after({ preset: 'high' }, fast), 'the choice of the player').toEqual({ preset: 'high' });
   expect(after({ ...before, custom: { ...before.custom, motionBlur: 1 } }, fast).custom!.level, 'changed by the player').toBe('medium');
 });
+
+it('our settings do not make a new player of Voltane look like an old one, who has to sign in', () => {
+  const settings = findProfile(profiles, 'https://playvoltane.com/play/')!.pageSettings!;
+  const after = (saved: Record<string, string>) => {
+    const all = new Map(Object.entries(saved));
+    applyPageSettings({ getItem: (k) => all.get(k) ?? null, setItem: (k, v) => { all.set(k, v); } }, settings, { info: vi.fn(), error: vi.fn() } as unknown as Log);
+    return all.get('volt.first-launch');
+  };
+  expect([after({}), after({ 'volt.first-launch': 'done' }), after({ 'volt.first-launch': 'started' })]).toEqual(['new', 'done', 'started']);
+});
