@@ -72,6 +72,41 @@ for (const mode of ['raf', 'animloop', 'pipeline', 'r3f']) {
   });
 }
 
+for (const mode of ['raf', 'pipeline', 'steps']) test(`${mode}: with a reversed depth buffer the near still covers the far`, async ({ page: first, context }) => {
+  const look = async (query: string, page: Page) => {
+    const errors = await open(page, `mode=${mode}&behind${query}`);
+    await keepSize(page);
+    await enterVr(page);
+    await keepSize(page);
+    await page.waitForTimeout(1500);
+    const red = await eyes(page, 'red');
+    await test.info().attach('vr' + query, { body: await page.screenshot(), contentType: 'image/png' });
+    expect(errors).toEqual([]);
+    return red;
+  };
+  const usual = await look('', first), page = await context.newPage(), reversed = await look('&reversed', page);
+  expect(await page.evaluate(() => (window.__tab2vr as unknown as { active: { renderer: { reversedDepthBuffer?: boolean } } }).active.renderer.reversedDepthBuffer)).toBe(true);
+  for (const side of ['left', 'right'] as const) {
+    expect(reversed[side].count / usual[side].count, side).toBeGreaterThan(0.95);
+    expect(reversed[side].count / usual[side].count, side).toBeLessThan(1.2); // the first page also shows a hint over the box
+  }
+  expect(reversed.left.x - reversed.right.x).toBeGreaterThan(0.01);
+});
+
+test('a page whose renderer we have found late goes on in VR and after it', async ({ page }) => {
+  await page.addInitScript(() => { Object.defineProperty(window, '__THREE_DEVTOOLS__', { get: () => new EventTarget(), set: () => {} }); }); // three.js tells someone else of its renderer
+  const errors = await open(page, 'mode=animloop');
+  await expect.poll(async () => (await report(page)).log.join(), { timeout: 20_000 }).toContain('found (late)');
+  await enterVr(page);
+  const before = await frames(page);
+  await expect.poll(() => frames(page), 'in VR').toBeGreaterThan(before + 5);
+  await page.getByRole('button', { name: 'Exit VR' }).click();
+  await expect(enter(page)).toBeVisible();
+  const after = await frames(page);
+  await expect.poll(() => frames(page), 'after VR').toBeGreaterThan(after + 5);
+  expect(errors).toEqual([]);
+});
+
 test("the page's own pipeline for each eye", async ({ page }, info) => {
   const errors = await open(page, 'mode=closed&ui=menu');
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });

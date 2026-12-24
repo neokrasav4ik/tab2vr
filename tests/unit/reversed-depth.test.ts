@@ -1,4 +1,4 @@
-import { Matrix4, PerspectiveCamera, Vector3, type WebGLRenderer } from 'three';
+import { Matrix4, PerspectiveCamera, Vector3, WebGPUCoordinateSystem, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
 import { reverseEyes, reverseLens } from '../../src/core/reversed-depth';
 
@@ -12,6 +12,19 @@ describe('reversed depth', () => {
     expect(depth(turned, -1000)).toBeCloseTo(0, 5);
     const [a, b] = [at.clone().applyMatrix4(usual), at.clone().applyMatrix4(turned)];
     expect([b.x, b.y]).toEqual([a.x, a.y]);
+  });
+
+  it('WebGPU counts from 0 to 1, and shaders get the way back', () => {
+    const e = new PerspectiveCamera();
+    e.projectionMatrix.makePerspective(-0.12, 0.08, 0.1, -0.11, 0.1, 1000, WebGPUCoordinateSystem);
+    const xr = { getCamera: () => ({ cameras: [e] }), updateCamera: () => {} }, camera = new PerspectiveCamera();
+    const restore = reverseEyes({ xr, isWebGPURenderer: true, reversedDepthBuffer: true } as unknown as WebGLRenderer, camera);
+    (xr.updateCamera as (c: PerspectiveCamera) => void)(camera);
+    expect(depth(e.projectionMatrix, -0.1)).toBeCloseTo(1, 5);
+    expect(depth(e.projectionMatrix, -1000)).toBeCloseTo(0, 5);
+    expect(new Vector3(1, 2, -5).applyMatrix4(e.projectionMatrix).applyMatrix4(e.projectionMatrixInverse).z).toBeCloseTo(-5, 3);
+    restore();
+    expect(depth(e.projectionMatrix, -0.1)).toBeCloseTo(0, 5);
   });
 
   it('three.js reads the usual lenses before each draw, and draws with the turned ones', () => {

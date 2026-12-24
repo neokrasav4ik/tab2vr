@@ -8,13 +8,14 @@ type Xr = { getCamera(): { cameras: Eye[] }; updateCamera?(camera: PerspectiveCa
 
 /** Earlier versions turned the lens round for each draw themselves; their cameras know nothing of it. */
 function isReversed(renderer: WebGLRenderer, camera: PerspectiveCamera): boolean {
-  return 'reversedDepth' in camera && !!(renderer.capabilities as { reversedDepthBuffer?: boolean }).reversedDepthBuffer;
+  const { capabilities, reversedDepthBuffer } = renderer as unknown as { capabilities?: { reversedDepthBuffer?: boolean }; /** WebGPU */ reversedDepthBuffer?: boolean };
+  return 'reversedDepth' in camera && !!(reversedDepthBuffer ?? capabilities?.reversedDepthBuffer);
 }
 
-/** From depths of -1 (near) to 1 (far) to those of 1 to 0. */
-export function reverseLens<T extends Lens>(lens: T): T {
+/** From depths of -1 (near) to 1 (far) to those of 1 to 0. `near`: what the lens has for the near, 0 in WebGPU. */
+export function reverseLens<T extends Lens>(lens: T, near: -1 | 0 = -1): T {
   const e = lens.elements;
-  for (let i = 2; i < 16; i += 4) e[i] = (e[i + 1]! - e[i]!) / 2;
+  for (let i = 2; i < 16; i += 4) e[i] = (e[i + 1]! - e[i]!) / (1 - near);
   return lens;
 }
 
@@ -22,10 +23,11 @@ export function reverseLens<T extends Lens>(lens: T): T {
 export function reverseEyes(renderer: WebGLRenderer, camera: PerspectiveCamera): () => void {
   const xr = renderer.xr as unknown as Xr, { updateCamera } = xr;
   if (!updateCamera || !isReversed(renderer, camera)) return () => {};
+  const near = (renderer as { isWebGPURenderer?: boolean }).isWebGPURenderer ? 0 : -1;
   const own = Object.prototype.hasOwnProperty.call(xr, 'updateCamera'), turned = new Map<Eye, { usual: number[]; now: number[] }>();
   const back = () => {
     // Untouched since: a new frame of the headset has its own lenses already.
-    for (const [eye, { usual, now }] of turned) if (now.every((n, i) => n === eye.projectionMatrix.elements[i])) eye.projectionMatrix.fromArray(usual);
+    for (const [eye, { usual, now }] of turned) if (now.every((n, i) => n === eye.projectionMatrix.elements[i])) { eye.projectionMatrix.fromArray(usual); eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert(); }
     turned.clear();
   };
   xr.updateCamera = function (page) {
@@ -34,7 +36,8 @@ export function reverseEyes(renderer: WebGLRenderer, camera: PerspectiveCamera):
     for (const eye of xr.getCamera().cameras) {
       const usual = [...eye.projectionMatrix.elements];
       eye._reversedDepth = true; // or three.js makes a lens of its own
-      turned.set(eye, { usual, now: [...reverseLens(eye.projectionMatrix).elements] });
+      turned.set(eye, { usual, now: [...reverseLens(eye.projectionMatrix, near).elements] });
+      eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert(); // shaders find places in the world from the depth with it
     }
   };
   return () => {

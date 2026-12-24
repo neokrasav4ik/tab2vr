@@ -448,7 +448,7 @@ export class Tab2VR {
     const gpu = asGpu(renderer);
     const v: View = {
       renderer, gpu, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
-      pageLoop: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), reflections: new WeakSet(), camera: null,
+      pageLoop: (how === 'late' && gpu?.getAnimationLoop?.()) || null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), reflections: new WeakSet(), camera: null,
       canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
@@ -826,7 +826,7 @@ export class Tab2VR {
       this.autoWatch = new AutoWatch();
       this.log.info(`picture: ${this.auto!.mode}, ${this.auto!.why}`);
     }
-    if (!v.gpu) { const old = modernXr(v.renderer, v.camera!), lens = reverseEyes(v.renderer, v.camera!); this.restoreOldXr = () => { lens(); old(); }; }
+    { const old = v.gpu ? null : modernXr(v.renderer, v.camera!), lens = reverseEyes(v.renderer, v.camera!); this.restoreOldXr = () => { lens(); old?.(); }; }
     this.rig = new Rig(v.camera!, this.profile?.followPitch);
     this.orbit.forget();
     if (this.controls) this.rig.stand = (pos, look) => {

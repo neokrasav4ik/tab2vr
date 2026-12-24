@@ -11,6 +11,8 @@
 //   ?sun                                a patch of sunlight on a wall right above the red box: the page knows how far it is from its camera, not where it is
 //   ?camera=copied                      the page has another camera for its own use, and copies it to the one that draws in every frame
 //   ?ui=menu | hud | form | canvas               HTML interface over the canvas
+//   ?reversed                           a depth buffer the other way round: 1 is near, 0 is far
+//   ?behind                             a dark wall behind the red box
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
 import { Fn, float, getViewPosition, length, mix, normalize, pass, positionView, reflector, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
@@ -19,7 +21,7 @@ import { mountPage, readPad } from './page';
 
 const params = new URLSearchParams(location.search);
 const mode = params.get('mode') ?? 'raf';
-const renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: params.has('webgl') });
+const renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: params.has('webgl'), reversedDepthBuffer: params.has('reversed') });
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = true;
@@ -44,6 +46,7 @@ if (params.has('fire')) {
     blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
   });
 }
+if (params.has('behind')) box(0x000020, 0, 1.6, 0.2).scale.set(8, 8, 1); // a dark wall behind the red one
 const spinner = box(0x00c000, -1.5, 1.6, 0);
 spinner.castShadow = true;
 // Yellow is behind the player: visible only after turning the head.

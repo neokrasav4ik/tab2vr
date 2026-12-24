@@ -17,6 +17,8 @@ export interface GpuRenderer {
   setOutputRenderTarget(target: WebGLRenderTarget | null): void;
   getMRT(): object | null;
   setMRT(mrt: object | null): void;
+  /** What the page has given to `setAnimationLoop`, perhaps before we found the renderer. */
+  getAnimationLoop?(): XRFrameRequestCallback | null;
 }
 interface GpuDevice extends EventTarget {
   lost: Promise<{ reason: string; message: string }>;
