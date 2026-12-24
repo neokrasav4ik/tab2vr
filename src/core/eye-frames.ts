@@ -3,6 +3,7 @@
 // Both runs get the same time, so the second one moves nothing: the page must count its steps from the time of the frame.
 import type { DirectionalLight, Frustum, Matrix4, Object3D, Quaternion, Vector2, Vector3 } from 'three';
 import { unround, withoutLimits, type Detail, type Told } from './detail';
+import { EyeSize, type Size } from './eye-size';
 import { withSize } from './eye-pipeline';
 import type { EyeNumbers } from './eye-numbers';
 import type { FinishPass } from './page-finish';
@@ -198,7 +199,7 @@ export function roundEye(eye: EyeCamera, k: number): EyeCamera {
 export const closer = (there: number, other: number): number => (there + other ? (other - there) / (other + there) : 0);
 
 export class EyeFrames {
-  /** Size of one eye's picture, pixels. */
+  /** Size of one eye's picture that the page works with, pixels. */
   width = 0;
   height = 0;
   /** The page's picture goes here instead of its canvas. */
@@ -263,6 +264,7 @@ export class EyeFrames {
   private placed = false;
   /** The page has been told the size of an eye. */
   private sized = false;
+  private readonly sizes = new EyeSize();
   /** see `withoutLimits` */
   private readonly shares = new Map<number, number>();
   /** What the page was told before, until it has drawn for a while at its new size. */
@@ -365,9 +367,9 @@ export class EyeFrames {
     const full = viewport.clone(), cut = scissor.clone();
     const { shadowMap, xr } = this.renderer;
     const { enabled } = xr, { autoUpdate } = shadowMap;
-    if (this.width !== eyes[0]!.viewport!.z || this.height !== eyes[0]!.viewport!.w) this.sized = false;
-    this.width = eyes[0]!.viewport!.z;
-    this.height = eyes[0]!.viewport!.w;
+    const [headset, lens] = [real, eyes].map(([e]) => [e!.viewport!.z, e!.viewport!.w] as const) as [Size, Size];
+    if (this.sizes.take(headset, lens)) this.sized = false;
+    [this.width, this.height] = this.sizes.size;
     this.firstLens = eyes[0]!.projectionMatrix;
     this.wideLens = this.once || this.last?.ready ? aroundBoth(eyes.map((e) => e.projectionMatrix)) : null;
     this.world = [0, 0];
