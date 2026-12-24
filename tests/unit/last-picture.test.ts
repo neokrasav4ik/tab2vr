@@ -119,6 +119,18 @@ describe('a step drawn again', () => {
     expect(past.value).toBe(buffer.texture);
   });
 
+  it('leaves alone what the page only works out when it is read, and still sets the rest', () => {
+    let power = 1;
+    const lamp = { get value() { return power; } }, fault = { value: 0 }, quad = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { lamp: lamp as { value: number }, fault } }));
+    expect(again((last) => {
+      fault.value = 0.5;
+      last.note([quad, eye] as never, false);
+      fault.value = 0;
+      power = 2;
+    }, () => [lamp.value, fault.value])).toEqual([[2, 0.5]]);
+    expect(fault.value).toBe(0);
+  });
+
   it('has the shader of that step, when the page has one full-screen mesh for all of them', () => {
     const [glow, colours] = [new ShaderMaterial(), new ShaderMaterial()], quad = new Mesh(new PlaneGeometry(), glow), scene = new Scene().add(quad);
     expect(again((last, on) => {

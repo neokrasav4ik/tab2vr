@@ -85,6 +85,15 @@ function picturesOf(m: Material): Uniform[] {
   return Object.keys(own).filter((k) => (own[k] as Texture | null)?.isTexture).map((k) => ({ get value() { return own[k]; }, set value(v) { own[k] = v; } }));
 }
 
+/** A page may give three.js a uniform that only works its value out, anew each time it is read: there is nothing to put back. */
+function settable(uniform: Uniform): boolean {
+  for (let o: object | null = uniform; o; o = Object.getPrototypeOf(o) as object | null) {
+    const own = Object.getOwnPropertyDescriptor(o, 'value');
+    if (own) return own.writable ?? !!own.set;
+  }
+  return true;
+}
+
 const PART = 0.03; // more is not a part of a pixel, but another lens
 function shiftFrom(middle: readonly [number, number] | null, { projectionMatrix: { elements: e } }: PerspectiveCamera): readonly [number, number] | null {
   if (!middle) return null;
@@ -418,7 +427,7 @@ export class LastPicture {
         for (const m of (material ? [material].flat() : []) as WithUniforms[]) {
           if (seen.has(m)) continue;
           seen.add(m);
-          for (const u of m.uniforms ? Object.values(m.uniforms) : picturesOf(m)) if (this.owners.has(u.value as object)) uniforms.add(u);
+          for (const u of m.uniforms ? Object.values(m.uniforms) : picturesOf(m)) if (this.owners.has(u.value as object) && settable(u)) uniforms.add(u);
         }
       });
       this.windows.set(object, (known = { left: LOOK, uniforms: [...uniforms] }));
@@ -438,6 +447,7 @@ export class LastPicture {
     object.traverseVisible((o) => {
       const { material } = o as Mesh;
       for (const m of (material ? [material].flat() : []) as WithUniforms[]) for (const uniform of m.uniforms ? Object.values(m.uniforms) : picturesOf(m)) {
+        if (!settable(uniform)) continue;
         const { value } = uniform;
         const made = this.live?.(value), live = made ? (_: PerspectiveCamera, eye: number) => made(eye) : viewIn(value, this.camera);
         kept.push({ uniform, live, value: live ? null : isCopyable(value) ? value.clone() : Array.isArray(value) ? value.map((v: unknown) => (isCopyable(v) ? v.clone() : v)) : value });
