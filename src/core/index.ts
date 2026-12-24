@@ -7,7 +7,7 @@ import { AIM_AT, cutsAway, EyeFrames, standsWith } from './eye-frames';
 import { FrameErrors } from './frame-errors';
 import { LensCheck } from './lens-check';
 import { drawAim } from './marks';
-import { ViewChain } from './view-chain';
+import { onScreen, ViewChain } from './view-chain';
 import { EyeNumbers } from './eye-numbers';
 import { EyePipeline } from './eye-pipeline';
 import { FirstPose } from './first-pose';
@@ -70,13 +70,13 @@ import { clearSettings, loadSettings, saveSettings, type Settings } from './sett
 import { ShaderPatches } from './shader-patches';
 import { SolidGlass } from './solid-glass';
 import { SolidPicture } from './solid-picture';
-import { threeRevision, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
+import { threeRevision, type Mesh, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 import { GRAPHICS_BACK, GRAPHICS_LOST, isOutOfMemory, OUT_OF_MEMORY } from './trouble';
 import { placeEyesInWorld } from './eye-places';
 import { lightsForLenses } from './gpu-lights';
 import { reverseEyes } from './reversed-depth';
 import { QuietSession } from './quiet-session';
-import { HeadsetTarget, modernXr } from './old-three';
+import { HeadsetTarget, modernXr, targetFor } from './old-three';
 import { NO_WEBXR, OtherEngines, refusal, startAdvice, watchWorkers, type StartState } from './start-advice';
 import { UiMirror, type ScreenHost } from './ui-mirror';
 import type { Ray } from './flat-screen';
@@ -272,6 +272,10 @@ export class Tab2VR {
   private quiet: QuietSession | null = null;
   private oldTarget(v: View): WebGLRenderTarget | null {
     const layer = v.gpu ? null : this.session?.renderState.baseLayer;
+    if (layer && !v.sample && this.eyeFrames && v.selector.main) { // the simple picture needs none
+      const mesh = v.selector.main.getObjectByProperty('isMesh', true as never) as Mesh | undefined;
+      v.sample = mesh ? targetFor(v.renderer, mesh) : null;
+    }
     if (!layer || !v.sample) return null;
     this.headsetTarget ??= HeadsetTarget.for(v.renderer, v.sample);
     return this.headsetTarget?.begin(layer) ?? null;
@@ -605,7 +609,7 @@ export class Tab2VR {
       const before = r.info.autoReset && !v.gpu ? 0 : // WebGPURenderer resets the counters once a frame
         r.info.render.triangles;
       v.render.apply(r, args);
-      if (v.depth === 1) v.chain?.note(scene, camera, target, r.info.render.triangles - before, this.win.performance.now(), [r.domElement.width / r.domElement.height, this.win.innerWidth / this.win.innerHeight]);
+      if (v.depth === 1) v.chain?.note(scene, camera, target, r.info.render.triangles - before, this.win.performance.now(), [r.domElement.width / r.domElement.height, this.win.innerWidth / this.win.innerHeight], onScreen(r));
       if (candidate && this.noteCandidate(v, scene, camera, width, r.info.render.triangles - before, !!v.gpu && v.toScreen)) { v.buffered = target !== null; v.inside = v.depth > 1; }
       if (target === null && v.depth === 1 && this.picksPicture) v.finish?.drew();
       return;
@@ -627,7 +631,7 @@ export class Tab2VR {
         const side = info.isPerspective && this.eyeFrames.isSide(camera);
         this.eyeFrames.last?.note(args, info.isPerspective && !side && ((standsWith(camera, this.eyeFrames.camera) && !cutsAway(camera)) || this.eyeFrames.holds(camera)), side);
         if (v.chain && !this.eyeFrames.last?.isPlaying) {
-          v.chain.note(scene, camera, info.toScreen ? null : target, 0, this.win.performance.now(), [...this.eyeFrames.shapes, v.shape]);
+          v.chain.note(scene, camera, info.toScreen ? null : target, 0, this.win.performance.now(), [...this.eyeFrames.shapes, v.shape], onScreen(r));
         }
       }
       const apart = this.profile?.handCamera === 'apart' && (candidate || held) && scene !== v.selector.main;
@@ -637,6 +641,7 @@ export class Tab2VR {
     // With the pipeline for each eye, the world comes from the pipeline: other draws of it are the page's preparations.
     if (this.eyePipeline && !info.toScreen) info.isMainScene = false;
     if (helper || (this.profile?.depthPrepass && target?.depthTexture)) info.isMainScene = false;
+    if (v.depth === 1 && info.toScreen && info.isPerspective && !this.profile) v.chain?.note(scene, camera, null, 0, this.win.performance.now(), [v.shape], onScreen(r));
     const kind: PassKind = classifyPass(info);
     this.stats[kind]++;
     if (kind === 'main') {
@@ -890,7 +895,7 @@ export class Tab2VR {
     if (!v.gpu) await entry.wait(this.adapt(v), limits.connect, `the graphics card was not ready in ${limits.connect / 1000} s`);
     if (this.picksPicture) {
       this.finish = v.finish?.find() ?? null;
-      this.choose(choosePicture({ gpu: !!v.gpu, buffered: v.buffered, inside: v.inside, recolored: !!this.finish }, this.settings.fullPicture, this.autoTrouble));
+      this.choose(choosePicture({ gpu: !!v.gpu, buffered: v.buffered, inside: v.inside, recolored: !!this.finish, apart: v.chain?.apart }, this.settings.fullPicture, this.autoTrouble));
       this.autoWatch = new AutoWatch();
       this.log.info(`picture: ${this.auto!.mode}, ${this.auto!.why}`);
     }
@@ -1286,8 +1291,8 @@ export class Tab2VR {
   private adjustPicture(v: View): void {
     if (this.picksPicture && v.gpu) this.changeToPipeline(v, v.gpu);
     if (!this.picksPicture || v.gpu || !this.auto || !v.camera) return;
-    if (!this.auto.profile && v.buffered) {
-      const next = choosePicture({ gpu: false, buffered: true, inside: v.inside }, this.settings.fullPicture, this.autoTrouble);
+    if (!this.auto.profile && (v.buffered || v.chain?.apart)) {
+      const next = choosePicture({ gpu: false, buffered: v.buffered, inside: v.inside, apart: v.chain?.apart }, this.settings.fullPicture, this.autoTrouble);
       if (!next.profile) return;
       this.choose(next);
       this.log.info(`picture: ${next.mode}, ${next.why}`);

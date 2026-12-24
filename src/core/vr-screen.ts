@@ -30,7 +30,7 @@ export function borrow(renderer: WebGLRenderer, pageScene: Scene, target: WebGLR
   const map = target?.texture ?? meshes.map((m) => (m.material as Partial<MeshBasicMaterial>).map).find((t) => t?.isTexture);
   // Mesh → Object3D → EventDispatcher; Texture → EventDispatcher
   const MeshC = sample && (baseCtor(sample, 3) as (new () => Mesh) | null);
-  const TextureC = map ? (baseCtor(map, 2) as (new (image: HTMLCanvasElement) => Texture) | null) : sample && !asGpu(renderer) ? plainTexture(sample) : null;
+  const TextureC = (map && (baseCtor(map, 2) as (new (image: HTMLCanvasElement) => Texture) | null)) || (sample && !asGpu(renderer) ? plainTexture(sample) : null);
   const SceneC = baseCtor(pageScene, 3) as (new () => Scene) | null;
   const GroupC = baseCtor(pageScene, 2) as (new () => Object3D) | null;
   if (!MeshC || !TextureC || !SceneC || !GroupC) throw new Error('no mesh or texture on the page to copy the classes from');

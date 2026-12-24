@@ -40,6 +40,21 @@ describe('ViewChain: what the finished picture is made of', () => {
     c.note(step() as never, flat as never, null, 2, 0, [2]);
     expect(c.world).toBeNull();
   });
+  it('what the player holds, drawn straight over the world', () => {
+    const over = { wipes: false, corner: false }, play = (first: object, second: object) => {
+      const c = new ViewChain();
+      for (let now = 0; now < 1000; now += 16) {
+        c.note(world as never, eye as never, null, 1000, now, [2], first as never);
+        c.note(car as never, driver as never, null, 50, now, [2], second as never);
+      }
+      return c;
+    };
+    const c = play(over, over);
+    expect([c.apart, c.world?.scene, c.seen.length]).toEqual([true, world, 2]);
+    expect(play({ ...over, wipes: true }, over).apart, 'only the first draw of a frame clears the screen').toBe(true);
+    expect(play(over, { ...over, corner: true }).apart, 'a map in the corner').toBe(false);
+    expect(play(over, { ...over, wipes: true }).apart, 'nothing is left of the world').toBe(false);
+  });
   it('a page that stops to use buffers: what was known of them is over', () => {
     const c = new ViewChain(), race = new PerspectiveCamera(60, 2, 0.1, 100);
     frame(c, 0); frame(c, 16);

@@ -77,3 +77,50 @@ export function plainTexture(mesh: Mesh): (new (image: HTMLCanvasElement) => Tex
     return texture;
   } as unknown as new (image: HTMLCanvasElement) => Texture;
 }
+
+/** Some pages never draw to a target of their own: one like it, made of the classes that the page does have. `mesh`: any of its things. */
+export function targetFor(renderer: WebGLRenderer, mesh: Mesh): WebGLRenderTarget | null {
+  const TextureC = plainTexture(mesh) as (new () => Texture) | null, box = (renderer.xr as unknown as OldXr).getCamera().cameras[0]?.viewport;
+  const Events = baseCtor(mesh, 1) as (new () => { dispatchEvent(e: { type: string }): void }) | null;
+  if (!TextureC || !Events || !box) return null;
+  class Target extends Events {
+    readonly isWebGLRenderTarget = true;
+    depth = 1;
+    viewport = box!.clone();
+    scissor = box!.clone();
+    scissorTest = false;
+    texture: Texture = new TextureC!();
+    depthBuffer: boolean;
+    stencilBuffer: boolean;
+    depthTexture: unknown = null;
+    constructor(public width = 1, public height = 1, { depthBuffer = true, stencilBuffer = false }: { depthBuffer?: boolean; stencilBuffer?: boolean } = {}) {
+      super();
+      this.depthBuffer = depthBuffer;
+      this.stencilBuffer = stencilBuffer;
+      Object.assign(this.texture, { generateMipmaps: false, minFilter: LINEAR });
+      this.fit();
+    }
+    setSize(width: number, height: number): void {
+      if (this.width === width && this.height === height) return this.fit();
+      Object.assign(this, { width, height });
+      this.fit();
+      this.dispose();
+    }
+    clone(): Target { return new Target().copy(this); }
+    copy(from: Target): this {
+      const { width, height, depthBuffer, stencilBuffer, depthTexture } = from;
+      Object.assign(this, { width, height, depthBuffer, stencilBuffer, depthTexture, texture: new TextureC!() });
+      for (const k of ['type', 'format', 'internalFormat', 'encoding', 'wrapS', 'wrapT', 'minFilter', 'magFilter', 'generateMipmaps', 'flipY'] as const) (this.texture as unknown as Record<string, unknown>)[k] = (from.texture as unknown as Record<string, unknown>)[k];
+      this.fit();
+      return this;
+    }
+    dispose(): void { this.dispatchEvent({ type: 'dispose' }); }
+    private fit(): void {
+      this.viewport.set(0, 0, this.width, this.height);
+      this.scissor.set(0, 0, this.width, this.height);
+      this.texture.image = { width: this.width, height: this.height, depth: 1 };
+    }
+  }
+  return new Target() as unknown as WebGLRenderTarget;
+}
+const LINEAR = 1006;
