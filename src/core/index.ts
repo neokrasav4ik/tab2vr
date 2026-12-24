@@ -34,6 +34,7 @@ import { LateReads } from './late-reads';
 import { LayerParts, withEyeLayers } from './layers';
 import { LastPicture } from './last-picture';
 import { LeanWorld } from './lean-world';
+import { Unseen } from './unseen';
 import { coversPicture } from './overlays';
 import { capturePageErrors, Log, readJson, safeLocalStorage } from './log';
 import { hookMath } from './math-hooks';
@@ -1095,7 +1096,7 @@ export class Tab2VR {
     }
     this.maps = new WorldMaps(v.renderer);
     this.lean?.dispose();
-    this.lean = v.gpu ? null : new LeanWorld();
+    this.lean = v.gpu ? null : new LeanWorld(new Unseen(v.renderer));
   }
 
   /** Without a profile nobody has said what else the page does: a menu may be drawn otherwise than the game, and with another camera. */

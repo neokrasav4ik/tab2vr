@@ -2,6 +2,7 @@
 // full of people most of what it goes through draws nothing: their bones, and groups of groups. So while it draws, the world is handed to it
 // as one plain list of the things that do, in the same order; for the second eye that is the list of the first one.
 import type { Material, Mesh, Object3D, Scene } from './three';
+import type { Unseen } from './unseen';
 
 type Kinds = Partial<Record<'isMesh' | 'isLine' | 'isPoints' | 'isSprite' | 'isLight' | 'isImmediateRenderObject' | 'isLOD' | 'isGroup', boolean>>;
 type Node = Object3D & Kinds & { material?: Material };
@@ -84,11 +85,13 @@ const CHANGES = ['add', 'remove', 'attach', 'clear'] as const;
 
 export class LeanWorld {
   private readonly worlds = new WeakMap<Object3D, World>();
-  private readonly lists = new WeakMap<object, { list: List; world: World; changes: number }>();
+  private readonly lists = new WeakMap<object, { list: List; world: World; changes: number; bodies: ReturnType<Unseen['look']> }>();
   private readonly watched = new Set<object>();
   private readonly undo: Array<() => void> = [];
   /** While three.js draws from a list: puts the page's own lists of children back. */
   private back: (() => void) | null = null;
+
+  constructor(private readonly unseen: Unseen | null = null) {}
 
   /** `once`: stands for this draw of the page; when it is repeated for the other eye, the list is still good. */
   draw(scene: Scene, once: object | null, render: () => void): void {
@@ -100,12 +103,15 @@ export class LeanWorld {
     if (world.small > 0) { world.small--; return render(); }
     const old = scene as unknown as Record<string, unknown>, asks = ['matrixWorldAutoUpdate', 'autoUpdate'].filter((k) => old[k] === true); // the second name is of older versions
     if (asks.length) scene.updateMatrixWorld(); // all of it, and not only what is in the list
-    const list = kept && kept.world === world && kept.changes === world.changes ? kept.list : this.tryList(scene, world);
-    if (once && list) this.lists.set(once, { list, world, changes: world.changes });
+    const same = kept && kept.world === world && kept.changes === world.changes ? kept : null;
+    const list = same ? same.list : this.tryList(scene, world), bodies = same ? same.bodies : list ? this.bodiesOf(list) : [];
+    if (once && list) this.lists.set(once, { list, world, changes: world.changes, bodies });
     const { children } = scene, theirs = list?.shut.map((o) => o.children);
+    let uncheck: (() => void) | null = null;
     const back = this.back = () => {
       if (this.back !== back) return;
       this.back = null;
+      uncheck?.();
       for (const k of asks) old[k] = true;
       if (!list) return;
       scene.children = children;
@@ -116,6 +122,7 @@ export class LeanWorld {
     if (list) {
       for (const o of list.shut) o.children = NONE;
       scene.children = list.all;
+      if (bodies.length) uncheck = this.unseen!.check(bodies);
     }
     try { render(); } finally { back(); }
   }
@@ -128,6 +135,10 @@ export class LeanWorld {
   /** The page's frame must not end here, whatever it has put into its world. */
   private tryList(scene: Scene, world: World): List | null {
     try { return this.listOf(scene, world); } catch { world.plan = null; world.small = Infinity; return null; }
+  }
+
+  private bodiesOf(list: List): ReturnType<Unseen['look']> {
+    try { return this.unseen?.look(list.all) ?? []; } catch { return []; }
   }
 
   private listOf(scene: Scene, world: World): List | null {
