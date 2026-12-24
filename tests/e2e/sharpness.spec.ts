@@ -128,6 +128,20 @@ test('a page whose frame fails at another size gets the old one back, keeps it, 
   expect((await log(page)).filter((l) => l.includes('page frame error')).length, 'it is not tried again').toBeLessThan(2);
 });
 
+test('a page that fails now and then by itself gets sharper all the same', async ({ page }) => {
+  await open(page, 'limit=500&finish=canvas&copy=canvas');
+  await page.evaluate(() => {
+    const ask = window.requestAnimationFrame.bind(window);
+    let n = 0;
+    window.requestAnimationFrame = (cb) => ask((t) => { cb(t); if (++n % 25 === 0) throw new Error(`arc: the radius (-0.${n}) is negative`); });
+  });
+  await card(page, 2);
+  await expect.poll(async () => (await sharp(page)).y, { timeout: 25_000 }).toBeGreaterThan(1.1);
+  await goesOn(page);
+  await page.waitForTimeout(3000);
+  expect((await sharp(page)).y, 'and stays so').toBeGreaterThan(1.1);
+});
+
 test('a slow card gets a smaller picture', async ({ page }) => {
   await open(page, '');
   await card(page, 40);

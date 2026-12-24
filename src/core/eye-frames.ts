@@ -29,6 +29,7 @@ const HANDS = [0.12, -0.12, -0.45] as const;
 const RAISE = 14;
 /** The page has not drawn even after a change of its window: how long to leave it alone, ms. */
 const TRIAL = 90; // frames until a page is known to get over its new size: many take it only once their window has come to rest
+const STUCK = 5; // failed frames in a row that are more than a usual error of the page
 const REST = 2000;
 
 const WHOLE = { weaponParallax: 1, weaponSize: 1 } as const;
@@ -263,7 +264,7 @@ export class EyeFrames {
   /** The page has been told the size of an eye. */
   private sized = false;
   /** What the page was told before, until it has drawn for a while at its new size. */
-  private trial: { before: Told; frames: number; fails: number; back: boolean } | null = null;
+  private trial: { before: Told; frames: number; fails: number; running: number; back: boolean } | null = null;
   private heard: Told | null = null;
   private resizing = false;
   private rest = -Infinity;
@@ -843,7 +844,7 @@ export class EyeFrames {
    */
   private resize(): void {
     const told = this.detail?.told ?? null;
-    if (!this.trial?.back && told && this.heard && told !== this.heard) this.trial = { before: this.heard, frames: 0, fails: 0, back: false };
+    if (!this.trial?.back && told && this.heard && told !== this.heard) this.trial = { before: this.heard, frames: 0, fails: 0, running: 0, back: false };
     this.heard = told;
     this.makeRoom();
     this.asEyeSized(() => this.dispatch(true));
@@ -861,17 +862,20 @@ export class EyeFrames {
     if (canvas.height < height) canvas.height = height;
   }
 
-  /** A frame of the page has failed. True: because of its new size; it gets the old one back, and keeps it. */
-  failed(): boolean {
+  /**
+   * A frame of the page has failed. 'size': because of its new size; it gets the old one back, and keeps it. 'again': it is getting used to a size.
+   * `usual`: it fails like this at its old size, too. Then the new one is only to blame when no frame gets through.
+   */
+  failed(usual: boolean): 'size' | 'again' | null {
     const { trial, detail } = this;
-    if (!trial || !detail) return false;
+    if (!trial || !detail) return null;
     trial.fails++;
-    if (trial.back) return true; // it may take a while until it takes its old size
+    if (trial.back || (usual && trial.running < STUCK)) return 'again'; // it may take a while until it takes its old size
     trial.back = true;
     trial.frames = 0;
     detail.stay(trial.before);
     this.sized = false;
-    return true;
+    return 'size';
   }
 
   /** After each frame: the page is over its new size, or has its old one again, or something else is wrong with it. */
@@ -879,6 +883,7 @@ export class EyeFrames {
     const { trial } = this;
     if (!trial) return;
     if (++trial.frames > TRIAL || (trial.back && trial.frames > 1 && !trial.fails)) this.trial = null;
+    trial.running = trial.fails ? trial.running + 1 : 0;
     trial.fails = 0;
   }
 

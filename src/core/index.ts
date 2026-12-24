@@ -4,6 +4,7 @@ import { CameraCopies } from './camera-copies';
 import { installCapture } from './capture';
 import { cardName, FrameStats, gpuName, hints, takeGlError } from './diag';
 import { AIM_AT, cutsAway, EyeFrames, standsWith } from './eye-frames';
+import { FrameErrors } from './frame-errors';
 import { LensCheck } from './lens-check';
 import { drawAim } from './marks';
 import { ViewChain } from './view-chain';
@@ -285,7 +286,7 @@ export class Tab2VR {
     this.settings = loadSettings(this.firstSettings);
     this.log.info('tab2vr ' + version + ', profile: ' + (this.own?.id ?? 'auto') + ', page state: ' + win.document.readyState);
     if (this.profile?.pageSettings) applyPageSettings(win.localStorage, this.profile.pageSettings, this.log, cardName);
-    this.frames = new FrameQueue(win, (e) => { const again = this.keepsSize && !!this.eyeFrames?.failed(); if (!again) this.log.error('page frame error', e); return again || this.sizeFailed(); });
+    this.frames = new FrameQueue(win, (e) => this.frameFailed(e));
     if (this.profile?.startsAgain) new FreshStart(win, this.profile.startsAgain, this.log, () => this.presenting, () => this.discardViews());
     this.gamepad = new VirtualGamepad(win, () => this.session, this.profile?.buttons);
     this.keys = new KeySender(win, this.profile?.keys);
@@ -873,10 +874,23 @@ export class Tab2VR {
 
   /** A frame of the page has failed after it was told another size: from now on it always gets the one it can live with. */
   private keepsSize = false;
-  private sizeFailed(): boolean {
-    if (!this.eyeFrames?.failed()) return false;
-    this.log.note('sharpness: the page does not get over another size, it keeps the one it had');
-    return this.keepsSize = true;
+  private readonly frameErrors = new FrameErrors();
+
+  /** True: the page isn't to blame, or not alone, and gets another go. */
+  private frameFailed(e: unknown): boolean {
+    const { frameErrors: errors } = this, failed = this.eyeFrames?.failed(errors.knows(e)) ?? null;
+    if (failed !== 'again' || !this.keepsSize) this.log.error('page frame error', e);
+    if (failed === 'size') {
+      this.log.note('sharpness: the page does not get over another size, it keeps the one it had');
+      errors.blame(e);
+      this.keepsSize = true;
+    }
+    if (!failed && errors.usual(e) && this.keepsSize) {
+      this.log.note('sharpness: the page fails at its old size as well, so it may get another one again');
+      this.keepsSize = false;
+      this.plain();
+    }
+    return !!failed;
   }
 
   private newDetail(): Detail {
