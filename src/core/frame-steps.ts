@@ -225,19 +225,20 @@ export class FrameSteps {
   }
 
   /**
-   * The page has skipped a frame: its last steps again, from where the head is now. False: there are none yet.
+   * The page has skipped a frame: its last steps again, from where the head is now. Darkness when there are none yet: it is still loading.
    * A page that skips many may be loading. As soon as its world is another one, there is only darkness until the page draws again:
    * all the new shaders would be prepared at once.
    */
   repeat(target: WebGLRenderTarget, clear: () => void): boolean {
-    if (!this.steps.length) return false;
     this.target = target;
+    const dark = () => { this.eyes = this.place(); this.eyes.forEach((_, i) => this.toScreen(i, clear)); };
+    if (!this.steps.length) { dark(); return true; }
     this.numbers.skipped();
     if (++this.skipped >= MAX_REPEATS) {
       const contents = this.dark ? null : this.steps.filter((s) => s.camera && s.object).map((s) => contentsOf(s.object!)).join();
       if (this.skipped === MAX_REPEATS) this.contents = contents;
       else if (contents !== this.contents) this.dark = true;
-      if (this.dark) { this.eyes = this.place(); this.eyes.forEach((_, i) => this.toScreen(i, clear)); return true; }
+      if (this.dark) { dark(); return true; }
     }
     this.begun = false;
     this.memory.again(!this.saw);

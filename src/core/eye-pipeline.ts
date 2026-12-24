@@ -201,12 +201,13 @@ export class EyePipeline {
   }
 
   /**
-   * The page has skipped a frame. False: there is nothing to repeat yet.
+   * The page has skipped a frame.
+   * It may have drawn none so far, because it was still loading when the player entered VR: darkness too, and in front of it what the page says about that.
    * A page that skips many rests, or it is loading: its scene may already hold the next level, whose shaders are not ready.
    * Drawing that would compile them all at once, so there is only darkness (and the menu screen) until the page draws again.
    */
   repeat(camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): boolean {
-    if (!this.last) return false;
+    if (!this.last) { this.toEyes(eyes, target, () => this.clear(null)); return true; }
     const { quad, camera: quadCamera } = this.last, world = this.world();
     // All there is by then has been drawn: by the page, or by the repeats before this one.
     if (++this.skipped === MAX_REPEATS && world) this.resting.note(world);

@@ -488,6 +488,22 @@ for (const warm of ['target', 'screen']) test(`VR begins while a page gets its s
   expect(errors).toEqual([]);
 });
 
+for (const [mode, how] of [['steps', { frameSteps: true }], ['closed', { eyePipeline: true }]] as const) test(`a page that still loads as the player enters VR: its own words about that are seen, and then its world (${mode})`, async ({ page }) => {
+  const errors = await open(page, 'mode=' + mode);
+  await page.evaluate((how) => {
+    (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], ...how };
+    window.__fixture!.loading = true;
+    document.body.insertAdjacentHTML('beforeend', '<div id="status" style="position:fixed;left:390px;top:260px;width:500px;height:200px;background:#0ff;color:#000">compiling shaders 40%</div>');
+  }, how);
+  await enterVr(page);
+  await expect.poll(async () => { const e = await eyes(page, 'cyan'); return Math.min(e.left.count, e.right.count); }, 'what the page says').toBeGreaterThan(1000);
+  expect((await eyes(page, 'red')).right.count, 'no world yet').toBe(0);
+  await page.evaluate(() => { window.__fixture!.loading = false; document.getElementById('status')!.remove(); });
+  await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); }, 'the world').toBeGreaterThan(100);
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test('a page that draws what a wet street shows, and stands still for a moment: the world stays the world, both eyes have depth', async ({ page }) => {
   const errors = await open(page, 'mode=pipeline&wet');
   const rest = async () => { await page.evaluate(async () => { window.__fixture!.loading = true; await new Promise((r) => setTimeout(r, 900)); window.__fixture!.loading = false; }); };
