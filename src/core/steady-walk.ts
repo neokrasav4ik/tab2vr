@@ -2,7 +2,7 @@
 // Only what repeats is taken away: the last two seconds of the height are a line (stairs, a slope) plus a wave with its overtone, and the wave goes.
 // A jump, a fall or a bump of the road happens once, fits no wave and stays as it is.
 
-const SPAN = 2000; // ms looked at: a wave has to come twice
+const SPAN = 2200; // ms looked at
 const RECENT = 700; // ms: what is older weighs less and less
 const FIRST = 1, LAST = 5, STEP = 1.09; // waves a second
 const WALK = [0.4, 12] as const; // meters a second: slower is standing, faster is driving or flying
@@ -11,6 +11,7 @@ const SURE = [0.85, 0.95] as const; // how much of the movement the wave has to 
 const TRUST = 1.5; // of the whole a second: a road is like a wave for a moment, a walk goes on
 const FADE = 4; // the same, for letting go
 const SETTLE = 300; // ms at one pace
+const TWICE = 2.2; // waves to see of a new step
 const AGAIN = 1.6; // waves to see of a step that is known already
 const PAUSE = 250; // ms without a picture: another moment, everything starts again
 const SLOWEST = 60; // ms: a page that draws less often than the headset shows the same for so long
@@ -109,16 +110,17 @@ export class SteadyWalk {
   private find(meter: number): Wave | null {
     const { samples } = this, first = samples[0]!, last = samples[samples.length - 1]!, span = (last.t - first.t) / 1000;
     const speed = span > 0 ? (last.far - first.far) / span / meter : 0;
-    if (samples.length < 20 || speed < WALK[0] || speed > WALK[1]) { this.hz = 0; return null; }
-    const short = span * 1000 < SPAN * 0.9;
-    if (short) { if (!this.known || span * this.known < AGAIN) return null; this.hz ||= this.known; }
+    if (samples.length < 20 || speed > WALK[1] || (speed < WALK[0] && !this.known)) { this.hz = 0; return null; }
+    const slowest = Math.max(FIRST, TWICE / span); // a wave has to come twice
+    if (this.known && span * this.known > AGAIN) this.hz ||= this.known;
+    else if (slowest > LAST) return null;
     let best: Wave | null = null, hz = 0;
     const take = (f: number, by = 0) => { const w = waveOf(samples, f); if (w && w.part > (best?.part ?? 0) + by) { best = w; hz = f; } };
     if (this.hz) for (const k of [0.985, 1, 1.015]) take(Math.max(FIRST, Math.min(LAST, this.hz * k)));
     if (!best || (best as Wave).part < SURE[0]) {
-      if (short || this.turn++ % 4) return best && this.fits(best, meter); // looking through all of them is not for every picture
+      if (slowest > LAST || this.turn++ % 4) return best && this.fits(best, meter); // looking through all of them is not for every picture
       best = null;
-      for (let f = LAST; f >= FIRST; f /= STEP) take(f, 0.02); // twice as slow a wave fits too, by its overtone: the quicker one is the step
+      for (let f = LAST; f >= slowest; f /= STEP) take(f, 0.02); // twice as slow a wave fits too, by its overtone: the quicker one is the step
     }
     if (Math.abs(hz - this.hz) > 0.06 * hz) this.since = last.t;
     this.hz = hz;

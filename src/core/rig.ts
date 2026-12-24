@@ -54,7 +54,7 @@ export class Rig {
   follow(cam: PerspectiveCamera, s: Settings): void {
     cam.updateWorldMatrix(true, false);
     cam.matrixWorld.decompose(this.pos, this.quat, this.scl);
-    if (s.steadyWalk && this.heading === null) this.pos.y -= this.walk.poll(this.pos.x, this.pos.y, this.pos.z, performance.now(), this.meter);
+    if (s.steadyWalk) this.pos.y -= this.walk.poll(this.pos.x, this.pos.y, this.pos.z, performance.now(), this.meter);
     if (this.heading !== null) this.stand?.(this.pos, this.quat);
     if (this.heading !== null) this.quat.setFromEuler(this.eul.set(0, this.heading, 0, 'YXZ'));
     else if (s.levelHorizon) this.keepYaw(this.pitch);
