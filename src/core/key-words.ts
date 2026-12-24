@@ -28,9 +28,10 @@ const ONE = `(?:(?:${LONG}|arrow keys|arrows|стрелки)(?![\\p{L}\\d])|(?:[
 const KEY = `(?:\\[\\s*${ONE}\\s*\\]|${ONE})`;
 const KEYS = `${KEY}(?:\\s*(?:[/,+&]|\\bor\\b|\\band\\b|\\bили\\b)?\\s*(?:(?:the|tap|hold|press)\\s+)?${KEY})*`;
 const flags = (s: string) => s.replace(new RegExp(LONG, 'g'), (n) => [...n].map((c) => (/\p{L}/u.test(c) ? `[${c}${c.toUpperCase()}]` : c)).join('')); // letters alone must be capitals, words need not
+const LEAD = '(?:(?![↑↓←→])\\W)*'; // an arrow is a key, too
 const [KEYS_FIRST, KEYS_LAST, KEYS_ONLY, KEYS_TOLD] = [
-  `^\\W*(?:(?:press|hold|tap|hit|use|нажми(?:те)?)\\s+(?:the\\s+)?)?(${KEYS})(?:\\s+keys?)?\\s*(?:[—–:=-]+>?|\\bto\\b|\\bfor(?: the| a)?\\b)?\\s+(.+)$`,
-  `^(.+?)\\s*(?:[—–:=-]+|\\bwith\\b)\\s*(${KEYS})\\W*$`, `^\\W*(?:(?:press|hold|tap)\\s+)?(${KEYS})\\W*$`,
+  `^${LEAD}(?:(?:press|hold|tap|hit|use|нажми(?:те)?)\\s+(?:the\\s+)?)?(${KEYS})(?:\\s+keys?)?\\s*(?:[—–:=-]+>?|\\bto\\b|\\bfor(?: the| a)?\\b)?\\s+(.+)$`,
+  `^(.+?)\\s*(?:[—–:=-]+|\\bwith\\b)\\s*(${KEYS})\\W*$`, `^${LEAD}(?:(?:press|hold|tap)\\s+)?(${KEYS})\\W*$`,
   `\\b(?:[Pp]ress|[Hh]old|[Tt]ap|[Hh]it|PRESS|HOLD|[Нн]ажми(?:те)?)\\s+(?:the\\s+)?(${KEYS})(?:\\s+key)?\\s+(?:to|for|чтобы)\\s+(.+)$`,
 ].map((s) => new RegExp(flags(s), 'u')) as [RegExp, RegExp, RegExp, RegExp];
 const EACH_ONE = new RegExp(flags(ONE), 'u');
@@ -98,6 +99,8 @@ export const UNIT = /^\W*(?:km\/?h|kph|kmph|mph|m\/s|kts?|knots|rpm|fps|hp|км\
 /** "Down / up" beside two keys: one for each, in this order. */
 const UP = '(?:up|rise|ascend|surface|вверх)', DOWN = '(?:down|sink|descend|вниз)', AND = '\\s*(?:[/·•|,&+]|or|and|или|и)\\s*';
 const UP_DOWN = new RegExp(`^\\W*${UP}${AND}${DOWN}\\W*$`, 'iu'), DOWN_UP = new RegExp(`^\\W*${DOWN}${AND}${UP}\\W*$`, 'iu');
+/** "Throttle up / down" beside two keys. */
+const THROTTLE = new RegExp(`^\\W*(?:throttle|thrust|speed|power)\\W+(?:(up|\\+)|down|[-−–])${AND}(?:up|down|[-+−–])\\W*$`, 'iu'), YAW = /(?<!\p{L})(?:yaw|rudder)(?!\p{L})/iu;
 const QUICKER = /^\W*(?:(?:go|move|swim|walk|fly) )?faster\W*$/i;
 const NEAR = 24; // letters: what stands further on belongs to something else
 
@@ -239,6 +242,12 @@ export class KeyWords {
     const button = keys.find((k) => /^Button[02]$/.test(k)), key = keys.find((k) => !/^(?:Button|Mouse|Wheel|Escape)/.test(k));
     if (keys.length === 2 && button && key && !many && !pressed) this.either[button] ??= key;
     if (keys.includes('Escape') && (act === 'pause' || (MENUS.test(all) && !LEAVES.test(all)))) { this.menus = !PAUSES.test(all) && (this.menus || !this.escapes); this.escapes = true; }
+    const pair = keys.length === 2 && !pressed && !/^Key[WASD]{2}$/.test('Key' + keys.map((k) => k.slice(3)).join('')) && !keys.some((k) => /^(?:Arrow|Mouse|Button|Wheel|Escape)/.test(k)), throttle = pair && THROTTLE.exec(does);
+    if (throttle) {
+      for (const [i, code] of keys.entries()) this.words.some((w) => w.code === code) || this.words.push({ code, act: (i === 0) === !!throttle[1] ? 'faster' : 'slower', held: true });
+      return;
+    }
+    if (pair && !this.roll && YAW.test(does)) { this.roll = [keys[0]!, keys[1]!]; return; }
     const letters = keys.filter((k) => /^Key[WASDZ]$/.test(k)), arrows = keys.filter((k) => ARROW_KEYS.includes(k)), rolls = ['KeyQ', 'KeyE'].filter((k) => keys.includes(k));
     if (letters.length + arrows.length >= 2 && /^(?:move|gas|brake|roll|sprint|aim|other)$/.test(act)) {
       const way: Way = FLIES.test(does) || BANKS.test(does) ? 'fly' : DRIVES.test(does) ? 'drive' : 'walk';

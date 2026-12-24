@@ -113,7 +113,7 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   for (const c of SECOND) if (map[c] && map[timed(c, 'hold')]) { map[timed(c, 'tap')] = map[c]!; delete map[c]; }
   map['y-tap'] = (!mouse && words?.pauseKey) || 'Pause';
   if (menu) map[TRIGGER] = 'Button0';
-  return arrows ? Object.fromEntries(Object.entries(map).map(([c, codes]) => [c, codes.replace(/Key[WASD]/, (k) => ARROWS[k]!)])) : map;
+  return arrows ? Object.fromEntries(Object.entries(map).map(([c, codes]) => [c, codes.replace(/Key[WASD]/, (k) => (words?.actOf(k) || (rolls && rolls.includes(k)) ? k : ARROWS[k]!))])) : map;
 }
 
 const TURN = 0.0022; // radians for a pixel of the mouse: what most pages take
