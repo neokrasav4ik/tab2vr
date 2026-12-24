@@ -20,6 +20,11 @@ function page(rate: (at: Point) => number, place: (at: Point) => number = () => 
 const rudder = (at: Point) => -(at.x - 640) / 640;
 
 describe('the right stick as the cursor', () => {
+  it('knows after one push of the stick that nobody listens, and not of a page that is steered', () => {
+    const p = page(() => 0, () => 0, false), bird = page(rudder);
+    for (const { run } of [p, bird]) { run(100, 0); run(1000, 1); }
+    expect([p.c.still, bird.c.still]).toEqual([true, false]);
+  });
   it('goes to the middle when the game begins, out with the stick, and back', () => {
     const p = page(rudder);
     p.run(100, 0);

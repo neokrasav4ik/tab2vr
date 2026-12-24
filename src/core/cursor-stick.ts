@@ -75,6 +75,8 @@ export class CursorStick {
   private stays = false;
   /** The view only leans after the cursor: a hand that is never still would rock the player. */
   leans = false;
+  /** The stick was held, and nobody has asked where the cursor is. */
+  private mute = false;
   private votes = 0;
   private rests = 0;
   /** how it looked with the cursor in the middle */
@@ -91,7 +93,7 @@ export class CursorStick {
   get heard(): boolean { return this.reads > 0; }
   get deaf(): boolean { return !this.heard && this.sent >= DEAF; }
   /** The page does not turn with it: nobody listens, or the view has stayed where it was. */
-  get still(): boolean { return !this.steers && (this.deaf || this.stays); }
+  get still(): boolean { return !this.steers && (this.deaf || this.stays || this.mute); }
   /** It has not been found out yet whether anybody listens. */
   get asks(): boolean { return this.reads < 3; }
   /** Where the cursor is, if it is ours. */
@@ -103,7 +105,7 @@ export class CursorStick {
     this.at = this.hold = null;
     this.sent = this.reads = this.rests = 0;
     this.stick = { x: 0, y: 0 };
-    this.stays = this.leans = false; // the view may only have stood still for a moment, as in slow motion: found out anew
+    this.stays = this.leans = this.mute = false; // the view may only have stood still for a moment, as in slow motion: found out anew
   }
 
   /** The button of the mouse goes down: from here on it is a drag, or up again. */
@@ -145,7 +147,8 @@ export class CursorStick {
     if (!alone || !same) { this.hold = alone && long > HELD ? { way: { x: stick.x / long, y: stick.y / long }, since: now, from: this.ahead ?? view, view: null } : null; return; }
     const held = now - hold.since;
     if (!hold.view) { if (held >= BEGUN) hold.view = view; return; }
-    if (held < LONG || !this.heard) return;
+    if (held < LONG) return;
+    if (this.mute = !this.heard && this.sent > 0) return;
     this.hold = null;
     const leant = Math.hypot(wrap(hold.view.yaw - hold.from.yaw), hold.view.pitch - hold.from.pitch) > LEANS;
     const yaw = -wrap(view.yaw - hold.view.yaw), pitch = -(view.pitch - hold.view.pitch);
