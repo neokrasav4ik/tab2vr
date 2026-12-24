@@ -339,7 +339,7 @@ test('a shadow that fades away in a corner and a corner that is turned over are 
 
 test('a colour that a page cuts out with a picture keeps that shape: a blot of paint on the screen is no square', async ({ page }) => {
   const errors = await open(page, 'mode=composer');
-  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="blot" style="position:fixed;left:480px;top:200px;width:300px;height:300px;background-color:#0ff"></div>'));
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="blot" style="position:fixed;left:480px;top:200px;width:300px;height:300px;background-color:#0ff"></div><p style="position:fixed;left:40px;top:400px;color:#fff">Score 12</p>'));
   await enterVr(page);
   const seen = async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); };
   await expect.poll(seen, 'a square without the picture').toBeGreaterThan(1000);
