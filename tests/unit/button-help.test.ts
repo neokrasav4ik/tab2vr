@@ -6,7 +6,7 @@ import type { Vec } from '../../src/core/flat-screen';
 import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
 import { KeyWords } from '../../src/core/key-words';
-import { flyKeyIn, hintsIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readsIn, toldIn, wheelIn } from '../../src/core/page-source';
+import { flyKeyIn, hintsIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readsIn, spelledIn, toldIn, wheelIn } from '../../src/core/page-source';
 
 const LIST = "x=[['Move','W A S D'],['Sprint','SHIFT'],['Aim / discharge','RMB / LMB'],['Evade','SPACE'],['Recharge','R'],['Interact','E'],['Pulse','Q'],['Seal suit','H'],['Headlamp','F'],['Locate target','TAB'],['Free look','ALT'],['Hide HUD','V'],['Pause','ESC / P']]";
 const PAD = 'a={gamepad:{Space:0,evade:1,reloadOrSwap:2,KeyV:3,KeyQ:4,KeyE:5,aim:6,fire:7,ShiftLeft:10,KeyC:11,KeyG:13}}';
@@ -69,6 +69,14 @@ describe('flight and names of the buttons', () => {
     const rows = rowsOf(state({ channel: 'gamepad', words: new KeyWords(), pad })).map((r) => r.hand + ' ' + r.part + ' ' + r.text);
     expect(rows).toEqual(expect.arrayContaining(['right trigger Rear brake', 'left trigger Front brake', 'right lower Pedal']));
     expect(toldIn('He gave a hand to the man, or a coin for the poor, and used a rope to climb. A long story to tell, a sad one for all of them.')).toEqual({});
+  });
+  it('a page whose scripts cannot be read, with the help of its gamepad in words', () => {
+    const help = 'Paused\nWASD or arrows to drive \u00b7 Hold S to reverse\nLeft stick to steer \u00b7 RT / LT to drive and brake \u00b7 A to drift \u00b7 B for nitro\nRB / LB to fire \u00b7 X for cameras \u00b7 Y to recover \u00b7 D-pad up to repair \u00b7 Press left stick to look back\nResume\nRestart';
+    const pad = new PadNames(), said = spelledIn(help); pad.take(said);
+    expect(said).toEqual({ 0: { name: 'drift' }, 1: { name: 'nitro' }, 2: { name: 'cameras' }, 3: { name: 'recover' }, 4: { name: 'fire' }, 5: { name: 'fire' }, 6: { name: 'brake' }, 7: { name: 'gas' }, 10: { name: 'look back' }, 12: { name: 'repair' } });
+    const rows = rowsOf(state({ channel: 'gamepad', words: new KeyWords(), pad })).map((r) => r.hand + ' ' + r.part + ' ' + r.text);
+    expect(rows).toEqual(expect.arrayContaining(['right trigger Gas', 'left trigger Brake', 'right lower Drift', 'right upper Nitro', 'right grip Fire']));
+    expect(spelledIn('A to Z. B for effort, a for the poor, X to doubt. Nothing here to fire.')).toEqual({});
   });
   it('a page that nothing has paused: no button is called a pause', () => {
     for (const channel of ['gamepad', 'mouse', 'keys'] as const) {

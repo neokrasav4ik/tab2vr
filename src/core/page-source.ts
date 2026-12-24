@@ -22,6 +22,8 @@ export interface Said {
 }
 
 const PIECE = 1 << 18, OVERLAP = 2000; // letters
+/** As much of the words of a page is looked through for the help of its gamepad. */
+const WORDS = 200_000;
 const LARGEST = 24e6, MOST = 80, WRITTEN = 400; // files to fetch; scripts in the page itself, where games in one file have dozens
 const CODE = /^(?:Key[A-Z]|Digit\d|Arrow(?:Up|Down|Left|Right)|Space|Tab|Enter|Escape|(?:Shift|Control)(?:Left|Right))$/;
 /** ['Seal suit','H'] or ['[H]','Seal suit'] */
@@ -183,6 +185,41 @@ export function toldIn(source: string): Said['pad'] {
   return {};
 }
 
+/** One clause of a help that names no "press": "A to drift", "RT / LT to drive and brake", "D-pad up to repair", "Press left stick to look back". */
+const CLAUSE = /^(?:(?:press|click|hold|tap)\s+(?:the\s+)?)?(A|B|X|Y|[LR][BT]|[LR][12]|D-?pad (?:up|down|left|right)|(?:left|right) stick)(?:\s*\/\s*(A|B|X|Y|[LR][BT]|[LR][12]))?\s+(?:to|for)\s+(?:the\s+|your\s+)?([a-z][a-z' ]{1,40})$/i;
+const CROSS: Record<string, number> = { up: 12, down: 13, left: 14, right: 15 };
+/** The help of a page for a gamepad, written as a text and split by dots: read only when its scripts say nothing. */
+export function spelledIn(text: string): Said['pad'] {
+  let pad: Said['pad'] = {}, gap = 0;
+  const enough = () => { const all = Object.values(pad); return all.length >= 4 && all.filter((p) => !/^(?:other|none)$/.test(actOf(p.name!))).length >= 3; };
+  for (const part of text.split(/[·•|;,.\n]+/)) {
+    const clause = part.trim();
+    if (!clause) continue;
+    const m = CLAUSE.exec(clause);
+    if (!m || (m[1]!.length < 3 && m[1] !== m[1]!.toUpperCase())) { if (++gap > 1) { if (enough()) break; pad = {}; } continue; }
+    gap = 0;
+    const [, one, two, does] = m, stick = /^(left|right) stick/i.exec(one!), cross = /^d-?pad (\w+)/i.exec(one!);
+    if (stick && !/^(?:press|click)/i.test(clause)) continue; // it is tilted
+    const first = stick ? (/^l/i.test(one!) ? 10 : 11) : cross ? CROSS[cross[1]!.toLowerCase()]! : PAD_BUTTONS[one!];
+    const each = two ? does!.split(/\s+and\s+/) : [], own = each.length === 2;
+    const put = (b: number | undefined, what: string) => { if (b !== undefined && !pad[b]) pad[b] = { name: b === 7 && /^(?:drive|go|move)$/.test(what) ? 'gas' : what }; };
+    put(first, own ? each[0]! : does!);
+    if (two) put(PAD_BUTTONS[two], own ? each[1]! : does!);
+  }
+  return enough() ? pad : {};
+}
+/** The words of the page with a new line between any two pieces, also the ones that are hidden now. */
+function wordsOf(body: Element | null): string {
+  const all: string[] = [];
+  let size = 0;
+  const walk = (el: Element): void => {
+    if (/^(?:script|style|template|svg|canvas|textarea|select|iframe|tab2vr-panel)$/i.test(el.localName)) return;
+    for (const n of el.childNodes) { if (size > WORDS) return; if (n.nodeType === 1) walk(n as Element); else if (n.nodeType === 3) { all.push((n as Text).data); size += (n as Text).data.length; } }
+  };
+  if (body) walk(body);
+  return all.join('\n');
+}
+
 const CALLS = /(?:\b\w{1,12}\(\s*(?:\w+\s*,\s*)?|buttons\[)(\d{1,2})[)\]](?:\??\.(?:pressed|value))?[^;{}\d]{0,24}?\)\s*(?:\w+\.)*([A-Za-z]\w{2,24})\s*(?:\(\s*(-?1)?\s*\)|=(?!=))/g;
 const GIVES = /(?:^|[;,{(\s.])([A-Za-z]\w{1,24})\s*=\s*(?:[\w.]+\()?[^;{}=]{0,32}?(?:\b\w{1,8}\(|buttons\[)(\d{1,2})[)\]]/g;
 /** `{ handbrake: b(0) ? 1 : 0, horn: b(11) }` */
@@ -312,7 +349,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   };
   const next = async (): Promise<void> => {
     const from = waits.shift();
-    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (waits.length || !whole) said.moves ||= undefined; else said.moves ??= false; if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!Object.keys(said.pad).length) said.pad = reads; return done(said); }
+    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (waits.length || !whole) said.moves ||= undefined; else said.moves ??= false; if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!Object.keys(said.pad).length) said.pad = found(reads) ?? spelledIn(wordsOf(doc.body)); return done(said); }
     if (typeof from === 'string') return read(from, 0);
     let text = '';
     try { const r = await win.fetch(from, { cache: 'force-cache' }); if (r.ok) text = await r.text(); else whole = false; } catch { whole = false; /* the page forbids it */ }
