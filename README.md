@@ -57,12 +57,12 @@ They need no browser flag:
 Click a line to open it: first the list, then a genre.
 
 <details>
-<summary><b>Games and sites (40)</b></summary>
+<summary><b>Games and sites (44)</b></summary>
 
-24 of them have their own settings built in. The other 16 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 20 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 <details>
-<summary><b>Racing and rally (8)</b></summary>
+<summary><b>Racing and rally (9)</b></summary>
 
 - [Gravel Rally](https://games.deni.io/games/rally/?grade=off): rally against the clock on stages modelled on real roads, gravel and tarmac, with cars from old classics to WRC. Open it by this link: `?grade=off` turns off the game's darkened corners, which make one eye darker in VR. Press **Enter VR** in the menu or on the stage: while a stage loads, you wait in a dark room, and VR goes on when it is ready. Main menu in the pause takes you back for another stage or car, and VR goes on; All games there ends VR. Triggers: gas and brake, left stick: steer, A: handbrake, right stick: look around, Y: next view (the third one is from inside the car), X: pause, B: put the car back on the road (costs 2 seconds), grips: change gear by hand (to go back to automatic: Options in the pause)<br><br><a href="https://games.deni.io/games/rally/?grade=off"><img src="pictures/gravel-rally.jpg" width="600" alt="Gravel Rally"></a>
 - [Riffshift](https://riffshift.wasd.fly/): combat racing between the planets. Left stick: steer, right trigger: gas, left trigger: brake and reverse, right grip: boost, A: fire, B: drop a mine, left grip: handbrake, X: next camera, Y: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a frame limit in the game, tab2vr turns the limit off; it stays off when you play without a headset<br><br><a href="https://riffshift.wasd.fly/"><img src="pictures/riffshift.jpg" width="600" alt="Riffshift"></a>
@@ -72,6 +72,7 @@ Click a line to open it: first the list, then a genre.
 - [Grid Hour](https://gridhour.gg/) \*: night races along the waterfront, and free roaming<br><br><a href="https://gridhour.gg/"><img src="pictures/grid-hour.jpg" width="600" alt="Grid Hour"></a>
 - [Apex Aeterna](https://tesana.com/game/apex-aeterna/play) \*: wild buggies race across alien deserts, with nitro, weapons and wrecks. The game is in a frame, so press **VR on this site and in the frame**, see [Games inside a frame](#games-inside-a-frame). Choose **START RACE** and wait until the race is there, then press **Enter VR**. Triggers: gas and brake, left stick: steer, A: handbrake, B: nitro, left grip: use an item, right grip: look back, Y: pause<br><br><a href="https://tesana.com/game/apex-aeterna/play"><img src="pictures/apex-aeterna.jpg" width="600" alt="Apex Aeterna"></a>
 - [SHUTO](https://shuto-edenfall.tokengremlin.chatgpt.site/) \*: fast cars in a rainy neon Tokyo, with a map and a speedometer<br><br><a href="https://shuto-edenfall.tokengremlin.chatgpt.site/"><img src="pictures/shuto.jpg" width="600" alt="SHUTO"></a>
+- [Kart Chaos](https://kartchaos.com/) \*: kart races with items to pick up and use, for one player against the computer or online. **Learn to Drive** starts a first race<br><br><a href="https://kartchaos.com/"><img src="pictures/kart-chaos.jpg" width="600" alt="Kart Chaos"></a>
 
 </details>
 
@@ -87,32 +88,35 @@ Click a line to open it: first the list, then a genre.
 </details>
 
 <details>
-<summary><b>Bikes, skateboards and skis (5)</b></summary>
+<summary><b>Bikes, skateboards and skis (6)</b></summary>
 
 - [Ridgeline](https://ridgeline-mtb.vercel.app/): mountain bike runs down rocky trails, against the clock. Tricks, several trails and an online leaderboard<br><br><a href="https://ridgeline-mtb.vercel.app/"><img src="pictures/ridgeline.jpg" width="600" alt="Ridgeline"></a>
 - [Bike NYC](https://bikenyc.netlify.app/): ride a bike through a big New York: streets, parks, tricks and things to find. Pick a place on the map with the left stick and land with A. Then left stick: steer, right trigger: pedal, left trigger: brake, A: jump, B: use (dock or change the bike, go inside), X: wheelie, Y: view over the bars or from behind, right stick: look around, press it: bell, left grip: skid, right grip: stand on the pedals, press the left stick: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). The game is heavy and draws only about 30 new pictures of the street a second, on a flat screen too, so the street moves less smoothly than your head. A lower **Resolution** hardly helps<br><br><a href="https://bikenyc.netlify.app/"><img src="pictures/bike-nyc.jpg" width="600" alt="Bike NYC"></a>
 - [Golden Hour Skatepark](https://starknightt.github.io/skate-park/): a small skatepark by the sea at sunset, no goals and no clock. You see the skater from behind, and he keeps rolling by himself. Left stick: steer, up and down for faster and slower, A: jump, and a flip in the air, X: flip trick, B: grind a rail or a ledge, right grip: ride on two wheels, Y: he skates by himself, or you take over, left trigger: next time of day, right stick: turn the camera, press it to put the camera back behind him, left grip: menu, hold the left grip: back to the start, right trigger: help. The game lowers its own graphics when it runs slowly: to keep the best picture, set Graphics to High in its menu.<br><br><a href="https://starknightt.github.io/skate-park/"><img src="pictures/skatepark.jpg" width="600" alt="Golden Hour Skatepark"></a>
 - [Shopify BFCM](https://bfcm.shopify.com/): skateboarding through a bright city by the sea, seen from behind the skater. The page opens on a live globe of Black Friday sales: point at **Play the BFCM game** and pull the trigger. Left stick: push and steer, A, B, X or a trigger: jump, right stick: camera, Y: back to the globe. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://bfcm.shopify.com/"><img src="pictures/shopify-bfcm.jpg" width="600" alt="Shopify BFCM"></a>
 - [Ski the Alps](https://ski.freeappycontent.com/) \*: ski down real runs in Zermatt, Ischgl, Laax and Hoch-Ybrig, in sun, fog, storm or moonlight. First pick a picture and wait until you stand on the snow, the first load takes a minute; then press **Enter VR**. Left stick: turn and brake, right trigger: faster, right grip: hold and let go to jump, left grip: a trick, B: look back, X held: back on the run, Y: pause. "Main menu" in the game leads to a page without 3D, so VR ends there: pick a run and enter VR again. The link opens the game itself; on [its page at AppBrain](https://games.appbrain.com/game/ski) it is in a frame that allows no VR<br><br><a href="https://ski.freeappycontent.com/"><img src="pictures/ski-the-alps.jpg" width="600" alt="Ski the Alps"></a>
+- [Snowline Rivals](https://snowline.freesoul.games/) \*: snowboard runs down a mountain against the clock. Choose **CLICK TO RIDE**<br><br><a href="https://snowline.freesoul.games/"><img src="pictures/snowline-rivals.jpg" width="600" alt="Snowline Rivals"></a>
 
 </details>
 
 <details>
-<summary><b>Shooters and fights (4)</b></summary>
+<summary><b>Shooters and fights (5)</b></summary>
 
 - [Dead Headway](https://dead-headway.vercel.app/): first-person shooter in a flooded subway station at night: restore the power, take the recorder off the train and get out alive. Your right hand aims, your head looks around freely. Right trigger: shoot, left trigger: aim down the sights, right grip: reload, B: other gun, left stick: walk (forward is where the gun points), left grip: run, right stick: turn, up to jump, down to crouch, A: use, X: flashlight, press the left stick: grenade, Y: pause. A small white cross shows where the shot goes. Scopes don't magnify in VR<br><br><a href="https://dead-headway.vercel.app/"><img src="pictures/dead-headway.jpg" width="600" alt="Dead Headway"></a>
 - [HELL DEBUG](https://html-classic.itch.zone/html/21740611/index.html): a voxel shooter in the spirit of DOOM: a small crab with a shotgun clears a server hell of bugs, four areas and a boss. In Russian. It also works on [its itch.io page](https://srtnk.itch.io/hell-debug): press **Run game** there first, then see [Games inside a frame](#games-inside-a-frame). Your right hand aims, your head looks around freely. Right trigger: shoot, left trigger or right grip: claw, also finishes off weak enemies, left stick: walk, right stick: turn, A: jump, left grip: dash, B: next weapon, Y: pause<br><br><a href="https://html-classic.itch.zone/html/21740611/index.html"><img src="pictures/hell-debug.jpg" width="600" alt="HELL DEBUG"></a>
 - [Hollow Wake](https://hollow-wake.tokengremlin.chatgpt.site/) \*: fight your way through a dark spaceship in heavy armour, seen from behind. Choose **NEW GAME**. Your right hand aims<br><br><a href="https://hollow-wake.tokengremlin.chatgpt.site/"><img src="pictures/hollow-wake.jpg" width="600" alt="Hollow Wake"></a>
 - [RUPTURE](https://rupture.al3d.chatgpt.site/) \*: fist fights and guns against waves of enemies in a dark yard<br><br><a href="https://rupture.al3d.chatgpt.site/"><img src="pictures/rupture.jpg" width="600" alt="RUPTURE"></a>
+- [FRAGBYTE](https://fragbyte.fun/) \*: a shooter drawn with ink lines on paper, with waves of enemies. Close the first window with **CONTINUE TO GAME**, then choose **PLAY OFFLINE**<br><br><a href="https://fragbyte.fun/"><img src="pictures/fragbyte.jpg" width="600" alt="FRAGBYTE"></a>
 
 </details>
 
 <details>
-<summary><b>Zombies and survival (3)</b></summary>
+<summary><b>Zombies and survival (4)</b></summary>
 
 - [Survive The Night](https://survivethenightgame.com/): zombie survival for one player or a team: search for supplies by day, build and hold out at night. Start a game on the PC screen (first time: **Play tutorial**, you play it alone), and press **Enter VR** when you see the 3D world. Your right hand aims, your head looks around freely. Right trigger: shoot or hit, left trigger: aim, right grip: reload, B: next weapon, hold B: heal, A: use and pick up, X: flashlight, hold X: map, Y: inventory, left stick: walk (forward is where your hand points), left grip: run, right stick: turn, up to jump, down to crouch. Press the right stick: hammer, then the right trigger opens the building wheel; press it again to put the hammer away. Press the left stick: pause. In the inventory, a double click uses or equips a thing. The woods are dark on the flat screen, too: the flashlight helps<br><br><a href="https://survivethenightgame.com/"><img src="pictures/survive-the-night.jpg" width="600" alt="Survive The Night"></a>
 - [Unburied](https://unburied.inkwave.workers.dev/) \*: zombies storm your bunker, board up the windows. Choose **SOLO**<br><br><a href="https://unburied.inkwave.workers.dev/"><img src="pictures/unburied.jpg" width="600" alt="Unburied"></a>
 - [Undead Siege](https://itsababseh.github.io/undead-siege-3d/) \*: waves of zombies, buy and find better guns<br><br><a href="https://itsababseh.github.io/undead-siege-3d/"><img src="pictures/undead-siege.jpg" width="600" alt="Undead Siege"></a>
+- [Till Dark](https://till-dark.vercel.app/) \*: a walk out of a rainy forest before night falls, and you are not alone there. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://till-dark.vercel.app/"><img src="pictures/till-dark.jpg" width="600" alt="Till Dark"></a>
 
 </details>
 
