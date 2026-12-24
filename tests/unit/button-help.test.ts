@@ -319,3 +319,11 @@ describe('a hero who only goes to the side', () => {
     expect(push(1, 0)).toEqual([false, true, 1, 0]);
   });
 });
+
+describe('buttons that the game shows for a moment', () => {
+  it('stand first among the choices of the right stick, without those that a button does already', () => {
+    const w = Object.assign(new KeyWords(), { offered: new Map([['Digit1', 'Pockets'], ['KeyE', 'Take'], ['KeyQ', 'Put back']]) });
+    const s = state({ channel: 'mouse', words: w, keys: layoutOf('mouse', { words: w }) });
+    expect(choicesOf(s).slice(0, 2).map((c) => [c.code, c.text])).toEqual([['Digit1', 'Pockets'], ['KeyQ', 'Put back']]);
+  });
+});

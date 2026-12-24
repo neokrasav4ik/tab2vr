@@ -131,6 +131,13 @@ export function choicesOf(s: State): Choice[] {
     for (const c of pad.codes) there.add(c);
   }
   const names = new Set([...out.map((c) => c.text), ...rowsOf(s).map((r) => r.text)]);
+  // First what the game asks for just now.
+  for (const [code, label] of words.offered) {
+    if (there.has(code) || names.has(label)) continue;
+    names.add(label);
+    there.add(code);
+    out.push({ code, icon: named(actIn(label), label)[0], text: label });
+  }
   for (const { code, act } of [...words.words].sort((a, b) => +(a.act === 'other') - +(b.act === 'other'))) {
     if (there.has(code) || words.ofMenu(code) || /^(?:none|pause)$/.test(act) || /^(?:Button|Wheel)/.test(code)) continue;
     const { icon, text } = nameOf(words, code, act, words.labelOf(code) ?? (act === 'other' ? code.replace(/^Key|^Digit/, '') : undefined));

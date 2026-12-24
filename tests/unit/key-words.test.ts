@@ -5,12 +5,12 @@ import { KeyWords } from '../../src/core/key-words';
 
 /** As much of a document as is read here. */
 function dom(html: string): Element {
-  interface N { nodeType: number; localName: string; data: string; childNodes: N[] }
+  interface N { nodeType: number; localName: string; data: string; childNodes: N[]; getAttribute?(name: string): string | null }
   const root: N = { nodeType: 1, localName: 'body', data: '', childNodes: [] }, open = [root];
-  for (const [, close, tag, text] of html.matchAll(/<(\/?)([a-z0-9]+)[^>]*>|([^<]+)/g)) {
+  for (const [all, close, tag, text] of html.matchAll(/<(\/?)([a-z0-9]+)[^>]*>|([^<]+)/g)) {
     if (text !== undefined) open.at(-1)!.childNodes.push({ nodeType: 3, localName: '', data: text, childNodes: [] });
     else if (close) open.pop();
-    else { const el: N = { nodeType: 1, localName: tag!, data: '', childNodes: [] }; open.at(-1)!.childNodes.push(el); if (tag !== 'br') open.push(el); }
+    else { const title = / title="([^"]*)"/.exec(all)?.[1] ?? null, el: N = { nodeType: 1, localName: tag!, data: '', childNodes: [], getAttribute: (n) => (n === 'title' ? title : null) }; open.at(-1)!.childNodes.push(el); if (tag !== 'br') open.push(el); }
   }
   return root as unknown as Element;
 }
@@ -18,6 +18,17 @@ const read = (html: string) => { const w = new KeyWords(); w.read(dom(html)); re
 const list = (html: string) => Object.fromEntries(read(html).words.map((w) => [w.code.replace(/^Key/, ''), w.act]));
 
 describe('what the keys of a page do, in its own words', () => {
+  it('buttons that are only pictures say it in their tooltips, and the trigger fires where the page names the key for that', () => {
+    const w = read('<div><button title="Open breech (E)"></button><button title="Load shell (R)"></button><button title="Fire (Space)"></button><button title="AP shell locked"></button></div>');
+    expect(w.words.map((x) => [x.code, x.act])).toEqual([['KeyE', 'use'], ['KeyR', 'other'], ['Space', 'fire']]);
+    expect(w.labelOf('KeyR')).toBe('Load shell');
+    expect(layoutOf('keys', { words: w })).toMatchObject({ 'right-trigger': 'Space', a: 'KeyE', 'right-grip': 'KeyR', 'left-stick-up': 'KeyW' });
+    expect(layoutOf('keys', { words: read('<p>WASD drive · Space handbrake</p><button title="Fire (F)"></button>') })['right-trigger']).toBe('Button0+KeyW');
+  });
+  it('a tooltip about the page is no control of the game', () => {
+    expect(layoutOf('keys', { words: read('<button title="Fullscreen (F)"></button><button title="Best lap (1:20)"></button>') })).toEqual(layoutOf('keys', { words: new KeyWords() }));
+  });
+
   it('a line with dots or dashes between', () => {
     const fly = '<p>WSAD/QE — fly  ·  Mouse — aim  ·  Shift — boost  ·  Ctrl — brake<br>Space — fire  ·  F — torpedo  ·  T — cycle target  ·  R — nearest<br>B — barrier shield  ·  C — camera  ·  P / Esc — pause</p>';
     expect(list(fly)).toEqual({ ShiftLeft: 'boost', ControlLeft: 'brake', Space: 'fire', F: 'missile', T: 'target', R: 'other', B: 'shield', C: 'camera', P: 'pause' });

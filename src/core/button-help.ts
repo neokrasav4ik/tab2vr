@@ -103,13 +103,13 @@ export class ButtonHelp {
     if (plays && now - this.nowAt > (this.takeOff.pressed.size ? SOON_MS : NOW_MS)) {
       this.nowAt = now;
       const { words } = this.on.controls;
-      if ([words.readNow(), this.names.readNow()].some(Boolean)) {
+      if ([words.readNow(), this.names.readNow(), words.readOffered(this.on.win.document)].some(Boolean)) {
         this.stale = true;
         // "Fly" on a button that was "Run" a moment ago: nobody would look for it there.
-        for (const said of [...words.now, ...this.names.now]) { const id = said.join(), n = this.news.get(id) ?? 0; this.news.set(id, n + 1); if (n < 2) this.fresh = true; }
+        for (const said of [...words.now, ...this.names.now, ...words.offered]) { const id = said.join(), n = this.news.get(id) ?? 0; this.news.set(id, n + 1); if (n < 2) this.fresh = true; }
       }
     }
-    if (this.stale) { this.stale = false; this.pedals = this.names.pedals(controls.words); this.rows = rowsOf(this.state); this.choices = choicesOf(this.state); if (this.choices.length) this.rows.push({ hand: 'right', part: 'stick', how: 'press + tilt', icon: '⭕', text: 'More' }); if (this.fresh && this.rows.some((r) => r.now)) this.cards?.watch.announce(now); this.fresh = false; }
+    if (this.stale) { this.stale = false; this.pedals = this.names.pedals(controls.words); this.rows = rowsOf(this.state); this.choices = choicesOf(this.state); if (this.choices.length) this.rows.push({ hand: 'right', part: 'stick', how: 'press + tilt', icon: '⭕', text: 'More' }); if (this.fresh && (this.rows.some((r) => r.now) || this.on.controls.words.offered.size)) this.cards?.watch.announce(now); this.fresh = false; }
     // In a menu of the page A is still A.
     gamepad.pedals = plays && controls.channel === 'gamepad' ? this.pedals : {};
     const was = this.ring.open, { took } = this.ring.poll(right, controls.channel ? this.choices.length : 0, now, gate.hides('right', 3));

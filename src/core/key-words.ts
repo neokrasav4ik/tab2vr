@@ -124,7 +124,7 @@ export function codesOf(text: string): string[] {
 
 /** A piece of the page: a key, a text, or the end of what belongs together. */
 type Piece = { keys: string[]; held?: boolean; /** "or" stands after it */ or?: boolean } | { text: string } | null;
-interface Pair { keys: string[]; does: string; /** several keys in a row with one text: nobody knows which of them it is about */ many?: boolean; /** the part of the page that says so */ el?: Element; /** on a button of a menu, where the mouse does the same */ pressed?: boolean; held?: boolean; unsure?: boolean; told?: boolean }
+interface Pair { keys: string[]; does: string; /** several keys in a row with one text: nobody knows which of them it is about */ many?: boolean; /** the part of the page that says so */ el?: Element; /** on a button of a menu, where the mouse does the same */ pressed?: boolean; held?: boolean; unsure?: boolean; told?: boolean; /** from the tooltip of a button, which can be read in one way only */ named?: boolean }
 /** Keys and texts that take turns: what a key does stands after it or before it. `sure`: there is only one way to read them. */
 interface Turns { after: Pair[]; before: Pair[]; sure: 'after' | 'before' | null; pressed: boolean; el?: Element }
 
@@ -173,6 +173,14 @@ export class KeyWords {
   ofMenu(code: string): boolean { return code === 'Enter' && this.car && /^(?:select|choose|confirm|ok)$/i.test(this.labels.get(code) ?? ''); }
   /** What the page says beside a key at this moment, where that is not what the key is called: "Shift: Fly" while he is in the air. */
   readonly now = new Map<string, string>();
+  /** What the page offers on buttons at this moment, by key. */
+  offered: ReadonlyMap<string, string> = new Map();
+  /** True: other buttons than before. */
+  readOffered(root: ParentNode): boolean {
+    const before = [...this.offered].join();
+    this.offered = offeredIn(root);
+    return [...this.offered].join() !== before;
+  }
   /** the parts of the page that have said something about keys, with their last text */
   private readonly spots = new Map<Element, string>();
   /** Looks again only at the places where the page has named keys, and only if they have changed: often. True: `now` is another. */
@@ -225,7 +233,7 @@ export class KeyWords {
       for (const w of this.words) if (w.act === 'none' && PHOTO.test(this.labels.get(w.code) ?? '')) w.act = 'other';
     }
     const known = pairs.filter((p) => !/^(?:other|none)$/.test(actOf(p.does))).length;
-    for (const p of pairs) this.add(p, known >= 3 && !p.pressed);
+    for (const p of pairs) this.add(p, (known >= 3 && !p.pressed) || !!p.named);
     for (const { el, pressed, does } of pairs) {
       // The element around it: pages put new elements in the place of the old ones.
       const all = el?.parentElement, spot = all && all !== root && all.childElementCount < 12 && (all.textContent ?? '').length < SPOT ? all : el;
@@ -296,6 +304,7 @@ export class KeyWords {
   /** Pairs keys with what stands beside them, in the smallest part of the page that has both. Returns what is still alone. */
   private last(el: Element, out: Array<Pair | Turns>, inside = false): Piece[] {
     const pressed = inside || /^(?:button|a)$/.test(el.localName);
+    if (el.localName === 'button') { const tip = tipOf(el); if (tip) out.push(tip); }
     let run: Piece[] = [], hold = false;
     const all: Piece[] = [];
     const end = () => {
@@ -363,6 +372,26 @@ export class KeyWords {
 const NEXT_ONES = /^(.*\p{L}.*?)\s*[·•|]\s*([^·•|]*\p{L}[^·•|]*:)$/su;
 const SPOT = 160; // letters: more is a list or a whole screen
 export const seen = (el: Element): boolean => el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true;
+
+/** "Load shell (R)" on a button that is only a picture: its tooltip has the key, and what it is for. */
+const TIP = /^\s*(\p{L}[^()[\]]{1,30}?)\s*[([]([^()[\]]{1,12})[)\]]\s*$/u;
+function tipOf(el: Element): Pair | null {
+  const m = TIP.exec(el.getAttribute?.('title') || el.getAttribute?.('aria-label') || '');
+  return m && onlyKeys(m[2]!) ? { keys: codesOf(m[2]!), does: m[1]!, el, told: true, named: true } : null;
+}
+
+/** Buttons with a key on them that the game shows at this moment: "[1] Pockets  [2] Jacket". By key, what stands beside it. */
+export function offeredIn(root: ParentNode): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const el of root.querySelectorAll<HTMLButtonElement>('button:has(kbd)')) {
+    const caps = el.querySelectorAll('kbd'), cap = caps[0]?.textContent?.trim() ?? '';
+    if (caps.length !== 1 || el.disabled || !seen(el) || !el.getClientRects().length) continue;
+    const code = /^\d$/.test(cap) ? 'Digit' + cap : onlyKeys(cap) ? codesOf(cap)[0] : undefined;
+    const label = labelFrom((el.textContent ?? '').replace(cap, ' ').replace(/[^\p{L}\p{N})%]+$/u, ''));
+    if (code && label && !out.has(code) && !/^(?:none|pause)$/.test(actOf(label)) && !/^(?:Mouse|Button|Wheel|Escape)/.test(code)) out.set(code, label);
+  }
+  return out;
+}
 
 /** "Buy/interact/revive" ends with a whole word. */
 const cut = (w: string): string => w.slice(0, 19).replace(/\/[^/]*$/, '').slice(0, 18);
