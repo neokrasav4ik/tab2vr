@@ -25,6 +25,7 @@ export function placeEyesInWorld(renderer: WebGLRenderer): () => void {
     for (const eye of all()) {
       const room = eye.matrix.clone();
       put(eye, eye.matrixWorld);
+      eye.updateMatrix(); // as three.js works it out for the page, to the last digit: else `back` would not know it again
       placed.set(eye, { room, world: eye.matrix.clone() });
     }
   };
