@@ -85,3 +85,24 @@ test('who can fly takes off with the right stick alone: a jump, and then the key
   expect((await buttons(page)).rows.join()).toContain('right stick ↓ Fly down');
   await stick(0);
 });
+
+test('a hero who hops from cover to cover with the D-pad does it with the left stick', async ({ page }) => {
+  await page.route(/\/\?/, async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, body: await r.text() + '<script>window.pad = { fire: [7, 0], pause: [9], hopL: [14], hopR: [15], shove: [2], ads: [6], swapNext: [3], grenade: [5] }</script>' });
+  });
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=raf');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+  await expect.poll(async () => (await buttons(page)).rows.join(), { timeout: 15000 }).toContain('left stick ←→ Hop');
+  const push = (x: number, y: number) => page.evaluate(([a, b]) => window.__xrDevice.controllers.left!.updateAxes('thumbstick', a!, b!), [x, y]);
+  const pad = () => page.evaluate(() => { const { pressed, axes } = (window as unknown as { __fixture: { pressed: number[]; axes: number[] } }).__fixture; return { pressed, axes: axes.slice(0, 2).map((v) => Math.round(v * 10) / 10 + 0) }; });
+  await push(-1, 0);
+  await expect.poll(pad).toEqual({ pressed: [14], axes: [0, 0] });
+  await push(1, 0);
+  await expect.poll(pad).toEqual({ pressed: [15], axes: [0, 0] });
+  await push(0, 1);
+  await expect.poll(pad).toEqual({ pressed: [], axes: [0, 1] });
+});

@@ -258,3 +258,32 @@ describe('flight and names of the buttons', () => {
     expect([both.pauseKey, both.besidePause]).toEqual([null, null]);
   });
 });
+
+describe('a hero who only goes to the side', () => {
+  const HOPS = 'z={fire:[7,0,5],hide:[6,1,4],pause:[9],hopL:[14],hopR:[15],shove:[2],deadzone:.18,ads:[6],armsHide:[1,4],swapNext:[3],grenade:[5]}';
+  const names = (source: string) => { const pad = new PadNames(); pad.take(padIn(source)); return pad; };
+  it('is found by what the page calls its D-pad', () => {
+    expect(names(HOPS).sideways).toEqual({ does: 'hop', only: true });
+    expect(names(HOPS.replace('hopL', 'moveLeft').replace('hopR', 'moveRight')).sideways).toEqual({ does: 'move', only: false });
+    for (const [l, r] of [['left', 'right'], ['dodgeLeft', 'dodgeRight'], ['hopR', 'hopL'], ['hopL', 'swapPrev'], ['hopL', 'laneRight']]) expect(names(HOPS.replace('hopL:[14],hopR:[15]', `${l}:[14],${r}:[15]`)).sideways).toBeNull();
+  });
+  it('has the left stick for it, on the cards as well', () => {
+    const s = state({ channel: 'gamepad', pad: names(HOPS) });
+    expect(rowsOf(s).filter((r) => r.hand === 'left' && r.part === 'stick' && !r.how.includes('press'))).toEqual([{ hand: 'left', part: 'stick', how: '←→', icon: '↔️', text: 'Hop' }]);
+    expect(choicesOf(s).some((c) => c.button === 14 || c.button === 15)).toBe(false);
+  });
+  it('gets it from the virtual gamepad', () => {
+    const axes = [0, 0, 0, 0], left = { axes, buttons: Array.from({ length: 6 }, () => ({ pressed: false, touched: false, value: 0 })) };
+    const win = { navigator: {}, performance: { now: () => 0 } } as unknown as Window;
+    const g = new VirtualGamepad(win, () => ({ inputSources: [{ handedness: 'left', gamepad: left }] }) as unknown as XRSession);
+    g.careful = true;
+    const push = (x: number, y: number) => { axes[2] = x; axes[3] = y; const p = g.read(); return [p.buttons[14]!.pressed, p.buttons[15]!.pressed, p.axes[0], p.axes[1]]; };
+    expect(push(-1, 0)).toEqual([false, false, -1, 0]);
+    g.sideways = 'only';
+    expect(push(-1, 0)).toEqual([true, false, 0, 0]);
+    expect(push(0.9, 0.1)).toEqual([false, true, 0, 0.1]);
+    expect(push(0.6, -0.8)).toEqual([false, false, 0, -0.8]);
+    g.sideways = 'too';
+    expect(push(1, 0)).toEqual([false, true, 1, 0]);
+  });
+});

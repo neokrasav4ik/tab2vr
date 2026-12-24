@@ -67,6 +67,7 @@ export function buildGamepad(hands: Pads, map: ButtonMap, timestamp: number, gat
   } as unknown as Gamepad;
 }
 
+const PRESSED = 0.5; // of the stick's way
 const HITCH = 100; // ms
 /** How long a button has been held, as far as the frames have seen it. A hitch of the page is no time that the player has held it: a short press must not become a long one. */
 export class Held {
@@ -119,6 +120,8 @@ export class VirtualGamepad {
   careful = false;
   /** The right stick takes a hero up or down who only goes where he looks: ahead, 0..1, unless the left stick says otherwise. */
   ahead = 0;
+  /** The D-pad takes the hero to the side: the left stick presses it. 'only': and that is all it does to the side. */
+  sideways: 'only' | 'too' | null = null;
   /** Y was pressed for a pause. True: it has been seen to, and Start is not pressed. */
   onPause: (() => boolean) | null = null;
   /** Start was pressed, and the page has not looked at the gamepad all the time: it does not while a menu of its own is open. */
@@ -183,6 +186,12 @@ export class VirtualGamepad {
     set(3, pad.buttons[3]!.pressed && !!hands.left?.buttons[Y.grip]?.pressed && !this.yHeld);
     set(9, !!this.pause);
     set(11, this.win.performance.now() < this.pressUntil);
+    if (this.sideways) {
+      const [x, y] = pad.axes as [number, number], far = Math.abs(x) > PRESSED && Math.abs(x) > Math.abs(y);
+      set(14, far && x < 0);
+      set(15, far && x > 0);
+      if (this.sideways === 'only') (pad.axes as number[])[0] = 0;
+    }
     for (const b of this.chosen) set(b, true);
     return pad;
   }

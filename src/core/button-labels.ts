@@ -68,7 +68,9 @@ export function rowsOf(s: State): Row[] {
   const { keys, words } = s, rows: Row[] = [], turns = { icon: '🔃', text: s.looks && !s.aims ? 'Look' : 'Turn' };
   const wheels = s.drives || (s.channel === 'gamepad' && drivesPad(s)), inAir = { icon: '✈️', text: 'Fly', now: true };
   const steers = s.flies || (s.channel === 'gamepad' && s.pad.flies) ? { icon: '✈️', text: 'Steer' } : wheels ? { icon: '🚗', text: 'Steer' } : { icon: '🚶', text: 'Move' };
-  if (s.channel) rows.push({ hand: 'left', part: 'stick', how: '', ...steers });
+  const side = s.channel === 'gamepad' ? s.pad.sideways : null;
+  if (side?.only) rows.push({ hand: 'left', part: 'stick', how: '←→', icon: '↔️', text: labelFrom(side.does) });
+  else if (s.channel) rows.push({ hand: 'left', part: 'stick', how: '', ...steers });
   if (s.channel === 'gamepad' || s.aims || s.looks) rows.push({ hand: 'right', part: 'stick', how: '←→', ...turns });
   if (s.leaves && !s.aloft) rows.push({ hand: 'right', part: 'stick', how: '↑', icon: '✈️', text: 'Take off', now: true });
   if (s.aloft) rows.push({ hand: 'right', part: 'stick', how: '↑', icon: '⬆️', text: 'Fly up', now: true }, { hand: 'right', part: 'stick', how: '↓', icon: '⬇️', text: 'Fly down', now: true });
@@ -119,6 +121,7 @@ export function choicesOf(s: State): Choice[] {
   const { words, pad } = s, out: Choice[] = [], /** the page has said nothing about them */ maybe: Choice[] = [], there = new Set(Object.values(s.keys).flatMap((c) => c.split(/[ +]/)));
   if (s.channel === 'gamepad') {
     for (const b of [12, 15, 13, 14, 8]) {
+      if ((b === 14 || b === 15) && pad.sideways) continue; // on the left stick
       const said = pad.of(b, false, words);
       if (said || !pad.known) (said ? out : maybe).push({ button: b, icon: said?.icon ?? ({ 12: '⬆️', 13: '⬇️', 14: '⬅️', 15: '➡️', 8: '⏏️' } as Record<number, string>)[b]!, text: said?.text ?? ({ 12: 'D-pad up', 13: 'D-pad down', 14: 'D-pad left', 15: 'D-pad right', 8: 'Select' } as Record<number, string>)[b]! });
     }
@@ -144,6 +147,9 @@ const BUTTON: Record<string, number> = {
 };
 const ONE = /^(?:(tap|press|hold)\s+)?(d-?pad (?:up|down|left|right)|d-?pad [↑↓←→]|[lr]s click|[lr][bt123]|view|select|back|[abxy↑↓←→])$/i;
 
+/** `hopL`, `lane left`, `strafe left`. A bare "left" is only what the button is called, and a dodge is not a way to walk. */
+const SIDEWAYS = /^(?:(hop|lane|step|side ?step|shuffle)|(move|walk|strafe|steer)) (l|left|r|right)$/;
+
 /** What the page says the buttons of a gamepad do: on its help screen, or, before that has been seen, in its scripts. */
 export class PadNames {
   private readonly shown = new Map<string, string>();
@@ -158,6 +164,14 @@ export class PadNames {
   get flies(): boolean { return Object.values(this.table).some((p) => /\b(?:flaps|yaw|autopilot|rudder)\b/.test(p.name ?? '')); }
 
   take(pad: Said['pad']): void { this.table = pad; }
+
+  /** The D-pad takes the hero to the side, and a headset has none: that is what its left stick is for. `only`: he goes in steps, from cover to
+   * cover or lane to lane, and the page has the stick for something else. */
+  get sideways(): { does: string; only: boolean } | null {
+    const [left, right] = [14, 15].map((b) => SIDEWAYS.exec(this.table[b]?.name ?? ''));
+    const does = left?.[1] ?? left?.[2], same = does && does === (right?.[1] ?? right?.[2]);
+    return same && /^l/.test(left![3]!) && /^r/.test(right![3]!) ? { does, only: !!left![1] } : null;
+  }
 
   /** What a button is for, whatever the page calls it at this moment. */
   actOf(button: number, words: KeyWords): Act | undefined {
