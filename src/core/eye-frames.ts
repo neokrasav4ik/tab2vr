@@ -334,7 +334,7 @@ export class EyeFrames {
       else self.project.call(this);
     };
     if (turns) this.turnToEye();
-    this.edges = new SmoothEdges(win.navigator?.userAgent);
+    this.edges = new SmoothEdges();
     this.edges.watch(renderer);
     win.addEventListener('resize', this.onResize);
   }

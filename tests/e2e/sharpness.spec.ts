@@ -77,7 +77,7 @@ test('what looks like a menu in the middle of the game does not keep the picture
   expect(await menu()).toBe(true);
 });
 
-test('smooth edges for a page that draws its world in several parts, and copies the first one for the next', async ({ page }) => {
+test('a page that draws its world in several parts, and copies the first one for the next, keeps its own edges on a quick card', async ({ page }) => {
   await open(page, 'later=on');
   const gl = () => page.evaluate(() => { const { renderer } = (window.__tab2vr as unknown as { active: { renderer: { getContext(): WebGLRenderingContext } } }).active; return renderer.getContext().getError(); });
   const seen = async () => { const [box, red] = [await eyes(page, 'magenta'), await eyes(page, 'red')]; return [box.left.count, box.right.count, red.left.count, red.right.count]; };
@@ -86,8 +86,10 @@ test('smooth edges for a page that draws its world in several parts, and copies 
   expect(Math.min(...before)).toBeGreaterThan(100);
   await gl();
   await card(page, 2);
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __fixture: Inside }).__fixture.cabin.outside.samples), { timeout: 12_000 }).toBe(4);
-  await page.waitForTimeout(500);
+  const samples = new Set<number>();
+  for (let i = 0; i < 24; i++) { samples.add(await page.evaluate(() => (window as unknown as { __fixture: Inside }).__fixture.cabin.outside.samples)); await page.waitForTimeout(250); }
+  expect([...samples]).toEqual([0]);
+  expect(await page.evaluate(() => (window.__tab2vr as unknown as Vr).report().log.filter((l) => l.includes('smooth edges')))).toEqual([]);
   const after = await seen();
   after.forEach((n, i) => { expect(Math.abs(n / before[i]! - 1), 'all parts are still there').toBeLessThan(0.15); });
   expect(await gl(), 'GL error').toBe(0);

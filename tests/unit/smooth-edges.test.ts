@@ -25,17 +25,14 @@ describe('smooth edges', () => {
     }
     expect([often.samples, own.samples, exact.samples]).toEqual([0, 2, 0]);
   });
-  it('also when the page draws its world in several parts', () => {
-    const e = new SmoothEdges(), world = make();
-    frames(e, [[world, true], [world, false], [world, true]]);
-    e.turn(true);
-    frames(e, [[world, true]], 1);
-    expect([world.samples, world.made]).toEqual([4, 1]);
-  });
-  it('but not in the browser of a standalone headset, where the samples of one draw are gone before the next', () => {
-    const e = new SmoothEdges('Mozilla/5.0 (X11; Linux x86_64; Quest 3) OculusBrowser/33.0'), world = make();
-    frames(e, [[world, true], [world, false]]);
-    expect(e.possible).toBe(false);
+  it('not for a page that draws its world in several parts: a blur of its own may spread broken pixels on the edges into black rectangles', () => {
+    for (const draws of [[[true], [false]], [[true], [false], [true]]]) {
+      const e = new SmoothEdges(), world = make();
+      frames(e, draws.map(([w]) => [world, w!]));
+      e.turn(true);
+      frames(e, draws.map(([w]) => [world, w!]), 1);
+      expect([e.possible, world.samples, world.made]).toEqual([false, 0, 0]);
+    }
   });
   it('a page that copies what is there so far gets the finished picture', () => {
     const e = new SmoothEdges(), world = make(), log: string[] = [];
