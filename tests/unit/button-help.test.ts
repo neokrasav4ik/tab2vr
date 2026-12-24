@@ -6,7 +6,7 @@ import type { Vec } from '../../src/core/flat-screen';
 import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
 import { KeyWords } from '../../src/core/key-words';
-import { flyKeyIn, hintsIn, menuIn, padIn, pairsIn, pauseKeyIn, readsIn, toldIn, wheelIn } from '../../src/core/page-source';
+import { flyKeyIn, hintsIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readsIn, toldIn, wheelIn } from '../../src/core/page-source';
 
 const LIST = "x=[['Move','W A S D'],['Sprint','SHIFT'],['Aim / discharge','RMB / LMB'],['Evade','SPACE'],['Recharge','R'],['Interact','E'],['Pulse','Q'],['Seal suit','H'],['Headlamp','F'],['Locate target','TAB'],['Free look','ALT'],['Hide HUD','V'],['Pause','ESC / P']]";
 const PAD = 'a={gamepad:{Space:0,evade:1,reloadOrSwap:2,KeyV:3,KeyQ:4,KeyE:5,aim:6,fire:7,ShiftLeft:10,KeyC:11,KeyG:13}}';
@@ -240,6 +240,13 @@ describe('flight and names of the buttons', () => {
     expect(Object.values(keys), 'a word about its menu').not.toContain('Enter');
     expect(rows).toEqual(expect.arrayContaining(['right trigger Gas', 'left trigger Brake', 'left grip Boost', 'right grip Drift', 'right upper View']));
     expect(rows.filter((r) => /Reset|Crouch|Use/.test(r))).toEqual([]);
+  });
+  it('the names of all keys that React brings along are no way to walk; a table of the page with its letters is', () => {
+    const names = '{Esc:`Escape`,Spacebar:` `,Left:`ArrowLeft`,Up:`ArrowUp`,Right:`ArrowRight`,Down:`ArrowDown`,Del:`Delete`,Scroll:`ScrollLock`,MozPrintableKey:`Unidentified`}';
+    const codes = '{8:"Backspace",19:"Pause",20:"CapsLock",27:"Escape",33:"PageUp",37:"ArrowLeft",38:"ArrowUp",39:"ArrowRight",40:"ArrowDown",145:"ScrollLock"}';
+    expect(movesIn(`var a=${names},b=${codes};`)).toBe(false);
+    expect(movesIn(`var a=${names};addEventListener("keydown",e=>{e.key==="ArrowUp"&&go()})`)).toBe(true);
+    expect(movesIn('var k={forward:"KeyW",back:"KeyS",lock:"CapsLock",left:"KeyA",right:"KeyD",up:"ArrowUp"};')).toBe(true);
   });
   it('a page that tells of a car and of who gets out of it: on foot the stick is not called a wheel, nor the triggers pedals', () => {
     const drive = { keys: 'WASD', does: 'Drive' }, read = (...more: Array<[string, string]>) => { const w = new KeyWords(); w.readList([drive, ...more.map(([keys, does]) => ({ keys, does }))]); return w; };
