@@ -4,6 +4,7 @@ import type { Control, KeyMap, Smooth } from './keys';
 import { KeyWords, type Act } from './key-words';
 import type { MouseLook } from './mouse-look';
 import { CursorStick } from './cursor-stick';
+import { DragTurn } from './drag-turn';
 
 export type Vec = readonly [number, number, number];
 /** mouse: the page has caught the mouse, keys go with it; gamepad: it reads one; keys: neither. */
@@ -461,6 +462,10 @@ export class ControlChoice {
   }
   /** The page is played with keys: it may look at the cursor as well. */
   get hasCursor(): boolean { return this.channel === 'keys' && !this.menu; }
+  /** … or turn its view while the mouse drags the picture. */
+  readonly drag = new DragTurn();
+  /** How fast the right stick turns the view evenly, radians a second. */
+  readonly glide = GLIDE;
   /** The right stick presses keys: then it does not move the cursor. */
   stickTaken = false;
   /** The left stick turns wheels. */
@@ -480,6 +485,8 @@ export class ControlChoice {
     this.news = true;
   }
   private news = false;
+  /** What the stick does has been found out. */
+  tell(): void { this.news = true; }
 
   private watchTouch(f: InputFacts): void {
     const may = !!f.touch && f.cares && !f.wanted && !f.locked && !f.menu && (this.channel === 'keys' || this.channel === 'mouse') && !this.deafMouse;

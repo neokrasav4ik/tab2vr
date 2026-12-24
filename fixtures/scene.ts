@@ -467,12 +467,22 @@ if (drive === 'bird') {
   addEventListener('mousemove', (e) => { cursor.x = (e.clientX / innerWidth) * 2 - 1; cursor.y = (e.clientY / innerHeight) * 2 - 1; });
   renderer.domElement.addEventListener('pointerdown', (e) => { if (e.button === 0) cursor.dives++; });
 }
+// The mouse turns the view while it drags the picture, and is never caught. drag=0 is a page that only counts the presses.
+const drag = { presses: 0, held: false };
+if (drive === 'drag') {
+  Object.assign(state, { drag, look });
+  const by = Number(params.get('drag') ?? 0.005), canvas = renderer.domElement;
+  canvas.addEventListener('pointerdown', (e) => { drag.presses++; drag.held = e.button === 0; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointermove', (e) => { if (drag.held) look.yaw += e.movementX * by; });
+  canvas.addEventListener('pointerup', () => { drag.held = false; });
+}
 function move(): void {
   if (!drive) return;
   const way = (a: string, b: string) => Number(keys.has(a)) - Number(keys.has(b));
   if (drive === 'steps') { camera.translateZ(-way('KeyW', 'KeyS') * 0.05); return; } // the player is nowhere but in the camera
   if (drive === 'walk') { camera.position.z -= way('KeyW', 'KeyS') * 0.05; red.position.x -= way('KeyD', 'KeyA') * 0.05; return; }
   if (drive === 'bird') { look.yaw -= cursor.x * 0.02; look.pitch = -cursor.y * 0.6; camera.rotation.set(look.pitch, look.yaw, 0, 'YXZ'); camera.translateZ(-0.05); return; }
+  if (drive === 'drag') { camera.rotation.set(0, look.yaw, 0); camera.translateZ(-way('KeyW', 'KeyS') * 0.05); return; }
   if (drive === 'plane') { camera.rotateX(way('KeyS', 'KeyW') * 0.01); camera.rotateY(way('KeyA', 'KeyD') * 0.01); camera.translateZ(-0.03); return; }
   car.speed += (way('KeyW', 'KeyS') * 0.2 - car.speed) * 0.05;
   car.yaw -= way('KeyD', 'KeyA') * car.speed * 0.1;

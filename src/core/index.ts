@@ -29,6 +29,7 @@ import { AimDepth } from './aim-depth';
 import { Orbit } from './orbit';
 import { CullPlanes } from './cull-planes';
 import { CursorHand, CursorSender, type Area } from './cursor-stick';
+import { DragSender } from './drag-turn';
 import { isWheel, KeySender } from './keys';
 import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
 import { LateReads } from './late-reads';
@@ -44,7 +45,7 @@ import { hookMath } from './math-hooks';
 import { FrameQueue, withClock, withLateClock } from './loop';
 import { keepPicturesNear, patchPageScripts } from './page-scripts';
 import { applyPageSettings } from './page-settings';
-import { PagePointer } from './page-pointer';
+import { PagePointer, isOwn } from './page-pointer';
 import { guessMenu, sightOf } from './page-ui';
 import { FreedMouse, Walk } from './freed-mouse';
 import { stayAwake } from './stay-awake';
@@ -198,6 +199,8 @@ export class Tab2VR {
   /** … and the right controller as the cursor, for those that go where it is */
   private cursor: CursorSender | null = null;
   private readonly cursorHand = new CursorHand();
+  /** … and the right stick as a drag of the picture, for those that turn with that */
+  private dragger: DragSender | null = null;
   private markPlaces: MarkPlaces | null = null;
   private cursorArea: { area: Area; until: number } | null = null;
   private readonly pauseKey = new PauseKey();
@@ -331,6 +334,7 @@ export class Tab2VR {
       const page = new PagePointer(win), { lock, keys } = this;
       keys.unlock = () => !!lock?.letGo();
       this.cursor = new CursorSender(win, (x, y) => page.pick(x, y, false));
+      this.dragger = new DragSender(win);
       keys.under = () => {
         const { x, y } = this.controls?.cursor.point ?? { x: win.innerWidth / 2, y: win.innerHeight / 2 }, el = page.pick(x, y, false);
         return this.pointer.target ?? (el && { el, x, y });
@@ -1043,7 +1047,7 @@ export class Tab2VR {
     if (controls.wheel && this.keys.smooth === 'none') this.log.note('controls: the left stick is a wheel');
     this.keys.smooth = controls.smooth;
     this.ui.hole = controls.channel === 'mouse' ? AIM_HOLE : 0;
-    this.ui.setControls({ keys: controls.keys, mouse: controls.mouse ?? (controls.cursor.steers ? { turn: controls.turn } : undefined), ...(controls.channel === 'gamepad' && { padNames: { ...CAREFUL_NAMES, ...pedalNames(this.help?.names.pedals(controls.words) ?? {}) } }) });
+    this.ui.setControls({ keys: controls.keys, mouse: controls.mouse ?? (controls.cursor.steers || controls.drag.works ? { turn: controls.turn } : undefined), ...(controls.channel === 'gamepad' && { padNames: { ...CAREFUL_NAMES, ...pedalNames(this.help?.names.pedals(controls.words) ?? {}) } }) });
     if (controls.rolls && !rolls) this.goAlong();
     if (channel === controls.channel && person === controls.person && flies === controls.flies && looks === !!controls.mouse) return;
     const { mouseAim: aim } = this;
@@ -1061,13 +1065,14 @@ export class Tab2VR {
   private pollCursor(v: View, dir: Vec, pads: ReturnType<typeof readHands>): void {
     const { controls, cursor: sender, gamepad: { gate } } = this, pad = pads.right;
     if (!controls || !sender) return;
-    if (!controls.hasCursor || gate.all) return this.leaveCursor();
+    if (!controls.hasCursor || gate.all) { this.endDrag(); return this.leaveCursor(); }
+    if (this.pollDrag(v, dir, pads)) return;
     const now = this.win.performance.now(), { cursor } = controls, known = cursor.steers;
     if (!this.cursorArea || now > this.cursorArea.until) this.cursorArea = { area: this.areaOf(v), until: now + 1000 };
     const free = !controls.stickTaken && !gate.hides('right', 'stick') && !pad?.buttons[3]?.pressed, left = pads.left?.axes;
     const drags = this.keys.holds('Button0');
-    if (drags !== this.dragged && controls.keys['left-trigger'] === 'Button0') { cursor.drag(drags); if (drags) this.cursorHand.center(); }
-    this.dragged = drags;
+    if (drags !== this.gripped && controls.keys['left-trigger'] === 'Button0') { cursor.drag(drags); if (drags) this.cursorHand.center(); }
+    this.gripped = drags;
     const ray = cursor.deaf || cursor.leans ? null : this.aimRay, hand = this.cursorHand.poll(ray && anglesOfRay(ray.dir), this.settings.steadyAim, now);
     const at = cursor.poll(
       { x: Math.max(-1, Math.min(1, hand.x + (free ? pad?.axes[2] ?? 0 : 0))), y: Math.max(-1, Math.min(1, hand.y + (free ? pad?.axes[3] ?? 0 : 0))) }, this.cursorArea.area, anglesOfRay(dir),
@@ -1078,8 +1083,32 @@ export class Tab2VR {
     if (cursor.steers && !known) this.log.note('controls: the page goes where the cursor is: the right controller moves it');
   }
 
-  private dragged = false;
-  private leaveCursor(): void { this.ui.pointed = false; if (this.dragged) { this.dragged = false; this.controls?.cursor.drag(false); } if (this.cursorArea) { this.cursorArea = null; this.controls?.cursor.begin(); this.cursorHand.begin(); } }
+  /** Pages that turn while the mouse drags the picture: the right stick does. True: it does so now, and the cursor stays out of it. */
+  private pollDrag(v: View, dir: Vec, pads: ReturnType<typeof readHands>): boolean {
+    const { controls, dragger, gamepad: { gate }, keys } = this, pad = pads.right, left = pads.left?.axes;
+    if (!controls || !dragger) return false;
+    const { drag, cursor, words } = controls, known = drag.works, clicks = /^(?:fire|aim|melee|missile)$/;
+    const may = !cursor.steers && !controls.wheel && !controls.flies && !controls.stickTaken && !gate.hides('right', 'stick') && !pad?.buttons[3]?.pressed && !keys.holds('Button0') && !keys.holds('Button2')
+      && (known || (cursor.still && !clicks.test(words.actOf('Button0') ?? '') && !clicks.test(words.actOf('Button2') ?? '')));
+    const move = drag.poll(pad?.axes[2] ?? 0, anglesOfRay(dir).yaw, may, Math.hypot(left?.[2] ?? 0, left?.[3] ?? 0) < 0.3, controls.glide, this.win.performance.now());
+    if (move) dragger.send(move, () => this.dragged(v));
+    if (drag.works && !known) { this.log.note('controls: the page turns when the picture is dragged: the right stick does that'); controls.tell(); }
+    return drag.holds;
+  }
+
+  private endDrag(): void { const up = this.controls?.drag.stop(); if (up) this.dragger?.send(up, () => null); }
+
+  /** The picture of the game, or what the page has laid over it to be touched. */
+  private dragged(v: View): { el: Element; x: number; y: number } | null {
+    const { x, y, w, h } = this.areaOf(v), at = { x: x + w / 2, y: y + h * 0.4 }, canvas = v.renderer.domElement as Element;
+    const top = this.win.document.elementsFromPoint(at.x, at.y).find((e) => !isOwn(e));
+    const box = top?.getBoundingClientRect(), sheet = !!box && box.width > w / 2 && box.height > h / 2 && !top!.contains(canvas);
+    return { el: sheet ? top! : canvas, ...at };
+  }
+
+  /** The player holds the button of the mouse to drag with the hand. */
+  private gripped = false;
+  private leaveCursor(): void { this.ui.pointed = false; if (this.gripped) { this.gripped = false; this.controls?.cursor.drag(false); } if (this.cursorArea) { this.cursorArea = null; this.controls?.cursor.begin(); this.cursorHand.begin(); } }
 
   /** What of the window the game is drawn on. */
   private areaOf(v: View): Area {
@@ -1549,6 +1578,7 @@ export class Tab2VR {
     this.attempt('pointer', () => this.pointer.reset());
     this.attempt('keys', () => this.keys.release());
     this.mouseAim = this.stickLook = null;
+    this.endDrag();
     this.leaveCursor();
     this.markPlaces?.dispose();
     this.markPlaces = null;

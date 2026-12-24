@@ -90,6 +90,8 @@ export class CursorStick {
   /** The page reads where the cursor is. */
   get heard(): boolean { return this.reads > 0; }
   get deaf(): boolean { return !this.heard && this.sent >= DEAF; }
+  /** The page does not turn with it: nobody listens, or the view has stayed where it was. */
+  get still(): boolean { return !this.steers && (this.deaf || this.stays); }
   /** It has not been found out yet whether anybody listens. */
   get asks(): boolean { return this.reads < 3; }
   /** Where the cursor is, if it is ours. */

@@ -344,6 +344,38 @@ test('the window is not in front any more: the game goes on in VR, and hears of 
   expect(await lost()).toBe(2);
 });
 
+const dragged = (page: Page) => page.evaluate(() => { const { drag, look } = window.__fixture as unknown as { drag: { presses: number; held: boolean }; look: { yaw: number } }; return { ...drag, yaw: look.yaw }; });
+const rightStick = (page: Page, x: number) => page.evaluate((x) => window.__xrDevice.controllers.right!.updateAxes('thumbstick', x, 0), x);
+for (const by of [0.005, -0.012]) test(`a page that turns while the mouse drags its picture, ${by} a pixel: the right stick turns it, also on the way, and lets go`, async ({ page }) => {
+  await open(page, `mode=game&pad=off&drive=drag&drag=${by}`);
+  await expect.poll(() => channel(page)).toBe('keys');
+  await page.waitForTimeout(1500); // the hand comes to rest
+  await rightStick(page, 1);
+  await expect.poll(async () => (await dragged(page)).yaw, { timeout: 15000 }).toBeLessThan(-1);
+  await rightStick(page, 0);
+  await expect.poll(async () => (await dragged(page)).held).toBe(false);
+  const { yaw } = await dragged(page);
+  await page.evaluate(() => window.__xrDevice.controllers.left!.updateAxes('thumbstick', 0, -1));
+  await rightStick(page, -1);
+  await expect.poll(async () => (await dragged(page)).yaw).toBeGreaterThan(yaw + 0.5);
+  await rightStick(page, 0);
+  await expect.poll(async () => (await dragged(page)).held).toBe(false);
+});
+
+test('a page that does not turn while its picture is dragged gets one press of each button and no more', async ({ page }) => {
+  await open(page, 'mode=game&pad=off&drive=drag&drag=0');
+  await expect.poll(() => channel(page)).toBe('keys');
+  await page.waitForTimeout(1500);
+  await rightStick(page, 1);
+  await expect.poll(async () => (await dragged(page)).presses, { timeout: 15000 }).toBe(2);
+  await page.waitForTimeout(2000);
+  await rightStick(page, 0);
+  await page.waitForTimeout(300);
+  await rightStick(page, -1);
+  await page.waitForTimeout(1500);
+  expect(await dragged(page)).toMatchObject({ presses: 2, held: false, yaw: 0 });
+});
+
 for (const by of ['hand', 'stick'] as const) test(`a bird that flies to the cursor, by the ${by}: it leads both ways, back in the middle it flies straight on, and the trigger clicks there`, async ({ page }) => {
   await open(page, 'mode=game&pad=off&drive=bird');
   const cursor = () => page.evaluate(() => ({ ...(window.__fixture as unknown as { cursor: { x: number; y: number; dives: number } }).cursor }));

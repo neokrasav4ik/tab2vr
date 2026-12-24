@@ -224,7 +224,7 @@ export class StickLook {
 }
 
 /** Slow near the middle, nothing at rest. */
-function curve(v: number): number {
+export function curve(v: number): number {
   const a = Math.max(0, Math.abs(v) - DEADZONE) / (1 - DEADZONE);
   return Math.sign(v) * a * a;
 }

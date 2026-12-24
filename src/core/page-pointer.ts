@@ -20,7 +20,7 @@ const parentOf = (el: Element): Element | null => {
   const root = el.getRootNode();
   return el.parentElement ?? ((root as Partial<ShadowRoot>).host ?? null);
 };
-const isOwn = (el: Element): boolean => {
+export const isOwn = (el: Element): boolean => {
   for (let e: Element | null = el; e; e = parentOf(e)) if (e.localName === PANEL_TAG) return true;
   return false;
 };
