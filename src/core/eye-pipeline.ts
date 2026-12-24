@@ -147,10 +147,11 @@ export class EyePipeline {
   /** Draws into each eye's layer of the headset's buffer, with the headset itself out of three.js's sight. */
   private toEyes(eyes: readonly Eye[], target: WebGLRenderTarget, draw: (eye: Eye) => void): void {
     const r = this.renderer, { gpu } = this;
-    const { enabled } = r.xr, { samples, depthBuffer } = target;
+    const { enabled } = r.xr, { depthBuffer } = target;
     const previous = r.getRenderTarget(), output = gpu.getOutputRenderTarget();
     r.xr.enabled = false;
     gpu.setOutputRenderTarget(null); // or the page's scene passes would take the headset's cameras
+    // No samples until the end of the frame, three.js sets them for each: every change makes it create its buffers anew.
     Object.assign(target, { samples: 0, depthBuffer: false });
     try {
       withSize(r as unknown as SizedRenderer, ...this.size(target), () => eyes.forEach((eye, i) => {
@@ -158,7 +159,7 @@ export class EyePipeline {
         draw(eye);
       }));
     } finally {
-      Object.assign(target, { samples, depthBuffer });
+      target.depthBuffer = depthBuffer;
       gpu.setOutputRenderTarget(output);
       r.setRenderTarget(previous);
       r.xr.enabled = enabled;

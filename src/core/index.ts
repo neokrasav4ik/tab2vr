@@ -73,9 +73,10 @@ import type { Ray } from './flat-screen';
 import { VrScreen, type World } from './vr-screen';
 import { WorldLabels } from './world-labels';
 import { MarkPlaces, moved, over, type FarMark, type Sight } from './far-marks';
+import { holdTexture } from './headset-texture';
 import { WaitingRoom } from './waiting-room';
 import { WorldMaps, type MapCamera } from './world-maps';
-import { asGpu, deviceDescription, finishColors, freshEyes, gpuDescription, GpuDevices, gpuProblem, hasGpuBinding, keepPicture, ScenePasses, withOnePicture, withoutHeadset, type GpuRenderer } from './webgpu';
+import { asGpu, deviceDescription, finishColors, gpuDescription, GpuDevices, gpuProblem, hasGpuBinding, keepPicture, ScenePasses, withOnePicture, withoutHeadset, type GpuRenderer } from './webgpu';
 
 // By now the page and the browser are known to be fine: whatever is missing is on the headset's side.
 const QUICK = 9; // measured frames
@@ -826,7 +827,7 @@ export class Tab2VR {
       this.autoWatch = new AutoWatch();
       this.log.info(`picture: ${this.auto!.mode}, ${this.auto!.why}`);
     }
-    { const old = v.gpu ? null : modernXr(v.renderer, v.camera!), lens = reverseEyes(v.renderer, v.camera!), colors = v.gpu && finishColors(v.gpu, v.renderer.domElement, () => { v.render.call(v.renderer, v.selector.main!, v.camera!); }), fresh = v.gpu && freshEyes(v.gpu, threeRevision(this.win)); this.restoreOldXr = () => { fresh?.(); colors?.(); lens(); old?.(); }; }
+    { const old = v.gpu ? null : modernXr(v.renderer, v.camera!), lens = reverseEyes(v.renderer, v.camera!), colors = v.gpu && finishColors(v.gpu, v.renderer.domElement, () => { v.render.call(v.renderer, v.selector.main!, v.camera!); }), texture = v.gpu && holdTexture(v.gpu, threeRevision(this.win)); this.restoreOldXr = () => { texture?.(); colors?.(); lens(); old?.(); }; }
     this.rig = new Rig(v.camera!, this.profile?.followPitch);
     this.orbit.forget();
     if (this.controls) this.rig.stand = (pos, look) => {

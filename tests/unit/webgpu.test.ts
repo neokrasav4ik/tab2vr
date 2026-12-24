@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Log } from '../../src/core/log';
 import { sessionOptions } from '../../src/core/session';
-import { GpuDevices, freshEyes, gpuProblem, ScenePasses, withoutHeadset, withPlainOutput, type GpuRenderer } from '../../src/core/webgpu';
+import { GpuDevices, gpuProblem, ScenePasses, withoutHeadset, withPlainOutput, type GpuRenderer } from '../../src/core/webgpu';
 
 const fine = { revision: '188', webgpu: true, binding: true, deviceReady: true, lost: false };
 
@@ -84,29 +84,4 @@ it('the renderer gets its settings back even when a draw fails', () => {
   expect(target.depthBuffer).toBe(false);
   expect(output).toBe(target);
   expect(mrt).toBe('several');
-});
-
-describe('freshEyes', () => {
-  const gpu = () => {
-    const passes = new Map<object, { layerDescriptors?: string }>(), seen: Array<string | undefined> = [];
-    class Backend {
-      get(of: object) { if (!passes.has(of)) passes.set(of, { layerDescriptors: 'old' }); return passes.get(of)!; }
-      beginRender(pass: object) { seen.push(this.get(pass).layerDescriptors); }
-    }
-    return { seen, backend: new Backend() };
-  };
-  it('three.js r185 finds the texture of this frame anew, for the headset only, and gets its own way back', () => {
-    const r = gpu(), back = freshEyes(r as never, '185');
-    r.backend.beginRender({ renderTarget: { isXRRenderTarget: true } });
-    r.backend.beginRender({ renderTarget: {} });
-    r.backend.beginRender({ renderTarget: null });
-    expect(r.seen).toEqual([undefined, 'old', 'old']);
-    back();
-    expect(Object.keys(r.backend)).toEqual([]);
-  });
-  it('later ones do it themselves', () => {
-    const r = gpu();
-    freshEyes(r as never, '187');
-    expect(Object.keys(r.backend)).toEqual([]);
-  });
 });

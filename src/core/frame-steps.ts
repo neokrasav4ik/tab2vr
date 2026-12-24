@@ -410,11 +410,11 @@ export class FrameSteps {
   }
 
   private toScreen(i: number, draw: () => void): void {
-    const r = this.renderer, target = this.target!, { samples, depthBuffer } = target, previous = r.getRenderTarget();
-    Object.assign(target, { samples: 0, depthBuffer: false });
+    const r = this.renderer, target = this.target!, { depthBuffer } = target, previous = r.getRenderTarget();
+    Object.assign(target, { samples: 0, depthBuffer: false }); // no samples until the end of the frame, as in EyePipeline
     r.setRenderTarget(target, i);
     try { this.apart(draw); } finally {
-      Object.assign(target, { samples, depthBuffer });
+      target.depthBuffer = depthBuffer;
       r.setRenderTarget(previous);
     }
   }

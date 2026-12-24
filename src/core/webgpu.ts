@@ -106,26 +106,6 @@ export function finishColors(r: GpuRenderer, canvas: HTMLCanvasElement, draw: ()
   return () => { r.outputColorSpace = outputColorSpace; };
 }
 
-type Pass = { renderTarget: { isXRRenderTarget?: boolean } | null };
-interface Passes { beginRender(pass: Pass): void; get(of: object): { layerDescriptors?: unknown } }
-
-/**
- * The headset takes each frame in another texture. three.js r185 remembers the texture of the first one for what is drawn to both eyes at once:
- * what comes over the world is then to be seen in every second frame only, and flickers. Returns how to put it back.
- */
-export function freshEyes(r: GpuRenderer, revision: string): () => void {
-  const backend = r.backend as unknown as Passes, { beginRender } = backend, own = Object.prototype.hasOwnProperty.call(backend, 'beginRender');
-  if (parseInt(revision, 10) !== 185 || !beginRender) return () => {};
-  const mine = backend.beginRender = function (this: Passes, pass) {
-    if (pass.renderTarget?.isXRRenderTarget) delete this.get(pass).layerDescriptors;
-    beginRender.call(this, pass);
-  };
-  return () => {
-    if (backend.beginRender !== mine) return;
-    if (own) backend.beginRender = beginRender; else delete (backend as Partial<Passes>).beginRender;
-  };
-}
-
 /** The headset takes one picture. A page that draws several at once (colours, outlines…) may leave the renderer set up for that. */
 export function withOnePicture(r: GpuRenderer, draw: () => void): void {
   const mrt = r.getMRT();
