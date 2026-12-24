@@ -156,6 +156,8 @@ export class KeyWords {
   noPause = false;
   /** The key that the page names for it, beside Escape or not. */
   get pauseCode(): string | null { return this.codeOf('pause') ?? this.scripted.pause ?? null; }
+  /** The page tells of a pause or a menu, or Y has brought one. */
+  get pauses(): boolean { return !this.noPause && !!(this.pauseBy || this.escapes || this.scripted.menu || this.pauseCode); }
   /** What a player gets who wants a pause; null: Escape, as everywhere. */
   get pauseKey(): string | null { return this.pauseBy === 'escape' || (!this.pauseBy && this.escapes) ? null : this.pauseCode; }
   /** The other one of the two: a menu that Escape opens beside a key for the pause, or a pause beside that menu. */

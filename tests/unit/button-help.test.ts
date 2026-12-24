@@ -41,6 +41,16 @@ describe('flight and names of the buttons', () => {
     for (let t = 1000; t < 2000; t += 14) p = c.poll(0, -0.3, t);
     expect(p).toBe(-0.3);
   });
+  it('a board that knows no pause is not said to have one, until Y brings a menu', () => {
+    const texts = (w: KeyWords) => rowsOf(state({ channel: 'keys', words: w, strolls: true, keys: {} })).map((r) => r.text);
+    const w = new KeyWords();
+    expect(texts(w)).toEqual(['Move', 'Back to start', 'Turn', 'Up / down', 'Pick']);
+    w.pauseBy = 'escape';
+    expect(texts(w)).toContain('Pause');
+    w.noPause = true;
+    expect(texts(w)).not.toContain('Pause');
+    for (const said of [{ pause: 'KeyP' }, { menu: true }]) { const k = new KeyWords(); k.scripted = said; expect(texts(k)).toContain('Pause'); }
+  });
   it('reads the list of keys and the buttons of a gamepad in the scripts', () => {
     expect(words().words.map((w) => w.code)).toEqual(['ShiftLeft', 'Button2', 'Space', 'KeyR', 'KeyE', 'KeyQ', 'KeyH', 'KeyF', 'Tab', 'KeyV', 'KeyP']);
     expect(padIn(PAD)).toMatchObject({ 0: { code: 'Space' }, 2: { name: 'reload or swap' }, 10: { code: 'ShiftLeft' }, 13: { code: 'KeyG' } });

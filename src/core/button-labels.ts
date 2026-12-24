@@ -76,7 +76,7 @@ export function rowsOf(s: State): Row[] {
   if (s.strolls) return [
     { hand: 'left', part: 'stick', how: '', icon: '🚶', text: 'Move', ...(s.untried?.left && { now: true }) }, { hand: 'left', part: 'stick', how: 'hold', icon: '↩️', text: 'Back to start' },
     { hand: 'right', part: 'stick', how: '←→', icon: '🔃', text: 'Turn', ...(s.untried?.right && { now: true }) }, { hand: 'right', part: 'stick', how: '↑↓', icon: '↕️', text: 'Up / down' },
-    s.waits ? { hand: 'right', part: 'trigger', how: '', icon: '⏳', text: 'Wait a moment', now: true } : { hand: 'right', part: 'trigger', how: '', icon: '👆', text: 'Pick' }, ...(s.words.noPause ? [] : [{ hand: 'left', part: 'upper', how: '', icon: '⏸️', text: 'Pause' } as const]),
+    s.waits ? { hand: 'right', part: 'trigger', how: '', icon: '⏳', text: 'Wait a moment', now: true } : { hand: 'right', part: 'trigger', how: '', icon: '👆', text: 'Pick' }, ...(s.words.pauses ? [{ hand: 'left', part: 'upper', how: '', icon: '⏸️', text: 'Pause' } as const] : []), // a board stands still by itself: only where the page has a pause
   ];
   const { keys, words } = s, rows: Row[] = [], turns = { icon: '🔃', text: s.looks && !s.aims ? 'Look' : 'Turn' };
   const wheels = s.drives || (s.channel === 'gamepad' && drivesPad(s)), inAir = { icon: '✈️', text: 'Fly', now: true };
