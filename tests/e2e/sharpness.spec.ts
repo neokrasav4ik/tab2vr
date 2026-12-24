@@ -77,7 +77,7 @@ test('what looks like a menu in the middle of the game does not keep the picture
   expect(await menu()).toBe(true);
 });
 
-test('a page that draws its world in several parts, and copies the first one for the next, keeps its own edges on a quick card', async ({ page }) => {
+test('smooth edges for a page that draws its world in several parts, and copies the first one for the next', async ({ page }) => {
   await open(page, 'later=on');
   const gl = () => page.evaluate(() => { const { renderer } = (window.__tab2vr as unknown as { active: { renderer: { getContext(): WebGLRenderingContext } } }).active; return renderer.getContext().getError(); });
   const seen = async () => { const [box, red] = [await eyes(page, 'magenta'), await eyes(page, 'red')]; return [box.left.count, box.right.count, red.left.count, red.right.count]; };
@@ -86,13 +86,57 @@ test('a page that draws its world in several parts, and copies the first one for
   expect(Math.min(...before)).toBeGreaterThan(100);
   await gl();
   await card(page, 2);
-  const samples = new Set<number>();
-  for (let i = 0; i < 24; i++) { samples.add(await page.evaluate(() => (window as unknown as { __fixture: Inside }).__fixture.cabin.outside.samples)); await page.waitForTimeout(250); }
-  expect([...samples]).toEqual([0]);
-  expect(await page.evaluate(() => (window.__tab2vr as unknown as Vr).report().log.filter((l) => l.includes('smooth edges')))).toEqual([]);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __fixture: Inside }).__fixture.cabin.outside.samples), { timeout: 12_000 }).toBe(4);
+  await page.waitForTimeout(500);
   const after = await seen();
   after.forEach((n, i) => { expect(Math.abs(n / before[i]! - 1), 'all parts are still there').toBeLessThan(0.15); });
   expect(await gl(), 'GL error').toBe(0);
+});
+
+test('smooth edges for a page whose shaders fail on them, and that spreads its light over the picture: no black rectangles', async ({ page }) => {
+  await open(page, 'glow=on');
+  // Points of the finished world that are no numbers, and the black part of what is seen in the headset, %.
+  const spoiled = () => page.evaluate(() => {
+    type Reads = { readRenderTargetPixels(t: object, x: number, y: number, w: number, h: number, to: Uint16Array): void };
+    const { renderer } = (window.__tab2vr as unknown as { active: { renderer: Reads } }).active, { outside: t } = (window as unknown as { __fixture: Inside }).__fixture.cabin;
+    const all = new Uint16Array(t.width * t.height * 4);
+    renderer.readRenderTargetPixels(t, 0, 0, t.width, t.height, all);
+    return all.filter((n) => (n & 0x7fff) > 0x7c00).length;
+  });
+  /** The glow takes a little more than there is, and the page keeps that: points below zero. */
+  const below = () => page.evaluate(() => {
+    type Reads = { readRenderTargetPixels(t: object, x: number, y: number, w: number, h: number, to: Uint16Array): void };
+    const { renderer } = (window.__tab2vr as unknown as { active: { renderer: Reads } }).active, { outside: t } = (window as unknown as { __fixture: Inside }).__fixture.cabin;
+    const all = new Uint16Array(t.width * t.height * 4);
+    renderer.readRenderTargetPixels(t, 0, 0, t.width, t.height, all);
+    return all.filter((n) => n > 0x8000 && n < 0xfc00).length / all.length;
+  });
+  const black = async () => {
+    const png = (await page.screenshot()).toString('base64');
+    return page.evaluate(async (data) => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + data;
+      await img.decode();
+      const ctx = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }).getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const { data: px } = ctx.getImageData(0, 0, img.width, img.height);
+      let n = 0;
+      for (let i = 0; i < px.length; i += 4) if (Math.max(px[i]!, px[i + 1]!, px[i + 2]!) < 6) n++;
+      return Math.round((n * 400) / px.length);
+    }, png);
+  };
+  await page.waitForTimeout(500);
+  expect(await spoiled(), 'without samples').toBe(0);
+  const less = await below();
+  expect(less).toBeGreaterThan(0.01);
+  const before = await black();
+  await card(page, 2);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __fixture: Inside }).__fixture.cabin.outside.samples), { timeout: 12_000 }).toBe(4);
+  await page.waitForTimeout(500);
+  const after = await black();
+  expect(after - before, `black, %: ${before}, then ${after}`).toBeLessThan(2);
+  expect(await spoiled(), 'with samples').toBe(0);
+  expect(Math.abs(await below() / less - 1), 'the page keeps its colours below zero').toBeLessThan(0.1);
 });
 
 test('the last step of a page draws a pixel for each one of its picture, however large that is', async ({ page }) => {

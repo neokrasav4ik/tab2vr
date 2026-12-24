@@ -8,6 +8,9 @@
 //                                               cockpit: the view from a car: the world, and the car around the driver in a scene of its own with a second camera
 //                                               near its zero point; a lamp's view of a heavier world goes into a larger buffer; it follows the window only after a while)
 //   ?later=on                          cockpit: draws a magenta box into the buffer of the world afterwards, behind a pane that shows a copy of what is there so far
+//   ?glow=on                            cockpit: things whose shader takes the root of what is zero at their edges, and a glow of the page's own: it makes
+//                                               the picture small, smears it widely, and adds it to the buffer of the world,
+//                                               where the red at the bottom gets below zero
 //   ?hands=move                        cockpit: every other second the driver's hands move, and the page draws how fast with the camera of the car
 //   ?bend=<n>                          cockpit: bends its finished picture like a lens
 //   ?reversed                          any: the depth buffer the other way round, as games with far views ask for
@@ -314,6 +317,26 @@ const cabin = mode === 'cockpit' ? (() => {
   late.position.set(-0.5, 1.6, 1.6);
   pane.position.set(0.6, 1.6, 1.6);
   glass.add(late, pane);
+  const glow = params.has('glow') ? (() => {
+    const flat = 'varying vec2 st; void main() { st = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', small = target(80, 80);
+    const rooted = new THREE.ShaderMaterial({
+      vertexShader: 'varying vec2 st; void main() { st = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'varying vec2 st; void main() { gl_FragColor = vec4(0.1, 0.3 * pow(st.x, 0.45) * pow(1.0 - st.x, 0.45), 0.3 * sqrt(st.y), 1.0); }',
+    });
+    for (let i = 0; i < 24; i++) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), rooted);
+      m.position.set((i % 8) - 3.5, 2.2 + Math.floor(i / 8), -4);
+      m.rotation.set(i, i * 2, i * 3);
+      scene.add(m);
+    }
+    const step = (from: THREE.Texture, fragmentShader: string, o: object = {}) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: { from: { value: from } }, vertexShader: flat, fragmentShader, depthTest: false, depthWrite: false, ...o }));
+      m.frustumCulled = false;
+      return m;
+    };
+    const near = 'uniform sampler2D from; varying vec2 st; void main() { vec3 sum = vec3(0.0); for (int i = 0; i < 256; i++) sum += texture2D(from, st + (vec2(i % 16, i / 16) / 15.0 - 0.5) * 0.1).rgb; gl_FragColor = vec4(sum / 256.0, 1.0); }';
+    return { small, take: step(outside.texture, near), add: step(small.texture, 'uniform sampler2D from; varying vec2 st; void main() { gl_FragColor = vec4(texture2D(from, st).rgb * 0.05 - vec3(st.y < 0.1 ? 1.0 : 0.0, 0.0, 0.0), 1.0); }', { transparent: true, blending: THREE.AdditiveBlending }) };
+  })() : null;
   // `limit`: as many pixels at most along the longer side, made for a monitor.
   const limit = Number(params.get('limit') ?? 0), fit = () => {
     const long = Math.max(innerWidth, innerHeight), k = (limit ? Math.min(limit, long) : long) / long;
@@ -335,6 +358,15 @@ const cabin = mode === 'cockpit' ? (() => {
         renderer.setRenderTarget(to);
         renderer.clear();
         renderer.render(world, by);
+        if (to === outside && glow) {
+          const { autoClear } = renderer;
+          renderer.setRenderTarget(glow.small);
+          renderer.render(glow.take, hudCamera);
+          renderer.setRenderTarget(outside);
+          renderer.autoClear = false;
+          renderer.render(glow.add, hudCamera);
+          renderer.autoClear = autoClear;
+        }
         if (to !== outside || !params.has('later')) continue;
         const at = new THREE.Vector2(0, 0);
         if (params.get('later') !== 'plain') if (Number(THREE.REVISION) < 165) (renderer.copyFramebufferToTexture as unknown as (p: THREE.Vector2, t: THREE.Texture) => void)(at, far); else renderer.copyFramebufferToTexture(far, at);

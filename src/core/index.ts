@@ -651,6 +651,7 @@ export class Tab2VR {
         const [scene, camera] = args as [Scene, PerspectiveCamera], { bend } = eyeFrames!;
         eyeFrames!.onCanvas(scene, camera, first, bend ? () => bend.step(scene, camera, drawn) : drawn);
       }
+      else if (!toScreen && eyeFrames!.edges.has(target!) && !(args[1] as PerspectiveCamera).isPerspectiveCamera && onlyCovers(args[0] as Scene, args[1] as PerspectiveCamera)) eyeFrames!.edges.cover(drawn);
       else drawn();
     } finally { if (toScreen) r.setRenderTarget(target); }
   }
