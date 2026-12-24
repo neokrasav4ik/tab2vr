@@ -7,10 +7,10 @@ const presenting = (page: Page) => page.evaluate(() => window.__tab2vr.presentin
 const named = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const errors = (page: Page) => page.evaluate(() => window.__tab2vr.log.lines.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l)));
 
-async function open(page: Page): Promise<void> {
+async function open(page: Page, ui = 'hud'): Promise<void> {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
-  await page.goto('/?ui=hud');
+  await page.goto('/?ui=' + ui);
   await expect(named(page, 'Enter VR')).toBeEnabled();
 }
 
@@ -63,7 +63,7 @@ for (const [width, height] of [[1280, 560], [1920, 1080]] as const) {
 
 test('in VR each button of ours can be pressed with the ray', async ({ page }) => {
   test.setTimeout(180_000);
-  await open(page);
+  await open(page, 'form'); // the row is there while the page shows a menu
   await enterVr(page);
   await page.waitForTimeout(600);
   const shift = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { barShift: number } }).ui.barShift);
