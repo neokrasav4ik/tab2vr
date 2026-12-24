@@ -413,6 +413,18 @@ test('a page that copies one camera to another in every frame: both eyes have th
   expect(errors).toEqual([]);
 });
 
+test('a page that tells by itself what is in the picture, from its planes: goes on in VR, and both eyes have it', async ({ page }) => {
+  const errors = await open(page, 'mode=raf&planes');
+  await enterVr(page);
+  const before = await frames(page);
+  await expect.poll(() => frames(page), 'page logic runs in VR').toBeGreaterThan(before + 5);
+  const red = await eyes(page, 'red');
+  expect(red.left.count).toBeGreaterThan(100);
+  expect(red.right.count).toBeGreaterThan(100);
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test('fire that leaves the picture transparent is not black', async ({ page }, info) => {
   const errors = await open(page, 'mode=raf&fire');
   await enterVr(page);

@@ -60,6 +60,15 @@ if (params.has('fire')) {
     blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
   });
 }
+// A page's own answer to "is it in the picture?", from the planes. The purple one is always beside it.
+if (params.has('planes')) {
+  const own = (m: THREE.Mesh) => {
+    const place = new THREE.Vector3();
+    m.intersectsFrustum = ({ planes: [...planes] }: THREE.Frustum) => planes.every((p) => p.distanceToPoint(m.getWorldPosition(place)) > -0.5);
+  };
+  own(red);
+  own(box(0xc000c0, 0, 1.6, 40));
+}
 if (params.has('behind')) box(0x000020, 0, 1.6, 0.2).scale.set(8, 8, 1); // a dark wall behind the red one
 const spinner = box(0x00c000, -1.5, 1.6, 0);
 spinner.castShadow = true;

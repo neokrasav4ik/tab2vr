@@ -27,6 +27,7 @@ import { ButtonHelp } from './button-help';
 import { ControlChoice, type Vec } from './controls';
 import { AimDepth } from './aim-depth';
 import { Orbit } from './orbit';
+import { CullPlanes } from './cull-planes';
 import { CursorHand, CursorSender, type Area } from './cursor-stick';
 import { isWheel, KeySender } from './keys';
 import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
@@ -229,6 +230,7 @@ export class Tab2VR {
   private readonly parts = new LayerParts();
   /** WebGPU, when the bare scene goes to the headset */
   private solid: SolidPicture | null = null;
+  private readonly cullPlanes = new CullPlanes();
   private eyePipeline: EyePipeline | null = null;
   private copies: CameraCopies | null = null;
   /** the headset's buffer that the page's pipeline draws to */
@@ -1818,7 +1820,8 @@ export class Tab2VR {
         if (only) return only();
         if (!v.gpu) return draw();
         this.solid ??= SolidPicture.for(scene);
-        withOnePicture(v.gpu, () => { if (this.solid) this.solid.draw(scene, rig.eye, layers, rig.meter, draw); else draw(); });
+        const all = () => this.cullPlanes.draw(scene, () => r.xr.getCamera(), layers, draw);
+        withOnePicture(v.gpu, () => { if (this.solid) this.solid.draw(scene, rig.eye, layers, rig.meter, all); else all(); });
       }));
       if (film) {
         const page = this.pageQuad?.exposure.value;
