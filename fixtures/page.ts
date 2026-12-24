@@ -94,6 +94,14 @@ export function mountPage(params: URLSearchParams): PageState {
     menu.innerHTML = '<button style="position:absolute;left:500px;top:300px">Start</button>';
     document.body.append(c, menu);
   }
+  // The game draws its menu itself, and has buttons over it that only a label names: `named` in a column, `broad` two large ones, `icons` the small ones of a HUD.
+  const drawn = ({ named: [[60, 115, 310, 90], [60, 290, 420, 90], [60, 410, 420, 90]], broad: [[80, 250, 410, 360], [815, 250, 430, 350]], icons: [[20, 100, 48, 48], [20, 160, 48, 48], [20, 220, 48, 48], [20, 280, 48, 48]] } as Record<string, number[][]>)[params.get('ui') ?? ''];
+  drawn?.forEach(([x, y, w, h], i) => {
+    const b = document.createElement('button');
+    b.setAttribute('aria-label', ['Solo', 'Garage', 'Settings', 'Mute'][i]!);
+    b.style.cssText = `position:fixed;left:${x}px;top:${y}px;width:${w}px;height:${h}px;z-index:1000;background:none;border:0;cursor:pointer`;
+    document.body.append(b);
+  });
   if (params.get('ui') === 'column') {
     // The same list right on the game, without a sheet.
     document.body.insertAdjacentHTML('beforeend', ['Manual', 'Assisted', 'Trail select', 'Leaderboard'].map((t, i) => `<button style="position:fixed;z-index:1000;left:108px;top:${200 + i * 84}px;width:330px;height:${i < 2 ? 80 : 40}px">${t}</button>`).join(''));

@@ -36,7 +36,7 @@
 //   ?cull=own                           looks up, and leaves out the red box itself when that is not in view
 //   ?flash=on                           the red box is there in every other frame only, like the flash of a shot
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
-//   ?ui=menu | hud | form | list | column | tools | result | map | canvas | eye-hud | picture | dash | beside      HTML interface over the canvas
+//   ?ui=menu | hud | form | list | column | tools | named | broad | icons | result | map | canvas | eye-hud | picture | dash | beside      HTML interface over the canvas
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { AfterimagePass } from 'three/examples/jsm/postprocessing/AfterimagePass.js';

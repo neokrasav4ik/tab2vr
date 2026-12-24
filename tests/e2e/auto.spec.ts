@@ -437,7 +437,7 @@ test('a world that is drawn straight into the headset\'s buffer keeps its sample
   expect(await page.evaluate(() => window.__tab2vr.session?.renderState.baseLayer?.antialias)).toBe(true);
 });
 
-for (const [ui, is] of [['list', 'menu'], ['column', 'menu'], ['tools', 'hud']] as const) test(`${{ list: 'a sheet over the game with things to choose from at its side is a menu', column: 'a list of large buttons at the side is a menu, without a sheet over the game too', tools: 'a sheet over the game with a row of small buttons is no menu' }[ui]}`, async ({ page }) => {
+for (const [ui, is] of [['list', 'menu'], ['column', 'menu'], ['tools', 'hud'], ['named', 'menu'], ['broad', 'menu'], ['icons', 'empty']] as const) test(`${{ named: 'large buttons that only a label names are a menu', broad: 'two very large buttons are a menu, wherever they stand', icons: 'small buttons with labels are no menu', list: 'a sheet over the game with things to choose from at its side is a menu', column: 'a list of large buttons at the side is a menu, without a sheet over the game too', tools: 'a sheet over the game with a row of small buttons is no menu' }[ui]}`, async ({ page }) => {
   await open(page, 'mode=composer&ui=' + ui);
   await enterVr(page);
   await page.waitForTimeout(4000); // the mouse has just been used

@@ -658,6 +658,7 @@ function isResult(win: Window & typeof globalThis, button: Element, width: numbe
 }
 
 const ROWS = 0.04; // of the window: a row of small buttons at the edge of a game takes less
+const BROAD = 0.2; // of the window: two buttons as large as this leave nothing to play with, wherever they stand
 /** What lies over all of the game, seen or not, and keeps the mouse from it. */
 function sheetOf(win: Window & typeof globalThis, width: number, height: number): Element | null {
   for (const el of win.document.elementsFromPoint(width / 2, height / 2)) {
@@ -688,7 +689,10 @@ function hasPanel(win: Window & typeof globalThis, width: number, height: number
     for (const b of texts) if (usable(b) && ++n > 2) return true;
   }
   if (texts.some((b) => AGAIN.test(b.textContent!) && usable(b) && isResult(win, b, width, height))) return true;
-  const sheet = sheetOf(win, width, height), list = texts.filter(usable).map((b) => ({ b, r: b.getBoundingClientRect() }));
+  // What is written on a button may be a picture, or a part of the game's own: then only its label says what it is.
+  const named = buttons.filter((b) => WORD.test(b.textContent ?? '') || WORD.test(b.getAttribute('aria-label') ?? ''));
+  const sheet = sheetOf(win, width, height), list = named.filter(usable).map((b) => ({ b, r: b.getBoundingClientRect() }));
+  if (list.length > 1 && list.reduce((n, { r }) => n + r.width * r.height, 0) > width * height * BROAD) return true;
   // Two are a list if one of them starts the game: "Play", "Watch a demo".
   const large = (some: typeof list) => some.length > (some.some(({ b }) => GO.test(b.textContent!)) ? 1 : 2) && some.reduce((n, { r }) => n + r.width * r.height, 0) > width * height * ROWS;
   // Without a sheet the mouse still reaches the game between them: only what stands one below the other is a list then, and not what a finger plays with.
