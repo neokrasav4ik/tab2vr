@@ -1,8 +1,9 @@
 // In every draw three.js goes through the whole world to find what there is to draw, for the shadows and for each eye again. In a street
 // full of people most of what it goes through draws nothing: their bones, and groups of groups. So while it draws, the world is handed to it
 // as one plain list of the things that do, in the same order; for the second eye that is the list of the first one.
-import type { Material, Mesh, Object3D, Scene } from './three';
+import type { Material, Mesh, Object3D, PerspectiveCamera, Scene } from './three';
 import type { Unseen } from './unseen';
+import type { EyeView, UnseenShadows } from './unseen-shadows';
 
 type Kinds = Partial<Record<'isMesh' | 'isLine' | 'isPoints' | 'isSprite' | 'isLight' | 'isImmediateRenderObject' | 'isLOD' | 'isGroup', boolean>>;
 type Node = Object3D & Kinds & { material?: Material };
@@ -91,10 +92,10 @@ export class LeanWorld {
   /** While three.js draws from a list: puts the page's own lists of children back. */
   private back: (() => void) | null = null;
 
-  constructor(private readonly unseen: Unseen | null = null) {}
+  constructor(private readonly unseen: Unseen | null = null, private readonly shadows: UnseenShadows | null = null) {}
 
-  /** `once`: stands for this draw of the page; when it is repeated for the other eye, the list is still good. */
-  draw(scene: Scene, once: object | null, render: () => void): void {
+  /** `once`: stands for this draw of the page; when it is repeated for the other eye, the list is still good. `seen`: by whom, if this is what the eyes see. */
+  draw(scene: Scene, once: object | null, render: () => void, seen: { camera: PerspectiveCamera; eyes: readonly EyeView[] } | null = null): void {
     if (this.back) return this.asIs(render); // from inside of another draw: a mirror
     if (!scene.isScene) return render();
     const world = this.worldOf(scene), kept = once && this.lists.get(once);
@@ -107,11 +108,12 @@ export class LeanWorld {
     const list = same ? same.list : this.tryList(scene, world), bodies = same ? same.bodies : list ? this.bodiesOf(list) : [];
     if (once && list) this.lists.set(once, { list, world, changes: world.changes, bodies });
     const { children } = scene, theirs = list?.shut.map((o) => o.children);
-    let uncheck: (() => void) | null = null;
+    let uncheck: (() => void) | null = null, widen: (() => void) | null = null;
     const back = this.back = () => {
       if (this.back !== back) return;
       this.back = null;
       uncheck?.();
+      widen?.();
       for (const k of asks) old[k] = true;
       if (!list) return;
       scene.children = children;
@@ -123,6 +125,7 @@ export class LeanWorld {
       for (const o of list.shut) o.children = NONE;
       scene.children = list.all;
       if (bodies.length) uncheck = this.unseen!.check(bodies);
+      if (seen) widen = this.shadows?.narrow(scene, list.all, seen.camera, seen.eyes) ?? null;
     }
     try { render(); } finally { back(); }
   }

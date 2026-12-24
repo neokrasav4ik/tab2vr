@@ -35,6 +35,7 @@ import { LayerParts, withEyeLayers } from './layers';
 import { LastPicture } from './last-picture';
 import { LeanWorld } from './lean-world';
 import { Unseen } from './unseen';
+import { UnseenShadows } from './unseen-shadows';
 import { coversPicture } from './overlays';
 import { capturePageErrors, Log, readJson, safeLocalStorage } from './log';
 import { hookMath } from './math-hooks';
@@ -233,6 +234,7 @@ export class Tab2VR {
   private finish: Finish | null = null;
   private maps: WorldMaps | null = null;
   private lean: LeanWorld | null = null;
+  private unseenShadows: UnseenShadows | null = null;
   private frameSteps: FrameSteps | null = null;
   private readonly scenePasses = new ScenePasses();
   private readonly devices: GpuDevices;
@@ -633,7 +635,9 @@ export class Tab2VR {
     this.maps?.touched(target);
     const draw = () => {
       const own = () => { v.render.apply(r, args); }, scene = args[0] as Scene;
-      const run = this.lean ? () => { this.lean!.draw(scene, v.depth === 1 ? eyeFrames!.last?.now ?? null : null, own); } : own;
+      const camera = args[1] as PerspectiveCamera, eyes = main && v.depth === 1 ? eyeFrames!.firstOf(camera) : null;
+      if (this.lean && !eyes && !eyeFrames!.isSecond) this.unseenShadows?.noteReuse(scene);
+      const run = this.lean ? () => { this.lean!.draw(scene, v.depth === 1 ? eyeFrames!.last?.now ?? null : null, own, eyes && { camera, eyes }); } : own;
       if (this.profile?.handCamera && !main) eyeFrames!.asEye(args[1] as PerspectiveCamera, run, apart, !this.picksPicture ? null : args[0] as Scene); else run();
     }, drawn = () => { if (v.depth === 1) eyeFrames!.withNumbers(v.selector.main, draw, args[1] as PerspectiveCamera); else draw(); };
     this.stats[main ? 'main' : toScreen ? 'post' : 'aux']++;
@@ -1096,7 +1100,7 @@ export class Tab2VR {
     }
     this.maps = new WorldMaps(v.renderer);
     this.lean?.dispose();
-    this.lean = v.gpu ? null : new LeanWorld(new Unseen(v.renderer));
+    this.lean = v.gpu ? null : new LeanWorld(new Unseen(v.renderer), this.unseenShadows = new UnseenShadows(v.renderer));
   }
 
   /** Without a profile nobody has said what else the page does: a menu may be drawn otherwise than the game, and with another camera. */

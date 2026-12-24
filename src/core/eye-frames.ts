@@ -257,6 +257,7 @@ export class EyeFrames {
   private later: Array<() => void> = [];
   /** which eye is drawn, and whether the world was drawn for the first one */
   private index = 0;
+  private eyes: readonly EyeCamera[] = [];
   private saw = false;
   /** 0: the weapon is where the page holds it, 1: before the eyes. */
   private raised = 0;
@@ -398,6 +399,7 @@ export class EyeFrames {
           target.scissorTest = true;
           this.eye = eye;
           this.index = i;
+          this.eyes = eyes;
           if (i) shadowMap.autoUpdate = false; // shadows don't depend on the eye
           if (this.followed && this.poses === 'all') this.pose();
           else if (this.followed && this.poses === 'matrices') this.see(MARGIN);
@@ -460,6 +462,10 @@ export class EyeFrames {
 
   /** The camera that `last` draws with, and where the page has left it: what the player holds has been put around that place. */
   private left: { camera: PerspectiveCamera; world: Matrix4 } | null = null;
+  /** All the eyes, while the page draws with its camera for the first one. */
+  firstOf(camera: PerspectiveCamera): readonly EyeCamera[] | null { return this.eye && this.applied && !this.index && camera === this.camera ? this.eyes : null; }
+  /** The shadows are those of the first eye: not the page's wish. */
+  get isSecond(): boolean { return !!this.eye && this.index > 0; }
 
   private drawAgain(last: LastPicture): void {
     const { camera: c, renderer: { shadowMap } } = this;
