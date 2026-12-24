@@ -77,7 +77,7 @@ export function rowsOf(s: State): Row[] {
   const { keys, words } = s, rows: Row[] = [], turns = { icon: '🔃', text: s.looks && !s.aims ? 'Look' : 'Turn' };
   const wheels = s.drives || (s.channel === 'gamepad' && drivesPad(s)), inAir = { icon: '✈️', text: 'Fly', now: true };
   const steers = s.flies || (s.channel === 'gamepad' && s.pad.flies) ? { icon: '✈️', text: 'Steer' } : wheels ? { icon: '🚗', text: 'Steer' } : { icon: '🚶', text: 'Move' };
-  const car = s.drives || !!words.car || words.way === 'drive' || words.words.some((w) => /^(?:gas|brake|handbrake|gear|horn)$/.test(w.act));
+  const car = s.drives || !words.alsoOnFoot && words.words.some((w) => /^(?:gas|brake|handbrake|gear|horn)$/.test(w.act));
   const side = s.channel === 'gamepad' ? s.pad.sideways : null;
   if (side?.only) rows.push({ hand: 'left', part: 'stick', how: '←→', icon: '↔️', text: labelFrom(side.does) });
   else if (s.channel) rows.push({ hand: 'left', part: 'stick', how: '', ...steers });

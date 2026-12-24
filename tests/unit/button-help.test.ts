@@ -270,6 +270,13 @@ describe('flight and names of the buttons', () => {
     expect(rows).toContain('Move');
     expect(rows.filter((r) => /Steer|Gas|Brake/.test(r))).toEqual([]);
   });
+  it('walking with the keys: the triggers are called Forward and Back, and gas and brake only where the page tells of a car and of nobody on foot', () => {
+    const pedals = (...lines: Array<[string, string]>) => { const w = new KeyWords(); w.readList(lines.map(([keys, does]) => ({ keys, does }))); return rowsOf(state({ channel: 'keys', aims: false, words: w, drives: w.drives, keys: { 'right-trigger': 'Button0+KeyW', 'left-trigger': 'KeyS' } })).filter((r) => r.part === 'trigger').map((r) => `${r.hand} ${r.text}`); };
+    const calls = pedals(['WASD', 'Walk'], ['E', 'Read']);
+    expect(calls).toEqual(expect.arrayContaining(['right Forward', 'left Back']));
+    expect(pedals(['WASD', 'Drive'], ['H', 'Horn'])).toEqual(expect.arrayContaining(['right Gas', 'left Brake']));
+    expect(pedals(['WASD', 'Drive'], ['H', 'Horn'], ['X', 'Punch'])).toEqual(expect.arrayContaining(['right Forward', 'left Back']));
+  });
   it('the wheel that goes through the weapons has its name on the card, and a long name ends with a whole word', () => {
     expect(wheelIn('document.addEventListener("wheel",e=>{if(J!=="playing")return;e.preventDefault();let r=n.indexOf(_.curWeapon)},{passive:!1})')).toBe(true);
     expect(wheelIn('this.domElement.addEventListener("wheel",this._onMouseWheel,{passive:!1});d.addEventListener("keydown",()=>nextWeapon())')).toBe(false);
