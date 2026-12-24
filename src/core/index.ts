@@ -392,7 +392,7 @@ export class Tab2VR {
       const by = (c: HTMLCanvasElement) => this.views.find((v) => v.renderer.domElement === c);
       this.ui.other = (c) => { const v = by(c); return !!v && !!this.active && v !== this.active; };
       this.ui.gameCanvas = () => { const c = this.active?.renderer.domElement; return c?.isConnected ? c : win.document.querySelector('canvas'); }; // some show their finished picture on another one
-      this.ui.solid = (c) => { const gl = by(c)?.renderer.getContext?.(); return !!gl && gl.getContextAttributes?.()?.alpha === false; };
+      this.ui.solid = (c) => { const v = by(c); return !!v && (!seesThrough(v) || v.renderer.getContext?.()?.getContextAttributes?.()?.alpha === false); };
       this.ui.game = (c) => { const v = by(c); return !!v && (!this.active || v === this.active); };
     }
     this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => { if (this.ui.state === 'menu') this.ui.hurry(); else this.ui.refreshSoon(); }, barShift: () => this.ui.barShift, onBar: (x, y) => this.ui.onBar(x, y), sheet: (el) => this.ui.isSheet(el) });
@@ -2062,14 +2062,18 @@ function endOf(session: XRSession): () => boolean {
   return () => ended;
 }
 /** three.js can't draw with it until the browser gives its context back. A WebGPU page says itself what is wrong. */
+/** Does the page show through its canvas? three.js asks for a canvas with alpha also when the page wants none, and only fills it: the canvas itself does not tell. */
+function seesThrough({ selector, renderer }: View): boolean {
+  return !selector.main?.background && (renderer.getClearAlpha?.() ?? 1) < 1;
+}
 /** Is the world here rather than there? A canvas that can be seen through lies over a game: the cards of a menu, a map. It may well have more
  * pixels, when the game has made its own picture smaller to be quicker. One that nobody sees, and that the page no longer draws, waits for a part
  * of the page that is not open: a globe in a closed dialog. A game may hide the canvas that it draws, and show the picture on another. */
 function goesBefore(v: View, best: View): boolean {
-  const over = (x: View) => !x.selector.main?.background && (x.renderer.getClearAlpha?.() ?? 1) < 1, area = ({ renderer: { domElement: c } }: View) => Math.min(c.clientWidth ?? 0, innerWidth) * Math.min(c.clientHeight ?? 0, innerHeight);
+  const area = ({ renderer: { domElement: c } }: View) => Math.min(c.clientWidth ?? 0, innerWidth) * Math.min(c.clientHeight ?? 0, innerHeight);
   const asleep = (x: View, other: View) => !area(x) && !!area(other) && other.drawnAt - x.drawnAt > ASLEEP_MS;
   if (asleep(v, best) || asleep(best, v)) return asleep(best, v);
-  const [a, b] = [over(v), over(best)];
+  const [a, b] = [seesThrough(v), seesThrough(best)];
   if (a !== b && area(a ? best : v) > area(a ? v : best) / 2) return b;
   return v.canvasWidth > best.canvasWidth;
 }

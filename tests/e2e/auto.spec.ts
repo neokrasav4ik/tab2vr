@@ -419,6 +419,21 @@ test('the picture behind a menu is behind it in VR too', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('the picture that a page has behind its canvas is not in the menu: nobody sees it there', async ({ page }) => {
+  const errors = await open(page, 'mode=composer');
+  await page.evaluate(() => {
+    const art = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="36"><rect width="64" height="36" fill="#0ff"/></svg>')}")`;
+    document.querySelector('canvas')!.parentElement!.style.background = `${art} 0 0/cover`;
+    document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;left:400px;top:200px;width:480px;height:300px;background:#112;color:#f0f;font:700 60px Arial">PAUSED<br><button>RESUME</button></div>');
+  });
+  await enterVr(page);
+  const both = async (color: Parameters<typeof eyes>[1]) => { const { left, right } = await eyes(page, color); return Math.min(left.count, right.count); };
+  await expect.poll(() => both('magenta'), 'the menu is there').toBeGreaterThan(100);
+  await page.waitForTimeout(2500); // the pictures are searched for again every 2 s
+  expect(await both('cyan'), 'the picture behind the game').toBe(0);
+  expect(errors).toEqual([]);
+});
+
 test('a canvas that moves behind a menu is shown, and is brought over from the graphics card once, not for each part of our screen', async ({ page }) => {
   await page.addInitScript(() => {
     const w = window as unknown as { __pageCanvas?: unknown; __direct: number }, P = CanvasRenderingContext2D.prototype, draw = P.drawImage;
