@@ -47,7 +47,9 @@ const STATE = ['toneMapping', 'toneMappingExposure', 'outputColorSpace', 'autoCl
 /** How the page has set up its renderer for a step. */
 interface State { own: Record<string, unknown>; color: Color; alpha: number; target: WebGLRenderTarget | null; face: number; level: number; mrt: object | null;
   /** QuadMesh gives its material this one only while it is drawn. */
-  quad: { material: { vertexNode?: unknown }; vertexNode: unknown } | null }
+  quad: { material: { vertexNode?: unknown }; vertexNode: unknown } | null;
+  /** Many pages draw all their steps with one and the same quad, and only change its material. */
+  look: { object: { material: unknown }; material: unknown } | null }
 
 const FEW_DRAWS = 16; // more is a world, not a full-screen step: its numbers stay as they are for the whole frame
 const STEADY = 30; // drawn frames in a row: the page skips none
@@ -379,9 +381,10 @@ export class FrameSteps {
   private drawFor(i: number, step: Step): void {
     const eye = this.eyes[i]!, { camera } = step;
     const back = camera ? this.through(camera, eye) : null;
-    const quad = step.state.quad?.material, own = quad?.vertexNode;
+    const { quad: sheet, look } = step.state, quad = sheet?.material, own = quad?.vertexNode, worn = look?.object.material;
+    if (look) look.object.material = look.material;
     if (quad) quad.vertexNode = step.state.quad!.vertexNode;
-    try { if (step.toScreen) this.toScreen(i, step.draw, step); else if (camera) this.homes.during(camera, step.home!, () => { this.apart(step.draw); }); else this.apart(step.draw); } finally { if (quad) quad.vertexNode = own; back?.(); }
+    try { if (step.toScreen) this.toScreen(i, step.draw, step); else if (camera) this.homes.during(camera, step.home!, () => { this.apart(step.draw); }); else this.apart(step.draw); } finally { if (quad) quad.vertexNode = own; if (look) look.object.material = worn; back?.(); }
   }
 
   /** The camera looks through an eye, with the page's depth and its shift by a part of a pixel. */
@@ -435,6 +438,7 @@ export class FrameSteps {
     return {
       color, alpha: this.renderer.getClearAlpha(), own: Object.fromEntries(STATE.map((k) => [k, r[k]])), target, face: this.renderer.getActiveCubeFace(), level: this.renderer.getActiveMipmapLevel(), mrt: this.gpu.getMRT(),
       quad: m && !Array.isArray(m) && 'vertexNode' in m ? { material: m, vertexNode: m.vertexNode } : null,
+      look: m ? { object: object as unknown as { material: unknown }, material: m } : null,
     };
   }
 

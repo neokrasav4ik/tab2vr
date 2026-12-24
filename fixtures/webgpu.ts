@@ -13,6 +13,7 @@
 //   ?ui=menu | hud | form | canvas               HTML interface over the canvas
 //   ?reversed                           a depth buffer the other way round: 1 is near, 0 is far
 //   ?behind                             a dark wall behind the red box
+//   ?sheet                              with steps: one quad for all of them, which gets another material each time
 //   ?pixels                             the last step of the pipeline, or of the steps, takes its picture pixel by pixel, as sharpening does
 //   ?hardware                           no tone mapping and no antialiasing, and the canvas itself makes sRGB out of the page's linear colours
 //   ?lights=plain | clustered           red lights along a white wall, sorted by three.js into the parts of the picture they reach, or not
@@ -158,7 +159,8 @@ if (mode === 'steps') {
   Object.assign(window, { __world: () => [world.width, world.height, pictures[0]!.width, pictures[0]!.height] });
   addEventListener('resize', size);
   size();
-  const draw = (q: THREE.QuadMesh, to: THREE.RenderTarget | null) => { renderer.setRenderTarget(to); q.render(renderer); };
+  const sheet = params.has('sheet') ? new THREE.QuadMesh(new THREE.MeshBasicNodeMaterial()) : null;
+  const draw = (q: THREE.QuadMesh, to: THREE.RenderTarget | null) => { renderer.setRenderTarget(to); if (sheet) sheet.material = q.material; (sheet ?? q).render(renderer); };
   const pairs = params.has('pairs');
   let drawn = false;
   steps = () => {

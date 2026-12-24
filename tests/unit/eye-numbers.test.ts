@@ -297,3 +297,42 @@ it('what is calculated aside, in the middle of the page\'s frame, is not taken f
   expect(numbers.recipeOf(theirs)).toBeNull();
   numbers.dispose();
 });
+
+it('a page that works out by hand where a point of its picture looks to: the axes, the reach and the shift are those of each eye', () => {
+  const camera = new PerspectiveCamera(50, 1.5, 0.1, 100), n = new EyeNumbers(camera), scene = new Scene(), shift = new Matrix4();
+  const right = new Vector3(), up = new Vector3(), forward = new Vector3(), slope = new Vector2(), jitter = new Vector2(), car = new Vector3(1, 0, 0), lamp = new Vector2(0.7, 0.5), all = [right, up, forward, slope, jitter, car, lamp];
+  const frame = (dx: number) => { // the camera stands level and looks straight ahead, as the car does
+    n.watch(true);
+    camera.updateMatrixWorld();
+    camera.updateProjectionMatrix();
+    const e = camera.matrixWorld.elements, t = Math.tan((camera.fov * Math.PI) / 360);
+    right.set(e[0], e[1], e[2]); up.set(e[4], e[5], e[6]); forward.set(-e[8], -e[9], -e[10]);
+    slope.set(t * camera.aspect, t);
+    jitter.set(dx, -0.0004);
+    camera.projectionMatrix.premultiply(shift.makeTranslation(dx, -0.0004, 0));
+    n.pause();
+  };
+  const turned = (x: number) => ({ world: new Matrix4().makeRotationY(0.5).setPosition(x, 1, 0), projection: view(x).projection });
+  for (const dx of [0.0007, -0.0002]) {
+    frame(dx);
+    n.watch(false); // the page draws
+    const [l, r] = [turned(-0.03), turned(0.03)], own = all.map((v) => v.toArray());
+    n.look(0, l.world, l.projection);
+    n.look(1, r.world, r.projection);
+    n.toEye(0, scene)();
+    for (const v of all) n.seen(v);
+    n.pause();
+    for (const [i, eye] of [l, r].entries()) {
+      const back = n.toEye(i, scene), at = new Vector3(0.3, -0.2, 0.5).applyMatrix4(eye.projection.clone().invert()).applyMatrix4(eye.world).sub(new Vector3().setFromMatrixPosition(eye.world)).normalize();
+      // as the shader of the page does it: the middle of a pixel, without the shift, times the reach
+      const ray = forward.clone().addScaledVector(right, (0.3 + dx - jitter.x) * slope.x).addScaledVector(up, (-0.2 - 0.0004 - jitter.y) * slope.y).normalize();
+      expect(ray.distanceTo(at)).toBeLessThan(1e-6);
+      expect(car.toArray(), 'the car looks the same way and is not the camera').toEqual([1, 0, 0]);
+      expect(lamp.toArray()).toEqual([0.7, 0.5]);
+      back();
+      expect(all.map((v) => v.toArray())).toEqual(own);
+    }
+  }
+  n.dispose();
+  expect(Object.hasOwn(camera, 'updateMatrixWorld')).toBe(false);
+});
