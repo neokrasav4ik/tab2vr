@@ -283,6 +283,8 @@ export interface InputFacts {
   now: number;
   /** the page has the mouse now */
   locked: boolean;
+  /** it hands on the mouse in a way of its own: that it has it says little */
+  ownLock?: boolean;
   /** it would catch the mouse at a click */
   cares: boolean;
   /** it has asked for the mouse at some time: a click on it will catch it again */
@@ -421,6 +423,8 @@ export class ControlChoice {
 
   /** Once per headset frame. True: the controls are others now. */
   poll(f: InputFacts): boolean {
+    // It may do so for every player. When it reads the gamepad as well, it is played with that, and the mouse stays out of it.
+    if (f.ownLock && f.locked && (this.channel === 'gamepad' || (this.channel === null && (!this.counted || this.readsPad)))) f = { ...f, locked: false };
     const dt = Math.min(100, f.now - this.last);
     this.last = f.now;
     this.began ??= f.now;

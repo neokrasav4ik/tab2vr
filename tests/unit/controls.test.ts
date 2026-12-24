@@ -52,6 +52,16 @@ describe('what a page is played with', () => {
     run(1200, { walks: true, padSticks: true }, (i) => ({ padReads: i % 24 ? 0 : 1, pos: [0, 1.6, -i / 50] }));
     expect(c.channel).toBe('gamepad');
   });
+  it('a page that hands on the mouse in a way of its own keeps its gamepad; without one the hand aims', () => {
+    const fires = game(), before = game(), none = game();
+    fires.run(120, { padReads: 1 });
+    fires.run(300, { locked: true, ownLock: true });
+    expect([fires.c.channel, fires.c.keys, fires.c.mouse]).toEqual(['gamepad', {}, undefined]);
+    before.run(120, { padReads: 1, locked: true, ownLock: true });
+    expect(before.c.channel, 'it had the mouse before VR').toBe('gamepad');
+    none.run(120, { locked: true, ownLock: true });
+    expect(none.c.channel).toBe('mouse');
+  });
   it('the mouse is caught: the hand aims, also when the page reads a gamepad, and a pause changes nothing', () => {
     const { c, run } = game();
     run(120, { padReads: 1 });

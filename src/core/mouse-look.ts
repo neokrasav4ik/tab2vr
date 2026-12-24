@@ -235,6 +235,8 @@ export class PointerLock {
   element: Element | null = null;
   /** Gives the page its own functions back. */
   private restore: (() => void) | null = null;
+  /** The page had put something of its own in the place of the browser's. */
+  get ownWay(): boolean { return !!this.restore; }
   private active = false;
   /** The page had it during this session. */
   had = false;
