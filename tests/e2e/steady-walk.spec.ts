@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 import { enterVr } from './helpers';
 
 test('the view does not go up and down with the steps of the page, unless it is asked to', async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
   await page.goto('/?matrices=steps');
   await enterVr(page);
   const swing = () => page.evaluate(async () => {
