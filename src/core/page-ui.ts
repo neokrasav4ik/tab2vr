@@ -114,7 +114,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
 
   const from = new Map<TextItem | Box, Element>(), panels: Panels = [];
   out.from = from;
-  const isUnder = (it: TextItem | Box): boolean => { const el = from.get(it); return !!el && isHidden(win, panels, el, it); };
+  const isUnder = (it: TextItem): boolean => { const el = from.get(it); return !!el && isHidden(win, panels, el, it); };
 
   const addText = (r: DOMRect, text: string, cs: CSSStyleDeclaration, opacity: number, own: boolean, zoom: number) => {
     // Gradient text is transparent text over a background: show it white.
@@ -313,7 +313,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     out.panels = panels;
     yield;
     out.items = out.items.filter((i) => !isUnder(i));
-    out.boxes = out.boxes.filter((b) => !isUnder(b));
+    out.boxes = out.boxes.filter((b) => { const el = from.get(b); return !el || !isGone(win, panels, el, b); });
     for (const b of out.boxes) {
       const el = from.get(b), over = el ? coveredBy(win, panels, el, b) : [];
       if (over.length) b.without = over;
@@ -394,12 +394,17 @@ export function isHidden(win: Window, panels: Panels, el: Element, at: Rect): bo
   const left = (of: Panels) => of.reduce((n, { dark }) => n * (1 - dark), 1) <= LEFT + 1e-6;
   return left(over) && left(over.filter((p) => isAbove(win, p.el, el))); // asking what is above takes the most time
 }
+/** The same for a card or a picture: when a window covers its middle, but not all of it, the rest is still to be seen. */
+export function isGone(win: Window, panels: Panels, el: Element, at: Rect): boolean {
+  return isHidden(win, panels.filter(({ box: b, dark }) => dark < SOLID || !(at.x < b.x - REST || at.y < b.y - REST || at.x + at.w > b.x + b.w + REST || at.y + at.h > b.y + b.h + REST)), el, at);
+}
 /** The panels that lie over a part of it and let nothing through: a window over the cards of a menu. That part is not on the screen either. */
 export function coveredBy(win: Window, panels: Panels, el: Element, at: Rect): Rect[] {
   return panels.filter(({ el: p, box: b, dark }) => dark >= SOLID && b !== at && b.x < at.x + at.w && b.x + b.w > at.x && b.y < at.y + at.h && b.y + b.h > at.y &&
     !p.contains(el) && !el.contains(p) && isAbove(win, p, el)).map(({ box: { x, y, w, h } }) => ({ x, y, w, h }));
 }
 const SOLID = 0.85; // of what is behind it
+const REST = 4; // px: a thinner edge is not worth drawing
 const PANEL = 0.04; // of the window: a smaller one is a bar or a button
 
 /** Is `a` painted over `b`? Neither holds the other. */

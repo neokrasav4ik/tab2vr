@@ -1,7 +1,7 @@
 // Pages without a profile: the pictures of a menu. A page often covers its game with one of its own, and in VR there was only black
 // behind the texts, or the game that the page had hidden.
 import type { Drawing } from './page-drawings';
-import { alphaOf, isAbove, isHidden, PANEL_TAG, type Panels, type Rect } from './page-ui';
+import { alphaOf, isAbove, isGone, PANEL_TAG, type Panels, type Rect } from './page-ui';
 
 const AGAIN = 2000; // ms until the page is searched once more
 const STEP = 40; // elements at a time
@@ -70,7 +70,7 @@ export class MenuPictures {
       if (el === win.document.body || !el.isConnected || el.contains(game) || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
       const { left: x, top: y, width: w, height: h } = el.getBoundingClientRect();
       if (w < SMALL || h < SMALL || x + w <= 0 || y + h <= 0 || x >= win.innerWidth || y >= win.innerHeight || this.isBackground({ x, y, w, h })) continue;
-      if (!isAbove(win, el, game) || isHidden(win, panels, el, { x, y, w, h }) || this.isTurned(turnOf(win, el))) continue;
+      if (!isAbove(win, el, game) || isGone(win, panels, el, { x, y, w, h }) || this.isTurned(turnOf(win, el))) continue;
       seen.push({ el, size: w * h });
     }
     return seen.sort((a, b) => b.size - a.size).slice(0, MOST).map(({ el }) => el);

@@ -416,8 +416,8 @@ for (const kind of ['picture', 'button'] as const) test(`a window that a page op
   await page.evaluate((kind) => {
     const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }).getContext('2d')!;
     c.fillStyle = '#0ff'; c.fillRect(0, 0, 64, 64);
-    const card = kind === 'picture' ? `<div style="position:fixed;left:240px;top:200px;width:400px;height:300px;background-image:url('${c.canvas.toDataURL()}')"></div>` : '<button style="position:fixed;left:240px;top:200px;width:400px;height:300px;border:0;background:#0ff"></button>';
-    document.body.insertAdjacentHTML('beforeend', `${card}<div id="news" hidden style="position:fixed;left:400px;top:150px;width:500px;height:400px;background:#112"><button style="position:absolute;left:180px;top:300px;width:140px;height:50px">Later</button></div>`);
+    const card = kind === 'picture' ? `<div style="position:fixed;left:360px;top:200px;width:400px;height:300px;background-image:url('${c.canvas.toDataURL()}')"></div>` : '<button style="position:fixed;left:360px;top:200px;width:400px;height:300px;border:0;background:#0ff"></button>';
+    document.body.insertAdjacentHTML('beforeend', `${card}<div id="news" hidden style="position:fixed;left:520px;top:150px;width:500px;height:400px;background:#112"><button style="position:absolute;left:180px;top:300px;width:140px;height:50px">Later</button></div>`);
   }, kind);
   await enterVr(page);
   const seen = async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); };
@@ -425,8 +425,7 @@ for (const kind of ['picture', 'button'] as const) test(`a window that a page op
   await page.waitForTimeout(500);
   const whole = await seen(), left = async () => (await seen()) / whole;
   await page.evaluate(() => { document.getElementById('news')!.hidden = false; });
-  await expect.poll(left, 'what the window leaves of it').toBeLessThan(0.5);
-  expect(await left()).toBeGreaterThan(0.3);
+  await expect.poll(async () => { const n = await left(); return n > 0.3 && n < 0.5; }, 'what the window leaves of it: 160 of 400').toBe(true);
   await page.evaluate(() => { document.getElementById('news')!.hidden = true; });
   await expect.poll(left, 'the window is closed').toBeGreaterThan(0.9);
   expect(errors).toEqual([]);
