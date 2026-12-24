@@ -1,6 +1,7 @@
 // Some WebGL pages hide the canvas of three.js and show another one: they copy each picture there and finish it, mostly with WebGPU
 // (colours, brightness, glow). three.js knows nothing about that, and the headset would get the raw picture, often a dark one.
 // So while the page is still on the monitor, both canvases are compared, and in VR each eye's picture gets the same change of colours.
+import { forgetState } from './three';
 import type { WebGLRenderer, WebGLRenderTarget } from './three';
 
 /** One colour of the raw picture, what it has become on the page (both 0..1, as on the screen), and how much of the picture it takes. */
@@ -247,7 +248,7 @@ export class FinishPass {
       gl.bindSampler(0, null);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     } finally {
-      r.resetState(); // three.js has to forget what it believed to be set
+      forgetState(r);
       r.setRenderTarget(before);
     }
   }

@@ -38,6 +38,7 @@ import { LeanWorld } from './lean-world';
 import { Unseen } from './unseen';
 import { UnseenShadows } from './unseen-shadows';
 import { coversPicture } from './overlays';
+import { DrawnHud, hudPlace, type HudEye } from './drawn-hud';
 import { capturePageErrors, Log, readJson, safeLocalStorage } from './log';
 import { hookMath } from './math-hooks';
 import { FrameQueue, withClock, withLateClock } from './loop';
@@ -74,7 +75,7 @@ import { reverseEyes } from './reversed-depth';
 import { QuietSession } from './quiet-session';
 import { HeadsetTarget, modernXr } from './old-three';
 import { NO_WEBXR, OtherEngines, refusal, startAdvice, watchWorkers, type StartState } from './start-advice';
-import { UiMirror } from './ui-mirror';
+import { UiMirror, type ScreenHost } from './ui-mirror';
 import type { Ray } from './flat-screen';
 import { VrScreen, type World } from './vr-screen';
 import { WorldLabels } from './world-labels';
@@ -204,6 +205,8 @@ export class Tab2VR {
   private wordsAt = -Infinity;
   private wasMenu = false;
   private film: Film | null = null;
+  private hud: DrawnHud | null = null;
+  private hudFailed = false;
   private filmFailed = false;
   /** the page's own final shader, if the profile names its exposure */
   private pageQuad: PageQuad | null = null;
@@ -602,7 +605,7 @@ export class Tab2VR {
       try { if (this.frameSteps.takes(args, info.toScreen)) { this.stats[info.isMainScene ? 'main' : info.toScreen ? 'post' : 'aux']++; return; } } finally { this.drawingEyes = false; }
     }
     if (this.eyeFrames?.target) {
-      if (this.picksPicture && info.toScreen && this.eyeFrames.drawn && !info.isPerspective && !coversPicture(scene, camera)) { this.stats.aux++; return; }
+      if (this.picksPicture && info.toScreen && this.eyeFrames.drawn && !info.isPerspective && !coversPicture(scene, camera)) { this.stats.aux++; this.drawHud(v, args); return; }
       if (v.depth === 1) {
         const side = info.isPerspective && this.eyeFrames.isSide(camera);
         this.eyeFrames.last?.note(args, info.isPerspective && !side && ((standsWith(camera, this.eyeFrames.camera) && !cutsAway(camera)) || this.eyeFrames.holds(camera)), side);
@@ -646,6 +649,17 @@ export class Tab2VR {
     for (const p of this.scenePasses.of(quad)) {
       if (this.noteCandidate(v, p.scene, p.camera, v.canvasWidth, null)) this.pipelineLayers |= p.mask;
     }
+  }
+
+  /** The page's HUD, drawn with three.js: to the screen in VR, not into the eyes. */
+  private drawHud(v: View, args: Parameters<RenderFn>): void {
+    const { eyeFrames } = this, r = v.renderer;
+    if (v.gpu || this.hudFailed || !eyeFrames || !this.xrTarget || !this.settings.hud) return;
+    try {
+      this.hud ??= new DrawnHud(r);
+      if (!this.hud.works) { this.hudFailed = true; return; }
+      this.hud.draw(this.frameStats.frames, eyeFrames.eyeNow, eyeFrames.pictureSize, this.xrTarget, () => { v.render.apply(r, args); });
+    } catch (e) { this.hudFailed = true; this.log.error('the page\'s drawn HUD', e); }
   }
 
   /** Everything the page draws for one eye. Its canvas is that eye's part of the headset's picture. */
@@ -1541,6 +1555,9 @@ export class Tab2VR {
     this.attempt('maps', () => maps?.dispose());
     this.attempt('lean world', () => { this.lean?.dispose(); this.lean = null; });
     this.attempt('eye frames', () => eyeFrames?.dispose());
+    this.attempt('drawn HUD', () => this.hud?.dispose());
+    this.hud = null;
+    this.hudFailed = false;
     this.attempt('aim', () => { this.aimDepth?.dispose(); this.aimDepth = null; });
     this.attempt('shaders', () => patches?.restore());
     this.attempt('glass', () => glass?.restore());
@@ -1898,16 +1915,31 @@ export class Tab2VR {
     v.depth++;
     const { rig, laser, win } = this, { main } = v.selector;
     try {
-      this.ui.draw({
+      const host = {
         owner: r, from: main, make: () => { const s = new VrScreen(win, r, main, target); s.prepare(v.render, rig); return s; },
         draw: (screen, cursor, marks, shown) => { screen.draw(v.render, rig, cursor, laser, v.camera && (marks.length || this.ui.pointed) ? this.worldOf(v.camera, marks) : null, shown); },
-      });
+      } satisfies ScreenHost<VrScreen>;
+      this.showHud(r, host, rig);
+      this.ui.draw(host);
       if (this.ui.labels && v.camera) (this.markPlaces ??= new MarkPlaces()).listenOn(v.camera, v.camera.position);
       this.help?.draw(r, main, target, v.render, rig, this.playing, this.rays, win.performance.now());
     } finally {
       v.depth--;
       r.setRenderTarget(prev);
     }
+  }
+
+  /** What the page has drawn flat with three.js hangs where our screen is, under what is on that. */
+  private showHud(r: WebGLRenderer, host: ScreenHost<VrScreen>, rig: Rig): void {
+    const { hud, settings, xrTarget, win } = this, { frames } = this.frameStats, size = this.eyeFrames?.pictureSize;
+    if (!hud || this.hudFailed || !xrTarget || !size) return;
+    try {
+      hud.look(frames);
+      const screen = settings.hud && hud.has(frames) ? this.ui.screenFor(host) : null;
+      if (!screen) return;
+      const { menuWidth: width, menuDistance: far } = settings, height = (width * win.innerHeight) / win.innerWidth, place = hudPlace(size.w / size.h, { width, height });
+      hud.show(xrTarget, r.xr.getCamera().cameras as unknown as HudEye[], screen.under(rig, width * place.w, height * place.h, far));
+    } catch (e) { this.hudFailed = true; this.log.error('the page\'s drawn HUD', e); }
   }
 
   /** What the page sees its world through, now that its frame is over, and what it saw it through while it drew. */

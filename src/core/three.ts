@@ -34,3 +34,12 @@ export function cloneCamera(cam: PerspectiveCamera): PerspectiveCamera {
 export function threeRevision(win: Window): string {
   return String((win as unknown as { __THREE__?: string }).__THREE__ ?? '?');
 }
+
+/** three.js has to forget what it believed to be set. Its own `resetState` also turns the depth buffer the usual way round, for good, and drops the page's clear color. */
+export function forgetState(r: WebGLRenderer): void {
+  const depth = r.state?.buffers?.depth as unknown as { getReversed?: () => boolean; setReversed?: (on: boolean) => void; setClear: (depth: number) => void } | undefined;
+  const reversed = !!depth?.getReversed?.();
+  r.resetState();
+  if (reversed) { depth!.setReversed!(true); depth!.setClear(1); }
+  r.setClearAlpha(r.getClearAlpha()); // sets the color too
+}

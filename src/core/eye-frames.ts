@@ -262,6 +262,8 @@ export class EyeFrames {
   /** which eye is drawn, and whether the world was drawn for the first one */
   private index = 0;
   private eyes: readonly EyeCamera[] = [];
+  /** Which of the two the page is drawing for: 0 or 1. */
+  get eyeNow(): number { return this.index; }
   private saw = false;
   /** 0: the weapon is where the page holds it, 1: before the eyes. */
   private raised = 0;

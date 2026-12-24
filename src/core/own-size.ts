@@ -2,6 +2,7 @@
 // next pixels of the canvas. In the headset the picture may be smaller or larger than the eye, and a step drawn at the size of the eye then meets the
 // same pixel twice, or misses one: dark lines all over the picture. So that step gets a canvas as large as the page believes it to be.
 import { asScreen } from './lens-check';
+import { forgetState } from './three';
 import type { Material, Mesh, Object3D, WebGLRenderer, WebGLRenderTarget } from './three';
 import type { Texture } from 'three';
 
@@ -134,7 +135,7 @@ export class OwnSize {
       gl.bindSampler(0, null);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     } finally {
-      r.resetState(); // three.js has to forget what it believed to be set
+      forgetState(r);
       r.setRenderTarget(screen);
     }
   }

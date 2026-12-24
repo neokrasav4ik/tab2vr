@@ -176,7 +176,8 @@ export class VrScreen extends FlatScreen<MeshTile> {
   draw(render: WebGLRenderer['render'], rig: Rig, cursor: { x: number; y: number } | null, laser: Laser | null, world: World | null = null, shown = true): void {
     const { distance } = this.shape;
     for (const t of this.next()) t.texture.needsUpdate = t.mesh.visible = true;
-    this.place(rig);
+    if (!this.placed) this.place(rig);
+    this.placed = false;
     this.cursor.visible = !!cursor;
     this.cursor.scale.setScalar(CURSOR * distance);
     if (cursor) this.cursor.position.set(...this.point(cursor.x, cursor.y));
@@ -239,6 +240,16 @@ export class VrScreen extends FlatScreen<MeshTile> {
     this.dot.scale.setScalar(DOT * this.shape.distance * (laser.pressed ? 0.65 : 1));
     this.ray.matrix.fromArray(rayStrip(laser.hit));
     this.ray.matrixWorldNeedsUpdate = true;
+  }
+
+  private placed = false;
+
+  /** Where a picture hangs that lies under everything on this screen, `width` x `height` meters at `distance`. Call before `draw`. */
+  under(rig: Rig, width: number, height: number, distance: number): Matrix4 {
+    this.place(rig);
+    this.placed = true;
+    const { pos, quat, scl } = this.head;
+    return this.local.compose(pos.set(0, -DOWN * distance, -distance), quat.set(0, 0, 0, 1), scl.set(width, height, 1)).premultiply(this.group.matrix);
   }
 
   private place(rig: Rig): void {

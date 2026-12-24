@@ -221,6 +221,12 @@ export class UiMirror {
   /** Another renderer of the page than the game's has drawn on its canvas. */
   drewBeside(c: HTMLCanvasElement): void { this.canvases.drew(c); }
 
+  /** Where our screen hangs, whether there is anything on it or not. Null: it is switched off, or it can't be made. */
+  screenFor<S extends FlatScreen>(host: ScreenHost<S>): S | null {
+    this.screen ??= this.create(host);
+    return this.enabled() ? this.screen as S | null : null;
+  }
+
   /** Call once per headset frame, after the scene has been drawn. */
   draw<S extends FlatScreen>(host: ScreenHost<S>): void {
     this.screen ??= this.create(host);

@@ -128,7 +128,7 @@ test('a dashboard that is a picture is on the screen in VR with its hand, one un
     return { pictures: last.pictures?.map((p) => [p.x, p.w]), hands: last.drawings?.map(({ w, h, shapes }) => [w > h, shapes[0]!.fill, shapes[0]!.m.slice(0, 4)]) };
   }), { timeout: SLOW }).toEqual({ pictures: [[440, 400]], hands: [[true, 'rgb(255, 255, 0)', [0.5, 0.87, -0.87, 0.5]]] });
   const { left, right } = await eyes(page, 'magenta');
-  expect(left.count + right.count, 'under the game').toBe(0);
+  expect(Math.max(left.count, right.count), 'under the game: only the small badge that the page draws itself').toBeLessThan(3000);
   await stereo(page);
   expect(errors).toEqual([]);
 });
@@ -560,3 +560,17 @@ for (const query of ['mode=game', 'mode=shooter']) {
     expect(errors).toEqual([]);
   });
 }
+
+for (const three of ['three', 'three-r150']) test(`${three}: a HUD that the game draws with three.js hangs before both eyes, upright and in its colours`, async ({ page }) => {
+  const errors = await open(page, `three=${three}&mode=composer`);
+  await enterVr(page);
+  await expect.poll(async () => { const e = await eyes(page, 'magenta'); return Math.min(e.left.count, e.right.count); }, 'its badge').toBeGreaterThan(40);
+  await stereo(page);
+  const { left, right } = await eyes(page, 'magenta'), red = await eyes(page, 'red');
+  expect(left.x, 'at the left, as on the page').toBeLessThan(red.left.x);
+  expect(left.y, 'at the bottom').toBeGreaterThan(red.left.y);
+  expect(Math.abs(left.y - right.y), 'at one height').toBeLessThan(0.01);
+  expect(left.x - right.x, 'before the eyes').toBeGreaterThan(0);
+  expect((await report(page)).log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
