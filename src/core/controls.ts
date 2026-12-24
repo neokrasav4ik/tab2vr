@@ -298,7 +298,8 @@ export class OwnWay {
     if (this.sure || this.walks) return;
     this.push ??= { pos, at: now, before: distance(pos, past[0]!.pos) };
     const { push } = this, way = distance(pos, push.pos);
-    if (this.answered || way > push.before * 3 + 0.05) { if (!this.answered) { this.answered = true; this.walks = ++this.answers > 1; } }
+    // One that was on its way already has not answered, however fast it goes now.
+    if (this.answered || (push.before < 0.02 && way > push.before * 3 + 0.05)) { if (!this.answered) { this.answered = true; this.walks = ++this.answers > 1; } }
     else if (now - push.at >= PROOF) { this.free = true; this.sure = push.before < 0.02 && way < 0.02; }
   }
 }

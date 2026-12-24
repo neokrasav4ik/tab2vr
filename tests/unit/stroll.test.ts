@@ -84,6 +84,7 @@ describe('pages in which nothing can walk', () => {
     expect(run((t) => ((t > 1100 && t < 1900) || (t > 2600 && t < 3400) ? 3 : 0)), 'a game').toEqual([true, false]);
     expect(run((t) => (t > 1100 && t < 1900 ? 3 : 0)), 'its camera went off just then').toEqual([false, true]);
     expect(run(() => 2), 'a flight over it').toEqual([false, false]);
+    expect(run((t) => (t > 1200 && t < 1900) || t > 2700 ? 9 : 1), 'one that hurries up twice just then').toEqual([false, false]);
   });
   it('only then the keys that others have are left alone', () => {
     const c = new ControlChoice();

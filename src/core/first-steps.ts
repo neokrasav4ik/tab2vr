@@ -6,7 +6,7 @@ const TRIED = 700; // ms of a pushed stick: then he has seen what it does
 const LESSON = 30000; // ms: who does not want to know is left alone
 const SPAN = 300, SURE = 400; // ms
 const ENDLESS = 30000; // ms: a camera that goes round its model all day is nothing to wait for
-const WAY = 0.02, TURNED = 0.004; // meters, radians in SPAN: it moves
+const WAY = 0.02, TURNED = 0.008; // meters, radians in SPAN: it moves
 
 export class FirstSteps {
   private readonly tried = { left: 0, right: 0 };
