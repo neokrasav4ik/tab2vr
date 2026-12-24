@@ -69,33 +69,48 @@ export class KeySender {
   private readonly tapped = new Map<string, number>();
   private down = new Set<string>();
   private active = new Set<Control>();
-  private readonly waiting = new Set<Control>();
+  /** controls that have to be let go first, and what they were pressed for */
+  private readonly waiting = new Map<Control, string>();
+  /** held all along while they were something else for a moment: their keys are down again, their click is not made twice */
+  private readonly resumed = new Set<Control>();
   /** Keys that the player has chosen from the ring. */
   readonly chosen = new Set<string>();
 
   constructor(private readonly win: Window & typeof globalThis, map: KeyMap = {}) { this.use(map); }
 
-  /** Other keys from now on. A control that is held down and has got another one has to be let go first. */
+  /** Other keys from now on. A control that is held down and has got another one has to be let go first, unless it gets its old one back. */
   use(map: KeyMap): void {
     const before = new Map(this.controls.map((c) => [c.control, c.codes.join(' ')]));
     this.controls = Object.entries(map).map(([control, codes]) => ({ control: control as Control, codes: codes.split(' '), turn: before.get(control as Control) === codes ? 0 : -1 }));
-    for (const control of [...this.active]) if (before.get(control) !== map[control]) { this.active.delete(control); this.waiting.add(control); }
-    this.send(new Set(this.controls.filter((c) => this.active.has(c.control)).flatMap((c) => c.codes[Math.max(0, c.turn)]!.split('+'))));
+    for (const control of [...this.active]) if (before.get(control) !== map[control]) { this.active.delete(control); this.waiting.set(control, before.get(control) ?? ''); }
+    for (const c of this.controls) {
+      if (this.waiting.get(c.control) !== map[c.control] || c.codes.length > 1 || c.codes[0]!.split('+').every((code) => code.startsWith('Button'))) continue;
+      c.turn = 0;
+      this.waiting.delete(c.control);
+      this.active.add(c.control);
+      this.resumed.add(c.control);
+    }
+    this.send(new Set(this.controls.filter((c) => this.active.has(c.control)).flatMap((c) => this.codesOf(c))));
   }
 
   /** Once per headset frame, after the pointer has taken what is meant for the screen in VR. */
   poll(pads: Pads, gate: InputGate, now = 0): void {
     this.now = now;
     if (!this.controls.length && !this.chosen.size && !this.down.size) return;
-    for (const c of this.waiting) if (!this.isActive(c, pads, gate, now)) this.waiting.delete(c);
+    for (const c of this.waiting.keys()) if (!this.isActive(c, pads, gate, now)) this.waiting.delete(c);
     const next = new Set<string>(this.chosen); // two controls may share a key
     for (const c of this.controls) {
-      if (!this.isActive(c.control, pads, gate, now) || this.waiting.has(c.control)) { this.active.delete(c.control); continue; }
+      if (!this.isActive(c.control, pads, gate, now) || this.waiting.has(c.control)) { this.active.delete(c.control); this.resumed.delete(c.control); continue; }
       if (!this.active.has(c.control)) c.turn = (c.turn + 1) % c.codes.length;
       this.active.add(c.control);
-      for (const code of c.codes[c.turn]!.split('+')) next.add(code);
+      for (const code of this.codesOf(c)) next.add(code);
     }
     this.send(next);
+  }
+
+  private codesOf(c: { control: Control; codes: string[]; turn: number }): string[] {
+    const codes = c.codes[Math.max(0, c.turn)]!.split('+');
+    return this.resumed.has(c.control) ? codes.filter((code) => !code.startsWith('Button')) : codes;
   }
 
   /** Is this key or button of the mouse held down for the page now? */
@@ -108,7 +123,7 @@ export class KeySender {
   tap(code: string): void { this.fire('keydown', code); this.win.setTimeout(() => this.fire('keyup', code), TAP_MS); }
 
   release(): void {
-    for (const s of [this.active, this.since, this.tapped, this.waiting, this.chosen]) s.clear();
+    for (const s of [this.active, this.since, this.tapped, this.waiting, this.resumed, this.chosen]) s.clear();
     this.send(new Set());
   }
 

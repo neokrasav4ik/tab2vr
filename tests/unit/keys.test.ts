@@ -73,6 +73,27 @@ describe('KeySender', () => {
     expect(poll({ left: pad([], [0, 0, 0, -1]) })).toEqual([]);
     expect(poll({ left: pad([0], [0, 0, 0, -1]) })).toEqual(['down KeyS']);
   });
+  it('the gas that was a click for a moment: held all along, it goes on, and the click is not made twice', () => {
+    Object.assign(keys, { button: (down: boolean, code: string) => sent.push((down ? 'down ' : 'up ') + code) });
+    const car = { 'right-trigger': 'Button0+KeyW' }, shooter = { 'right-trigger': 'Button0' }, held = { right: pad([0]) };
+    keys.use(car);
+    expect(poll(held)).toEqual(['down Button0', 'down KeyW']);
+    keys.use(shooter);
+    expect(sent.splice(0)).toEqual(['up Button0', 'up KeyW']);
+    expect(poll(held)).toEqual([]);
+    keys.use(car);
+    expect(sent.splice(0)).toEqual(['down KeyW']);
+    expect(poll(held)).toEqual([]);
+    expect(poll({ right: pad([]) })).toEqual(['up KeyW']);
+    expect(poll(held)).toEqual(['down Button0', 'down KeyW']);
+    // Let go in between, or pressed for a click: nothing comes back by itself.
+    keys.use(shooter); sent.length = 0;
+    expect(poll({ right: pad([]) })).toEqual([]);
+    expect(poll(held)).toEqual(['down Button0']);
+    keys.use(car); sent.length = 0;
+    expect(poll(held)).toEqual([]);
+  });
+
   it('two controls may share a key', () => {
     expect(poll({ left: pad([0]) })).toEqual(['down ShiftLeft']);
     expect(poll({ left: pad([0]), right: pad([0]) })).toEqual([]);
