@@ -338,7 +338,11 @@ const cabin = mode === 'cockpit' ? (() => {
     return { small, take: step(outside.texture, near), add: step(small.texture, 'uniform sampler2D from; varying vec2 st; void main() { gl_FragColor = vec4(texture2D(from, st).rgb * 0.05 - vec3(st.y < 0.1 ? 1.0 : 0.0, 0.0, 0.0), 1.0); }', { transparent: true, blending: THREE.AdditiveBlending }) };
   })() : null;
   // `limit`: as many pixels at most along the longer side, made for a monitor.
+  // `same=skip`: a window that is as large as before is no reason to do anything.
+  let fitted = '';
   const limit = Number(params.get('limit') ?? 0), fit = () => {
+    if (params.get('same') === 'skip' && fitted === `${innerWidth} ${innerHeight}`) return;
+    fitted = `${innerWidth} ${innerHeight}`;
     const long = Math.max(innerWidth, innerHeight), k = (limit ? Math.min(limit, long) : long) / long;
     // `exact`: that limits the canvas, too, and the last step wants to meet each pixel once.
     if (params.has('exact')) renderer.setSize(Math.round(innerWidth * k), Math.round(innerHeight * k), false); else renderer.setSize(innerWidth, innerHeight);

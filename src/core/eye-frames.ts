@@ -672,12 +672,13 @@ export class EyeFrames {
     this.last?.dispose();
     this.finish?.dispose();
     this.ownSize?.canvas.dispose();
-    this.ownSize?.asked.dispose();
     this.numbers?.dispose();
     this.unturn?.();
     this.unview?.();
     this.gone = true;
     for (const f of this.later.splice(0)) f();
+    this.heardSize = this.ownSize?.asked; // these may have asked for a size just now
+    this.heardSize?.dispose();
     for (const c of this.mirrors) delete (c.projectionMatrix as Partial<Matrix4>).copy;
     this.win.removeEventListener('resize', this.onResize);
     for (const [k, d] of this.own) {
@@ -893,7 +894,9 @@ export class EyeFrames {
     return size.map(free ? unround : Math.round) as [number, number];
   }
 
-  keepSize(): void { this.ownSize ??= { canvas: new OwnSize(this.renderer), asked: new AskedSize(this.renderer) }; }
+  /** `before`: what drew for the eyes until now, and has heard the page ask for a size. */
+  keepSize(before?: EyeFrames | null): void { this.ownSize ??= { canvas: new OwnSize(this.renderer), asked: new AskedSize(this.renderer, before?.heardSize) }; }
+  private heardSize?: AskedSize;
 
   /** `paint` draws `scene` where the picture of this eye belongs, which is set as the target already. `first`: nothing is there yet. */
   onCanvas(scene: Object3D, camera: PerspectiveCamera, first: boolean, paint: () => void): void {

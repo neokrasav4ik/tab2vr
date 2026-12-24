@@ -55,7 +55,9 @@ export class AskedSize {
   private depth = 0;
   private readonly restore: Array<() => void> = [];
 
-  constructor(renderer: WebGLRenderer) {
+  /** `before`: who has watched this renderer until now. The page need not ask again for a size that it has already. */
+  constructor(private readonly renderer: WebGLRenderer, before?: AskedSize) {
+    if (before?.renderer === renderer) { this.size = before.size; this.ratio = before.ratio; }
     const r = renderer as unknown as Record<string, unknown>;
     const watch = (name: string, note: (...args: number[]) => void) => {
       const own = Object.getOwnPropertyDescriptor(r, name), run = r[name] as ((...args: unknown[]) => unknown) | undefined;

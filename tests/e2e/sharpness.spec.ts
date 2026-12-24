@@ -153,6 +153,16 @@ test('the last step of a page draws a pixel for each one of its picture, however
   expect(await wrong(), 'larger').toEqual([0, 0, 1]);
 });
 
+test('the last step of a page keeps the size of its picture when the main scene is switched, though the page does not ask for it again', async ({ page }) => {
+  await open(page, 'limit=500&exact=1&same=skip');
+  await expect.poll(async () => { const { x, y } = await sharp(page); return Math.abs(x / y - 1); }, { message: 'the page has taken the shape of the eye' }).toBeLessThan(0.02);
+  await expect.poll(async () => (await log(page)).some((l) => l.includes('main scene switched')), 'what draws for the eyes begins anew').toBe(true);
+  await page.waitForTimeout(500);
+  const [red, cyan] = [await eyes(page, 'red'), await eyes(page, 'cyan')];
+  expect([red.left.count, red.right.count]).toEqual([0, 0]);
+  expect(Math.min(cyan.left.count, cyan.right.count)).toBeGreaterThan(10_000);
+});
+
 const log = (page: Page) => page.evaluate(() => (window.__tab2vr as unknown as Vr).report().log);
 const goesOn = async (page: Page) => { const n = await frames(page); await expect.poll(() => frames(page), { message: 'the page goes on drawing', timeout: 15_000 }).toBeGreaterThan(n + 15); };
 
