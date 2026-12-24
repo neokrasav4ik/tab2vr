@@ -1,6 +1,7 @@
 // WebGPU pages that finish their picture themselves (outlines, glow, colours): the page's whole pipeline runs for each eye.
 // The page's own camera stands in for the eye, so every shader stays as the page made it. For three.js's pair of eyes
 // the shaders are built anew, and some of the page's do not survive that.
+import { EyeHistory } from './eye-history';
 import { OwnPlace, type Drawing } from './own-place';
 import { GpuCanvas } from './gpu-canvas';
 import type { Color, Matrix4, Vector2 } from 'three';
@@ -96,6 +97,7 @@ export class EyePipeline {
   private skipped = 0;
   private readonly restore: Array<() => void> = [];
   private readonly homes = new OwnPlace();
+  private readonly history: EyeHistory;
   /** three.js wipes the picture before anything that is not in a scene. */
   private readonly stage: Scene;
   private readonly canvas: GpuCanvas;
@@ -104,6 +106,7 @@ export class EyePipeline {
     // Scene → Object3D → EventDispatcher → Object
     this.stage = new (baseCtor(world()!, 3) as new () => Scene)();
     this.homes.listen(gpu.backend as unknown as Drawing);
+    this.history = new EyeHistory(gpu);
     this.canvas = new GpuCanvas(renderer, gpu);
   }
 
@@ -132,7 +135,8 @@ export class EyePipeline {
     const [width, height] = this.size(target), other = width !== target.width || height !== target.height;
     this.toEyes(eyes, target, (eye, i) => {
       if (this.frame) this.frame.frameId++; // what the page draws once a frame is drawn for every eye
-      const back = lookThrough(camera, eye), copiesBack = this.copies.toEye(camera, this.world());
+      this.history.begin(i, this.frame?.frameId ?? 0);
+      const back = lookThrough(camera, eye), copiesBack = this.copies.toEye(camera, this.world(), i);
       const paint = () => {
         this.clear(background);
         r.autoClear = false;
@@ -141,7 +145,7 @@ export class EyePipeline {
       };
       try {
         if (other && this.canvas.wanted(quad)) this.canvas.draw(target, i, width, height, paint); else paint();
-      } finally { r.autoClear = autoClear; copiesBack(); back(); }
+      } finally { r.autoClear = autoClear; copiesBack(); back(); this.history.end(); }
     });
   }
 
@@ -208,6 +212,7 @@ export class EyePipeline {
 
   dispose(): void {
     for (const f of this.restore.splice(0)) f();
+    this.history.dispose();
     this.homes.dispose();
     this.canvas.dispose();
     this.last = this.frame = null;

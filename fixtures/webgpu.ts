@@ -19,7 +19,8 @@
 //   ?lights=plain | clustered           red lights along a white wall, sorted by three.js into the parts of the picture they reach, or not
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
-import { Fn, float, getViewPosition, ivec2, length, mix, normalize, pass, positionView, reflector, rtt, screenCoordinate, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
+import { Fn, float, getViewPosition, ivec2, length, mix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
+import { afterImage } from 'three/examples/jsm/tsl/display/AfterImageNode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { ClusteredLighting } from 'three/examples/jsm/lighting/ClusteredLighting.js';
 import { mountPage, readPad } from './page';
@@ -123,6 +124,12 @@ if (mode === 'pipeline' || mode === 'closed') {
   const picture = params.has('pixels') ? rtt(world).load(ivec2(screenCoordinate.xy)) : world.add(bloom(world, 0.3));
   pipeline = new THREE.RenderPipeline(renderer, mode === 'closed' ? Fn(() => vec4(picture.rgb, world.a))() : picture);
 }
+const trail = uniform(0.98);
+if (mode === 'motion') { // what moves on the screen is magenta
+  const world = pass(scene, camera).setMRT(mrt({ output, velocity }));
+  pipeline = new THREE.RenderPipeline(renderer, length(world.getTextureNode('velocity').xy).greaterThan(0.004).select(vec4(0.8, 0, 0.8, 1), world.getTextureNode()));
+}
+if (mode === 'trail') pipeline = new THREE.RenderPipeline(renderer, afterImage(pass(scene, camera).getTextureNode(), trail));
 const copied = { projectionInverse: uniform(new THREE.Matrix4()), world: uniform(new THREE.Matrix4()), position: uniform(new THREE.Vector3()) };
 if (mode === 'ball') {
   const world = pass(scene, camera).getTextureNode();
@@ -204,6 +211,7 @@ const state = mountPage(params);
 state.worlds = 0;
 scene.onBeforeRender = () => { state.worlds!++; };
 state.prepare = () => { pipeline?.render(); };
+state.trail = (much: number) => { trail.value = much; };
 function frame(time?: number): void {
   state.frames++;
   if (typeof time !== 'number') state.events.push('a frame without a time');

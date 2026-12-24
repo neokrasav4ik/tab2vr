@@ -202,6 +202,37 @@ test("effects that the page draws with copies of its camera's matrices are in th
   expect(errors).toEqual([]);
 });
 
+test('a pipeline knows what has moved: the head is still, and so is a near thing, for each eye', async ({ page }, info) => {
+  const errors = await open(page, 'mode=motion');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  await page.waitForTimeout(1500);
+  await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
+  const red = await eyes(page, 'red');
+  expect(Math.min(red.left.count, red.right.count), 'nothing has moved from one eye to the other').toBeGreaterThan(100);
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('a pipeline that keeps its last picture has one for each eye', async ({ page }, info) => {
+  const errors = await open(page, 'mode=trail');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  await keepSize(page);
+  await page.waitForTimeout(1500);
+  await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
+  const kept = await eyes(page, 'red');
+  await page.evaluate(() => { window.__fixture!.trail!(0); });
+  await page.waitForTimeout(700);
+  const plain = await eyes(page, 'red');
+  expect(plain.left.count).toBeGreaterThan(100);
+  for (const side of ['left', 'right'] as const) expect(Math.abs(kept[side].count - plain[side].count), 'no second box from the other eye').toBeLessThan(plain[side].count * 0.05);
+  await page.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 for (const [how, query] of [['', ''], [', shown one frame later', '&pairs'], [', all on one quad', '&sheet']] as const) test(`a page that draws its picture step by step${how}: every step for each eye, with a memory of its own`, async ({ page }, info) => {
   const errors = await open(page, 'mode=steps' + query);
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], frameSteps: true }; });

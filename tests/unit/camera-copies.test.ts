@@ -20,8 +20,8 @@ afterEach(() => { copies.dispose(); });
 function frame<T>(page: () => void, look: () => T): T[] {
   copies.watch(camera);
   page();
-  const seen = [-1, 1].map((x) => {
-    const back = lookThrough(camera, eye(x)), copiesBack = copies.toEye(camera, scene);
+  const seen = [-1, 1].map((x, i) => {
+    const back = lookThrough(camera, eye(x)), copiesBack = copies.toEye(camera, scene, i);
     const s = look();
     copiesBack(); back();
     return s;
@@ -45,7 +45,7 @@ it('copies of the camera hold the eye while it is drawn, and then the page\'s nu
   expect(place.toArray()).toEqual([1, 2, 3]);
 });
 
-it('the previous view is the one drawn last: the other eye', () => {
+it('the previous view is the one that this eye saw last', () => {
   const current = new Matrix4(), previous = new Matrix4(), uniform = new Matrix4();
   const page = () => {
     previous.copy(current);
@@ -54,7 +54,7 @@ it('the previous view is the one drawn last: the other eye', () => {
   };
   const look = () => uniform.elements[12];
   frame(page, look); frame(page, look);
-  expect(frame(page, look)).toEqual([-2, 2]);
+  expect(frame(page, look)).toEqual([2, -2]);
 });
 
 it('a matrix the page has gone on calculating with stays as it is', () => {

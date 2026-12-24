@@ -29,8 +29,8 @@ export class CameraCopies {
   private readonly ofObjects = new WeakMap<Target, boolean>();
   private frame = 0;
   private watching = false;
-  /** The view drawn last: that is the picture which effects with a memory have. */
-  private last: View | null = null;
+  /** The view drawn last for each eye: that is the picture which effects with a memory have. */
+  private readonly last: View[] = [];
   private readonly restore: Array<() => void> = [];
 
   /** The hooks stay in place for the whole session: changing three.js's classes every frame would slow the page down. */
@@ -69,14 +69,14 @@ export class CameraCopies {
 
   /**
    * The camera already looks through an eye. A copy made in an earlier frame is the page's previous view, for effects that
-   * reuse their last picture; here that picture is of the view drawn last, the other eye's.
+   * reuse their last picture; each eye has a memory of its own, so that is what this eye saw last.
    * The returned function gives the page its own numbers back.
    */
-  toEye(camera: PerspectiveCamera, scene: Scene | null): () => void {
+  toEye(camera: PerspectiveCamera, scene: Scene | null, eye: number): () => void {
     const { watching } = this;
     this.watching = false;
     const now = Object.fromEntries(SOURCES.map((k) => [k, camera[k].clone()])) as View;
-    const before = this.last ?? now;
+    const before = this.last[eye] ?? now;
     if (scene) this.findObjects(scene);
     const changed: Array<[Target, number[]]> = [];
     // The page may have gone on calculating with its copy: then it is something else by now.
@@ -90,7 +90,7 @@ export class CameraCopies {
     }
     return () => {
       for (const [t, v] of changed) write(t, v);
-      this.last = now;
+      this.last[eye] = now;
       this.watching = watching; // some pages save their matrices after the picture
     };
   }

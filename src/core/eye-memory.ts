@@ -12,6 +12,21 @@ const FEW = 16; // pixels: too small for a picture of the view
 /** So small that it only says something about the whole view, like how bright it is. That has to be the same for both eyes. */
 export const isSummary = (t: PageTexture): boolean => { const { width = 0, height = 0 } = t.image ?? {}; return width * height > 0 && width * height <= FEW; };
 
+/** three.js hands its work in at the end of each pass: this goes before the one that is being recorded. No `to`: into a new one. */
+export function copyPicture(device: GPUDevice, from: GPUTexture, to?: GPUTexture): GPUTexture {
+  to ??= device.createTexture({
+    label: 'tab2vr memory', size: [from.width, from.height, from.depthOrArrayLayers], format: from.format, sampleCount: from.sampleCount,
+    mipLevelCount: from.mipLevelCount, usage: 3, // COPY_SRC | COPY_DST
+  });
+  const encoder = device.createCommandEncoder({ label: 'tab2vr memory' });
+  for (let level = 0; level < from.mipLevelCount; level++) {
+    const side = (n: number) => Math.max(1, n >> level);
+    encoder.copyTextureToTexture({ texture: from, mipLevel: level }, { texture: to, mipLevel: level }, [side(from.width), side(from.height), from.depthOrArrayLayers]);
+  }
+  device.queue.submit([encoder.finish()]);
+  return to;
+}
+
 export class EyeMemory {
   /** textures that the page's own steps draw to */
   private readonly own = new WeakSet<object>();
@@ -54,7 +69,7 @@ export class EyeMemory {
     const kept = this.remembered.get(t);
     if (!kept) { this.remembered.set(t, { from: null as unknown as GPUTexture, copies: [], before: [], over: false }); return; }
     const texture = this.textureOf(t), copy = kept.copies[this.eye];
-    if (copy && texture === kept.from) this.copy((this.same ? kept.over && kept.before[this.eye] : this.repeats && this.successor(t, texture)) || copy, texture);
+    if (copy && texture === kept.from) copyPicture(this.device!, (this.same ? kept.over && kept.before[this.eye] : this.repeats && this.successor(t, texture)) || copy, texture);
   }
 
   writes(t: PageTexture): void {
@@ -89,11 +104,7 @@ export class EyeMemory {
         kept.over = this.given.has(t);
         if (kept.over) [kept.copies[this.eye], kept.before[this.eye]] = [kept.before[this.eye], kept.copies[this.eye]];
       }
-      kept.copies[this.eye] ??= this.device!.createTexture({
-        label: 'tab2vr memory', size: [texture.width, texture.height, texture.depthOrArrayLayers], format: texture.format, sampleCount: texture.sampleCount,
-        mipLevelCount: texture.mipLevelCount, usage: 3, // COPY_SRC | COPY_DST
-      });
-      this.copy(texture, kept.copies[this.eye]!);
+      kept.copies[this.eye] = copyPicture(this.device!, texture, kept.copies[this.eye]);
     }
   }
 
@@ -110,15 +121,5 @@ export class EyeMemory {
     const backend = this.gpu.backend as unknown as { get(o: object): { texture?: GPUTexture } };
     const { texture } = backend.get(t);
     return texture && texture.usage & 1 && texture.usage & 2 ? texture : undefined;
-  }
-
-  /** three.js hands its work in at the end of each pass: this goes before the one that is being recorded. */
-  private copy(from: GPUTexture, to: GPUTexture): void {
-    const encoder = this.device!.createCommandEncoder({ label: 'tab2vr memory' });
-    for (let level = 0; level < from.mipLevelCount; level++) {
-      const side = (n: number) => Math.max(1, n >> level);
-      encoder.copyTextureToTexture({ texture: from, mipLevel: level }, { texture: to, mipLevel: level }, [side(from.width), side(from.height), from.depthOrArrayLayers]);
-    }
-    this.device!.queue.submit([encoder.finish()]);
   }
 }
