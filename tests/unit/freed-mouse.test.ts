@@ -51,3 +51,9 @@ test('the player got into a car: nothing has come, and it goes on at once', () =
   expect(f.menu({ over: [shop], texts: 4 }, false, 900, true), 'it was a shop').toBe(true);
   expect(f.menu({ over: [shop], texts: 4 }, false, 9000, true)).toBe(true);
 });
+
+test('in the car the old hints and the new ones are there together for a moment: no menu, but what stays is one', () => {
+  const f = played(), look = (at: number, looks: boolean) => f.menu({ over: [hud], texts: 9 }, looks, at, true);
+  expect([look(0, false), look(200, true), look(500, true), look(700, false)]).toEqual([false, false, false, false]);
+  expect([look(2000, true), look(2700, true), look(2800, true)]).toEqual([false, true, true]);
+});

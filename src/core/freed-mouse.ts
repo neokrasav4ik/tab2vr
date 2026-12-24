@@ -6,6 +6,7 @@ export interface Sight { over: ReadonlyArray<object | null>; texts: number }
 
 const FEW = 2; // texts: a message may come and go
 const STAYS = 400; // ms: one menu fades out before the next one comes
+const SETTLES = 600; // ms: getting into a car, the hints of before and those of the wheel are there together for a moment
 const MANY = 4; // of the places looked at: a message at the side takes fewer
 
 export class FreedMouse {
@@ -15,6 +16,8 @@ export class FreedMouse {
   /** Something has come since the mouse was let go. */
   private came = false;
   private goneAt: number | null = null;
+  /** The player has used something, and the page looks like a menu since then. */
+  private looksAt: number | null = null;
   /** The menu has been closed, and the game goes on without the mouse. */
   private on = false;
 
@@ -23,13 +26,17 @@ export class FreedMouse {
     this.play = this.last ?? sight;
     this.last = sight;
     this.came = this.on = false;
-    this.goneAt = null;
+    this.goneAt = this.looksAt = null;
   }
 
   /** It had the mouse, and has let go of it. `looks`: the page looks like a menu by itself. `used`: it did so because the player used something, a car for instance: that brings no menu, unless one is to be seen. He sits at the wheel at once, so nothing is waited for. */
   menu({ over, texts }: Sight, looks: boolean, now: number, used = false): boolean {
     if (used && !this.came) this.on = true;
     const fresh = over.map((el) => !!el && !this.play?.over.includes(el)), n = fresh.filter(Boolean).length;
+    if (used && looks && !this.came && !fresh[0] && n < MANY) {
+      this.looksAt ??= now;
+      if (now - this.looksAt < SETTLES) return false;
+    } else this.looksAt = null;
     if (looks || (this.on ? fresh[0] || n >= MANY : n || texts > (this.play?.texts ?? 0) + FEW)) {
       this.came = true;
       this.on = false;
@@ -43,5 +50,5 @@ export class FreedMouse {
   }
 
   /** Another session: nothing is known of the page. */
-  reset(): void { this.play = this.last = null; this.came = this.on = false; this.goneAt = null; }
+  reset(): void { this.play = this.last = null; this.came = this.on = false; this.goneAt = this.looksAt = null; }
 }
