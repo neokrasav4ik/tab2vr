@@ -15,6 +15,7 @@ import { AskedSize, OwnSize } from './own-size';
 import { SmoothEdges } from './smooth-edges';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
+import { heldBy, moveHeld, type Held } from './held';
 import { lensFor, put, SideView, surrounds } from './side-views';
 import { asScreen, type LensCheck } from './lens-check';
 import type { Seen } from './view-chain';
@@ -331,7 +332,7 @@ export class EyeFrames {
     // The page has just placed its camera: from here to the end of the frame it is the eye.
     camera.updateMatrixWorld = function (this: PerspectiveCamera, force?: boolean) {
       if (self.eye && !self.applied && self.poses === 'all') self.apply();
-      self.update.call(this, force);
+      if (self.applied) self.updateEye(!!force); else self.update.call(this, force);
       if (self.eye && !self.applied && self.poses === 'matrices') {
         if (!self.placed) self.follow();
         self.see(1);
@@ -380,6 +381,7 @@ export class EyeFrames {
     this.edges.turn(!!this.detail?.smooth);
     this.target = this.screen = target;
     this.placed = false;
+    this.held = null;
     this.raise();
     this.numbers?.watch(this.saw);
     this.saw = false;
@@ -471,7 +473,7 @@ export class EyeFrames {
     const { camera: c, renderer: { shadowMap } } = this;
     this.draws(c);
     if (!this.applied) c.updateMatrixWorld();
-    this.update.call(c, true); // and what hangs on it: the rest of the world stays where it was
+    this.updateEye(); // and what hangs on it: the rest of the world stays where it was
     shadowMap.autoUpdate = false;
     this.withNumbers(null, () => { last.play((camera, draw) => {
       const world = camera.matrixWorld.clone();
@@ -502,7 +504,7 @@ export class EyeFrames {
       if (this.poses === 'all') return; // three.js is about to update it
       camera.parent?.updateWorldMatrix(true, false);
       this.apply();
-      return this.update.call(camera, true);
+      return this.updateEye();
     }
     camera.matrixWorldAutoUpdate = this.unasked = true;
     if (camera.parent) this.mat.copy(camera.parent.matrixWorld).invert().multiply(camera.matrixWorld); else this.mat.copy(camera.matrixWorld);
@@ -525,7 +527,7 @@ export class EyeFrames {
     this.placed = false;
     this.apply();
     if (lenses && this.lenses) this.lenses.own = lenses.own;
-    this.update.call(c, true);
+    this.updateEye();
   }
 
   /** Is this the page's second camera, for what the player holds? It stands with the eye, or where the page has put the first one. */
@@ -603,19 +605,42 @@ export class EyeFrames {
     const side = this.eye && this.sides.find((s) => s.camera === camera);
     if (side) return this.drawSide(side, draw);
     if (apart ? !this.eye || !this.applied : !this.holds(camera)) return draw();
-    const eye = this.eye!.matrixWorld, { pageWorld } = this, inside = !!scene && this.inside(scene, camera), { weaponParallax, weaponSize } = inside ? WHOLE : this.settings, raised = inside ? 0 : this.raised;
-    if (apart || raised || weaponParallax !== 1 || weaponSize !== 1) {
-      const weapon = raised ? sightAt(pageWorld.clone(), pageWorld, eye, this.pos, this.quat, raised, AIM_AT) : pageWorld;
-      const still = !apart ? pageWorld : this.left?.camera === camera ? this.left.world : camera.matrixWorld;
-      const place = eyeApart(this.mat, still, this.unbobbed(weapon, raised), eye, weaponParallax);
-      // A sight before the eye is as large as in the game: it is there to be looked through, and shots go where it shows.
-      const size = weaponSize + (1 - weaponSize) * raised;
-      if (size !== 1) smaller(place, still, HANDS, size);
-      return this.from(camera, place, () => this.widen(camera, draw));
-    }
+    const { pageWorld } = this, still = !apart ? pageWorld : this.left?.camera === camera ? this.left.world : camera.matrixWorld;
+    const place = this.byHand(still, !!scene && this.inside(scene, camera));
+    if (apart || place) return this.from(camera, place ?? this.eyeAt(still), () => this.widen(camera, draw));
     if (!standsWith(camera, this.camera)) return this.from(camera, this.mat.copy(this.eye!.matrixWorld), () => this.widen(camera, draw));
     this.widen(camera, draw);
   }
+
+  /** Where the eye has to be around what is held, which the page has put around `still`. Null: right where the eye is, around the page's camera. */
+  private byHand(still: Matrix4, inside: boolean): Matrix4 | null {
+    const { pageWorld } = this, eye = this.eye!.matrixWorld, { weaponParallax, weaponSize } = inside ? WHOLE : this.settings, raised = inside ? 0 : this.raised;
+    if (!raised && !this.rig.high && weaponParallax === 1 && weaponSize === 1) return null;
+    const weapon = raised ? sightAt(pageWorld.clone(), pageWorld, eye, this.pos, this.quat, raised, AIM_AT) : pageWorld;
+    const place = eyeApart(this.mat, still, this.unbobbed(weapon, raised), eye, weaponParallax);
+    // A sight before the eye is as large as in the game: it is there to be looked through, and shots go where it shows.
+    const size = weaponSize + (1 - weaponSize) * raised;
+    return size === 1 ? place : smaller(place, still, HANDS, size);
+  }
+
+  private eyeAt(still: Matrix4): Matrix4 { return eyeApart(this.mat, still, this.pageWorld, this.eye!.matrixWorld); }
+
+  /** The camera is the eye, and so is what hangs on it. What the player holds belongs where the page has it: around its own camera. */
+  private updateEye(force = true): void {
+    const { camera: c } = this;
+    this.update.call(c, force);
+    if (!this.holding || !this.eye || !c.children.length) return;
+    this.held ??= heldBy(c, this.lenses?.own.fov ?? c.fov, this.lenses?.own.aspect ?? c.aspect, this.rig.meter);
+    for (const h of this.held) {
+      const place = this.byHand(this.pageWorld, h.around) ?? this.mat.copy(this.eye.matrixWorld);
+      moveHeld(h, place.clone().invert().premultiply(this.eye.matrixWorld).multiply(this.pageWorld).multiply(this.outOf.copy(c.matrixWorld).invert()));
+    }
+  }
+
+  /** What the player holds may hang on the page's camera itself. */
+  holding = false;
+  /** What does, in this frame. */
+  private held: Held[] | null = null;
 
   /**
    * In a mirror left and right change places, and one picture may have to serve both eyes: the uneven lens of one eye

@@ -41,7 +41,7 @@ export function lensFor(out: Matrix4, own: Matrix4, pages: readonly Matrix4[], e
 /** `to` becomes `from`. Not with `copy`: that is watched, and what comes from a camera of the page is later changed to what an eye sees. */
 export function put(to: Matrix4, from: Matrix4): Matrix4 { for (let i = 0; i < 16; i++) to.elements[i] = from.elements[i]!; return to; }
 
-const SIDE = 0.4, WIDE = 1.2, BEHIND = 0.15; // meters
+export const SIDE = 0.4, WIDE = 1.2, BEHIND = 0.15; // meters
 
 /** Is the player inside of it, as in a cockpit? What is held is in front only. `meter`: scene units. */
 export function surrounds(scene: Scene, camera: PerspectiveCamera, place: Matrix4, meter = 1): boolean {
