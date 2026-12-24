@@ -1065,17 +1065,21 @@ export class Tab2VR {
     const now = this.win.performance.now(), { cursor } = controls, known = cursor.steers;
     if (!this.cursorArea || now > this.cursorArea.until) this.cursorArea = { area: this.areaOf(v), until: now + 1000 };
     const free = !controls.stickTaken && !gate.hides('right', 'stick') && !pad?.buttons[3]?.pressed, left = pads.left?.axes;
+    const drags = this.keys.holds('Button0');
+    if (drags !== this.dragged && controls.keys['left-trigger'] === 'Button0') { cursor.drag(drags); if (drags) this.cursorHand.center(); }
+    this.dragged = drags;
     const ray = cursor.deaf || cursor.leans ? null : this.aimRay, hand = this.cursorHand.poll(ray && anglesOfRay(ray.dir), this.settings.steadyAim, now);
     const at = cursor.poll(
       { x: Math.max(-1, Math.min(1, hand.x + (free ? pad?.axes[2] ?? 0 : 0))), y: Math.max(-1, Math.min(1, hand.y + (free ? pad?.axes[3] ?? 0 : 0))) }, this.cursorArea.area, anglesOfRay(dir),
       Math.hypot(left?.[2] ?? 0, left?.[3] ?? 0) < 0.3, now,
     );
     this.ui.pointed = !!cursor.point && !cursor.leans && sender.seen;
-    if (at) sender.move(at, +this.keys.holds('Button0') + 2 * +this.keys.holds('Button2'), now, cursor.asks ? () => cursor.read() : null);
+    if (at) sender.move(at, +drags + 2 * +this.keys.holds('Button2'), now, cursor.asks ? () => cursor.read() : null);
     if (cursor.steers && !known) this.log.note('controls: the page goes where the cursor is: the right controller moves it');
   }
 
-  private leaveCursor(): void { this.ui.pointed = false; if (this.cursorArea) { this.cursorArea = null; this.controls?.cursor.begin(); this.cursorHand.begin(); } }
+  private dragged = false;
+  private leaveCursor(): void { this.ui.pointed = false; if (this.dragged) { this.dragged = false; this.controls?.cursor.drag(false); } if (this.cursorArea) { this.cursorArea = null; this.controls?.cursor.begin(); this.cursorHand.begin(); } }
 
   /** What of the window the game is drawn on. */
   private areaOf(v: View): Area {

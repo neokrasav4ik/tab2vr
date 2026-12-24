@@ -21,6 +21,7 @@ const AT_MENU = -0.15; // radians: a hand that is lower than this from the start
 const NEAR = 0.1; // radians: flying straight on. A hand that sinks slowly takes the middle along
 const SINKS = 4000; // ms
 const LEANS = 0.02; // radians
+const WINDOW = Math.PI / 2; // radians: as wide as a window looks to a hand that drags in it
 export interface Point { x: number; y: number }
 export interface Area { x: number; y: number; w: number; h: number }
 
@@ -36,6 +37,9 @@ export class CursorHand {
   private lowered = false;
   private time = 0;
   private readonly steady = new SteadyHand();
+
+  /** Where the hand is now is the middle: a drag begins there. */
+  center(): void { if (this.last) { this.middle = this.last; this.lowered = true; } }
 
   begin(): void { this.middle = this.last = this.began = null; this.quiet = 0; this.lowered = false; this.steady.reset(); }
 
@@ -100,11 +104,27 @@ export class CursorStick {
     this.stays = this.leans = false; // the view may only have stood still for a moment, as in slow motion: found out anew
   }
 
+  /** The button of the mouse goes down: from here on it is a drag, or up again. */
+  drag(on: boolean): void {
+    if (on && !this.heard) this.begin(); // many pages read the cursor only while it is dragged: whoever took no notice of it is asked again
+    this.grip = on ? this.at ?? 'middle' : null;
+  }
+  private grip: Point | 'middle' | null = null;
+
   /** Once per headset frame of the game. `alone`: nothing else that the player does turns the view. Returns where the cursor goes, if it moves. */
   poll(stick: Point, area: Area, view: Angles, alone: boolean, now: number): Point | null {
     const dt = Math.max(1, now - this.time), long = Math.hypot(stick.x, stick.y), before = Math.hypot(this.stick.x, this.stick.y);
     this.time = now;
     this.stick = stick;
+    if (this.grip) {
+      // As far as the hand turns, and at once: a drag has no middle to rest in.
+      const from = this.grip === 'middle' ? this.grip = { x: area.x + area.w / 2, y: area.y + area.h / 2 } : this.grip, px = area.w / WINDOW;
+      const to = { x: from.x + stick.x * WHOLE.yaw * px, y: from.y + stick.y * WHOLE.pitch * px };
+      this.hold = null;
+      if (this.deaf || (this.at && Math.hypot(to.x - this.at.x, to.y - this.at.y) < LEAST)) return null;
+      if (this.at) this.sent++;
+      return this.at = to;
+    }
     this.watch(stick, long, view, alone, now);
     if (this.deaf) return null;
     if ((before - long) / dt > SPRING) this.sprung = now; else if (long > before) this.sprung = -Infinity;

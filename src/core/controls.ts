@@ -94,6 +94,8 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
     const said = words?.actOf(code);
     if (!said || said === 'other' || wanted.includes(said)) put(control, code === 'Button0' && !clicks(code) ? words?.either[code] ?? 'Space' : code, wanted[0]!);
   }
+  // The trigger fires with a key there, and the mouse may still be dragged to aim: with the other trigger held, the right hand drags.
+  if (!mouse && slots === ON_FOOT && !map['left-trigger'] && !taken.has('Button0')) put('left-trigger', 'Button0', 'aim');
   // Up and down are where everyone looks for them. Who goes down with a key of its own goes up with the one for a jump.
   if (!rolls && !(flies && words?.way === 'fly' && !words.codeOf('up'))) {
     const down = words?.codeOf('down'), up = words?.codeOf('up') ?? (down && words?.codeOf('jump'));

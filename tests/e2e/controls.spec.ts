@@ -3,7 +3,7 @@ import { button, enterVr, eyes, frames } from './helpers';
 
 // Pages without a profile: what plays them is found out from what they listen to and how their camera moves.
 interface Game { look: { yaw: number; pitch: number; shots: number }; keys: Set<string>; car: { speed: number; yaw: number; turns: number }; camera: { position: { toArray(): number[] } } }
-interface Report { picture: { mode: string } | null; controls: { channel: string | null; person: string; wheel: boolean; flies: boolean; turn: number }; menuScreen: { state: string }; log: string[] }
+interface Report { picture: { mode: string } | null; controls: { channel: string | null; person: string; wheel: boolean; flies: boolean; turn: number; keys: Record<string, string> }; menuScreen: { state: string }; log: string[] }
 const report = (page: Page) => page.evaluate(() => window.__tab2vr.report() as unknown as Report);
 const channel = (page: Page) => report(page).then((r) => r.controls.channel);
 const look = (page: Page) => page.evaluate(() => ({ ...(window.__fixture as unknown as Game).look }));
@@ -380,6 +380,50 @@ for (const by of ['hand', 'stick'] as const) test(`a bird that flies to the curs
   await button(page, 'trigger', 0);
   expect(await keys(page), 'and no gas with it').toEqual([]);
   expect((await report(page)).log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
+});
+
+test('a gun that is aimed by dragging the mouse: the right hand drags it while the left trigger is held, and the right one fires', async ({ page }) => {
+  await open(page, 'mode=game&pad=off&drive=walk');
+  await page.evaluate(() => {
+    const game = document.querySelector<HTMLElement>('canvas[data-engine]')!, gun = { x: 0, y: 0, presses: 0, shots: 0 };
+    let from: { x: number; y: number } | null = null;
+    Object.assign(window, { gun });
+    game.addEventListener('pointerdown', (e) => { from = { x: e.clientX, y: e.clientY }; gun.presses++; });
+    addEventListener('pointerup', () => { from = null; });
+    addEventListener('pointermove', (e) => { if (!from) return; gun.x += e.clientX - from.x; gun.y += e.clientY - from.y; from = { x: e.clientX, y: e.clientY }; });
+    addEventListener('keydown', (e) => { if (e.code === 'Space') gun.shots++; });
+    const bar = document.createElement('div');
+    bar.style.cssText = 'position:fixed;bottom:10px;left:10px';
+    bar.innerHTML = '<button title="Fire (Space)"><img alt=""></button><button title="Load shell (R)"><img alt=""></button>';
+    document.body.append(bar);
+  });
+  const gun = () => page.evaluate(() => ({ ...(window as unknown as { gun: { x: number; y: number; presses: number; shots: number } }).gun }));
+  const hand = (yaw: number, pitch: number) => page.evaluate(([yaw, pitch]) => {
+    const [a, b] = [yaw! / 2, pitch! / 2];
+    window.__xrDevice.controllers.right!.quaternion.set(Math.cos(a) * Math.sin(b), Math.sin(a) * Math.cos(b), -Math.sin(a) * Math.sin(b), Math.cos(a) * Math.cos(b));
+  }, [yaw, pitch]);
+  await hand(0, -0.6);
+  await expect.poll(() => channel(page)).toBe('keys');
+  await expect.poll(async () => (await report(page)).controls.keys['left-trigger']).toBe('Button0');
+  for (const yaw of [0.3, -0.3, 0.3, -0.3, 0.2]) { await hand(yaw, -0.6); await page.waitForTimeout(400); }
+  expect(await gun(), 'a hand that only moves drags nothing').toMatchObject({ x: 0, y: 0, presses: 0 });
+  await button(page, 'trigger', 1, 'left');
+  await expect.poll(async () => (await gun()).presses).toBe(1);
+  await page.waitForTimeout(200);
+  expect(Math.hypot((await gun()).x, (await gun()).y), 'it does not leap to the hand').toBeLessThan(5);
+  await hand(-0.1, -0.6);
+  await expect.poll(async () => (await gun()).x, 'to the right').toBeGreaterThan(60);
+  await hand(-0.1, -0.4);
+  await expect.poll(async () => (await gun()).y, 'up').toBeLessThan(-60);
+  await button(page, 'trigger', 0, 'left');
+  await page.waitForTimeout(200);
+  const { x } = await gun();
+  await hand(0.3, -0.6);
+  await page.waitForTimeout(500);
+  expect((await gun()).x, 'let go, it stays').toBe(x);
+  await button(page, 'trigger', 1);
+  await expect.poll(async () => (await gun()).shots).toBe(1);
+  await button(page, 'trigger', 0);
 });
 
 test('a pause whose Resume does not ask for the mouse again: the ray is gone after it, stays in a submenu, and all that a second time', async ({ page }) => {

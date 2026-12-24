@@ -145,3 +145,20 @@ describe('buttons of a page that goes where the cursor is', () => {
     expect([c.channel, c.hasCursor]).toEqual(['mouse', false]);
   });
 });
+
+describe('a page that fires with a key', () => {
+  it('can still be dragged with the mouse: by the other trigger', () => {
+    const words = { way: null, words: [{ code: 'Space', act: 'fire', told: true }, { code: 'KeyR', act: 'other', told: true }], spareArrows: [], either: {}, codeOf: (a: string) => (a === 'fire' ? 'Space' : undefined), actOf: (c: string) => (c === 'Space' ? 'fire' : c === 'KeyR' ? 'other' : undefined), told: () => true, ofMenu: () => false } as never;
+    expect(layoutOf('keys', { words })).toMatchObject({ 'right-trigger': 'Space', 'left-trigger': 'Button0' });
+    expect(layoutOf('mouse', { words })['left-trigger'], 'the mouse is caught: it aims by itself').toBe('Button2');
+  });
+  it('and the drag begins where the hand is', () => {
+    const h = new CursorHand();
+    let now = 0;
+    const at = (yaw: number, ms: number) => { let p = { x: 0, y: 0 }; for (const end = now + ms; now < end;) p = h.poll({ yaw, pitch: -0.5 }, 1, now += 14); return p; };
+    at(0, 1000);
+    expect(at(-0.3, 600).x).toBeGreaterThan(0.5);
+    h.center();
+    expect(Math.abs(at(-0.3, 100).x)).toBeLessThan(0.05);
+  });
+});
