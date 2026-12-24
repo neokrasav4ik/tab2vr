@@ -341,6 +341,7 @@ test('a pause whose Resume does not ask for the mouse again: the ray is gone aft
 
 test('on foot the page has the mouse, in the car it lets go of it: no menu comes of that, and the gamepad drives', async ({ page }) => {
   await open(page, 'mode=shooter&drive=walk');
+  await page.evaluate(() => { setInterval(() => navigator.getGamepads(), 8); });
   await expect.poll(() => channel(page)).toBe('gamepad');
   await page.evaluate(() => {
     addEventListener('keydown', (e) => { if (e.code === 'KeyE') setTimeout(() => document.exitPointerLock(), 300); });
