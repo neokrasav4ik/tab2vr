@@ -557,8 +557,17 @@ export class EyeFrames {
   private besideEye(v: SideView, sky = false): Matrix4 {
     const { at } = this, eye = this.eye!.matrixWorld, { weaponParallax, weaponSize } = this.settings, raised = v.around ? 0 : this.raised;
     const from = raised ? sightAt(at.clone(), at, eye, this.pos, this.quat, raised, AIM_AT) : at;
-    const place = eyeApart(at.clone(), v.page, from, eye, sky ? 0 : v.around ? 1 : weaponParallax), size = weaponSize + (1 - weaponSize) * raised;
+    const place = eyeApart(at.clone(), v.page, this.unbobbed(from, raised), eye, sky ? 0 : v.around ? 1 : weaponParallax), size = weaponSize + (1 - weaponSize) * raised;
     return v.around || sky || size === 1 ? place : smaller(place, v.page, HANDS, size);
+  }
+
+  /** The view does not bob, and so what the player holds does not either. A sight before the eye is in line with the shots as it is. */
+  private unbobbed(page: Matrix4, raised: number): Matrix4 {
+    const down = this.rig.high * (1 - raised);
+    if (!down) return page;
+    const to = page.clone();
+    to.elements[13]! -= down;
+    return to;
   }
 
   private drawSide(v: SideView, draw: () => void): void {
@@ -592,7 +601,7 @@ export class EyeFrames {
     if (apart || raised || weaponParallax !== 1 || weaponSize !== 1) {
       const weapon = raised ? sightAt(pageWorld.clone(), pageWorld, eye, this.pos, this.quat, raised, AIM_AT) : pageWorld;
       const still = !apart ? pageWorld : this.left?.camera === camera ? this.left.world : camera.matrixWorld;
-      const place = eyeApart(this.mat, still, weapon, eye, weaponParallax);
+      const place = eyeApart(this.mat, still, this.unbobbed(weapon, raised), eye, weaponParallax);
       // A sight before the eye is as large as in the game: it is there to be looked through, and shots go where it shows.
       const size = weaponSize + (1 - weaponSize) * raised;
       if (size !== 1) smaller(place, still, HANDS, size);

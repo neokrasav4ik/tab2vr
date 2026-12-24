@@ -13,6 +13,8 @@ export class Rig {
   heading: number | null = null;
   /** Where the player stands instead of the page's camera, which goes round its hero as the hand aims. */
   stand: ((pos: Vector3, look: Quaternion) => void) | null = null;
+  /** How much higher than the player the page's camera is now, because of its bobbing. */
+  high = 0;
   private readonly walk = new SteadyWalk();
   private readonly body: PerspectiveCamera;
   private readonly pos: Vector3;
@@ -54,7 +56,8 @@ export class Rig {
   follow(cam: PerspectiveCamera, s: Settings): void {
     cam.updateWorldMatrix(true, false);
     cam.matrixWorld.decompose(this.pos, this.quat, this.scl);
-    if (s.steadyWalk) this.pos.y -= this.walk.poll(this.pos.x, this.pos.y, this.pos.z, performance.now(), this.meter);
+    this.high = s.steadyWalk ? this.walk.poll(this.pos.x, this.pos.y, this.pos.z, performance.now(), this.meter) : 0;
+    this.pos.y -= this.high;
     if (this.heading !== null) this.stand?.(this.pos, this.quat);
     if (this.heading !== null) this.quat.setFromEuler(this.eul.set(0, this.heading, 0, 'YXZ'));
     else if (s.levelHorizon) this.keepYaw(this.pitch);
