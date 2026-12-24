@@ -243,6 +243,9 @@ export class PointerLock {
   /** The page has asked for it at some time, also before the session. */
   wanted = false;
 
+  /** The page has it without having asked, see `lend`. */
+  lent = false;
+
   /** The page listens to whether it has it: it will take it at a click. */
   cares = false;
 
@@ -301,6 +304,7 @@ export class PointerLock {
     this.restore = null;
     const had = this.element;
     this.element = null;
+    this.lent = false;
     if (had) this.tell();
   }
 
@@ -314,6 +318,18 @@ export class PointerLock {
     }
   }
 
+  /**
+   * On a computer with a touch screen a page may have made up its mind while it was loading: it never asks for the mouse, though it listens to
+   * whether it has it. Then it gets it all the same. That says nothing about its menus: it won't ask again after one.
+   */
+  lend(element: Element | null): void {
+    if (!this.active || this.element || !element) return;
+    const { had } = this;
+    this.set(element);
+    this.had = had;
+    this.lent = true;
+  }
+
   /** As Escape does it. False: the page did not have it. */
   letGo(): boolean {
     if (!this.active || !this.element) return false;
@@ -324,6 +340,7 @@ export class PointerLock {
   private set(element: Element | null): void {
     if (this.element === element) return;
     this.element = element;
+    this.lent = false;
     this.had ||= !!element;
     this.win.setTimeout(() => this.tell());
   }

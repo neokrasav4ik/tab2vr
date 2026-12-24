@@ -1,0 +1,39 @@
+import { expect, test, type Page } from '@playwright/test';
+import { button, enterVr, frames } from './helpers';
+
+const yaw = (page: Page) => page.evaluate(() => (window.__fixture as unknown as { look: { yaw: number } }).look.yaw);
+const channel = (page: Page) => page.evaluate(() => (window.__tab2vr.report() as unknown as { controls: { channel: string } }).controls.channel);
+const lists = (page: Page) => page.evaluate(() => ({ points: navigator.maxTouchPoints, coarse: window.__coarse.matches, wide: matchMedia('(min-width: 1px)').matches }));
+declare global { interface Window { __coarse: MediaQueryList } }
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  // A desktop computer that reports a touch screen beside its mouse.
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { configurable: true, get: () => 2 });
+    const real = Object.getOwnPropertyDescriptor(MediaQueryList.prototype, 'matches')!.get!;
+    Object.defineProperty(MediaQueryList.prototype, 'matches', { configurable: true, get(this: MediaQueryList) { return /any-pointer: coarse/.test(this.media) || real.call(this); } });
+    window.__coarse = matchMedia('(any-pointer: coarse)');
+  });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+});
+
+for (const way of ['live', 'load']) {
+  test(`a page that takes the computer for a phone is played with the hand (${way})`, async ({ page }) => {
+    await page.goto(`/?mode=shooter&pad=off&touch=${way}`);
+    await expect.poll(() => frames(page)).toBeGreaterThan(5);
+    await enterVr(page);
+    expect(await lists(page), 'no fingers in a headset').toEqual({ points: 0, coarse: false, wide: true });
+    await expect.poll(() => channel(page)).toBe('keys');
+    await button(page, 'trigger', 1);
+    await page.waitForTimeout(100);
+    await button(page, 'trigger', 0);
+    await expect.poll(() => channel(page)).toBe('mouse');
+    const before = await yaw(page);
+    await page.evaluate(() => window.__xrDevice.controllers.right!.updateAxes('thumbstick', -1, 0));
+    await expect.poll(async () => (await yaw(page)) - before, 'the stick turns the body').toBeGreaterThan(0.4);
+    await page.evaluate(() => window.__tab2vr.exit('test'));
+    await expect.poll(() => lists(page), 'the page is as it was').toEqual({ points: 2, coarse: true, wide: true });
+    expect(await page.evaluate(() => [Object.hasOwn(navigator, 'maxTouchPoints'), document.pointerLockElement])).toEqual([false, null]);
+  });
+}

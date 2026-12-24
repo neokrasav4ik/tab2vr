@@ -383,7 +383,11 @@ const look = { clock: 0, yaw: 0, pitch: 0, shots: 0, skipped: 0 };
 if (shooter) {
   const canvas = renderer.domElement;
   Object.assign(state, { look });
+  // As on a phone: with `touch=load` the page finds out once whether it has a touch screen, with `touch=live` each time.
+  const touch = () => navigator.maxTouchPoints > 0 || matchMedia('(any-pointer: coarse)').matches, onPhone = touch(), way = params.get('touch');
+  if (way) document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) look.skipped++; });
   canvas.addEventListener('mousedown', (e) => {
+    if (way === 'load' ? onPhone : way === 'live' && touch()) return;
     if (document.pointerLockElement !== canvas) void canvas.requestPointerLock();
     else if (e.button === 0) look.shots++;
   });

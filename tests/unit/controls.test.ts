@@ -160,6 +160,28 @@ describe('the person', () => {
     expect(c.keys['right-trigger']).toBeUndefined();
     expect(c.mouse?.glide).toBeGreaterThan(0);
   });
+  it('a page that waits for fingers gets the mouse after a click, unless it asks itself', () => {
+    const click = { cares: true, fires: true }, phone = game(), desk = game(), asks = game();
+    for (const g of [phone, desk, asks]) { g.run(120, { cares: true }); expect(g.c.channel).toBe('keys'); }
+    phone.run(5, { ...click, touch: true });
+    expect(phone.c.lends, 'it may still ask').toBe(false);
+    phone.run(30, { fires: false });
+    expect(phone.c.lends).toBe(true);
+    desk.run(5, click); desk.run(60, { fires: false });
+    expect(desk.c.lends, 'no touch screen').toBe(false);
+    asks.run(5, { ...click, touch: true }); asks.run(60, { fires: false, wanted: true, locked: true });
+    expect(asks.c.lends).toBe(false);
+  });
+  it('one that takes no notice of the mouse it was lent goes back to the keys and does not get it again', () => {
+    const { c, run } = game();
+    run(120, { cares: true, touch: true });
+    run(120, { locked: true, lent: true }, () => { c.sent(20); return {}; });
+    expect(c.deaf).toBe(true);
+    run(5, { locked: false, lent: false });
+    expect(c.channel).toBe('keys');
+    run(5, { fires: true }); run(60, { fires: false });
+    expect(c.lends).toBe(false);
+  });
   it('one that turns where it stands, also when it was taken for the other before', () => {
     const { c, run } = game({ person: 'third' });
     run(120, { locked: true }, turning(0.1));

@@ -42,6 +42,7 @@ import { PagePointer } from './page-pointer';
 import { guessMenu, sightOf } from './page-ui';
 import { FreedMouse } from './freed-mouse';
 import { stayAwake } from './stay-awake';
+import { TouchScreen } from './touch-screen';
 import { anglesOf, anglesOfRay, MouseAim, PointerLock, Probe, StickLook, type MouseLook } from './mouse-look';
 import { AimTrace } from './aim-trace';
 import { LensMask } from './lens-mask';
@@ -172,6 +173,7 @@ export class Tab2VR {
   private keys: KeySender;
   /** for pages that aim with the mouse */
   private readonly lock: PointerLock | null = null;
+  private readonly touch: TouchScreen;
   private mouseAim: MouseAim | null = null;
   private stickLook: StickLook | null = null;
   /** pages without a profile: what plays them */
@@ -288,6 +290,7 @@ export class Tab2VR {
     this.gamepad = new VirtualGamepad(win, () => this.session, this.profile?.buttons);
     this.keys = new KeySender(win, this.profile?.keys);
     if (isWheel(this.profile?.keys ?? {})) this.keys.smooth = 'sides';
+    this.touch = new TouchScreen(win);
     if (this.profile?.mouse || !this.own) this.lock = new PointerLock(win, !this.own);
     if (!this.own) {
       this.controls = new ControlChoice(readJson(safeLocalStorage(), CONTROLS_KEY) ?? {});
@@ -936,13 +939,15 @@ export class Tab2VR {
     const { channel, person, flies, rolls } = controls, looks = !!controls.mouse, stick = pads.left, free = !gate.all && !gate.hides('left', 'stick');
     const [x, y] = free ? [stick?.axes[2] ?? 0, stick?.axes[3] ?? 0] : [0, 0];
     const changed = controls.poll({
-      now: this.win.performance.now(), locked: !!lock.element, ownLock: lock.ownWay, wanted: lock.wanted, cares: lock.cares, padReads: this.gamepad.takeReads(), padSticks: this.gamepad.takeSticks(), menu: this.ui.menu && !lock.element,
+      now: this.win.performance.now(), locked: !!lock.element, ownLock: lock.ownWay, wanted: lock.wanted, cares: lock.cares, touch: this.touch.there, lent: lock.lent, padReads: this.gamepad.takeReads(), padSticks: this.gamepad.takeSticks(), menu: this.ui.menu && !lock.element,
       ...place, yaw: anglesOfRay(place.dir).yaw, walks: Math.hypot(x, y) > 0.3, forward: y < -0.6, side: x, ahead: -y,
       fires: !gate.all && !gate.hides('right', 0) && !!pads.right?.buttons[0]?.pressed,
       drives: !gate.all && [pads.left, pads.right].some((p) => p?.buttons[0]?.pressed),
     });
     if (this.mouseAim || this.stickLook) Object.assign((this.mouseAim ?? this.stickLook)!.options, { turn: controls.turn, keepsBack: !!(controls.keys['right-stick-up'] || controls.keys['right-stick-down']) });
     if (pads.left?.buttons[0]?.pressed || pads.right?.buttons[0]?.pressed) this.ui.aim.shotAt = at;
+    if (controls.lends) lock.lend(this.ui.gameCanvas?.() ?? null);
+    else if (lock.lent && controls.deaf) lock.letGo();
     if (!changed) return;
     this.help?.changed();
     this.gamepad.silent = controls.channel === 'mouse' || controls.channel === 'keys';
@@ -1123,6 +1128,7 @@ export class Tab2VR {
     this.frames.redirect = true;
     this.recenterPending = true;
     this.firstPose = new FirstPose();
+    this.attempt('touch screen', () => this.touch.hide());
     this.lock?.start(this.profile?.mouse?.takes);
     this.watchdog(session);
     this.applyFrameRate();
@@ -1425,6 +1431,7 @@ export class Tab2VR {
     this.markPlaces?.dispose();
     this.markPlaces = null;
     this.attempt('mouse', () => this.lock?.stop());
+    this.attempt('touch screen', () => this.touch.show());
     this.attempt('film', () => film?.dispose());
     this.attempt('head camera', () => headCamera?.dispose());
     this.attempt('maps', () => maps?.dispose());
@@ -1459,6 +1466,7 @@ export class Tab2VR {
     this.attempt('pointer', () => this.pointer.reset());
     this.attempt('keys', () => this.keys.release());
     this.attempt('mouse', () => this.lock?.stop());
+    this.attempt('touch screen', () => this.touch.show());
     this.attempt('menu screen', () => this.ui.stop());
     this.attempt('buttons', () => this.help?.end());
     this.attempt('page', () => vr.leave());

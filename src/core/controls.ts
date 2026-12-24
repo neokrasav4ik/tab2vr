@@ -356,9 +356,14 @@ export interface InputFacts {
   ahead: number;
   /** how far the page's camera leans to a side, radians */
   roll: number;
+  /** The computer has a touch screen: the page may have taken it for a phone. */
+  touch?: boolean;
+  /** The page has the mouse without having asked for it. */
+  lent?: boolean;
 }
 
 const TRIES = 4, DEAF_PX = 600;
+const ANSWER = 300; // ms for the page to ask for the mouse after a click
 const UNREAD = 1000; // ms with the stick pushed
 const LISTEN = 1000; // ms: before that nobody can say whether the page reads the gamepad
 const STILL = 600; // ms without walking: the page's camera has caught up
@@ -423,6 +428,11 @@ export class ControlChoice {
   /** clicks that might have caught the mouse, but have not */
   private tries = 0;
   private pulls = false;
+  private clickedAt: number | null = null;
+  /** The page has been clicked and does not ask for the mouse, because of the touch screen: it should get it unasked. */
+  lends = false;
+  /** It has had the mouse and took no notice of it. */
+  get deaf(): boolean { return this.deafMouse; }
   private cares = false;
   get mouse(): MouseLook | undefined {
     if (this.channel === 'gamepad' && this.locked && !this.deafMouse) return { turn: this.turn, glide: GLIDE };
@@ -453,6 +463,13 @@ export class ControlChoice {
   }
   private news = false;
 
+  private watchTouch(f: InputFacts): void {
+    const may = !!f.touch && f.cares && !f.wanted && !f.locked && !f.menu && this.channel === 'keys' && !this.deafMouse;
+    if (!may) this.clickedAt = null;
+    else if (f.fires && !this.pulls) this.clickedAt ??= f.now;
+    this.lends = this.clickedAt !== null && f.now - this.clickedAt > ANSWER;
+  }
+
   private watchFlight(f: InputFacts, dt: number): void {
     const before = this.flies;
     if (this.words.way === 'fly') this.flies = true;
@@ -480,6 +497,7 @@ export class ControlChoice {
     this.locked = f.locked;
     this.cares = f.cares;
     if (f.fires && !this.pulls && this.channel === 'gamepad' && !f.menu && !f.locked) this.tries++;
+    this.watchTouch(f);
     this.pulls = f.fires;
     if (f.walks) this.walkedAt = f.now;
     this.countReads(f.padReads);
@@ -489,7 +507,7 @@ export class ControlChoice {
       if (this.yaw !== null) {
         this.gain.poll(wrap(f.yaw - this.yaw));
         this.went += Math.abs(wrap(f.yaw - this.yaw));
-        if (this.channel === 'gamepad' && this.pushed > DEAF_PX) { this.deafMouse ||= this.went < this.pushed * 0.0001; this.pushed = this.went = 0; }
+        if ((this.channel === 'gamepad' || f.lent) && this.pushed > DEAF_PX) { this.deafMouse ||= this.went < this.pushed * 0.0001; this.pushed = this.went = 0; }
       }
       this.yaw = f.yaw;
       if (!this.flies) this.person = this.persons.poll(f.pos, f.dir, f.now - this.walkedAt > STILL, f.now, this.channel === 'mouse') ?? this.person;
@@ -534,6 +552,7 @@ export class ControlChoice {
     if (pad && (this.person === 'third' || this.flies) && (f.locked || this.channel === 'mouse')) return set('gamepad', 'the page reads a gamepad and shows its hero');
     if (pad && this.rides && (f.locked || this.channel === 'mouse')) return set('gamepad', 'the page reads a gamepad, and there is nothing to aim at');
     if (f.locked && (this.channel !== 'gamepad' || (this.person === 'first' && !this.flies))) return set('mouse', 'the page has caught the mouse');
+    if (this.channel === 'mouse' && f.touch && this.deafMouse && !f.wanted) return set('keys', 'the page takes no notice of the mouse');
     if (this.channel === 'mouse' || !this.counted || f.now - this.began! < LISTEN) return;
     if (f.wanted && !this.readsPad) return set('mouse', 'the page plays with the mouse');
     if (pad) set('gamepad', 'the page reads a gamepad');
