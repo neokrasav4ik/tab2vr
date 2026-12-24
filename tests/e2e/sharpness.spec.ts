@@ -122,6 +122,8 @@ test('a page that copies as many pixels from its canvas as it has asked for gets
 
 test('a page whose frame fails at another size gets the old one back, keeps it, and goes on', async ({ page }) => {
   await open(page, 'limit=500&finish=canvas&copy=725');
+  // The page waits for its window to come to rest. Until then its picture has the shape of the monitor, and that is not the size it gets back.
+  await expect.poll(async () => { const { x, y } = await sharp(page); return Math.abs(x / y - 1); }, { message: 'the page has taken the shape of the eye' }).toBeLessThan(0.02);
   const before = await sharp(page);
   await card(page, 2);
   await expect.poll(async () => (await log(page)).some((l) => l.includes('the page does not get over another size')), { timeout: 12_000 }).toBe(true);
