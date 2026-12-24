@@ -54,7 +54,8 @@ test('leaves out hidden, clipped and fading text', async ({ page }) => {
 
 test('a page that loads its scene after the start of VR gets its menu and the pictures of the controllers, too', async ({ page }) => {
   await open(page, 'ui=menu&loads');
-  await enterVr(page);
+  await page.keyboard.press('Alt+h'); // our own row would count as text of the menu
+  await enterVrByKey(page);
   await expect.poll(() => page.evaluate(() => window.__tab2vr.log.lines.filter((l) => /no menu screen in VR/.test(l)).length)).toBe(1);
   await page.waitForTimeout(2500);
   await page.evaluate(() => dispatchEvent(new Event('fixture:loaded')));
