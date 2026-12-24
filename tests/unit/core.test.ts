@@ -193,7 +193,7 @@ describe('a gamepad for pages without a profile', () => {
       for (const end = t + ms; t < end; t += 14) { g.gate.update({ left }); g.poll({ left }, t); nav.getGamepads()[0]!.buttons.forEach((b, i) => { if (b.pressed) all.add(i); }); }
       return [...all];
     };
-    return { seen, g };
+    return { seen, g, wait: (ms: number) => { t += ms; } };
   };
   it('Y is a pause when it is let go, and nothing else', () => {
     const { seen } = play(true);
@@ -201,6 +201,13 @@ describe('a gamepad for pages without a profile', () => {
     expect(seen([], 60)).toEqual([9]);
     seen([], 200);
     expect(seen([], 200), 'once').toEqual([]);
+  });
+  it('the page stands still while Y is down: a pause all the same', () => {
+    const { seen, wait } = play(true);
+    seen([5], 100);
+    wait(1700);
+    seen([5], 14);
+    expect(seen([], 60)).toEqual([9]);
   });
   it('held to leave VR, it is nothing at all', () => {
     const { seen } = play(true);

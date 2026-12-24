@@ -1,5 +1,5 @@
 // Headset controllers → keyboard and mouse buttons, for pages that know nothing about gamepads. The map comes from the site's profile.
-import type { Hand, InputGate, Pads } from './input';
+import { Held, type Hand, type InputGate, type Pads } from './input';
 
 type Direction = 'up' | 'down' | 'left' | 'right';
 /** Controls of the headset as they are called in profiles. Numbers are xr-standard buttons. */
@@ -65,7 +65,7 @@ export class KeySender {
   private pressed = new Map<string, Element>();
   private controls: Array<{ control: Control; codes: string[]; turn: number }> = [];
   /** when buttons with a tap or a hold were pressed, and until when a tap lasts */
-  private readonly since = new Map<string, number>();
+  private readonly since = new Map<string, Held>();
   private readonly tapped = new Map<string, number>();
   private down = new Set<string>();
   private active = new Set<Control>();
@@ -132,12 +132,13 @@ export class KeySender {
   private isTimed(control: string, button: string, tap: boolean, pads: Pads, gate: InputGate, now: number): boolean {
     const since = this.since.get(control);
     if (this.isActive(button, pads, gate, now)) {
-      if (since === undefined) this.since.set(control, now);
-      return !tap && since !== undefined && now - since >= HOLD_MS;
+      if (!since) this.since.set(control, new Held(now));
+      else since.goOn(now);
+      return !tap && !!since && since.ms >= HOLD_MS;
     }
     this.since.delete(control);
     // Not when the button is only hidden from the page: it was meant for something else.
-    if (tap && since !== undefined && now - since < HOLD_MS && !gate.all) this.tapped.set(control, now + TAP_MS);
+    if (tap && since && since.ms < HOLD_MS && !gate.all) this.tapped.set(control, now + TAP_MS);
     return now < (this.tapped.get(control) ?? -Infinity);
   }
 

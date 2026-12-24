@@ -68,19 +68,23 @@ export function buildGamepad(hands: Pads, map: ButtonMap, timestamp: number, gat
 }
 
 const HITCH = 100; // ms
+/** How long a button has been held, as far as the frames have seen it. A hitch of the page is no time that the player has held it: a short press must not become a long one. */
+export class Held {
+  ms = 0;
+  constructor(private last: number) {}
+  goOn(now: number): number { this.ms += Math.min(HITCH, now - this.last); this.last = now; return this.ms; }
+}
+
 /** Fires once when a button has been held for `ms`. A short press still goes to the page. */
 export class HoldButton {
-  private held: number | null = null;
-  private last = 0;
+  private held: Held | null = null;
   private fired = false;
   constructor(private readonly hand: Hand, private readonly index: number, private readonly ms: number, private readonly action: () => void, /** the press is for something else */ private readonly not?: () => boolean) {}
   poll(hands: Pads, now: number): void {
     if (!hands[this.hand]?.buttons[this.index]?.pressed) { this.held = null; this.fired = false; return; }
     if (this.not?.()) this.fired = true;
-    // A hitch of the page is no time that the player has held it: a short press must not become a long one.
-    this.held = this.held === null ? 0 : this.held + Math.min(HITCH, now - this.last);
-    this.last = now;
-    if (!this.fired && this.held >= this.ms) { this.fired = true; this.action(); }
+    this.held ??= new Held(now);
+    if (this.held.goOn(now) >= this.ms && !this.fired) { this.fired = true; this.action(); }
   }
 }
 
@@ -107,7 +111,7 @@ export class VirtualGamepad {
   /** Buttons that the player has chosen from the ring. */
   readonly chosen = new Set<number>();
   /** The right stick is pressed for the page only once it is let go: held down, it is ours. */
-  private pressedAt: number | null = null;
+  private stick: Held | null = null;
   private pressUntil = -Infinity;
   /** The hand aims with the mouse, and the right stick turns the player: the page must not turn with it, too. */
   aimed = false;
@@ -123,7 +127,7 @@ export class VirtualGamepad {
   private reads = 0;
   private sticks = false;
   /** Y was pressed; null: it is not, or it was meant for something else */
-  private ySince: number | null = null;
+  private yHeld: Held | null = null;
   private yUp = true;
   /** the pause: when it was asked for, and how often the page has seen it since */
   private pause: { at: number; seen: number } | null = null;
@@ -153,17 +157,18 @@ export class VirtualGamepad {
   poll({ left, right }: Pads, now: number): void {
     if (!this.careful) return;
     const press = !!right?.buttons[3]?.pressed && !this.gate.hides('right', 3);
-    if (press) this.pressedAt ??= now;
+    if (press) (this.stick ??= new Held(now)).goOn(now);
     else {
-      if (this.pressedAt !== null && !this.gate.hides('right', 3) && now - this.pressedAt < Y.tap) this.pressUntil = now + Y.least;
-      this.pressedAt = null;
+      if (this.stick && !this.gate.hides('right', 3) && this.stick.ms < Y.tap) this.pressUntil = now + Y.least;
+      this.stick = null;
     }
     const on = !!left?.buttons[Y.button]?.pressed, hidden = this.gate.hides('left', Y.button);
-    if (on && this.yUp) this.ySince = hidden || left!.buttons[Y.grip]?.pressed ? null : now;
-    else if (on && hidden) this.ySince = null;
-    else if (!on && this.ySince !== null) {
-      if (now - this.ySince < Y.tap) this.pause = this.onPause?.() ? null : { at: now, seen: 0 };
-      this.ySince = null;
+    if (on && this.yUp) this.yHeld = hidden || left!.buttons[Y.grip]?.pressed ? null : new Held(now);
+    else if (on && hidden) this.yHeld = null;
+    else if (on) this.yHeld?.goOn(now);
+    else if (this.yHeld) {
+      if (this.yHeld.ms < Y.tap) this.pause = this.onPause?.() ? null : { at: now, seen: 0 };
+      this.yHeld = null;
     }
     this.yUp = !on;
     // Pages that draw seldom have to see it, too.
@@ -175,7 +180,7 @@ export class VirtualGamepad {
     if (!this.careful) return pad;
     if (this.ahead && Math.hypot(pad.axes[0]!, pad.axes[1]!) < 0.3) (pad.axes as number[])[1] = -this.ahead;
     const set = (i: number, on: boolean) => { (pad.buttons as GamepadButton[])[i] = { pressed: on, touched: on, value: +on }; };
-    set(3, pad.buttons[3]!.pressed && !!hands.left?.buttons[Y.grip]?.pressed && this.ySince === null);
+    set(3, pad.buttons[3]!.pressed && !!hands.left?.buttons[Y.grip]?.pressed && !this.yHeld);
     set(9, !!this.pause);
     set(11, this.win.performance.now() < this.pressUntil);
     for (const b of this.chosen) set(b, true);

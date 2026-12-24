@@ -48,6 +48,20 @@ test('a shooter: a click catches the mouse, the hand aims and shoots, Y lets go 
   expect((await report(page)).log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
 });
 
+test('the page stands still for a moment while Y is pressed: it is a short press and lets go of the mouse all the same', async ({ page }) => {
+  await open(page, 'mode=shooter&pad=off');
+  await page.evaluate(() => void document.querySelector<HTMLElement>('canvas[data-engine]')!.requestPointerLock());
+  await expect.poll(() => channel(page)).toBe('mouse');
+  await page.evaluate(async () => {
+    const y = (v: number) => window.__xrDevice.controllers.left!.updateButtonValue('y-button', v), frame = () => new Promise((r) => requestAnimationFrame(r));
+    y(1);
+    for (let i = 0; i < 4; i++) await frame();
+    for (const end = performance.now() + 700; performance.now() < end;);
+    y(0);
+  });
+  await expect.poll(() => page.evaluate(() => document.pointerLockElement), { timeout: 3000 }).toBeNull();
+});
+
 for (const picture of ['full', 'simple'] as const) test(`a shooter seen from behind, ${picture} picture: the hand aims, the player stands still behind the hero, the crosshair is there at once, the right stick turns the body`, async ({ page }) => {
   await open(page, 'mode=shooter&pad=off&behind=2');
   if (picture === 'simple') await page.evaluate(() => { const t = window.__tab2vr as unknown as { change(s: object): void; restart(): void }; t.change({ fullPicture: false }); t.restart(); });
