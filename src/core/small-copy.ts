@@ -22,7 +22,9 @@ type Bytes = Uint8ClampedArray<ArrayBuffer>;
 /** True: not there yet. */
 export type Reading = Generator<true, Bytes | null>;
 
-const PATIENCE = 1000; // ms, then we wait after all
+// ms, then we wait after all. That stops the game until the card has done all it was given, on a busy one for seconds: only for a card
+// that never says it is ready.
+const PATIENCE = 10000;
 const PART = 1 << 19; // bytes that are fetched at a time: all of a HUD at once takes 1.5 ms, and that is a late frame in a game that has none to spare
 
 /** Reads canvases of the page, and our own, one after another. */

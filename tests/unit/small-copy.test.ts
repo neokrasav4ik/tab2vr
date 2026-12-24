@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { CanvasReader } from '../../src/core/small-copy';
 
-const run = (g: Generator<true, unknown>) => { let waits = 0; for (let s = g.next(); ; s = g.next()) { if (s.done) return { value: s.value, waits }; if (++waits > 5000) throw new Error('waits for ever'); } };
+const run = (g: Generator<true, unknown>) => { let waits = 0; for (let s = g.next(); ; s = g.next()) { if (s.done) return { value: s.value, waits }; if (++waits > 20000) throw new Error('waits for ever'); } };
 
 /** A window whose graphics context is ready after `after` looks. */
 function windowWith({ after = 3, fails = null as Error | null, context = true }) {
@@ -29,6 +29,11 @@ it('the pixels are fetched once the graphics card has them, the game goes on mea
   expect(value).toEqual(new Uint8ClampedArray(200).fill(7));
   expect(waits).toBe(3);
   expect(w.asked2d).toBe(0);
+});
+it('a card that is busy for seconds does not stop the game', () => {
+  const { value, waits } = run(new CanvasReader(windowWith({ after: 4000 }).win).part(canvas, 10, 5));
+  expect(value).toEqual(new Uint8ClampedArray(200).fill(7));
+  expect(waits).toBe(4000);
 });
 it('a card that never answers does not stop it for ever', () => {
   expect(run(new CanvasReader(windowWith({ after: Infinity }).win).small(canvas, 10, 5)).value).toEqual(new Uint8ClampedArray(200).fill(7));
