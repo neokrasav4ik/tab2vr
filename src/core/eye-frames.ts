@@ -263,6 +263,8 @@ export class EyeFrames {
   private placed = false;
   /** The page has been told the size of an eye. */
   private sized = false;
+  /** see `withoutLimits` */
+  private readonly shares = new Map<number, number>();
   /** What the page was told before, until it has drawn for a while at its new size. */
   private trial: { before: Told; frames: number; fails: number; running: number; back: boolean } | null = null;
   private heard: Told | null = null;
@@ -928,7 +930,7 @@ export class EyeFrames {
       renderer.getSize = (size) => size.set(width, height);
       renderer.getPixelRatio = () => density;
     }
-    const limited = this.detail?.told.free ? () => withoutLimits(win.Math, [width, height], run) : run;
+    const limited = this.detail?.told.free ? () => withoutLimits(win.Math, [width, height], run, 1, this.shares) : run;
     try { withWindow(win, width, height, 1, () => withBox(this.boxes, width, height, limited)); } finally {
       Object.assign(renderer, { getSize, getPixelRatio });
     }

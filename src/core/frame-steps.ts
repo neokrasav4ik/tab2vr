@@ -119,6 +119,8 @@ export class FrameSteps {
   private shown: readonly [number, number] | null = null;
   /** What the page's limit in pixels leaves of the world, instead of what the page works out. */
   private share = 1;
+  /** see `withoutLimits` */
+  private readonly shares = new Map<number, number>();
   private retold = -Infinity;
   /** The page has to be told again. */
   private stale = false;
@@ -284,7 +286,7 @@ export class FrameSteps {
     if (anew) this.showing = [];
     const { Math: math } = this.win as Window & typeof globalThis, tell = () => this.leave();
     withBox(this.boxes, width, height, () => withWindow(this.win, width, height, 1, () => withSize(this.renderer as never, width, height, () => {
-      if (free) withoutLimits(math, [width, height], tell, this.share); else this.hasShare = withAreaLimit(math, width * height, null, tell) || (this.hasShare && !anew);
+      if (free) withoutLimits(math, [width, height], tell, this.share, this.shares); else this.hasShare = withAreaLimit(math, width * height, null, tell) || (this.hasShare && !anew);
     })));
   }
 

@@ -129,6 +129,12 @@ describe('sharpness', () => {
     for (const n of [1, 2, 3, 4, 5]) expect(sizes[n * 3000 - 1], `before the ${n}. time`).toBeGreaterThan(0.95);
   });
 
+  it('waits no longer for having come down in two steps instead of one', () => {
+    const { sizes } = play(usual, (i) => (i < 80 ? 21 : i < 200 ? 60 : 3), 72 * 40), low = sizes.findIndex((s) => s < 0.62);
+    expect(sizes.filter((s, i) => i < low && s < 0.95).length, 'two steps').toBeGreaterThan(0);
+    expect((sizes.findIndex((s, i) => i > low && s > 0.95) - low) / 72, 's').toBeLessThan(18);
+  });
+
   it('gets smaller below the limit of a page too, and sharp again later', () => {
     for (const share of [1, 0.95]) {
       const page = (k: number, free: boolean) => (free ? k : Math.min(0.69, k)) * share, busy = (i: number) => i < 300;
@@ -230,6 +236,21 @@ describe('limits of a page', () => {
     for (const shape of [16 / 9, 4 / 3, 1.6, 2]) for (const n of [W / H / shape, H / W / shape, (H / W) * shape, (W / H) * shape]) expect(shares(() => Math.min(1, n))).toBe(Math.min(1, n));
   });
   const inside = (f: () => number) => { let n = 0; withoutLimits(Math, [2688, 2880], () => { n = f(); }); return n; };
+  it('are not found in a share that the page keeps at every size, also where that looks like one by chance', () => {
+    const own = Math.sqrt(1.17 / 2.1), known = new Map<number, number>(), at = (w: number, h: number) => {
+      let n = 0;
+      withoutLimits(Math, [w, h], () => { n = Math.min(1, own); }, 1, known);
+      return n;
+    };
+    let alone = 0;
+    withoutLimits(Math, [4957, 5099], () => { alone = Math.min(1, own); });
+    expect(alone, 'by chance').toBe(1);
+    expect(at(3989, 4273)).toBe(own);
+    expect(at(4957, 5099)).toBe(own);
+    withoutLimits(Math, [4957, 5099], () => { alone = Math.min(1, 1920 / 4957); }, 1, known);
+    expect(alone, 'a limit').toBe(1);
+  });
+
   it('do not limit the size it has been told', () => {
     expect(inside(() => Math.min(1920, 2880))).toBe(2880);
     expect(inside(() => Math.min(2688, 1600))).toBe(2688);

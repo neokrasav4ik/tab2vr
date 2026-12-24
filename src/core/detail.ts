@@ -31,6 +31,7 @@ const TRIES = 3;
 const OTHER = 0.04;
 const CALM = 1500; // ms of the right shape
 const AGAIN = 10_000; // ms until the next try with a page that insists
+const MANY = 500; // shares: a page may work out anything while it makes itself another size
 
 export interface Told { /** times the size of the eye */ scale: number; /** the page's own limits don't count */ free: boolean }
 
@@ -190,7 +191,9 @@ export class Detail {
 
   /** No larger picture for a while, longer each time. `brief`: never very long. */
   private wait(now: number, brief = false): void {
-    if (brief) this.brief = Math.min(REST, Math.max(this.brief * 2, BRIEF)); else this.rest = Math.max(this.rest * 2, REST);
+    if (!brief) this.rest = Math.max(this.rest * 2, REST);
+    // A second step down before the first pause is over belongs to the same moment: the picture was too large by more than one step.
+    else if (now >= this.restUntil || !this.brief) this.brief = Math.min(REST, Math.max(this.brief * 2, BRIEF));
     this.restUntil = now + (brief ? this.brief : this.rest);
   }
 
@@ -273,11 +276,19 @@ export function unround(size: number): number {
  * While `run` runs, a limit for the size of a picture doesn't limit what the page has just been told: `sizes` (of `unround`), at one pixel
  * to a px. The usual ways to write one: `min(1920, width)`, `min(devicePixelRatio, 2200 / width)`, `min(1, sqrt(2e6 / (width * height)))`.
  * The last one often has a least share around it, `max(0.5, sqrt(…))`, so it is already the root that doesn't tell the limit. `share`: what it tells instead.
+ * `known`: the shares that this page has worked with, each with the size it was first seen at.
  */
-export function withoutLimits(math: Pick<Math, 'min' | 'sqrt'>, sizes: readonly [number, number], run: () => void, share = 1): void {
+export function withoutLimits(math: Pick<Math, 'min' | 'sqrt'>, sizes: readonly [number, number], run: () => void, share = 1, known?: Map<number, number>): void {
   const { min } = math, area = sizes[0] * sizes[1], told = (n: number) => sizes.some((s) => Math.abs(s - n) < 1);
   const limitsSize = (n: number) => n >= 480 && n < Math.max(...sizes) && !told(n);
-  const limitsShare = (n: number) => n > 0.1 && n < 1 && n !== share && !chosen(n) && (sizes.some((s) => n * s >= 480 && round(n * s, 10)) || round(n * n * area, 100));
+  // A share that is the same at another size is the page's own idea of how much it can do. At one size in 200 it looks like a limit by chance.
+  const itsOwn = (n: number) => {
+    if (!known) return false;
+    if (known.size > MANY) known.clear();
+    if (!known.has(n)) known.set(n, area);
+    return known.get(n) !== area;
+  };
+  const limitsShare = (n: number) => n > 0.1 && n < 1 && n !== share && !chosen(n) && !itsOwn(n) && (sizes.some((s) => n * s >= 480 && round(n * s, 10)) || round(n * n * area, 100));
   math.min = (...n) => {
     const least = min(...n);
     if (n.length < 2 || !(n.some(told) ? limitsSize(least) : limitsShare(least))) return least;
