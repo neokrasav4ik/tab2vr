@@ -28,10 +28,14 @@ export function classifyPass(p: PassInfo): PassKind {
   return 'aux';
 }
 
+interface PassTarget { width: number; height: number; isWebGLCubeRenderTarget?: boolean; depthTexture?: { compareFunction?: number | null } | null }
+
 /** Is a render target big enough to be the player's view rather than a mirror or a minimap? */
-export function isViewSized(target: { width: number; height: number; isWebGLCubeRenderTarget?: boolean } | null, canvasWidth: number): boolean {
+export function isViewSized(target: PassTarget | null, canvasWidth: number): boolean {
   if (!target) return true;
   if (target.isWebGLCubeRenderTarget) return false;
+  // A depth that is only compared with is a light's map of its shadows, however large. Taken for the player's, that view would be from a headlight.
+  if (typeof target.depthTexture?.compareFunction === 'number') return false;
   return target.width >= canvasWidth * 0.4;
 }
 
@@ -39,7 +43,7 @@ export function isViewSized(target: { width: number; height: number; isWebGLCube
  * The same while the page has been told that its picture is smaller than its window. Its mirrors keep their size, and may be larger
  * than the world now. But the world has the shape of the picture, or it is what the player's camera draws.
  */
-export function isViewSizedIn(target: { width: number; height: number; isWebGLCubeRenderTarget?: boolean } | null, picture: { width: number; height: number }, players: boolean): boolean {
+export function isViewSizedIn(target: PassTarget | null, picture: { width: number; height: number }, players: boolean): boolean {
   if (!isViewSized(target, picture.width)) return false;
   return !target || players || Math.abs((target.width / target.height) * (picture.height / picture.width) - 1) < 0.03;
 }

@@ -21,6 +21,11 @@ describe('classifyPass', () => {
   ] as const)('%s', (_name, p, kind) => expect(classifyPass(pass(p))).toBe(kind));
 });
 
+it("a light's map of its shadows is not the player's view, however large it is", () => {
+  expect(isViewSized({ width: 2048, height: 1024, depthTexture: { compareFunction: 515 } }, 1280)).toBe(false);
+  expect(isViewSized({ width: 1280, height: 720, depthTexture: { compareFunction: null } }, 1280), 'the world with its depth').toBe(true);
+});
+
 it('a picture smaller than its window: the world, not a mirror that is now larger than it', () => {
   const picture = { width: 384, height: 432 };
   expect(isViewSizedIn({ width: 384, height: 432 }, picture, false)).toBe(true);
