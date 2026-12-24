@@ -316,6 +316,18 @@ test('a game that lets go of the mouse as soon as it is played with a gamepad go
   await page.waitForTimeout(1000);
   await lock(page, false);
   await expect.poll(async () => (await state())[1], 'it was let go for another reason').toBe('menu');
+  await lock(page, true);
+  await expect.poll(async () => (await state())[1]).toBe('hud');
+  await page.evaluate(() => { window.__xrDevice.controllers.left!.updateAxes('thumbstick', 0, -1); });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => {
+    const over = document.createElement('div');
+    over.style.cssText = 'position:fixed;inset:20%;background:#222c;color:#fff;z-index:99999';
+    over.innerHTML = '<h1>Game over</h1><button>Try again</button>';
+    document.body.append(over);
+    document.exitPointerLock();
+  });
+  await expect.poll(async () => (await state())[1], 'the game is over while he walks').toBe('menu');
 });
 
 test('a game that hands the mouse on to itself in a way of its own is played with the controllers, and gets its way back', async ({ page }) => {
