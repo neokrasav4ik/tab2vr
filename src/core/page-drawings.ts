@@ -100,10 +100,10 @@ export class PageDrawings {
       const by = movedLabel(el, win);
       if (!by || !el.isConnected || this.opacityOf(el, opacities) < FAINT) continue;
       yield;
-      const own = new win.DOMMatrixReadOnly(win.getComputedStyle(el).transform), r = el.getBoundingClientRect(), { left, top, transform } = el.style, [ox, oy] = win.getComputedStyle(el).transformOrigin.split(' ').map(parseFloat);
+      const own = new win.DOMMatrixReadOnly(win.getComputedStyle(el).transform), r = el.getBoundingClientRect(), { left, top, transform } = el.style, { marginLeft, marginTop } = win.getComputedStyle(el), [ox, oy] = win.getComputedStyle(el).transformOrigin.split(' ').map(parseFloat);
       const px = (v: string) => (v.endsWith('px') ? parseFloat(v) : 0);
-      // Where it would be if the page had not moved it.
-      const root: Flat = [1, 0, 0, 1, round(r.left - px(left) - own.e - ox! * (1 - own.a), 10), round(r.top - px(top) - own.f - oy! * (1 - own.d), 10)];
+      // Where it would be if the page had not moved it, and not shifted it by a margin either: that only puts its middle on the place.
+      const root: Flat = [1, 0, 0, 1, round(r.left - px(left) - own.e - ox! * (1 - own.a) - px(marginLeft), 10), round(r.top - px(top) - own.f - oy! * (1 - own.d) - px(marginTop), 10)];
       const at = over(root, by), inv = undo(at), [kx, ky] = [1 / at[0], 1 / at[3]], shapes: Shape[] = [], texts: FarText[] = [];
       if (transform && !(own.a > 0 && own.d > 0)) continue;
       let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
