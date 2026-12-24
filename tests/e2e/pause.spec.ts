@@ -93,6 +93,7 @@ test('an unknown game that has the mouse is paused with Y', async ({ page }) => 
   await page.waitForTimeout(500);
   expect(await pauses(page)).toBe(0);
   await button(page, 'y-button', 1, 'left');
+  await page.waitForTimeout(150);
   await button(page, 'y-button', 0, 'left');
   await expect.poll(() => pauses(page)).toBe(1);
 });
