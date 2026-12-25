@@ -1446,6 +1446,7 @@ export class Tab2VR {
       eyeFrames.last!.blurring = (on) => { numbers.blurs = on; };
       if (!v.gpu) eyeFrames.last!.heads = { blur: new HeadBlur(v.renderer, (t) => this.log.note(t)), ways: (i) => numbers.waysOf(i) };
       eyeFrames.last!.live = (value) => numbers.liveOf(value);
+      eyeFrames.last!.hangs = (value) => numbers.hasOwn(value);
       eyeFrames.last!.aside = (f) => numbers.aside(f);
       eyeFrames.last!.middle = () => eyeFrames.middle;
       this.eyeFrames.puts = true;

@@ -378,6 +378,9 @@ export class EyeNumbers {
     return !!r && old(r);
   }
 
+  /** Each eye gets a value of its own for this. */
+  hasOwn(t: unknown): boolean { return this.notes.has(t as Target) || this.middles.has(t as Vector2) || this.sights.has(t as Target); }
+
   /** What this would be for an eye, if the page has made it of its camera's matrices. */
   liveOf(t: unknown): ((i: number) => Matrix4 | Vector3) | null {
     const recipe = this.recipeOf(t);

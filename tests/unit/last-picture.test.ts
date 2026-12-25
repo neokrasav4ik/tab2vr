@@ -119,6 +119,57 @@ describe('what need not be drawn again for the other eye', () => {
   });
 });
 
+describe('maps of the page that are the same for both eyes', () => {
+  const above = new OrthographicCamera(), full = new OrthographicCamera();
+  above.position.set(3, 90, 4); above.updateMatrixWorld();
+  full.position.set(0, 0, 1); full.updateMatrixWorld();
+  /** A map of the ground that is new in some frames, what a step makes of it, and the world that shows that. Returns what is drawn for the second eye. */
+  function run(frames: string, more: { read?: Texture; eye?: boolean; toScreen?: boolean; early?: boolean; list?: string[] } = {}) {
+    const [map, soft, world] = ['map', 'soft', 'world'].map((name) => Object.assign(new WebGLRenderTarget(64, 64), { name })) as never as [WebGLRenderTarget, WebGLRenderTarget, WebGLRenderTarget];
+    const drawn: string[] = [], ground = { value: soft.texture as Texture }, where = { value: new Vector3(7, 8, 9) };
+    const { last, renderer, on } = noting((r) => { const to = r.getRenderTarget() as unknown as { name: string }; drawn.push(`${to?.name ?? 'its own'}${ground.value === soft.texture ? '' : ' with another map'}`); }), { camera } = last as unknown as { camera: PerspectiveCamera };
+    camera.position.set(1, 2, 3); camera.updateMatrixWorld();
+    if (more.list) Object.assign(renderer, { properties: { get: (o: { version?: number }) => ({ uniformsList: more.list!.map((id) => ({ id })), __version: o.version }) } });
+    if (more.toScreen) last.screen = () => soft;
+    if (more.eye) last.hangs = (v) => v === where.value;
+    const things = new Scene().add(new Mesh(new PlaneGeometry(), new MeshBasicMaterial()));
+    const step = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { map: { value: map.texture }, where, ...(more.read && { read: { value: more.read } }) } }));
+    const all = new Scene().add(new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { ground } })));
+    [...frames].forEach((frame, i) => {
+      last.begin(i * 14, true);
+      const maps = (): void => { on(map); last.note([things, above] as never, false); on(soft); last.note([step, full] as never, false); }, view = (): void => { on(world); last.note([all, camera] as never, true); };
+      if (more.early) view();
+      if (frame === 'm') maps();
+      if (!more.early) view();
+      last.end(true);
+      drawn.push('|');
+      last.play((_, draw) => { draw(); }, 1, true);
+    });
+    expect(renderer).toBeTruthy();
+    return drawn.join(' ').replace(/^\| ?/, '').split(' | ');
+  }
+  it('are not drawn again, and both eyes read the same one, also when it is new only now and then', () => {
+    expect(run('mww')).toEqual(['world', 'world', 'world']);
+    expect(run('wwmwmw')).toEqual(Array(6).fill('world'));
+  });
+  it('but they are when a step hands in something of the eye', () => {
+    expect(run('mm', { eye: true })[1]).toContain('soft');
+  });
+  it('or reads a picture that nobody knows', () => {
+    expect(run('mm', { read: new WebGLRenderTarget(4, 4).texture })[1]).toContain('soft');
+  });
+  it('but not when its shader never asks for that picture: pages hand all they have to every material', () => {
+    const list = { list: ['map', 'where'] };
+    expect(run('mm', { read: new WebGLRenderTarget(4, 4).texture, ...list })).toEqual(['world', 'world']);
+  });
+  it('or goes to the buffer of the headset', () => {
+    expect(run('mm', { toScreen: true })[1]).toContain('soft');
+  });
+  it('or when the world has read it before it was new: the second eye is to see the same', () => {
+    expect(run('mmm', { early: true })[2]).toBe('world with another map its own');
+  });
+});
+
 describe('a step drawn again', () => {
   const buffer = new WebGLRenderTarget(4, 4), eye = new OrthographicCamera();
 
