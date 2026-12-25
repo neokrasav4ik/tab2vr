@@ -891,9 +891,19 @@ Object.assign(window, { loadSky: () => {
   const sky = new THREE.Scene(), pmrem = new THREE.PMREMGenerator(renderer);
   sky.add(new THREE.Mesh(new THREE.SphereGeometry(50, 16, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide })));
   const light = pmrem.fromScene(sky, 0, 0.1, 100);
-  // One of the six views, and its first blurred copy above them: rough things take their light from there.
-  const at = (y: number) => { const pixel = new Uint16Array(4); renderer.readRenderTargetPixels(light, 64, y, 1, 1, pixel); return THREE.DataUtils.fromHalfFloat(pixel[0]!); };
-  const bright = [at(64), at(576)];
+  // One of the six views, and a blurred copy of it: rough things take their light from there. New versions keep them in the levels of a cube, old ones side by side in a flat picture.
+  const gl = renderer.getContext() as WebGL2RenderingContext, cube = !!(light as { isWebGLCubeRenderTarget?: boolean }).isWebGLCubeRenderTarget;
+  const texture = (renderer.properties.get(light.texture) as { __webglTexture: WebGLTexture }).__webglTexture, old = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null, own = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, own);
+  const at = (y: number, level: number) => {
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, cube ? gl.TEXTURE_CUBE_MAP_POSITIVE_X : gl.TEXTURE_2D, texture, cube ? level : 0);
+    const pixel = new Float32Array(4);
+    gl.readPixels(cube ? 4 : 64, cube ? 4 : y, 1, 1, gl.RGBA, gl.FLOAT, pixel);
+    return pixel[0]!;
+  };
+  const bright = [at(64, 0), at(576, 3)];
+  gl.bindFramebuffer(gl.FRAMEBUFFER, old);
+  gl.deleteFramebuffer(own);
   pmrem.dispose();
   return bright;
 } });

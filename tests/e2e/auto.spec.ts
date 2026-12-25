@@ -745,9 +745,10 @@ for (const query of ['wet', 'wet=after']) test(`a world that shows a copy of the
   }
   expect(errors).toEqual([]);
 });
-for (const mode of ['raf', 'composer']) {
-  test(`${mode}: the light of the sky of a level that is loaded in VR is as bright as outside, sharp and blurred`, async ({ page }) => {
-    await open(page, 'mode=' + mode);
+
+for (const query of ['three=three&mode=raf', 'three=three&mode=composer', 'three=three-r150&mode=raf']) {
+  test(`${query}: the light of the sky of a level that is loaded in VR is as bright as outside, sharp and blurred`, async ({ page }) => {
+    await open(page, query);
     const load = () => page.evaluate(() => (window as unknown as { loadSky(): number[] }).loadSky().map((v) => +v.toFixed(2)));
     expect(await load()).toEqual([1, 1]);
     await enterVr(page);
