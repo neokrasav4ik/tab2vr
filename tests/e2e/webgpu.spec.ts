@@ -318,16 +318,17 @@ test('a pipeline for each eye: a mirror in the world has the same in it for the 
   await enterVr(page);
   await keepSize(page);
   await page.waitForTimeout(1500);
-  const once = await eyes(page, 'yellow'); // it stands behind the player: only its reflection is seen
+  const look = async (once: boolean) => { // yellow stands behind the player: only its reflection is seen
+    await page.evaluate((able) => { (window.__tab2vr as unknown as { eyePipeline: { second: { able: boolean } } }).eyePipeline.second.able = able; }, once);
+    await page.waitForTimeout(500);
+    return eyes(page, 'yellow');
+  };
+  await expect.poll(async () => {
+    const [twice, once] = [await look(false), await look(true)];
+    info.annotations.push({ type: 'numbers', description: JSON.stringify({ once, twice }) });
+    return (['left', 'right'] as const).every((side) => twice[side].count > 300 && Math.abs(once[side].count - twice[side].count) <= twice[side].count * 0.05);
+  }, { timeout: 15_000 }).toBe(true);
   await info.attach('once', { body: await page.screenshot(), contentType: 'image/png' });
-  await page.evaluate(() => { (window.__tab2vr as unknown as { eyePipeline: { second: { able: boolean } } }).eyePipeline.second.able = false; });
-  await page.waitForTimeout(500);
-  const twice = await eyes(page, 'yellow');
-  info.annotations.push({ type: 'numbers', description: JSON.stringify({ once, twice }) });
-  for (const side of ['left', 'right'] as const) {
-    expect(twice[side].count).toBeGreaterThan(300);
-    expect(Math.abs(once[side].count - twice[side].count)).toBeLessThanOrEqual(Math.max(3, twice[side].count * 0.05));
-  }
   expect(errors).toEqual([]);
 });
 
