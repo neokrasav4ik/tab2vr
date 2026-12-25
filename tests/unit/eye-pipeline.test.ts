@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Matrix4, PerspectiveCamera, Vector2 } from 'three';
+import { Matrix4, Object3D, PerspectiveCamera, Scene, Vector2 } from 'three';
 import { profiles } from '../../profiles';
-import { lookThrough, solidColor, withSize } from '../../src/core/eye-pipeline';
+import { lookThrough, solidColor, standStill, withSize } from '../../src/core/eye-pipeline';
 import { findProfile } from '../../src/core/profile';
 import { takeXrLoop } from '../../src/core/session';
 
@@ -72,4 +72,21 @@ it('takes the loop that the page gives to renderer.xr, with or without such a me
 
 it('BFCM has a profile, on the globe and in the game', () => {
   for (const path of ['', 'skate']) expect(findProfile(profiles, 'https://bfcm.shopify.com/' + path)).toMatchObject({ id: 'bfcm', eyePipeline: true });
+});
+
+it('for the second eye the world stands still, and what the player holds goes with the eye', () => {
+  const world = new Scene(), cam = new PerspectiveCamera(), held = new Object3D(), rock = new Object3D();
+  held.position.z = -1;
+  world.add(cam.add(held), rock);
+  world.updateMatrixWorld();
+  const back = lookThrough(cam, { matrixWorld: new Matrix4().makeTranslation(5, 0, 0), projectionMatrix: new Matrix4() }), move = standStill(world, cam)!;
+  rock.position.x = 3;
+  if (world.matrixWorldAutoUpdate) world.updateMatrixWorld(); // as three.js does it when it draws
+  expect(held.matrixWorld.elements.slice(12, 15)).toEqual([5, 0, -1]);
+  expect(rock.matrixWorld.elements[12]).toBe(0);
+  move();
+  back();
+  expect(world.matrixWorldAutoUpdate).toBe(true);
+  world.matrixWorldAutoUpdate = false; // the page's own wish
+  expect(standStill(world, cam)).toBeNull();
 });

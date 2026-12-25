@@ -64,6 +64,17 @@ export function lookThrough(camera: PerspectiveCamera, eye: Eye): () => void {
   };
 }
 
+/**
+ * Where everything in the world stands was worked out for the first eye. For the second one only what hangs on the camera is worked out
+ * again, until the returned function is called. The camera already looks through that eye.
+ */
+export function standStill(world: Scene | null, camera: PerspectiveCamera): (() => void) | null {
+  if (!world?.matrixWorldAutoUpdate) return null;
+  if (camera.children.length) camera.updateMatrixWorld();
+  world.matrixWorldAutoUpdate = false;
+  return () => { world.matrixWorldAutoUpdate = true; };
+}
+
 /** Everything that asks the renderer how big the picture is gets the size of one eye. */
 export function withSize(r: SizedRenderer, width: number, height: number, draw: () => void, hear?: (size: Vector2) => void): void {
   const names = ['getDrawingBufferSize', 'getSize', 'getPixelRatio'] as const;
@@ -152,6 +163,7 @@ export class EyePipeline {
       const shadows = i ? this.lights.keep(this.world(), (t) => this.history.drewFor(0, t)) : null;
       if (shadows) this.history.share(shadows.maps);
       const back = lookThrough(camera, eye), copiesBack = this.copies.toEye(camera, this.world(), i);
+      const still = i ? standStill(this.world(), camera) : null;
       const paint = () => {
         this.clear(background);
         r.autoClear = false;
@@ -160,7 +172,7 @@ export class EyePipeline {
       };
       try {
         if (other && this.canvas.wanted(quad)) this.canvas.draw(target, i, width, height, paint); else paint();
-      } finally { r.autoClear = autoClear; shadows?.back(); copiesBack(); back(); this.history.end(); }
+      } finally { r.autoClear = autoClear; still?.(); shadows?.back(); copiesBack(); back(); this.history.end(); }
     });
   }
 
