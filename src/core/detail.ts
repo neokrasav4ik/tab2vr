@@ -26,6 +26,13 @@ const LATE_FRAME = 1.4; // times a frame
 const MORE = 1.05, AS_MUCH = 1.15; // ms against a frame, and against before: see `inTime`
 const MEMORY = 0.03; // of a frame in the share of late ones: that is about the last half second
 const CALM_SHARE = 0.02, LATE_SHARE = 0.12, BAD_SHARE = 0.3;
+const LATELY = 3000, LONGER = 12_000; // ms that tell how many frames there really are: a card that is behind lets many begin in time, and then none for half a second
+const BEHIND = 1.03; // times a frame from one to the next, on average, in both halves of one of these
+const ITS_OWN = 0.8; // so much of that time the card must have worked for it to be the reason
+const FITS = 0.85; // of a frame: what a change aims at when the ms are known to be right
+const ROOM = 0.9; // of a frame: what a larger picture may take where the ms for a pixel are known
+const KNOWN = 60_000, LONGEST = 240_000; // ms that they are remembered when a larger picture was too much again, twice as long each time
+const PROVOKED = 20_000; // ms after a larger picture: so late it may still be the reason
 const SPEEDS_UP = 0.93; // ms for a pixel, against before: the card has raised its clock
 const TRIES = 3;
 const OTHER = 0.04;
@@ -80,6 +87,16 @@ export class Detail {
    * would only be a worse one.
    */
   private inTime: { size: number; ms: number } | null = null;
+  /** when the last frames began, those that the page has left out as well */
+  private turns: number[] = [];
+  /** ms of script in a frame of the page, 0: not known. When that alone fills a frame, a smaller picture is no help. */
+  script = 0;
+  /**
+   * ms of the card for a picture as sharp as the eye, where a larger one was too much last: it had no reason to slow its clock down there. When nobody had
+   * asked for more, it may have been another program, and nothing is remembered.
+   */
+  private heavy = { ms: 0, until: -Infinity, pause: KNOWN };
+  private rose = -Infinity;
   /** A large step has been too much. */
   private careful = false;
 
@@ -87,7 +104,7 @@ export class Detail {
   constructor(private readonly note: (text: string) => void) {}
 
   /** The page has been told a size, or has begun anew. */
-  begin(): void { this.frames = 0; this.samples = []; this.late = 0; }
+  begin(): void { this.frames = 0; this.samples = []; this.late = 0; this.turns = []; }
 
   /** The page does not get over another size: it keeps this one. */
   stay(told: Told = this.told): void {
@@ -115,6 +132,9 @@ export class Detail {
   frame(size: number, shape: number, period: number, now: number): boolean {
     const took = now - this.last;
     this.last = now;
+    if (took >= 1000) this.turns = [];
+    this.turns.push(now);
+    while (now - this.turns[0]! > LONGER) this.turns.shift();
     if (!size) return false; // the page has left this one out, to keep a rate of its own: the next one is not late for that
     if (!this.frames++) this.since = now;
     // Pages that find themselves too slow, or quick again, change their size on their own, and take it from the real window. That is seen at
@@ -148,9 +168,13 @@ export class Detail {
     const hopeless = last.length >= FEW && last[0]! > period * HOPELESS;
     if ((last.length < (this.eager ? EAGER : SAMPLES) && !hopeless) || !ms || !period) return false;
     const { rise } = this, room = period / ms, rate = ms / size ** 2, awake = now >= this.restUntil;
+    if (this.behind(ms, period, now)) {
+      this.inTime = null; // whatever has been in time with so many ms, this is not
+      return this.fall(now, Math.max(rise?.size ?? 0, size * Math.sqrt(FITS * room)), ms);
+    }
     if (this.late > LATE_SHARE) return room * LATE < 1 && this.fall(now, Math.max(rise?.size ?? 0, size * Math.sqrt(AIM * room)), ms);
     if (!this.calm) return false;
-    if (ms > period * MORE && size >= (this.inTime?.size ?? 0) * SHARP) this.inTime = { size: Math.max(size, this.inTime?.size ?? 0), ms: Math.max(ms, this.inTime?.ms ?? 0) };
+    if (ms > period * MORE && this.pace(period, now) < BEHIND && size >= (this.inTime?.size ?? 0) * SHARP) this.inTime = { size: Math.max(size, this.inTime?.size ?? 0), ms: Math.max(ms, this.inTime?.ms ?? 0) };
     if (rise) { // it went well
       this.rise = null;
       if (rise.smooth === this.smooth) this.speedsUp = rate < rise.rate * SPEEDS_UP;
@@ -165,16 +189,34 @@ export class Detail {
     // Not sure at all: one step, and only on if the card has sped up for it. Beyond the pixels of the eye that isn't worth it.
     if (!sure && (size >= SHARP || !awake)) return false;
     if (!sure && rise && !this.speedsUp) { this.wait(now); return false; }
-    const leap = !sure && this.speedsUp && !this.careful, next = Math.min(this.top, sure || Math.min(1, size * (leap ? LEAP : TRY)));
+    if (!sure && ms > period && (this.rest || this.brief)) return false; // the card fills the frame, and more has been too much here or elsewhere
+    // Where a pixel takes as long as where more was too much, the same size would be too much again.
+    const known = !sure && now < this.heavy.until ? Math.sqrt((period * ROOM) / Math.min(rate, this.heavy.ms)) : Infinity;
+    const leap = !sure && this.speedsUp && !this.careful, next = Math.min(this.top, known, sure || Math.min(1, size * (leap ? LEAP : TRY)));
     if (next <= size * (1 + STEP)) return false;
+    this.rose = now;
     this.rise = { size, smooth: this.smooth, rate, leap };
     return this.go(next, ms);
+  }
+
+  /** Times a frame from one to the next in the last `span` ms, 0: not known yet. The better half counts: what happens once is no reason. */
+  private pace(period: number, now: number, span = LATELY): number {
+    const { turns } = this, from = turns.findIndex((t) => now - t <= span), half = turns.findIndex((t) => now - t <= span / 2), end = turns.length - 1;
+    if (now - turns[0]! < span * 0.9 || half <= from || end <= half) return 0;
+    return Math.min((turns[half]! - turns[from]!) / (half - from), (now - turns[half]!) / (end - half)) / period;
+  }
+
+  /** There are fewer frames than there should be, and as few as the card can do in its ms. */
+  private behind(ms: number, period: number, now: number): boolean {
+    if (ms <= period || !this.script || this.script >= period * LATE) return false;
+    return [LATELY, LONGER].some((span) => { const pace = this.pace(period, now, span); return pace > BEHIND && ms > pace * period * ITS_OWN; });
   }
 
   /** Frames come late: less work for the card, `next` at least. */
   private fall(now: number, next: number, ms: number): boolean {
     const { rise } = this, size = this.now;
     this.rise = null;
+    if (ms && now - this.rose < PROVOKED) this.heavy = { ms: ms / size ** 2, until: now + this.heavy.pause, pause: Math.min(LONGEST, this.heavy.pause * 2) };
     if (ms && this.inTime && ms <= this.inTime.ms * AS_MUCH) {
       next = Math.max(next, this.inTime.size);
       if (next > size * (1 - STEP)) return false;
