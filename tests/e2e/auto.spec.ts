@@ -762,7 +762,7 @@ test('rows of a list at one side, from top to bottom, are a menu though they are
   await open(page, 'mode=composer');
   const list = (width: number, rows: number) => page.evaluate(([w, n]) => {
     document.getElementById('list')?.remove();
-    document.body.insertAdjacentHTML('beforeend', `<div id="list" style="position:fixed;left:0;top:0;bottom:0;width:${w! * 100}%;background:#eee;color:#111">${['Rally', 'Stage', 'Garage', 'Settings', 'Controls'].slice(0, n).map((t) => `<div style="cursor:pointer;height:16%"><b>${t}</b></div>`).join('')}</div>`);
+    document.body.insertAdjacentHTML('beforeend', `<div id="list" style="position:fixed;z-index:1000;left:0;top:0;bottom:0;width:${w! * 100}%;background:#eee;color:#111">${['Rally', 'Stage', 'Garage', 'Settings', 'Controls'].slice(0, n).map((t) => `<div style="cursor:pointer;height:16%"><b>${t}</b></div>`).join('')}</div>`);
   }, [width, rows]);
   const state = () => page.evaluate(() => (window.__tab2vr.report() as unknown as { menuScreen: { state: string } }).menuScreen.state);
   await list(0.31, 2);
