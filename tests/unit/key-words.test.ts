@@ -389,3 +389,9 @@ it('a row of a list may tell of two keys at once, each with its own', () => {
   const one = read(row('Jump  /  Double jump', 'Space  /  J') + row('Reload', 'R'));
   expect(one.codeOf('jump')).toBe('Space');
 });
+
+it('the keys may stand first, and in small letters what they do', () => {
+  const row = (keys: string, does: string) => `<p><kbd>${keys}</kbd> ${does}</p>`;
+  const w = read(row('W A S D', 'Move') + row('MOUSE', 'Look') + row('LMB / RMB', 'Fire / aim') + row('R', 'Reload') + row('SHIFT / C', 'Sprint / crouch') + row('SPACE', 'Jump') + row('Q', 'Heal'));
+  for (const [act, code] of [['aim', 'Button2'], ['fire', 'Button0'], ['sprint', 'ShiftLeft'], ['crouch', 'KeyC'], ['heal', 'KeyQ']] as const) expect(w.codeOf(act), act).toBe(code);
+});
