@@ -227,6 +227,26 @@ test('a list of large buttons at the side is a menu while the keys choose from i
   expect(await errors(page)).toEqual([]);
 });
 
+test('a result right on the picture is a menu when the page puts the keys on "Ride again", a row of tools that was clicked is not', async ({ page }) => {
+  await open(page, 'ui=none');
+  await enterVrByKey(page);
+  const show = (words: string[]) => page.evaluate((words) => {
+    document.getElementById('row')?.remove();
+    document.body.insertAdjacentHTML('beforeend', `<div id="row" style="position:fixed;left:40px;bottom:60px;z-index:1000">${words.map((n) => `<button style="height:30px">${n}</button>`).join('')}</div>`);
+  }, words);
+  await show(['Restart', 'Camera', 'Sound']);
+  await page.locator('#row button').first().click();
+  await page.waitForTimeout(600);
+  expect(await screen(page)).toMatchObject({ state: 'hud' });
+  await show(['Ride again', 'Records', 'Menu']);
+  await page.waitForTimeout(600);
+  expect(await screen(page)).toMatchObject({ state: 'hud' });
+  await page.keyboard.press('Shift');
+  await page.evaluate(() => document.querySelector<HTMLElement>('#row button')!.focus());
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  expect(await errors(page)).toEqual([]);
+});
+
 test('two large buttons at the side are a menu if one of them starts the game', async ({ page }) => {
   await page.addInitScript(() => {
     const button = 'style="display:block;width:410px;height:70px"';

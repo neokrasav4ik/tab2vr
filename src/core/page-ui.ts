@@ -838,6 +838,10 @@ function hasPanel(win: Window & typeof globalThis, width: number, height: number
     for (const b of texts) if (usable(b) && ++n > 2) return true;
   }
   if (texts.some((b) => AGAIN.test(b.textContent!) && usable(b) && isResult(win, b, width, height))) return true;
+  // Words right on the game's picture, with no panel behind them: the page has put the keys on "Ride again", beside other words to choose from. A click alone,
+  // on "Restart" in a row of tools, leaves no such mark.
+  const on = doc.activeElement;
+  if (on && texts.includes(on) && AGAIN.test(on.textContent!) && on.matches(':focus-visible') && usable(on) && texts.filter((b) => b !== on && usable(b)).length > 1) return true;
   if (picksOne(buttons, usable)) return true;
   // What is written on a button may be a picture, or a part of the game's own: then only its label says what it is.
   const named = buttons.filter((b) => WORD.test(b.textContent ?? '') || WORD.test(b.getAttribute('aria-label') ?? ''));
