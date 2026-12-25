@@ -24,7 +24,7 @@ export interface Said {
 const PIECE = 1 << 18, OVERLAP = 2000; // letters
 /** As much of the words of a page is looked through for the help of its gamepad. */
 const WORDS = 200_000;
-const LARGEST = 24e6, MOST = 80, WRITTEN = 400; // files to fetch; scripts in the page itself, where games in one file have dozens
+const LARGEST = 48e6, MOST = 80, WRITTEN = 400; // files to fetch; scripts in the page itself, where games in one file have dozens
 const CODE = /^(?:Key[A-Z]|Digit\d|Arrow(?:Up|Down|Left|Right)|Space|Tab|Enter|Escape|(?:Shift|Control)(?:Left|Right))$/;
 /** ['Seal suit','H'] or ['[H]','Seal suit'] */
 const PAIR = /\[\s*(["'`])([^"'`<>{}\\\n]{1,48})\1\s*,\s*(["'`])([^"'`<>{}\\\n]{1,48})\3\s*\]/g;
@@ -116,8 +116,11 @@ export function dottedIn(text: string): Said['keys'] {
   return [];
 }
 
+/** A key with a colon; without several of them the slow search for the whole text is not worth it. */
+const KEYED = /(?:\b[A-Z]|\b(?:SHIFT|Shift|SPACE|Space|Esc|ESC|Tab|TAB|Ctrl|CTRL|click|arrows|Arrows)): [A-Za-z]/g;
 /** "W / S: loop &nbsp; Q / E: roll<br>Shift: boost &nbsp; Space / click: fire": the help that a page shows only before the game. */
 export function colonsIn(text: string): Said['keys'] {
+  if ((text.match(KEYED)?.length ?? 0) < 4) return [];
   for (const [, , raw] of text.matchAll(/(["'`])((?:(?!\1)[^\\\n]|\\.){40,1500})\1/g)) {
     if (raw!.split(':').length < 5) continue;
     const out = new Map<string, string>();
