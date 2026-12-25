@@ -160,6 +160,7 @@ export class FrameSteps {
     private readonly ownLens: () => number,
   ) {
     this.numbers = new EyeNumbers(camera);
+    this.numbers.pictures = () => this.sizes();
     this.memory = new EyeMemory(gpu);
     this.canvas = new GpuCanvas(renderer, gpu);
     this.blurs = new BlurWidth(renderer.domElement.height);
@@ -197,6 +198,12 @@ export class FrameSteps {
     watch('setPixelRatio', (n) => { if (n) ratio = n; });
     watch('setSize', size);
     watch('setDrawingBufferSize', (w, h, n) => { if (n) ratio = n; size(w!, h!); });
+  }
+
+  /** Of the page's pictures in this frame, and of its canvas. */
+  private *sizes(): Iterable<readonly [number, number]> {
+    const known = new Set<string>(), of = this.steps.flatMap(({ state: { target: t } }) => (t ? [[t.width, t.height] as const] : []));
+    for (const size of [[this.width, this.height] as const, ...(this.asked ? [this.asked] : []), ...of]) if (!known.has(size.join())) { known.add(size.join()); yield size; }
   }
 
   /** How large the page believes its canvas to be: as large as it has made it, when its pictures in this frame are of that size and none is of the size it was told. */

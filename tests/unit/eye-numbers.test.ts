@@ -336,3 +336,47 @@ it('a page that works out by hand where a point of its picture looks to: the axe
   n.dispose();
   expect(Object.hasOwn(camera, 'updateMatrixWorld')).toBe(false);
 });
+
+it('a phone that the page draws once more over its picture, pixel by pixel, is where each eye sees it', () => {
+  const camera = new PerspectiveCamera(64, 1.6, 0.1, 100), n = new EyeNumbers(camera), scene = new Scene(), size = [1600, 1000] as const;
+  const phone = new Matrix4().makeRotationY(0.4).multiply(new Matrix4().makeRotationX(-0.6)).setPosition(0.12, 1.1, -0.6), m = new Matrix4(), other = new Matrix4().makeRotationX(0.3);
+  n.pictures = () => [[800, 500], size];
+  camera.position.set(0.02, 1.5, 0.1);
+  camera.rotation.set(-0.3, 0.1, 0.05);
+  const [w, h] = [0.151, 0.071];
+  // as pages do it by hand: the sides of the phone and the way from its corner, against the ray through a pixel
+  const work = () => {
+    n.watch(true);
+    camera.updateMatrixWorld();
+    const e = camera.matrixWorld.elements, k = phone.elements, ty = Math.tan((camera.fov * Math.PI) / 360), tx = ty * camera.aspect;
+    const axis = (c: number) => new Vector3(e[c * 4], e[c * 4 + 1], e[c * 4 + 2]);
+    const right = new Vector3(k[0], k[1], k[2]).multiplyScalar(w), down = new Vector3(k[4], k[5], k[6]).multiplyScalar(-h);
+    const from = new Vector3().setFromMatrixPosition(camera.matrixWorld).sub(new Vector3(-w / 2, h / 2, 0).applyMatrix4(phone));
+    const dx = axis(0).multiplyScalar((2 * tx) / size[0]), dy = axis(1).multiplyScalar((-2 * ty) / size[1]), first = axis(0).multiplyScalar(-tx).add(axis(1).multiplyScalar(ty)).sub(axis(2));
+    [from.clone().cross(down), right.clone().cross(from), right.clone().cross(down)].forEach((v, i) => m.elements.splice(i * 4, 4, dx.dot(v), dy.dot(v), first.dot(v), i + 0.5));
+    n.pause();
+  };
+  work();
+  n.watch(false);
+  const eyes = [-0.03, 0.03].map((x) => ({ world: camera.matrixWorld.clone().multiply(new Matrix4().makeTranslation(x, 0, 0)), projection: new Matrix4().makePerspective(-0.09 + x / 2, 0.09 + x / 2, 0.08, -0.1, 0.1, 100) }));
+  eyes.forEach((eye, i) => n.look(i, eye.world, eye.projection));
+  n.toEye(0, scene)();
+  n.seen(m);
+  n.seen(other);
+  n.pause();
+  const own = m.toArray(), turned = other.toArray();
+  for (const [i, eye] of eyes.entries()) {
+    const back = n.toEye(i, scene);
+    for (const [u, v] of [[0.2, 0.3], [0.9, 0.6]] as const) {
+      const at = new Vector3((u - 0.5) * w, (0.5 - v) * h, 0).applyMatrix4(phone).applyMatrix4(eye.world.clone().invert()).applyMatrix4(eye.projection);
+      const pixel = new Vector3((at.x * 0.5 + 0.5) * size[0], (0.5 - at.y * 0.5) * size[1], 1), [a, b, c] = [0, 4, 8].map((k) => pixel.dot(new Vector3(m.elements[k], m.elements[k + 1], m.elements[k + 2])));
+      expect(a! / c!).toBeCloseTo(u, 6);
+      expect(b! / c!).toBeCloseTo(v, 6);
+    }
+    expect([m.elements[3], m.elements[7], m.elements[11]]).toEqual([0.5, 1.5, 2.5]);
+    expect(other.toArray()).toEqual(turned);
+    back();
+    expect(m.toArray()).toEqual(own);
+  }
+  n.dispose();
+});

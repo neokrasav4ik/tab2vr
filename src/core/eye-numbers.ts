@@ -19,7 +19,13 @@ interface Middle { op: 'middle'; shift: readonly [number, number]; /** -1: the p
 interface Axis { op: 'axis'; column: 0 | 1 | 2; sign: 1 | -1 }
 /** How far the lens looks to the side and up, one step ahead of it. */
 interface Reach { op: 'reach' }
-type Sight = Middle | Axis | Reach;
+/**
+ * From a pixel of the picture to a place on a flat thing in the world, a phone or a dial, that the page draws once more over its picture: three rows
+ * for `right`, `down` and the depth. `size`: of the picture, in pixels. `rest`: what else the page keeps in that matrix.
+ */
+interface Glass { op: 'glass'; right: V3; down: V3; corner: V3; size: readonly [number, number]; rest: readonly number[] }
+type V3 = readonly [number, number, number];
+type Sight = Middle | Axis | Reach | Glass;
 /** What an eye sees. `sides`: through the page's other cameras. */
 export interface EyeView { world: Matrix4; projection: Matrix4; sides?: readonly EyeView[] }
 /** `cameras`: whose views the `sides` are. A recipe is asked again later on, and by then the page's picture may have other parts. */
@@ -40,6 +46,13 @@ const SMALL = 0.03; // more than this is not a part of a pixel, but how the page
 
 const AXES = [0, 1, 2, 4, 5, 6, 8, 9, 10] as const; // where they are in a matrix
 
+const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const sum = (...parts: ReadonlyArray<readonly [V3, number]>): V3 => [0, 1, 2].map((i) => parts.reduce((n, [v, k]) => n + v[i]! * k, 0)) as unknown as V3;
+const axisOf = (m: ArrayLike<number>, column: number): V3 => {
+  const v: V3 = [m[column * 4]!, m[column * 4 + 1]!, m[column * 4 + 2]!];
+  return sum([v, 1 / Math.hypot(...v)]);
+};
 const isMatrix = (t: Target): t is Matrix4 => 'elements' in t;
 const isPlace = (t: unknown): t is Vector3 => !!(t as Vector3 | null)?.isVector3;
 const isPair = (t: unknown): t is Vector2 => !!(t as Vector2 | null)?.isVector2;
@@ -92,9 +105,9 @@ export class EyeNumbers {
   private middle: readonly [number, number] = [0, 0];
   private readonly middles = new Set<Vector2>();
   /** Pages that work out by hand where a point of their picture looks to: the camera's axes, the reach of its lens and the shift of the picture. */
-  private readonly sights = new Map<Target, 'axis' | 'reach' | 'shift'>();
+  private readonly sights = new Map<Target, 'axis' | 'reach' | 'shift' | 'glass'>();
   /** The page's camera when it has last drawn a step: its axes, and those four numbers of its lens. */
-  private stands: { axes: readonly number[]; lens: readonly [number, number, number, number]; /** by its angle: we may have widened the lens with the zoom */ angle: readonly [number, number] } | null = null;
+  private stands: { axes: readonly number[]; lens: readonly [number, number, number, number]; /** by its angle: we may have widened the lens with the zoom */ angle: readonly [number, number]; at: V3 } | null = null;
   /** the axes as they were marked */
   private turned: readonly number[] = [];
   private watching = false;
@@ -336,15 +349,20 @@ export class EyeNumbers {
   /** While an eye is drawn: how the page made what this held before. */
   madeOf(t: unknown): Made | null { return this.lent?.find(([held]) => held === t)?.[1] ?? null; }
 
+  /** How large the page's pictures may be, in pixels. */
+  pictures: (() => Iterable<readonly [number, number]>) | null = null;
+
   /** The page's shader reads this in one of the page's draws. */
   seen(value: unknown): void {
     if (isPair(value) && value.x === this.middle[0] && value.y === this.middle[1]) this.middles.add(value);
+    if ((value as { isMatrix4?: boolean } | null)?.isMatrix4 && !this.sights.has(value as Matrix4) && !this.notes.has(value as Matrix4) && this.glassOf(value as Matrix4)) this.sights.set(value as Matrix4, 'glass');
     if ((!isPair(value) && !isPlace(value)) || this.sights.has(value) || this.notes.has(value) || this.middles.has(value as Vector2)) return;
     for (const kind of ['axis', 'reach', 'shift'] as const) if (this.sightOf(value, kind)) { this.sights.set(value, kind); return; }
   }
 
   /** Is this the camera's axis, the reach of its lens, or the shift of the picture, as the page has them now? */
-  private sightOf(t: Target, kind: 'axis' | 'reach' | 'shift'): Sight | null {
+  private sightOf(t: Target, kind: 'axis' | 'reach' | 'shift' | 'glass'): Sight | null {
+    if (kind === 'glass') return isMatrix(t) ? this.glassOf(t) : null;
     if (!this.stands || isMatrix(t)) return null;
     const { axes, lens: [w, h, x, y], angle } = this.stands;
     if (kind === 'axis') {
@@ -365,7 +383,36 @@ export class EyeNumbers {
     return own ? { op: 'middle', shift: [x, y], sign: -1 } : null;
   }
 
+  /** The two sides of such a thing are at a right angle. With another lens, size or place of the camera than the page has used, they come out crooked. */
+  private glassOf({ elements: e }: Matrix4): Glass | null {
+    const { stands, pictures } = this;
+    if (!stands || !pictures || !e[0] || !e[10]) return null;
+    const [x, y, z] = [0, 1, 2].map((k) => { const v = stands.axes.slice(k * 3, k * 3 + 3) as unknown as V3; return sum([v, 1 / Math.hypot(...v)]); }) as [V3, V3, V3];
+    const { angle: [w, h], at } = stands;
+    for (const size of pictures()) {
+      const [u, v, n] = [0, 4, 8].map((k) => {
+        const a = (e[k]! * size[0]) / (2 * w), b = (-e[k + 1]! * size[1]) / (2 * h);
+        return sum([x, a], [y, b], [z, h * b - w * a - e[k + 2]!]);
+      }) as [V3, V3, V3], long = dot(u, cross(v, n));
+      if (!(long > 0)) continue;
+      let k = 1 / Math.sqrt(long);
+      if (dot(cross(u, v), z) * k > 0) k = -k; // it is ahead, not behind
+      const right = sum([cross(v, n), k]), down = sum([cross(n, u), k]), a = Math.hypot(...right), b = Math.hypot(...down);
+      if (!(a > 1e-4 && b > 1e-4 && a < 1e3 && b < 1e3) || Math.abs(dot(right, down)) > 1e-6 * a * b) continue;
+      return { op: 'glass', right, down, corner: sum([at, 1], [cross(u, v), k]), size, rest: [e[3]!, e[7]!, e[11]!, e[12]!, e[13]!, e[14]!, e[15]!] };
+    }
+    return null;
+  }
+
+  private static glassFor({ right, down, corner, size, rest }: Glass, { projection: { elements: e }, world: { elements: m } }: EyeView): readonly number[] {
+    const [x, y, z] = [axisOf(m, 0), axisOf(m, 1), axisOf(m, 2)], from = sum([[m[12]!, m[13]!, m[14]!], 1], [corner, -1]);
+    const across = sum([x, 2 / (e[0]! * size[0])]), below = sum([y, -2 / (e[5]! * size[1])]), first = sum([x, (e[8]! - 1) / e[0]!], [y, (e[9]! + 1) / e[5]!], [z, -1]);
+    const rows = [cross(from, down), cross(right, from), cross(right, down)].map((v, i) => [dot(across, v), dot(below, v), dot(first, v), rest[i]!]);
+    return [...rows.flat(), ...rest.slice(3)];
+  }
+
   valueFor({ recipe, place }: Made, i: number): readonly number[] {
+    if (recipe.op === 'glass') return EyeNumbers.glassFor(recipe, this.views[i]!.now);
     if (recipe.op === 'middle' || recipe.op === 'reach' || recipe.op === 'axis') {
       const { projection: { elements: e }, world: { elements: m } } = this.views[i]!.now;
       if (recipe.op === 'reach') return [1 / e[0]!, 1 / e[5]!];
@@ -390,7 +437,7 @@ export class EyeNumbers {
     this.watches(false);
     if (watching && !this.lent) {
       const { projectionMatrix: { elements: p }, matrixWorld: { elements: m }, fov, aspect } = this.camera, up = Math.tan((fov * Math.PI) / 360);
-      this.stands = { axes: AXES.map((k) => m[k]!), lens: [p[0]!, p[5]!, p[8]!, p[9]!], angle: [up * aspect, up] };
+      this.stands = { axes: AXES.map((k) => m[k]!), lens: [p[0]!, p[5]!, p[8]!, p[9]!], angle: [up * aspect, up], at: [m[12]!, m[13]!, m[14]!] };
     }
     if (scene) this.findObjects(scene);
     const mine = this.mine ??= [...this.notes].filter(([t]) => this.ofObjects.get(t) === false);
