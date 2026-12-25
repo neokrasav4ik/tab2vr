@@ -284,3 +284,9 @@ describe('a flight simulator', () => {
   });
   it('W and S for the throttle, A and D for the rudder stay what moves it', () => expect(String(read(row('W / S', 'Throttle up / down') + row('A / D', 'Rudder (yaw)')))).toBe('fly: '));
 });
+
+it('a long text without keys is read at once', () => {
+  const t = performance.now();
+  read(`<div>${'A line of a story. '.repeat(100)} · ${'Another line of it, '.repeat(100)}</div>`);
+  expect(performance.now() - t).toBeLessThan(1000);
+});

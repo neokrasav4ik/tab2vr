@@ -424,8 +424,8 @@ export class KeyWords {
       found++;
     }
     if (found) return [null];
-    const next = NEXT_ONES.exec(text);
-    return next ? [{ text: next[1]! }, null, { text: next[2]! }] : [{ text }];
+    const next = nextOnes(text);
+    return next ? [{ text: next[0] }, null, { text: next[1] }] : [{ text }];
   }
 }
 
@@ -451,8 +451,14 @@ export function padStrip(el: Element): Array<{ sign: string; what: string; own: 
   return shoulder && any > 2 && out.length > 2 ? out : null;
 }
 
-/** Between two keys: "[Esc] menu · manual gearbox: [Q]". The first is about the key before it, and the colon hands the other to the next one. */
-const NEXT_ONES = /^(.*\p{L}.*?)\s*[·•|]\s*([^·•|]*\p{L}[^·•|]*:)$/su;
+/** Between two keys: "[Esc] menu · manual gearbox: [Q]". The first is about the key before it, and the colon hands the other to the next one.
+ *  Looked for from the end, not with one pattern: that one tried every way to cut the text, and a long text on the page stopped the game for minutes. */
+function nextOnes(text: string): [string, string] | null {
+  if (!text.endsWith(':')) return null;
+  const at = Math.max(...['·', '•', '|'].map((c) => text.lastIndexOf(c)));
+  const before = text.slice(0, Math.max(at, 0)).trimEnd(), after = text.slice(at + 1).trimStart();
+  return /\p{L}/u.test(before) && /\p{L}/u.test(after) ? [before, after] : null;
+}
 const SPOT = 160; // letters: more is a list or a whole screen
 export const seen = (el: Element): boolean => el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true;
 
