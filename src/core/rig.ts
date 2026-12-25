@@ -20,6 +20,8 @@ export class Rig {
   above: ((pos: Vector3, down: number, ahead: { x: number; z: number }, meter: number, view: { far: number; layers: number; lens?: number }) => void) | null = null;
   /** The page's world has z up. Everything here is worked out with y up, only the body is put into the page's world as that is. */
   zUp = false;
+  /** Asked before each `follow`, whoever calls it: is z up in the world of this camera? */
+  up: ((cam: PerspectiveCamera) => boolean) | null = null;
   /** How much higher than the player the page's camera is now, because of its bobbing. */
   high = 0;
   /** How far the player has gone from the page's camera on his own, scene units and radians. */
@@ -70,6 +72,7 @@ export class Rig {
 
   follow(cam: PerspectiveCamera, s: Settings): void {
     cam.updateWorldMatrix(true, false);
+    if (this.up) this.zUp = this.up(cam);
     cam.matrixWorld.decompose(this.pos, this.quat, this.scl);
     if (this.zUp) { this.pos.set(this.pos.x, this.pos.z, -this.pos.y); this.quat.premultiply(this.turned.set(-Math.SQRT1_2, 0, 0, Math.SQRT1_2)); }
     this.high = s.steadyWalk ? this.walk.poll(this.pos.x, this.pos.y, this.pos.z, performance.now(), this.meter) : 0;

@@ -64,6 +64,13 @@ describe('a world with z up', () => {
     expect(new Vector3(0, 0, -1).applyQuaternion(c.quaternion).distanceTo(new Vector3(1, 0, 0))).toBeLessThan(1e-6);
     expect(new Vector3(0, 1, 0).applyQuaternion(c.quaternion).distanceTo(new Vector3(0, 0, 1))).toBeLessThan(1e-6);
   });
+  it('is asked about by whoever moves the body, not only once a frame', () => {
+    const other = new Rig(camera as never), up = new WorldUp();
+    other.up = (c) => up.see(c);
+    other.follow(camera as never, SETTINGS as never);
+    expect(other.zUp).toBe(true);
+    expect(new Vector3().setFromMatrixColumn(other.world as never, 1).distanceTo(new Vector3(0, 0, 1))).toBeLessThan(1e-6);
+  });
   it('the place of the camera is told with y up, also inside a group', () => {
     const group = new Group(); group.position.set(1, 1, 1); group.add(camera); group.updateMatrixWorld(true);
     const { pos, dir, roll } = placeOf(camera as never, true);

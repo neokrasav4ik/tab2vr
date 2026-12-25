@@ -774,10 +774,7 @@ export class Tab2VR {
   /** A camera that already follows the head has moved the rig itself. */
   private followPage(camera: PerspectiveCamera): void {
     if (this.headCamera?.applied && this.headCamera.camera === camera) return;
-    const { rig, worldUp } = this, was = worldUp.z;
-    rig!.zUp = worldUp.see(camera, this.active?.selector.main);
-    if (worldUp.z !== was) this.log.note(`the page's world has ${worldUp.z ? 'z' : 'y'} up`);
-    rig!.follow(camera, this.settings);
+    this.rig!.follow(camera, this.settings);
   }
 
   /** The world is drawn from inside the page's pipeline. Unseen there, it would be given up for a portrait or a preview that the page draws beside it. */
@@ -925,6 +922,12 @@ export class Tab2VR {
     }
     { const old = v.gpu ? null : modernXr(v.renderer, v.camera!), places = placeEyesInWorld(v.renderer), lens = reverseEyes(v.renderer, v.camera!), colors = v.gpu && finishColors(v.gpu, v.renderer.domElement, () => { v.render.call(v.renderer, v.selector.main!, v.camera!); }), texture = v.gpu && holdTexture(v.gpu, threeRevision(this.win)), lights = v.gpu && lightsForLenses(v.gpu); this.restoreOldXr = () => { lights?.(); texture?.(); colors?.(); lens(); places(); old?.(); }; }
     this.rig = new Rig(v.camera!, this.profile?.followPitch);
+    this.rig.up = (camera) => {
+      const { worldUp } = this, was = worldUp.z;
+      worldUp.see(camera, v.selector.main);
+      if (worldUp.z !== was) this.log.note(`the page's world has ${worldUp.z ? 'z' : 'y'} up`);
+      return worldUp.z;
+    };
     this.orbit.forget();
     const above = this.above = new FromAbove(() => v.selector.main, () => !!this.controls?.channel && !this.controls.mouse && !this.controls.flies && !this.controls.rolls, () => !!this.controls?.table);
     this.rig.above = (pos, down, ahead, meter, view) => {
