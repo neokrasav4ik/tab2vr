@@ -528,6 +528,22 @@ test('a page that loads in VR: darkness instead of its half-ready scene, and its
   expect(errors).toEqual([]);
 });
 
+test('a portrait drawn beside the world does not take its place: what is new in the world while it loads stays dark', async ({ page }) => {
+  const errors = await open(page, 'mode=closed&portrait');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  await expect.poll(async () => (await eyes(page, 'red')).right.count).toBeGreaterThan(100);
+  await page.waitForTimeout(1500);
+  const main = () => page.evaluate(() => { type Node = { children: Node[]; constructor: new () => Node; add(o: Node): void }; return (window.__tab2vr as unknown as { active: { selector: { main: Node } } }).active.selector.main.children.length; });
+  expect(await main(), 'the world, and not the portrait').toBeGreaterThan(1);
+  await page.evaluate(() => { window.__fixture!.loading = true; });
+  await page.waitForTimeout(1000);
+  expect((await eyes(page, 'red')).right.count, 'at rest it stays in view').toBeGreaterThan(100);
+  await page.evaluate(() => { type Node = { children: Node[]; constructor: new () => Node; add(o: Node): void }; const w = (window.__tab2vr as unknown as { active: { selector: { main: Node } } }).active.selector.main; w.add(new w.children[0]!.constructor()); });
+  await expect.poll(async () => (await eyes(page, 'red')).right.count, 'the next level is not ready').toBe(0);
+  expect(errors).toEqual([]);
+});
+
 for (const resize of ['setPixelRatio', 'canvas size']) {
   test(`a page that resizes its canvas in VR and then prepares its next scene (${resize})`, async ({ page }) => {
     const errors = await open(page, 'mode=closed');

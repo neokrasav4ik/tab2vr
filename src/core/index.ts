@@ -568,7 +568,7 @@ export class Tab2VR {
   }
 
   private onRender(v: View, args: Parameters<RenderFn>): void {
-    if (this.drawingEyes) { v.render.apply(v.renderer, args); return; }
+    if (this.drawingEyes) { if (this.eyePipeline) this.noteInside(v, args); v.render.apply(v.renderer, args); return; }
     const [scene, camera] = args as [Scene, PerspectiveCamera];
     const r = v.renderer;
     const target = r.getRenderTarget() as WebGLRenderTarget | null;
@@ -749,6 +749,14 @@ export class Tab2VR {
   /** A camera that already follows the head has moved the rig itself. */
   private followPage(camera: PerspectiveCamera): void {
     if (!this.headCamera?.applied || this.headCamera.camera !== camera) this.rig!.follow(camera, this.settings);
+  }
+
+  /** The world is drawn from inside the page's pipeline. Unseen there, it would be given up for a portrait or a preview that the page draws beside it. */
+  private noteInside(v: View, args: Parameters<RenderFn>): void {
+    const [scene, camera] = args as [Scene, PerspectiveCamera];
+    if (!scene?.isScene || !camera?.isPerspectiveCamera || scene.overrideMaterial || cutsAway(camera)) return;
+    if (scene === v.selector.main) v.selector.seen(scene, this.win.performance.now(), null);
+    else if (isViewSized(v.renderer.getRenderTarget() as WebGLRenderTarget | null, v.canvasWidth)) this.noteCandidate(v, scene, camera, v.canvasWidth, null);
   }
 
   private noteCandidate(v: View, scene: Scene, camera: PerspectiveCamera, width: number, triangles: number | null, shown = false): boolean {
