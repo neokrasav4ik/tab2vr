@@ -55,6 +55,8 @@ function refused(win: Win): boolean {
 export class NextPage {
   private frame: HTMLIFrameElement | null = null;
   private leaving = false;
+  /** the page is told that it is closed, and is not */
+  stopping = false;
   /** the page in the frame has drawn to the headset */
   private shows = false;
   private readonly sounds = new Set<AudioContext>();
@@ -155,7 +157,9 @@ export class NextPage {
   private stopPage(): void {
     const { win } = this, { document: doc } = win;
     const stop = (what: string, act: () => void) => { try { act(); } catch (e) { this.log.error('stopping the page: ' + what, e); } };
+    this.stopping = true;
     stop('its end', () => { win.dispatchEvent(new win.PageTransitionEvent('pagehide')); });
+    this.stopping = false;
     for (const s of this.sounds) if (s.state !== 'closed') stop('sound', () => void s.close().catch(() => {}));
     this.sounds.clear();
     for (const p of doc.querySelectorAll<HTMLMediaElement>('audio, video')) stop('music', () => p.pause());

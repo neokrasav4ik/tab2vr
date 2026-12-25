@@ -434,8 +434,8 @@ export class Tab2VR {
       this.panel.refresh();
     });
     // The headset would go on waiting for a page that is no longer there, and the next page would not get in.
-    win.addEventListener('pagehide', (e) => {
-      if (!e.isTrusted) return; // for the page only: see next-page.ts
+    win.addEventListener('pagehide', () => {
+      if (this.nextPage.stopping) return; // for the page only
       if (this.lent) return this.giveBack();
       this.back.leaves(this.presenting);
       this.exit('the page is closed');
