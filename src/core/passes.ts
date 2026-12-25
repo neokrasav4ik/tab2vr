@@ -125,7 +125,7 @@ export class SceneSelector<S extends object> {
   }
 
   /** The page has drawn its picture, and does not say from which scene: it is still the same one. */
-  stays(now: number): void { this.lastSeen = now; }
+  stays(now: number): void { this.lastSeen = now; this.next = null; }
 
   private take(scene: S, now: number, weight: number, shown: boolean): true {
     this.main = scene; this.lastSeen = now; this.mainWeight = weight; this.shown = shown; this.rival = this.next = null;

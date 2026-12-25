@@ -76,6 +76,11 @@ describe('SceneSelector', () => {
     expect(s.main, 'the world is gone').toBe(wet);
     expect(frame(3700, null), 'and back').toBe(world);
   });
+  it('frames that take long, in a picture that does not say from which scene it is: the world stays the main scene', () => {
+    const world = a, wet = b, s = new SceneSelector<object>();
+    s.seen(wet, 0, 80); s.seen(world, 0, 100, true);
+    for (let t = 650; t < 6000; t += 650) { s.seen(wet, t, null); s.stays(t); expect(s.main).toBe(world); }
+  });
   it('a world drawn elsewhere, and heavy, stays before a small one that goes right into the picture', () => {
     const s = new SceneSelector<object>();
     for (let t = 0; t < 60; t++) { s.seen(a, t * 16, 50_000); expect(s.seen(b, t * 16, 12, true)).toBe(false); }
