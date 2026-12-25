@@ -5,12 +5,12 @@ import { KeyWords } from '../../src/core/key-words';
 
 /** As much of a document as is read here. */
 function dom(html: string): Element {
-  interface N { nodeType: number; localName: string; data: string; childNodes: N[]; getAttribute?(name: string): string | null }
+  interface N { nodeType: number; localName: string; data: string; childNodes: N[]; getAttribute?(name: string): string | null; parentElement?: N }
   const root: N = { nodeType: 1, localName: 'body', data: '', childNodes: [] }, open = [root];
   for (const [all, close, tag, text] of html.matchAll(/<(\/?)([a-z0-9]+)[^>]*>|([^<]+)/g)) {
     if (text !== undefined) open.at(-1)!.childNodes.push({ nodeType: 3, localName: '', data: text, childNodes: [] });
     else if (close) open.pop();
-    else { const title = / title="([^"]*)"/.exec(all)?.[1] ?? null, el: N = { nodeType: 1, localName: tag!, data: '', childNodes: [], getAttribute: (n) => (n === 'title' ? title : null) }; open.at(-1)!.childNodes.push(el); if (tag !== 'br') open.push(el); }
+    else { const title = / title="([^"]*)"/.exec(all)?.[1] ?? null, el: N = { nodeType: 1, localName: tag!, data: '', childNodes: [], parentElement: open.at(-1), getAttribute: (n) => (n === 'title' ? title : null) }; open.at(-1)!.childNodes.push(el); if (tag !== 'br') open.push(el); }
   }
   return root as unknown as Element;
 }
@@ -195,6 +195,21 @@ it('a caption with a colon is about the keys after it, what stands before the do
   expect(w.pauseKey, 'Escape').toBe(null);
   expect(w.words.filter((x) => x.act === 'pause')).toEqual([]);
   expect(w.words.find((x) => x.code === 'Space')?.act).toBe('handbrake');
+});
+
+describe('the line under a menu', () => {
+  const key = (k: string, does: string) => `<span><kbd>[${k}]</kbd> ${does}</span>`;
+  it('says what the keys do in that menu, and the game has its own beside it', () => {
+    const w = read('<footer>' + key('←→', 'CAR') + key('↑↓', 'TRACK') + key('F', 'FREE RUN') + key('ENTER', 'START') + key('ESC', 'GARAGE')
+      + '<span><kbd>[WASD]</kbd> DRIVE <kbd>[SPACE]</kbd> HANDBRAKE <kbd>[SHIFT]</kbd> BOOST <kbd>[ESC]</kbd> MENU</span></footer>');
+    expect(String(w)).toBe('drive: Space handbrake, ShiftLeft boost');
+    expect(w.labelOf('KeyF')).toBeUndefined();
+    expect(list('<p>↑↓ select · R random · Enter confirm · Esc back</p>')).toEqual({});
+  });
+  it('is no list of the game with Enter and Escape in it', () => {
+    expect(list('<div>' + key('F', 'Lights') + key('Enter', 'Chat') + key('Esc', 'Pause') + '</div>')).toMatchObject({ F: 'light' });
+    expect(list('<div>' + key('WASD', 'Move') + key('F', 'Lights') + key('Enter', 'Chat') + key('Esc', 'Leave') + '</div>')).toMatchObject({ F: 'light' });
+  });
 });
 
 describe('a flight simulator', () => {

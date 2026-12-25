@@ -227,7 +227,7 @@ export class KeyWords {
       if (!seen(el)) continue;
       const found: Array<Pair | Turns> = [];
       this.last(el, found);
-      for (const p of inOrder(found)) {
+      for (const p of inGame(inOrder(found), el)) {
         const code = p.keys.find((k) => !/^(?:Key[WASD]|Arrow.*|Mouse|Escape)$/.test(k)), label = labelFrom(p.does);
         if (code && !WHEN.test(p.does) && !COUNTS.test(label) && !p.pressed && !p.unsure && !p.many && label.length > 2 && this.labels.has(code) && this.labels.get(code) !== label && (!p.el || seen(p.el))) this.now.set(code, label);
       }
@@ -255,7 +255,7 @@ export class KeyWords {
   read(root: Element): boolean {
     const before = JSON.stringify(this), found: Array<Pair | Turns> = [];
     this.last(root, found);
-    const pairs = inOrder(found);
+    const pairs = inGame(inOrder(found), root);
     // A key alone with a word that nobody knows is only believed among others that are known.
     if (!this.photos && pairs.some((p) => !p.pressed && PLAYS_PHOTO.test(p.does))) {
       this.photos = true;
@@ -493,4 +493,25 @@ function inOrder(found: ReadonlyArray<Pair | Turns>): Pair[] {
     const before = f.sure ? f.sure === 'before' : !f.after.length || (f.before.length > 0 && (lead || votes) > 0);
     return (before ? f.before : f.after).map((p) => ({ ...p, pressed, el, ...(!f.sure && known(f.after) && known(f.before) && { unsure: true }) }));
   });
+}
+
+/** Where Escape goes back from a menu, and no pause: "Esc Back", "Esc Garage". */
+const STAYS = /pause|resume|menu|option|setting|cursor|mouse|pointer|release|unlock|пауза|меню|настройк|курсор/iu;
+/** "[←→] Car  [F] Free run  [Enter] Start  [Esc] Garage": the line under a menu says what the keys do in that menu, and in the game they do something else. */
+function inGame(pairs: Pair[], root: Element): Pair[] {
+  const alone = new Map<Element | undefined, number>(), lines = new Map<Element, Pair[]>();
+  for (const { el } of pairs) alone.set(el, (alone.get(el) ?? 0) + 1);
+  for (const p of pairs) {
+    // Each key in an element of its own, or all of them in one.
+    const line = p.el && (alone.get(p.el) === 1 && p.el !== root ? p.el.parentElement : p.el);
+    if (line) lines.set(line, [...(lines.get(line) ?? []), p]);
+  }
+  const menu = new Set<Pair>();
+  for (const line of lines.values()) {
+    const at = (code: string) => line.find((p) => p.keys.length === 1 && p.keys[0] === code), enter = at('Enter'), back = at('Escape');
+    if (!enter || !back || !/^(?:other|none|again)$/.test(actOf(enter.does)) || STAYS.test(back.does)) continue;
+    if (line.some((p) => p.keys.some((k) => /^(?:Key[WASD]|Mouse|Button)/.test(k)))) continue; // a list of all keys
+    for (const p of line) menu.add(p);
+  }
+  return menu.size ? pairs.filter((p) => !menu.has(p)) : pairs;
 }
