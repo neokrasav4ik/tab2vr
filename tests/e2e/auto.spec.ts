@@ -412,7 +412,7 @@ test('letters that show their background have no plate behind them, and a textur
     g.fillStyle = '#fff';
     g.fillRect(0, 0, 64, 64);
     const art = `url(${c.toDataURL()})`;
-    document.body.insertAdjacentHTML('beforeend', `<dialog open style="position:fixed;inset:0;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;z-index:30;background:#000c"><h1 style="position:absolute;left:300px;top:150px;font-size:60px;margin:0;color:transparent;background:#eeede3 ${art};background-clip:text">PAUSED</h1>
+    document.body.insertAdjacentHTML('beforeend', `<dialog open style="position:fixed;inset:0;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;z-index:1000;background:#000c"><h1 style="position:absolute;left:300px;top:150px;font-size:60px;margin:0;color:transparent;background:#eeede3 ${art};background-clip:text">PAUSED</h1>
       <button style="position:absolute;left:300px;top:300px;width:300px;height:80px;border:0;font-size:30px;color:#fff;background:#0ff ${art};background-blend-mode:multiply">Resume</button></dialog>`);
   });
   await enterVr(page);
