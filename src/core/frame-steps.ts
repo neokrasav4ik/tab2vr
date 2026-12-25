@@ -134,6 +134,7 @@ export class FrameSteps {
   private share = 1;
   /** see `withoutLimits` */
   private readonly shares = new Map<number, number>();
+  private readonly given = new Set<number>();
   private retold = -Infinity;
   /** The page has to be told again. */
   private stale = false;
@@ -367,7 +368,7 @@ export class FrameSteps {
     this.asked = this.answer = null;
     this.telling = true;
     try { withBox(this.boxes, width, height, () => withWindow(this.win, width, height, 1, () => withSize(this.renderer as never, width, height, () => {
-      if (free) withoutLimits(math, [width, height], tell, this.share, this.shares); else this.hasShare = withAreaLimit(math, width * height, null, tell) || (this.hasShare && !anew);
+      if (free) withoutLimits(math, [width, height], tell, this.share, this.shares, this.given); else this.hasShare = withAreaLimit(math, width * height, null, tell, this.given) || (this.hasShare && !anew);
     }))); } finally { this.telling = false; }
   }
 

@@ -283,8 +283,22 @@ describe('limits of a page', () => {
   });
   it('of the world only: the rest of the picture stays as large as the eye while that is enough', () => {
     expect(shared(1.2, 0.5)).toEqual({ size: 1.2, share: 1 });
-    expect(shared(0.7, 0.5)).toEqual({ size: 1, share: 0.7 });
+    expect(shared(0.7, 0.5)).toEqual({ size: 1, share: 0.7003 });
     expect(shared(0.4, 0.5)).toEqual({ size: 0.8, share: 0.5 });
+  });
+  it('are lifted for a page that never goes back above what a limit once left it', () => {
+    const shares = new Map<number, number>(), given = new Set<number>();
+    let scale = 1;
+    const page = (w: number, h: number) => () => { scale = Math.min(scale, Math.min(1, Math.sqrt(3.7e6 / (w * h)))); };
+    const tell = (w: number, h: number, share: number) => { withoutLimits(Math, [w, h], page(w, h), share, shares, given); return scale; };
+    withAreaLimit(Math, 2688 * 2880, null, page(2688, 2880), given);
+    const own = scale;
+    expect(own).toBeCloseTo(0.691, 3);
+    for (const to of [0.8, 0.9, 0.75, 1.1]) { const { share } = shared(to, own); expect(tell(W2, H2, share)).toBe(share); }
+    scale = 0.8; // what the page has chosen itself stays
+    expect(tell(W2, H2, 0.9003)).toBe(0.8);
+    scale = 0.6512;
+    expect(tell(W2, H2, 0.9003)).toBe(0.6512);
   });
   it('are back afterwards, also after an error', () => {
     const { min } = Math;

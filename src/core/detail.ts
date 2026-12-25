@@ -335,9 +335,10 @@ export function unround(size: number): number {
  * While `run` runs, a limit for the size of a picture doesn't limit what the page has just been told: `sizes` (of `unround`), at one pixel
  * to a px. The usual ways to write one: `min(1920, width)`, `min(devicePixelRatio, 2200 / width)`, `min(1, sqrt(2e6 / (width * height)))`.
  * The last one often has a least share around it, `max(0.5, sqrt(…))`, so it is already the root that doesn't tell the limit. `share`: what it tells instead.
- * `known`: the shares that this page has worked with, each with the size it was first seen at.
+ * `known`: the shares that this page has worked with, each with the size it was first seen at. `given`: those that a limit has left it before, or that it
+ * was told instead. Some pages never go back above what they had (`scale = min(scale, limit)`): what they had was that limit, not a wish of their own.
  */
-export function withoutLimits(math: Pick<Math, 'min' | 'sqrt'>, sizes: readonly [number, number], run: () => void, share = 1, known?: Map<number, number>): void {
+export function withoutLimits(math: Pick<Math, 'min' | 'sqrt'>, sizes: readonly [number, number], run: () => void, share = 1, known?: Map<number, number>, given?: Set<number>): void {
   const { min } = math, area = sizes[0] * sizes[1], told = (n: number) => sizes.some((s) => Math.abs(s - n) < 1);
   const limitsSize = (n: number) => n >= 480 && n < Math.max(...sizes) && !told(n);
   // A share that is the same at another size is the page's own idea of how much it can do. At one size in 200 it looks like a limit by chance.
@@ -347,25 +348,27 @@ export function withoutLimits(math: Pick<Math, 'min' | 'sqrt'>, sizes: readonly 
     if (!known.has(n)) known.set(n, area);
     return known.get(n) !== area;
   };
-  const limitsShare = (n: number) => n > 0.1 && n < 1 && n !== share && !chosen(n) && !itsOwn(n) && (sizes.some((s) => n * s >= 480 && round(n * s, 10)) || round(n * n * area, 100));
+  const limitsShare = (n: number) => n > 0.1 && n < 1 && n !== share && !chosen(n) && (given?.has(n) || !itsOwn(n) && (sizes.some((s) => n * s >= 480 && round(n * s, 10)) || round(n * n * area, 100)));
   math.min = (...n) => {
     const least = min(...n);
     if (n.length < 2 || !(n.some(told) ? limitsSize(least) : limitsShare(least))) return least;
     const rest = n.some(told) ? n.filter((x) => !limitsSize(x)) : [1, ...n.filter((x) => !limitsShare(x))];
     return min(...rest);
   };
-  try { withAreaLimit(math, area, share, run); } finally { math.min = min; }
+  try { withAreaLimit(math, area, share, run, given); } finally { math.min = min; }
 }
 
 /** Runs `run`. True: the page has worked out in it which share of `area` a limit in pixels leaves. `share`: what it finds instead. */
-export function withAreaLimit(math: Pick<Math, 'sqrt'>, area: number, share: number | null, run: () => void): boolean {
+export function withAreaLimit(math: Pick<Math, 'sqrt'>, area: number, share: number | null, run: () => void, given?: Set<number>): boolean {
   const { sqrt } = math;
   let met = false;
   math.sqrt = (x) => {
     const n = sqrt(x), pixels = x * area;
     if (!(x > 0.01 && x < 1) || chosen(x) || pixels < 480 * 270 || Math.abs(pixels - 100 * Math.round(pixels / 100)) > 1e-3) return n;
     met = true;
-    return share ?? n;
+    const told = share ?? n;
+    if (told < 1) given?.add(told);
+    return told;
   };
   try { run(); } finally { math.sqrt = sqrt; }
   return met;
@@ -377,5 +380,5 @@ export function withAreaLimit(math: Pick<Math, 'sqrt'>, area: number, share: num
  */
 export function shared(scale: number, own: number): { size: number; share: number } {
   if (scale >= 1) return { size: scale, share: 1 };
-  return scale >= own ? { size: 1, share: +scale.toFixed(3) } : { size: scale / own, share: own };
+  return scale >= own ? { size: 1, share: +(+scale.toFixed(3) + 3e-4).toFixed(4) } : { size: scale / own, share: own };
 }
