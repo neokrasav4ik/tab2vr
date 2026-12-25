@@ -16,7 +16,18 @@ struct Point { @builtin(position) at: vec4f, @location(0) uv: vec2f }
   let p = vec2f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0);
   return Point(vec4f(p, 0.0, 1.0), vec2f(p.x + 1.0, 1.0 - p.y) / 2.0);
 }
-@fragment fn show(p: Point) -> @location(0) vec4f { return textureSampleLevel(picture, soft, p.uv, 0.0); }`;
+@group(0) @binding(2) var<uniform> part: vec4f;
+@fragment fn show(p: Point) -> @location(0) vec4f { return textureSampleLevel(picture, soft, part.xy + p.uv * part.zw, 0.0); }`;
+
+/** Left, top, width and height of the part of a picture that is shown, each from 0 to 1. */
+export type Part = readonly [number, number, number, number];
+const WHOLE: Part = [0, 0, 1, 1];
+
+/** Which part of the picture of `evenLens` the uneven lens `eye` shows. */
+export function partOf(eye: { elements: ArrayLike<number> }): Part {
+  const x = eye.elements[8]!, y = eye.elements[9]!, w = 1 / (1 + Math.abs(x)), h = 1 / (1 + Math.abs(y));
+  return [(1 + (x - 1) * w) / 2, (1 - (y + 1) * h) / 2, w, h];
+}
 
 /** Does this shader read pixels by their number, at the place it draws? */
 export const readsPixels = (wgsl: string): boolean => /@builtin\(\s*position\s*\)/.test(wgsl) && /\btextureLoad\s*\(/.test(wgsl);
@@ -27,7 +38,8 @@ export class GpuCanvas {
   private canvas: WebGLRenderTarget | null = null;
   private pipeline: { format: GPUTextureFormat; show: GPURenderPipeline } | null = null;
   private sampler: GPUSampler | null = null;
-  private source: { texture: GPUTexture; group: GPUBindGroup } | null = null;
+  private source: { texture: GPUTexture; groups: Map<string, GPUBindGroup> } | null = null;
+  private readonly parts = new Map<string, GPUBuffer>();
 
   constructor(private readonly renderer: WebGLRenderer, gpu: GpuRenderer) { this.backend = gpu.backend as unknown as Backend; }
 
@@ -54,8 +66,8 @@ export class GpuCanvas {
     try { paint(); } finally { if (own) Object.defineProperty(backend, 'draw', own); else delete (backend as Partial<Backend>).draw; }
   }
 
-  /** `paint` draws the whole picture, `width` x `height`; it then fills layer `i` of `screen`. */
-  draw(screen: WebGLRenderTarget, i: number, width: number, height: number, paint: () => void): void {
+  /** `paint` draws the whole picture, `width` x `height`; it, or a part of it, then fills layer `i` of `screen`. */
+  draw(screen: WebGLRenderTarget, i: number, width: number, height: number, paint: () => void, part: Part = WHOLE): void {
     const { renderer: r, backend } = this, canvas = this.fit(screen, width, height);
     r.setRenderTarget(canvas);
     try { paint(); } finally { r.setRenderTarget(screen, i); }
@@ -66,7 +78,7 @@ export class GpuCanvas {
     const pass = encoder.beginRenderPass({ colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
     const show = this.prepare(device, to.format);
     pass.setPipeline(show);
-    pass.setBindGroup(0, this.groupOf(device, show, from));
+    pass.setBindGroup(0, this.groupOf(device, show, from, part));
     pass.draw(3);
     pass.end();
     device.queue.submit([encoder.finish()]);
@@ -74,6 +86,8 @@ export class GpuCanvas {
 
   dispose(): void {
     this.canvas?.dispose();
+    for (const b of this.parts.values()) b.destroy();
+    this.parts.clear();
     this.canvas = this.pipeline = this.source = null;
   }
 
@@ -96,11 +110,20 @@ export class GpuCanvas {
     return this.pipeline.show;
   }
 
-  private groupOf(device: GPUDevice, show: GPURenderPipeline, texture: GPUTexture): GPUBindGroup {
-    if (this.source?.texture !== texture) {
+  private groupOf(device: GPUDevice, show: GPURenderPipeline, texture: GPUTexture, part: Part): GPUBindGroup {
+    if (this.source?.texture !== texture) this.source = { texture, groups: new Map() };
+    const { groups } = this.source, key = part.join();
+    let group = groups.get(key);
+    if (!group) {
       this.sampler ??= device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
-      this.source = { texture, group: device.createBindGroup({ layout: show.getBindGroupLayout(0), entries: [{ binding: 0, resource: texture.createView() }, { binding: 1, resource: this.sampler }] }) };
+      let buffer = this.parts.get(key);
+      if (!buffer) {
+        this.parts.set(key, buffer = device.createBuffer({ size: 16, usage: 0x40 | 0x8 })); // UNIFORM | COPY_DST
+        device.queue.writeBuffer(buffer, 0, new Float32Array(part));
+      }
+      group = device.createBindGroup({ layout: show.getBindGroupLayout(0), entries: [{ binding: 0, resource: texture.createView() }, { binding: 1, resource: this.sampler }, { binding: 2, resource: { buffer } }] });
+      groups.set(key, group);
     }
-    return this.source.group;
+    return group;
   }
 }

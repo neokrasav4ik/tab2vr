@@ -6,8 +6,8 @@ import { BlurWidth, type Drawing } from './blur-width';
 import { shared, unround, withAreaLimit, withoutLimits, type Detail } from './detail';
 import type { Eye } from './eye-pipeline';
 import { holdMatrices, withSize } from './eye-pipeline';
-import { GpuCanvas } from './gpu-canvas';
-import { withBox, withWindow, standsWith } from './eye-frames';
+import { GpuCanvas, partOf, type Part } from './gpu-canvas';
+import { evenLens, withBox, withWindow, standsWith } from './eye-frames';
 import { EyeMemory, isSummary, type PageTexture } from './eye-memory';
 import { eyeLens, EyeNumbers, shiftOf, type Made, type Target } from './eye-numbers';
 import { OwnPlace, type Updated } from './own-place';
@@ -97,6 +97,10 @@ export class FrameSteps {
   readonly blurs: BlurWidth;
   private steps: Step[] = [];
   private eyes: readonly Eye[] = [];
+  /** The page only knows lenses that look straight ahead: it draws such a picture, a little larger, and each eye shows its part of it. Null: no need. */
+  private even: { parts: Part[]; grow: readonly [number, number] } | null = null;
+  /** The page has laid something over its finished picture. */
+  private lies = false;
   private target: WebGLRenderTarget | null = null;
   /** The world, or what is seen of it, is being put together. */
   private begun = false;
@@ -232,7 +236,7 @@ export class FrameSteps {
       withSize(this.renderer as never, this.width, this.height, () => {
         try { ran = page(); } finally { this.numbers.pause(); this.running = false; }
         this.showAtOnce(last);
-        if (this.drew) this.others();
+        if (this.drew) { this.others(); this.seeEven(); }
       });
     } finally {
       if (this.drew) { this.skipped = 0; this.dark = false; this.steady++; } else { this.steps = last; this.steady = 0; }
@@ -343,7 +347,7 @@ export class FrameSteps {
    * skips some gets another size right after one of those.
    */
   private fit(target: WebGLRenderTarget): void {
-    const eye = [target.width, target.height].map((n) => Math.round(n * this.scale())) as [number, number], { scale = 1, free = false } = this.detail?.told ?? {};
+    const eye = [target.width, target.height].map((n, k) => Math.round(n * this.scale() * (this.even?.grow[k] ?? 1))) as [number, number], { scale = 1, free = false } = this.detail?.told ?? {};
     const { size, share } = free && this.hasShare ? shared(scale, this.detail!.own) : { size: scale, share: 1 };
     const [width, height] = eye.map((n) => (free ? unround(n * size) : Math.round(n * size))) as [number, number], other = eye.some((n, i) => n !== this.eye[i]);
     if (!other && width === this.width && height === this.height && share === this.share && !this.stale) return;
@@ -388,9 +392,25 @@ export class FrameSteps {
   private begin(what?: 'world' | 'again'): void {
     if (this.begun) return;
     this.begun = true;
-    this.eyes = this.place(what);
+    this.eyes = this.look(what);
     this.eyes.forEach((e, i) => this.numbers.look(i, e.matrixWorld, e.projectionMatrix));
     this.memory.begin(0);
+  }
+
+  private look(what?: 'world' | 'again'): readonly Eye[] {
+    const eyes = this.place(what), { even } = this;
+    if (!even) return eyes;
+    even.parts = eyes.map((e) => partOf(e.projectionMatrix));
+    return eyes.map((e) => ({ matrixWorld: e.matrixWorld, projectionMatrix: evenLens(e.projectionMatrix.clone(), e.projectionMatrix) }));
+  }
+
+  /** From the next frame on. What the page lays over its finished picture would not go through the part: such a page keeps its lenses. */
+  private seeEven(): void {
+    const shown = this.steps.filter((s) => s.toScreen).length;
+    if (shown > 1) { this.lies = true; this.even = null; }
+    if (this.even || this.lies || !this.numbers.evenOnly || !this.eyes.length || shown !== 1) return;
+    const off = [8, 9].map((k) => 1 + Math.max(...this.eyes.map((e) => Math.abs(e.projectionMatrix.elements[k]!)))) as [number, number];
+    if (off[0] > 1.001 || off[1] > 1.001) this.even = { parts: [], grow: off };
   }
 
   /** Draws it for the first eye, in the middle of the page's frame. */
@@ -493,7 +513,9 @@ export class FrameSteps {
     const { canvas } = this, [width, height] = this.canvasSize, object = step?.object, first = object && (this.steps.find((s) => s.toScreen) ?? step) === step;
     const paint = () => { this.apart(object ? () => canvas.watch(object, draw) : draw); };
     try {
-      if (first && (width !== target.width || height !== target.height) && canvas.wanted(object)) canvas.draw(target, i, width, height, paint); else paint();
+      const part = this.even?.parts[i];
+      if (first && part) canvas.draw(target, i, width, height, paint, part);
+      else if (first && (width !== target.width || height !== target.height) && canvas.wanted(object)) canvas.draw(target, i, width, height, paint); else paint();
     } finally {
       target.depthBuffer = depthBuffer;
       r.setRenderTarget(previous);

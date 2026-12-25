@@ -18,7 +18,7 @@ interface Middle { op: 'middle'; shift: readonly [number, number]; /** -1: the p
 /** Which way the camera's right, up or back points (`sign` -1: the other way). */
 interface Axis { op: 'axis'; column: 0 | 1 | 2; sign: 1 | -1 }
 /** How far the lens looks to the side and up, one step ahead of it. */
-interface Reach { op: 'reach' }
+interface Reach { op: 'reach'; /** 2: from edge to edge */ times: 1 | 2 }
 /**
  * From a pixel of the picture to a place on a flat thing in the world, a phone or a dial, that the page draws once more over its picture: three rows
  * for `right`, `down` and the depth. `size`: of the picture, in pixels. `rest`: what else the page keeps in that matrix.
@@ -365,6 +365,12 @@ export class EyeNumbers {
     for (const kind of ['axis', 'reach', 'shift'] as const) if (this.sightOf(value, kind)) { this.sights.set(value, kind); return; }
   }
 
+  /** The page works out by hand where a point of its picture looks to, and only knows lenses that look straight ahead: it has nothing that says how far theirs is off. */
+  get evenOnly(): boolean {
+    const { sights } = this;
+    return !this.middles.size && [...sights].some(([t, kind]) => kind === 'reach' && isPair(t)) && ![...sights.values()].includes('shift');
+  }
+
   /** Is this the camera's axis, the reach of its lens, or the shift of the picture, as the page has them now? */
   private sightOf(t: Target, kind: 'axis' | 'reach' | 'shift' | 'glass'): Sight | null {
     if (kind === 'glass') return isMatrix(t) ? this.glassOf(t) : null;
@@ -382,7 +388,8 @@ export class EyeNumbers {
     if (!isPair(t)) return null;
     if (kind === 'reach') {
       const is = (a: number, b: number): boolean => Math.abs(t.x / a - 1) < 1e-9 && Math.abs(t.y / b - 1) < 1e-9;
-      return is(1 / w, 1 / h) || is(angle[0], angle[1]) ? { op: 'reach' } : null;
+      for (const times of [1, 2] as const) if (is(times / w, times / h) || is(angle[0] * times, angle[1] * times)) return { op: 'reach', times };
+      return null;
     }
     const own = (t.x || t.y) && Math.abs(t.x) < SMALL && Math.abs(t.y) < SMALL && Math.abs(t.x + x - MARK[0]) < ALIKE && Math.abs(t.y + y - MARK[1]) < ALIKE;
     return own ? { op: 'middle', shift: [x, y], sign: -1 } : null;
@@ -423,7 +430,7 @@ export class EyeNumbers {
     if (recipe.op === 'glass') return EyeNumbers.glassFor(recipe, this.views[i]!.now);
     if (recipe.op === 'middle' || recipe.op === 'reach' || recipe.op === 'axis') {
       const { projection: { elements: e }, world: { elements: m } } = this.views[i]!.now;
-      if (recipe.op === 'reach') return [1 / e[0]!, 1 / e[5]!];
+      if (recipe.op === 'reach') return [recipe.times / e[0]!, recipe.times / e[5]!];
       if (recipe.op === 'middle') { const { shift: [x, y], sign = 1 } = recipe; return [(e[8]! + x) * sign, (e[9]! + y) * sign]; }
       const at = recipe.column * 4, long = Math.hypot(m[at]!, m[at + 1]!, m[at + 2]!) * recipe.sign;
       return [m[at]! / long, m[at + 1]! / long, m[at + 2]! / long];

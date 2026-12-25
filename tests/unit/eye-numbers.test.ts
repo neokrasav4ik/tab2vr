@@ -2,6 +2,8 @@ import { expect, it, vi } from 'vitest';
 import { Matrix4, PerspectiveCamera, Scene, Vector2, Vector3 } from 'three';
 import { eyeLens, EyeNumbers, shiftOf } from '../../src/core/eye-numbers';
 import { lend } from '../../src/core/frame-steps';
+import { evenLens } from '../../src/core/eye-frames';
+import { partOf } from '../../src/core/gpu-canvas';
 
 const view = (x: number) => ({ world: new Matrix4().makeTranslation(x, 1, 0), projection: new Matrix4().makePerspective(-0.13 + x, 0.09 + x, 0.1, -0.12, 0.1, 100) });
 const clip = (v: ReturnType<typeof view>) => new Matrix4().multiplyMatrices(v.projection, v.world.clone().invert());
@@ -386,5 +388,32 @@ it.each([1, 0.48])('a phone that the page draws once more over its picture, pixe
     back();
     expect(m.toArray()).toEqual(own);
   }
+  n.dispose();
+});
+
+it('a page may know the reach of its lens from edge to edge, and not that a lens can look to the side: its picture is drawn for an even one, and each eye shows a part of that', () => {
+  const camera = new PerspectiveCamera(56, 1.78, 0.06, 45), n = new EyeNumbers(camera), scene = new Scene(), wide = new Vector2(), other = new Vector2(1.2, 0.9);
+  camera.updateMatrixWorld();
+  n.watch(true);
+  const t = Math.tan((camera.fov * Math.PI) / 360) * 2;
+  wide.set(t * camera.aspect, t);
+  n.pause();
+  n.watch(false);
+  const eye = view(0.03), even = evenLens(eye.projection.clone(), eye.projection), own = wide.toArray();
+  n.look(0, eye.world, even);
+  n.toEye(0, scene)();
+  expect(n.evenOnly).toBe(false);
+  for (const v of [wide, other]) n.seen(v);
+  expect(n.evenOnly).toBe(true);
+  n.pause();
+  const back = n.toEye(0, scene), [left, top, w, h] = partOf(eye.projection);
+  for (const [x, y] of [[-1, -1], [0, 0], [0.3, -0.7], [1, 1]] as const) {
+    const u = left + ((x + 1) / 2) * w, v = top + ((1 - y) / 2) * h; // where this point of the eye is in the page's picture
+    const ray = new Vector3((u - 0.5) * wide.x, (0.5 - v) * wide.y, -1).normalize(), real = new Vector3(x, y, 0.5).applyMatrix4(eye.projection.clone().invert()).normalize();
+    expect(ray.distanceTo(real)).toBeLessThan(1e-6);
+  }
+  expect(other.toArray()).toEqual([1.2, 0.9]);
+  back();
+  expect(wide.toArray()).toEqual(own);
   n.dispose();
 });
