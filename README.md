@@ -6,7 +6,7 @@
 
 ## Supported sites
 
-57 games and sites, by genre. Click a genre to open its list.
+56 games and sites, by genre. Click a genre to open its list.
 
 <details>
 <summary><b>Racing and rally (13)</b></summary>
@@ -28,13 +28,12 @@
 </details>
 
 <details>
-<summary><b>Driving around (5)</b></summary>
+<summary><b>Driving around (4)</b></summary>
 
 - [Planet-0 Drive](https://planet0drive.vercel.app/): drive a small rover across an endless alien planet, alone or with others online: find places and resources, race, carry cargo, tow stranded rovers. Right trigger: gas, left trigger: brake and reverse, left stick: steer, A: jump, B: brake, hold the right grip: boost, right stick to the right: cruise control, Y: next view, X: horn, hold X: inventory, left grip: tow line, hold the left grip: back to the start, press the right stick: turrets. In the flying Polaris the right stick goes up and down. Stop the rover to use the game's buttons (Quests, Locations, Settings) with the ray; press the left stick to close a menu or leave a race. The game's own FPS number in VR is twice the real one<br><br><a href="https://planet0drive.vercel.app/"><img src="pictures/planet0-drive.jpg" width="600" alt="Planet-0 Drive"></a>
 - [Sundown Trails](https://sundowntrails.com/): a quiet drive through a valley. Triggers: gas and brake, left stick: steer, press it to pause; left grip: map, B: camera, Y: recover the car, right grip: headlights<br><br><a href="https://sundowntrails.com/"><img src="pictures/sundown-trails.jpg" width="600" alt="Sundown Trails"></a>
 - [Hard Road](https://hardroad.xyz/) \*: 226 km of roads across a snowy island. Press **PLAY** on the page first, the first load takes a few minutes. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://hardroad.xyz/"><img src="pictures/hard-road.jpg" width="600" alt="Hard Road"></a>
 - [Threejs-Punk Drive](https://threejspunk.com/) \*: a neon city in the rain. Y: the game's map and back, B: get out of the car. On foot pull the right trigger once, then walk with the left stick; A next to the car: get back in. The game has no pause of its own. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://threejspunk.com/"><img src="pictures/punk-drive.jpg" width="600" alt="Threejs-Punk Drive"></a>
-- [Vortex Chaser](https://vortex-chaser.waterschie.com/) \*: chase tornadoes in a car, take photos and drop probes<br><br><a href="https://vortex-chaser.waterschie.com/"><img src="pictures/vortex-chaser.jpg" width="600" alt="Vortex Chaser"></a>
 
 </details>
 
@@ -137,7 +136,7 @@
 
 </details>
 
-24 of them have their own settings built in. The other 33 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 32 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
