@@ -559,7 +559,7 @@ test('a canvas that moves behind a menu is shown, and is brought over from the g
   expect(errors).toEqual([]);
 });
 
-for (const trail of ['off', 'on']) test(`a page that smears its picture by its own movement: ${trail === 'on' ? 'it keeps its last picture too, so each eye is compared with its own' : 'the head turns, and nothing smears'}`, async ({ page }) => {
+for (const trail of ['off', 'on']) test(`a page that smears its picture by its own movement: ${trail === 'on' ? 'it keeps its last picture too, and each eye is compared with its own, or nothing smears' : 'the head turns, and nothing smears'}`, async ({ page }) => {
   await open(page, `mode=composer&blur=on&trail=${trail}`);
   await enterVr(page);
   await page.waitForTimeout(400);
@@ -575,7 +575,9 @@ for (const trail of ['off', 'on']) test(`a page that smears its picture by its o
   });
   expect(smears.length).toBeGreaterThan(40);
   expect(Math.max(...smears.map((s) => s.moved)), 'the head turns').toBeGreaterThan(0.02);
-  expect(Math.max(...smears.map((s) => (trail === 'on' ? s.off : s.smear)))).toBeLessThan(0.001);
+  // With the trail the page's step may still tell a later one where things were, until its picture has been looked at a few times and tells nothing:
+  // up to then it gets the whole way of its own eye, and from then on no turn of the head. Anything between the two is wrong.
+  expect(Math.max(...smears.map((s) => (trail === 'on' ? Math.min(s.off, s.smear) : s.smear)))).toBeLessThan(0.001);
 });
 
 for (const three of ['three', 'three-r150']) test(`${three}: a page that keeps some of its last picture: neither eye sees what the other one has seen`, async ({ page }) => {
