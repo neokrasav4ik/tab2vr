@@ -168,6 +168,13 @@ describe('what the keys of a page do, in its own words', () => {
     expect(words.spareArrows.map((w) => w.code)).toEqual(['ArrowUp', 'ArrowDown']);
     expect(read('<p>← → steer · ↑ gas · ↓ brake · Space handbrake</p>').spareArrows).toEqual([]);
   });
+  it('an arrow that shows the way, as a compass does, is no key', () => {
+    const page = (more: string) => read(`<p><b>WASD</b> move · <b>F</b> light · <b>E</b> use</p><div><div><button>II</button></div><div><span>↑</span><span>${more}</span></div><button></button></div>`);
+    for (const w of [page(''), page('48 m')]) {
+      expect(w.spareArrows).toEqual([]);
+      expect(layoutOf('keys', { words: w })['right-stick-up']).toBeUndefined();
+    }
+  });
   it('a race that a key starts again', () => {
     expect(list('<div><p><span>START RACE</span><b>R</b></p><p><span>BACK ON ROAD</span><b>B</b></p><p><span>CAMERA</span><i>Chase</i></p></div>')).toEqual({ R: 'again', B: 'respawn' });
   });

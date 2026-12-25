@@ -196,8 +196,11 @@ export class KeyWords {
     if (!pause || this.noPause) return null;
     return !this.pauseKey ? (this.menus ? { code: pause, menu: false } : null) : this.scripted.menu ? { code: 'Escape', menu: true } : null;
   }
-  /** Arrows that do something of their own beside the letters for moving: "↑ climb". */
-  get spareArrows(): Word[] { return this.way && !this.arrows ? this.words.filter((w) => ARROW_KEYS.includes(w.code)) : []; }
+  /** Arrows that do something of their own beside the letters for moving: "↑ climb". One alone with no word to it only shows the way, as in a compass: "↑ 48 m". */
+  get spareArrows(): Word[] {
+    const arrows = this.way && !this.arrows ? this.words.filter((w) => ARROW_KEYS.includes(w.code)) : [];
+    return arrows.length === 1 && arrows[0]!.act === 'other' && !/\p{L}{3}|\p{Lo}/u.test(this.labelOf(arrows[0]!.code) ?? '') ? [] : arrows;
+  }
   /** The page has the same thing at the left and at the right, with a key for each: flippers, paddles, fists. */
   sides: { name: string; left?: string; right?: string } | null = null;
   /** The key that the page asks for at this moment before anything begins: "Press Enter to start". */

@@ -1268,7 +1268,7 @@ export class Tab2VR {
     const { controls, dragger, gamepad: { gate }, keys } = this, pad = pads.right, left = pads.left?.axes;
     if (!controls || !dragger) return false;
     const { drag, cursor, words } = controls, known = drag.works, clicks = /^(?:fire|aim|melee|missile)$/;
-    const may = !cursor.steers && !controls.wheel && !controls.flies && !controls.stickTaken && !gate.hides('right', 'stick') && !pad?.buttons[3]?.pressed && !keys.holds('Button0') && !keys.holds('Button2')
+    const may = !cursor.steers && !controls.wheel && !controls.flies && !controls.turnTaken && !gate.hides('right', 'stick') && !pad?.buttons[3]?.pressed && !keys.holds('Button0') && !keys.holds('Button2')
       && (known || (cursor.still && !clicks.test(words.actOf('Button0') ?? '') && !clicks.test(words.actOf('Button2') ?? '')));
     const move = drag.poll(pad?.axes[2] ?? 0, anglesOfRay(dir).yaw, may, Math.hypot(left?.[2] ?? 0, left?.[3] ?? 0) < 0.3, controls.glide, this.win.performance.now());
     if (move) dragger.send(move, () => this.dragged(v));

@@ -534,6 +534,8 @@ export class ControlChoice {
   get table(): boolean { return this.strolls || (this.channel === 'keys' && !this.flies && !this.words.way && !!this.words.sides?.left && !!this.words.sides.right); }
   /** The right stick has something else to do: then it does not move the cursor. */
   stickTaken = false;
+  /** So it has to the left and right: then it does not turn the view either. */
+  turnTaken = false;
   /** The left stick turns wheels. */
   get wheel(): boolean { return !this.flies && this.wheels.wheel && (this.channel === 'keys' || (this.channel === 'mouse' && this.person === 'third')); }
   /** Which ways of the left stick may be pressed for a part of the time: half of its way is half of a turn. */
@@ -611,7 +613,10 @@ export class ControlChoice {
     const plays = !f.menu && (this.channel === 'keys' || (this.channel === 'mouse' && f.locked));
     if (this.noWalk.poll(plays && !this.flies && f.forward, f.pos, dt)) this.arrows = !this.arrows;
     const changed = news || before !== state();
-    if (changed) this.stickTaken = this.strolls || Object.keys(this.keys).some((c) => /^right-stick-(?:up|down|left|right)$/.test(c));
+    if (changed) {
+      this.stickTaken = this.strolls || Object.keys(this.keys).some((c) => /^right-stick-(?:up|down|left|right)$/.test(c));
+      this.turnTaken = this.strolls || !!(this.keys['right-stick-left'] || this.keys['right-stick-right']);
+    }
     return changed;
   }
 
