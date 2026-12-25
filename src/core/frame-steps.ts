@@ -147,6 +147,8 @@ export class FrameSteps {
   /** What it made of the size of an eye, and when it was last told because it had made something else of its window. */
   private answer: readonly [number, number] | null = null;
   private corrected = -Infinity;
+  /** It has made something else of its window, and has not been told since. */
+  private astray = false;
   /** The page draws its world smaller than the rest by a limit in pixels. */
   private hasShare = false;
   /** drawn frames since the last skipped one */
@@ -191,14 +193,13 @@ export class FrameSteps {
     };
     const size = (w: number, h: number) => {
       const [x, y] = [Math.floor(w * ratio), Math.floor(h * ratio)];
-      if (!this.telling && !this.running) return;
+      // Between two frames as well: a page that has a sharpness of its own for its menu changes it when a button is pressed. Not one that always answers
+      // late, when its window is the monitor's again: to tell it once more would bring the same.
+      if (!this.telling && !this.running && !this.answer) return;
       this.asked = x > 1 && y > 1 ? [x, y] : null;
       if (this.telling) { this.answer = this.asked; return; }
-      const now = this.win.performance.now(), { asked, answer } = this;
-      // Some set it in every frame: they are not told every time, or they would make their buffers anew all the time.
-      if (!asked || (answer && asked[0] === answer[0] && asked[1] === answer[1]) || now - this.corrected < RETELL) return;
-      this.corrected = now;
-      this.stale = true;
+      const { asked, answer } = this;
+      this.astray = !!asked && !(answer && asked[0] === answer[0] && asked[1] === answer[1]);
     };
     watch('setPixelRatio', (n) => { if (n) ratio = n; });
     watch('setSize', size);
@@ -348,6 +349,9 @@ export class FrameSteps {
    * skips some gets another size right after one of those.
    */
   private fit(target: WebGLRenderTarget): void {
+    // Some set it in every frame: they are not told every time, or they would make their buffers anew all the time. Others set it once, and wait to be told.
+    const now = this.win.performance.now();
+    if (this.astray && now - this.corrected >= RETELL) { this.corrected = now; this.stale = true; }
     const eye = [target.width, target.height].map((n, k) => Math.round(n * this.scale() * (this.even?.grow[k] ?? 1))) as [number, number], { scale = 1, free = false } = this.detail?.told ?? {};
     const { size, share } = free && this.hasShare ? shared(scale, this.detail!.own) : { size: scale, share: 1 };
     const [width, height] = eye.map((n) => (free ? unround(n * size) : Math.round(n * size))) as [number, number], other = eye.some((n, i) => n !== this.eye[i]);
@@ -366,6 +370,7 @@ export class FrameSteps {
     if (anew) this.showing = [];
     const { Math: math } = this.win as Window & typeof globalThis, tell = () => this.leave();
     this.asked = this.answer = null;
+    this.astray = false;
     this.telling = true;
     try { withBox(this.boxes, width, height, () => withWindow(this.win, width, height, 1, () => withSize(this.renderer as never, width, height, () => {
       if (free) withoutLimits(math, [width, height], tell, this.share, this.shares, this.given); else this.hasShare = withAreaLimit(math, width * height, null, tell, this.given) || (this.hasShare && !anew);

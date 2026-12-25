@@ -497,6 +497,26 @@ test('a page that works out by hand where each point looks to, and only knows le
   expect(errors).toEqual([]);
 });
 
+test('steps: a page that takes another size between two frames, as for its menu, fills the eye, also right after another such change', async ({ page }) => {
+  const errors = await open(page, 'mode=steps&pixels&tunes');
+  await enterVr(page);
+  const made = () => page.evaluate(() => (window as unknown as { __world(): number[] }).__world());
+  const own = await eyes(page, 'red'), [width, height] = await made();
+  await page.waitForTimeout(1100); // it is told again once a second at most
+  const retune = (n: number) => page.evaluate((n) => (window as unknown as { __retune(n: number): void }).__retune(n), n);
+  await retune(0.8);
+  await expect.poll(async () => Math.abs((await made())[0]! / (width! * 0.8) - 1) < 0.02, { timeout: 20_000 }).toBe(true);
+  await retune(0.6);
+  await expect.poll(async () => { const [w, h] = await made(); return Math.abs(w! / (width! * 0.6) - 1) < 0.02 && Math.abs(h! / (height! * 0.6) - 1) < 0.02; }, { timeout: 20_000 }).toBe(true);
+  const red = await eyes(page, 'red');
+  for (const e of ['left', 'right'] as const) {
+    expect(Math.abs(red[e].x - own[e].x), `${e}: x`).toBeLessThan(0.02);
+    expect(Math.abs(red[e].y - own[e].y), `${e}: y`).toBeLessThan(0.02);
+    expect(red[e].count / own[e].count, `${e}: as large`).toBeGreaterThan(0.6);
+  }
+  expect(errors).toEqual([]);
+});
+
 for (const mode of ['pipeline', 'steps']) test(`${mode}: lights that three.js sorts by parts of the picture reach as far as others, with the lenses of a headset`, async ({ page: plain, context }) => {
   const seen: Array<Awaited<ReturnType<typeof eyes>>> = [];
   for (const lights of ['plain', 'clustered']) {

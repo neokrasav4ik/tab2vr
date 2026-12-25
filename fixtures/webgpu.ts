@@ -15,7 +15,7 @@
 //   ?behind                             a dark wall behind the red box
 //   ?ray                                with steps: the last one draws a ball over the red box, from the way the camera looks and how wide its lens is
 //   ?sheet                              with steps: one quad for all of them, which gets another material each time
-//   ?tunes                              with steps: the page works its size out from its window, and does it again in the frame after `__tune = <pixels to a px>`
+//   ?tunes                              with steps: the page works its size out from its window, and does it again in the frame after `__tune = <pixels to a px>`, or at once on `__retune(<pixels to a px>)`
 //   ?pixels                             the last step of the pipeline, or of the steps, takes its picture pixel by pixel, as sharpening does
 //   ?blurred                            with a pipeline: a narrow lens, and the whole picture is blurred, as pages do with what is far
 //   ?hardware                           no tone mapping and no antialiasing, and the canvas itself makes sRGB out of the page's linear colours
@@ -188,7 +188,8 @@ if (mode === 'steps') {
   const pairs = params.has('pairs');
   let drawn = false;
   steps = () => {
-    const w = window as unknown as { __tune?: number };
+    const w = window as unknown as { __tune?: number; __retune?: (n: number) => void };
+    w.__retune ??= (n) => { sharp = n; size(); };
     if (w.__tune) { sharp = w.__tune; w.__tune = 0; size(); }
     if (pairs) {
       const { toneMapping } = renderer;
