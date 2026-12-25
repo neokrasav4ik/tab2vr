@@ -43,7 +43,17 @@ describe('the way back into VR', () => {
     const p = page(null);
     p.press();
     expect([p.state.entered, p.heard.length]).toEqual([0, 0]);
-    p.back.leaves();
+    p.back.leaves(false);
+    expect(p.kept.size).toBe(0);
+    p.back.leaves(true);
     expect(p.kept.size).toBe(1);
+  });
+  it('lives through a page that only leads to the next one, and ends with the press', () => {
+    const p = page(String(Date.now()));
+    p.back.leaves(false);
+    expect(p.kept.size).toBe(1);
+    const q = page(String(Date.now()));
+    q.press(); q.back.leaves(false);
+    expect(q.kept.size).toBe(0);
   });
 });

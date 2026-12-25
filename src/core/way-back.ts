@@ -34,8 +34,8 @@ export class WayBack {
 
   private get waits(): boolean { return this.win.performance.now() < this.until; }
 
-  /** The player is in VR, and the page goes away. */
-  leaves(): void { this.storage((s) => s.setItem(KEY, String(Date.now()))); }
+  /** The page goes away. `inVr`: with the player in VR; or on the way back there, when one page only leads to the next. */
+  leaves(inVr: boolean): void { if (inVr || this.waits) this.storage((s) => s.setItem(KEY, String(Date.now()))); }
 
   /** What the panel says instead of `usual`. */
   advice(usual: string): string { return usual === READY && this.waits ? BACK : usual; }

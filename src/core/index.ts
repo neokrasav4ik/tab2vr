@@ -408,7 +408,7 @@ export class Tab2VR {
       this.panel.refresh();
     });
     // The headset would go on waiting for a page that is no longer there, and the next page would not get in.
-    win.addEventListener('pagehide', () => { if (this.presenting) this.back.leaves(); this.exit('the page is closed'); });
+    win.addEventListener('pagehide', () => { this.back.leaves(this.presenting); this.exit('the page is closed'); });
     this.back = new WayBack(win, () => this.ready && !this.presenting && !this.entering, () => { this.log.info('back into VR after a change of page'); void this.enter(); }, PANEL_TAG);
     watchWorkers(win);
     this.lookForHeadset();
