@@ -81,6 +81,44 @@ export function pairsIn(text: string): Said['keys'] {
   return near.filter((p) => !/^(?:other|none)$/.test(actOf(p.does))).length >= 3 ? near.map(({ keys, does }) => ({ keys, does })) : [];
 }
 
+/** {KeyB:"bell",KeyR:"recover"}: what the game itself calls its keys. */
+const CODED = /["'`]?\b(Key[A-Z]|Space|ShiftLeft|ControlLeft|Tab)["'`]?\s*:\s*(["'`])([A-Za-z][\w ]{2,23})\2/g;
+const SPELLED: Record<string, string> = { ShiftLeft: 'Shift', ControlLeft: 'Ctrl' };
+const GOES = /^(?:go|up|down|left|right|forwards?|back(?:wards?)?|(?:move|strafe|turn|walk|steer)\b.*)$/;
+export function codedIn(text: string): Said['keys'] {
+  const out = new Map<string, string>();
+  for (const [table] of text.matchAll(/\{[^{}]{30,1500}\}/g)) {
+    const found = [...table.matchAll(CODED)].filter(([, , , name]) => !onlyKeys(name!) && !/^(?:Key|Digit|Arrow)/.test(name!));
+    if (found.length >= 3) for (const [, code, , name] of found) { const does = spoken(name!).replace(/^toggle /, '').replace(/(\D)(\d)$/, '$1 $2').split(' ').map((w) => SHORT[w] ?? w).join(' '); if (!GOES.test(does) && /[aeiouy]/.test(does)) out.set(code!, out.get(code!) ?? does); }
+  }
+  const all = [...out].map(([code, does]) => ({ keys: SPELLED[code] ?? code.replace('Key', ''), does }));
+  return all.length >= 5 && all.filter((p) => !/^(?:other|none)$/.test(actOf(p.does))).length >= 3 ? all : [];
+}
+
+/** "A D carve · W S speed · Space jump · R restart": the line of a page that hides it before anybody reads it. */
+export function dottedIn(text: string): Said['keys'] {
+  for (const [raw] of text.matchAll(/[^"'`\n;{}]{20,500}/g)) {
+    if (!/\s(?:\\xb7|\\u00b7|[·•|])\s/i.test(raw)) continue;
+    const out: Said['keys'] = [];
+    for (const part of raw.replace(/\\xb7|\\u00b7/gi, '·').replace(/<[^>]*>/g, ' ').split(/\s+[·•|/]\s+/)) {
+      const words = part.trim().split(/\s+/);
+      let n = Math.min(4, words.length - 1);
+      while (n > 0 && !onlyKeys(words.slice(0, n).join(' '))) n--;
+      const does = words.slice(n).join(' ');
+      if (n > 0 && words.length - n <= 3 && /^\p{L}[\p{L} -]{2,30}$/u.test(does)) out.push({ keys: words.slice(0, n).join(' '), does });
+    }
+    // A, B, X and Y alone are the buttons of a gamepad.
+    const sure = out.filter((p) => !/^(?:other|none)$/.test(actOf(p.does))).length;
+    if (out.some((p) => !/^[ABXY]$/.test(p.keys)) && (sure >= 3 ? out.length >= 4 : sure === 2 && out.length >= 6)) return out;
+  }
+  return [];
+}
+
+/** `if (code === "KeyP") { a = !a; return }`, on a page that asks for no Escape: what else would it be? */
+const FLIPS = /["'`]KeyP["'`]\s*\)\s*\{?\s*([\w$.]{1,30})\s*=\s*!\s*([\w$.]{1,30})/;
+const NO_PAUSE = /perf|photo|post|panel|debug|path|map|music|audio|sound|show|stat/i;
+export function flipsIn(text: string): boolean { const [, a, b] = FLIPS.exec(text) ?? []; return !!a && a === b && !NO_PAUSE.test(a); }
+
 /** 'E   Throw     ·     X   Uppercut': hints that a page writes on a canvas. */
 const LINE = /(["'`])([^"'`\\\n<>{};=]{1,50} {2,}[^"'`\\\n<>{};=]{2,90})\1(?:\s*:\s*(["'`])([^"'`\\\n<>{};=]{3,140})\3)?/g;
 /** 'T   RING     B   GROUP TACKLE': several with nothing but gaps between. */
@@ -342,6 +380,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   }
   let reads: Said['pad'] = {}, told: Said['pad'] | null = null;
   const found = (p: Said['pad']) => (Object.keys(p).length ? p : null);
+  let coded: Said['keys'] = [], dotted: Said['keys'] = [], flips = false, escapes = false;
   const lines: string[] = [], translated = /^en/i.test(doc.documentElement.lang);
   const read = (text: string, at: number) => {
     if (text.length > LARGEST) whole = false;
@@ -350,6 +389,10 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
     if (!said.keys.length) said.keys = pairsIn(piece);
     said.flyKey ??= flyKeyIn(piece);
     said.pause ??= pauseKeyIn(piece);
+    flips ||= flipsIn(piece);
+    escapes ||= /["'`]Escape["'`]/.test(piece);
+    if (!coded.length) coded = codedIn(piece);
+    if (!dotted.length) dotted = dottedIn(piece);
     said.menu ||= menuIn(piece);
     said.moves ||= movesIn(endsOff(piece, at === 0, at + piece.length >= text.length));
     for (const [, code] of piece.matchAll(IN_CARS)) if (!said.uses?.includes(code!)) (said.uses ??= []).push(code!);
@@ -363,7 +406,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   };
   const next = async (): Promise<void> => {
     const from = waits.shift();
-    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (waits.length || !whole) said.moves ||= undefined; else said.moves ??= false; if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!Object.keys(said.pad).length) said.pad = found(reads) ?? spelledIn(wordsOf(doc.body)); return done(said); }
+    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (waits.length || !whole) said.moves ||= undefined; else said.moves ??= false; if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!said.keys.length) said.keys = dotted.length ? dotted : coded; if (flips && !escapes) said.pause ??= 'KeyP'; if (!Object.keys(said.pad).length) said.pad = found(reads) ?? spelledIn(wordsOf(doc.body)); return done(said); }
     if (typeof from === 'string') return read(from, 0);
     let text = '';
     try { const r = await win.fetch(from, { cache: 'force-cache' }); if (r.ok) text = await r.text(); else whole = false; } catch { whole = false; /* the page forbids it */ }

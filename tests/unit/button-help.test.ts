@@ -6,7 +6,7 @@ import type { Vec } from '../../src/core/flat-screen';
 import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
 import { KeyWords } from '../../src/core/key-words';
-import { flyKeyIn, hintsIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readsIn, spelledIn, toldIn, wheelIn } from '../../src/core/page-source';
+import { codedIn, dottedIn, flipsIn, flyKeyIn, hintsIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readsIn, spelledIn, toldIn, wheelIn } from '../../src/core/page-source';
 
 const LIST = "x=[['Move','W A S D'],['Sprint','SHIFT'],['Aim / discharge','RMB / LMB'],['Evade','SPACE'],['Recharge','R'],['Interact','E'],['Pulse','Q'],['Seal suit','H'],['Headlamp','F'],['Locate target','TAB'],['Free look','ALT'],['Hide HUD','V'],['Pause','ESC / P']]";
 const PAD = 'a={gamepad:{Space:0,evade:1,reloadOrSwap:2,KeyV:3,KeyQ:4,KeyE:5,aim:6,fire:7,ShiftLeft:10,KeyC:11,KeyG:13}}';
@@ -404,4 +404,17 @@ describe('buttons that the game shows for a moment', () => {
     const s = state({ channel: 'mouse', words: w, keys: layoutOf('mouse', { words: w }) });
     expect(choicesOf(s).slice(0, 2).map((c) => [c.code, c.text])).toEqual([['Digit1', 'Pockets'], ['KeyQ', 'Put back']]);
   });
+});
+
+it('keys that the scripts of a page name in a table of their own, or in a line that is hidden at once', () => {
+  const codes = '_a={Space:`hop`,KeyB:`bell`,KeyV:`view`,KeyR:`recover`,KeyE:`use`,KeyW:`go`,ShiftLeft:`sprint`};';
+  expect(codedIn(codes)).toEqual([{ keys: 'Space', does: 'hop' }, { keys: 'B', does: 'bell' }, { keys: 'V', does: 'view' }, { keys: 'R', does: 'recover' }, { keys: 'E', does: 'use' }, { keys: 'Shift', does: 'sprint' }]);
+  expect(codedIn('{KeyW:"thr",KeyE:"trick2",KeyV:"toggleCam",Space:"jump",ShiftLeft:"boost",KeyS:"brake",KeyQ:"use"}').map((p) => p.does)).toEqual(['trick 2', 'camera', 'jump', 'boost', 'brake', 'use']);
+  expect(codedIn('{KeyA:"A",KeyB:"B",Space:"Space",ShiftLeft:"Shift",KeyC:"KeyC",KeyD:"right"}')).toEqual([]);
+  const line = 't.innerHTML="<b>MERIDIAN</b><p>Click to ride  /  A D carve  \\xB7  W S speed  \\xB7  Space jump  \\xB7  Q spin  \\xB7  E flip  \\xB7  R restart</p>"';
+  expect(dottedIn(line).map((p) => p.keys + ': ' + p.does)).toEqual(['A D: carve', 'W S: speed', 'Space: jump', 'Q: spin', 'E: flip', 'R: restart']);
+  expect(dottedIn('"A jump · B dodge · X attack · Y use the item"')).toEqual([]); // a gamepad
+  expect(flipsIn('if(d==="KeyP"){CA=!CA;return}')).toBe(true);
+  expect(flipsIn('if(d==="KeyP"){showPerf=!showPerf}')).toBe(false);
+  expect(flipsIn('if(d==="KeyP"){a=!b}')).toBe(false);
 });
