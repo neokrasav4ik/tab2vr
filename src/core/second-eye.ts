@@ -204,6 +204,7 @@ export class SecondEye {
 
   private open(now: Now): void {
     if (now.open || !now.context) return;
+    if ((now.context as { occlusionQueryCount?: number }).occlusionQueryCount) return; // a bundle can't count what is hidden
     this.backend.beginBundle(now.context);
     now.open = true;
   }
