@@ -456,8 +456,9 @@ test('steps: a page that works out its size again in the middle of a frame, from
   for (const sharp of [0.6, 0.8]) {
     await page.waitForTimeout(1100); // it is told again once a second at most
     await page.evaluate((n) => { (window as unknown as { __tune: number }).__tune = n; }, sharp);
-    // The page keeps its own sharpness, and takes it from the eye again.
-    await expect.poll(async () => { const [w, h] = await made(); return Math.abs(w! / (width! * sharp) - 1) < 0.02 && Math.abs(h! / (height! * sharp) - 1) < 0.02; }, { timeout: 20_000 }).toBe(true);
+    // The page takes its size from the eye again. How large that is depends on the card: the headset may be told more to make up for it.
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __tune: number }).__tune)).toBe(0);
+    await expect.poll(async () => { const [w, h] = await made(); return Math.abs((w! / h!) * (height! / width!) - 1); }, { timeout: 20_000 }).toBeLessThan(0.02);
     same(await eyes(page, 'red'), `at ${sharp}`);
   }
   // Right after one of those, it keeps the size of its window for a while: that picture is whole too.
