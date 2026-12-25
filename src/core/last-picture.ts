@@ -210,6 +210,22 @@ export function blurring<T extends Reads>(calls: readonly T[], of: (texture: unk
   return found;
 }
 
+/** One shader may serve several steps, one that makes the ways smaller and others that only copy: what it does is told by where it draws to. */
+export class Marks {
+  private readonly all = new WeakMap<Material, { to: WeakMap<object, boolean>; any: boolean }>();
+  set(material: Material, target: object | null, blurs: boolean): void {
+    let known = this.all.get(material);
+    if (!known) this.all.set(material, (known = { to: new WeakMap(), any: false }));
+    known.to.set(target ?? this, blurs);
+    known.any = blurs;
+  }
+  /** A buffer that is new: as the last time. */
+  has(material: Material, target: object | null): boolean {
+    const known = this.all.get(material);
+    return !!known && (known.to.get(target ?? this) ?? known.any);
+  }
+}
+
 /** Which of the camera's numbers this is. `made`: those already calculated, to be handed in again while the camera stays as it is. */
 export function viewIn(value: unknown, camera: PerspectiveCamera, made = new Map<View, ReturnType<View>>()): View | null {
   const of = (v: View): ReturnType<View> => { let m = made.get(v); if (!m) made.set(v, (m = v(camera))); return m; };
@@ -244,7 +260,9 @@ export class LastPicture {
   private readonly twins = new Map<WebGLRenderTarget, { twin: WebGLRenderTarget; drawn: boolean } | null>();
   private apart = false;
   /** Materials of steps that compare two views only for the blur of what moves. */
-  private readonly blurs = new WeakSet<Material>();
+  private readonly blurs = new Marks();
+  /** Where the step that is played draws to, by the page. */
+  private to: WebGLRenderTarget | null = null;
   /** Is this made of what the page's camera was in the last frame? */
   old: ((value: unknown) => boolean) | null = null;
   /** Such a step comes next, or another one. */
@@ -303,7 +321,8 @@ export class LastPicture {
   /** Does the page only blur what moves with this? */
   isBlur(object: Object3D): boolean {
     let found = false;
-    object.traverse((o) => { const { material } = o as Mesh; if (material) found ||= [material].flat().some((m) => this.blurs.has(m)); });
+    const to = this.playing ? this.to : this.renderer.getRenderTarget() as WebGLRenderTarget | null;
+    object.traverse((o) => { const { material } = o as Mesh; if (material) found ||= [material].flat().some((m) => this.blurs.has(m, to)); });
     return found;
   }
 
@@ -383,11 +402,12 @@ export class LastPicture {
           return tells;
         });
         this.heads?.blur.among([...this.moves, ...this.told]);
-        for (const c of this.calls) for (const [, m] of c.worn) for (const one of [m].flat()) if (c.args && !(c.args[1] as PerspectiveCamera).isPerspectiveCamera) { if (only.has(c)) this.blurs.add(one); else this.blurs.delete(one); }
+        for (const c of this.calls) for (const [, m] of c.worn) for (const one of [m].flat()) if (c.args && !(c.args[1] as PerspectiveCamera).isPerspectiveCamera) this.blurs.set(one, c.target, only.has(c));
       }
       this.apart = apart && this.twins.size > 0;
       for (const c of this.calls) {
         if (done.has(c)) continue;
+        this.to = c.target;
         this.set(c);
         this.now = apart ? c : null; // else the page has gone on since
         const draw = () => this.redo(c);
@@ -501,6 +521,7 @@ export class LastPicture {
       const done = lasting(this.calls);
       for (const c of this.calls) {
         if (done.has(c)) continue;
+        this.to = c.target;
         this.set(c);
         const camera = c.args?.[1] as PerspectiveCamera | undefined, world = camera === this.camera;
         if (!c.args) this.redo(c);
@@ -539,7 +560,7 @@ export class LastPicture {
     const values = uniforms.map(({ uniform }) => uniform.value), unshift = shift && shifted(camera, shift);
     const others = shows.map(({ uniform }) => uniform.value);
     for (const { uniform, value } of shows) uniform.value = this.asSeen(value);
-    const blur = !camera.isPerspectiveCamera && worn.some(([, m]) => [m].flat().some((one) => this.blurs.has(one)));
+    const blur = !camera.isPerspectiveCamera && worn.some(([, m]) => [m].flat().some((one) => this.blurs.has(one, this.to)));
     if (blur) this.blurring?.(true);
     for (const { uniform, value, live } of uniforms) uniform.value = live ? live(this.camera, this.eye) : this.asSeen(value);
     if (blur) this.blurring?.(false);
