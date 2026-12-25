@@ -496,6 +496,7 @@ if (shooter) {
 let wetAfter: (() => void) | null = null;
 // `wet`: a pane in front of the red box shows, in magenta, what the page has copied from the screen in the middle of drawing its world. As wide as the drawing buffer says. `wet=after`: copied when the world is finished, and drawn over it.
 if (params.has('wet')) {
+  scene.remove(mirror); // it draws the pane into a small picture of its own with several samples, and there is no copying from that
   const size = new THREE.Vector2(), seen = { value: null as THREE.FramebufferTexture | null };
   const pane = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.2), new THREE.ShaderMaterial({ uniforms: { seen }, depthWrite: false,
     vertexShader: 'varying vec4 at; void main() { gl_Position = at = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',

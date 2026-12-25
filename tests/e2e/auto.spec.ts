@@ -699,11 +699,12 @@ for (const three of ['three', 'three-r150']) test(`${three}: a HUD that the game
 });
 
 for (const query of ['wet', 'wet=after']) test(`a world that shows a copy of the screen, like a wet road, shows each eye what that eye sees: ${query}`, async ({ page }) => {
-  await open(page, '');
+  const errors = await open(page, '');
   await enterVr(page);
   await stereo(page);
   const bare = await eyes(page, 'red');
-  const errors = await open(page, query);
+  await page.goto('/?' + query); // not `open`: that would load the extension a second time
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
   await enterVr(page);
   await expect.poll(async () => { const e = await eyes(page, 'magenta'); return Math.min(e.left.count, e.right.count); }, 'the box in the copy').toBeGreaterThan(100);
   const { left, right } = await eyes(page, 'magenta');
