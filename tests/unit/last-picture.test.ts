@@ -370,6 +370,24 @@ describe('a page that draws every frame a part of a pixel off, for smooth edges'
   it('nothing is moved for a page that does not', () => { expect(middleOf(0)).toBe(0.3); });
 });
 
+it('a copy of the screen between two draws is made for the other eye too, in its turn, and one inside of a draw is not made twice', () => {
+  const done: string[] = [];
+  let inside = false;
+  const renderer = {
+    clear: () => done.push('clear'), render: () => done.push('draw'), getContext: () => null, getRenderTarget: () => null, setRenderTarget() {}, getClearAlpha: () => 1, getClearColor() {}, setClearColor() {}, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0,
+  };
+  const last = new LastPicture(renderer as never, new PerspectiveCamera(), () => inside), draw = () => last.note([new Scene(), new PerspectiveCamera()] as never, false);
+  last.begin(0);
+  draw();
+  inside = true; last.copies(() => done.push('part of the draw')); inside = false;
+  last.copies(() => { done.push('copy'); last.copies(() => done.push('again')); }); // while it is played nothing new is noted
+  draw();
+  last.end(true);
+  last.play((_, d) => d());
+  last.play((_, d) => d());
+  expect(done).toEqual(['draw', 'copy', 'draw', 'draw', 'copy', 'draw']);
+});
+
 it('a copy from one buffer to another, past three.js, is made for the other eye too', () => {
   const gl = {
     READ_FRAMEBUFFER: 1, DRAW_FRAMEBUFFER: 2, READ_FRAMEBUFFER_BINDING: 1, DRAW_FRAMEBUFFER_BINDING: 2, bound: [null, null, null] as unknown[], copies: [] as unknown[],

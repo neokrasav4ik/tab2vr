@@ -28,6 +28,8 @@ interface Call {
   clear: Parameters<WebGLRenderer['clear']>;
   /** Between two buffers, past three.js: many pages keep the depth of their world like that. */
   blit: Blit | null;
+  /** The page copies the screen between two of its draws: the same for the eye whose turn it is. */
+  copy: (() => void) | null;
   state: Record<string, unknown>;
   /** Which part of the depth it may fill: many pages keep the nearest one for the hands and the weapon, so that these are never inside a wall. */
   range: Range;
@@ -228,7 +230,7 @@ export class LastPicture {
   private readonly restore: () => void;
 
   /** `drawing`: the renderer is in the middle of a draw, and clears for itself. */
-  constructor(private readonly renderer: WebGLRenderer, private readonly camera: PerspectiveCamera, drawing: () => boolean) {
+  constructor(private readonly renderer: WebGLRenderer, private readonly camera: PerspectiveCamera, private readonly drawing: () => boolean) {
     const own = Object.getOwnPropertyDescriptor(renderer, 'clear'), { clear } = renderer, self = this;
     const mine: WebGLRenderer['clear'] = function (this: WebGLRenderer, ...args) {
       if (self.noted && !self.playing && !drawing() && renderer.getRenderTarget()) self.noted.push(self.call(null, args, false));
@@ -274,6 +276,11 @@ export class LastPicture {
     this.noted.push(this.now = this.call(args, [], follows, side));
   }
 
+  /** The page copies the screen into a picture of its own. In the middle of a draw that is part of it, and comes again with it. */
+  copies(again: () => void): void {
+    if (this.noted && !this.playing && !this.drawing()) this.noted.push({ ...this.call(null, [], false), copy: again });
+  }
+
   /** The page's frame is over. `drawn`: with a picture. */
   end(drawn: boolean): void {
     if (drawn && this.noted) this.calls = this.noted;
@@ -316,6 +323,7 @@ export class LastPicture {
   private redo(c: Call): void {
     if (c.args) this.draw(c, c.args);
     else if (c.blit) this.blit(c.blit);
+    else if (c.copy) c.copy();
     else this.renderer.clear(...c.clear);
   }
 
@@ -474,7 +482,7 @@ export class LastPicture {
     return {
       side, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
       shift: camera === this.camera && this.middle ? shiftFrom(this.middle(), camera!) : null,
-      args, clear, blit: null, follows, target, part: target && isFlat(target) && target !== this.screen?.() ? this.partOf(target) : null, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
+      args, clear, blit: null, copy: null, follows, target, part: target && isFlat(target) && target !== this.screen?.() ? this.partOf(target) : null, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
       state: some(own, STATE), range: this.range,
       scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,
       hidden: often ? hiddenIn(scene) : null, worn: object && (often || step) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,

@@ -579,9 +579,15 @@ export class Tab2VR {
       if (!v.copied) v.copied = (!t || t === self.xrTarget) && takesScreen(args, renderer.domElement.width) && habit.seen(performance.now());
       const to = self.active === v && self.eyeFrames?.whole ? self.eyeFrames.target as WebGLRenderTarget | null : null; // null: not between the first and the last draw for an eye
       if (!to || (t && t !== to && t !== self.xrTarget) || !takesScreen(args, to.viewport.z)) return copy.apply(this, args);
-      if (t === to) return self.screenCopy.run(renderer, to, copy, args);
-      renderer.setRenderTarget(to); // between two draws the page's screen is no target
-      try { return self.screenCopy.run(renderer, to, copy, args); } finally { renderer.setRenderTarget(t); }
+      const same = args.map((a) => (a && !(a as { isTexture?: boolean }).isTexture && typeof a === 'object' ? { ...a } : a)); // the page may use its vector for something else
+      const run = (): unknown => {
+        const eye = self.eyeFrames!.target as WebGLRenderTarget, before = renderer.getRenderTarget();
+        if (before === eye) return self.screenCopy.run(renderer, eye, copy, same);
+        renderer.setRenderTarget(eye); // between two draws the page's screen is no target
+        try { return self.screenCopy.run(renderer, eye, copy, same); } finally { renderer.setRenderTarget(before); }
+      };
+      self.eyeFrames!.last?.copies(run); // the page's frame runs for one eye only, and this is no draw that is done again for the other
+      return run();
     };
 
     const self = this;
