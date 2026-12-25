@@ -188,12 +188,15 @@ export class CameraCopies {
   /** Pairs of numbers have a class of their own; the camera has none, but lamps and surfaces do. */
   private hearPairs(scene: Scene): void {
     if (this.stopPairs || this.pairsAsked++ % 60) return;
-    let pair: Vector2 | undefined;
     scene.traverse((o) => {
       const { shadow, material } = o as unknown as { shadow?: { mapSize?: Vector2 }; material?: { normalScale?: Vector2 } };
-      pair ??= shadow?.mapSize ?? material?.normalScale;
+      this.hear(shadow?.mapSize ?? material?.normalScale);
     });
-    if (!pair?.isVector2) return;
+  }
+
+  /** Any pair of numbers of the page's three.js: with it we notice where the page writes down a place on its picture. */
+  hear(pair?: Vector2): void {
+    if (this.stopPairs || !pair?.isVector2) return;
     const self = this, proto = Object.getPrototypeOf(pair) as Vector2, { set } = proto;
     proto.set = function (this: Vector2, x, y) {
       set.call(this, x, y);

@@ -110,6 +110,16 @@ it('where a thing is on the picture is where the eye sees it', () => {
   expect(look()).toEqual([p.x * 0.5 + 0.5, 0.5 - p.y * 0.5]);
 });
 
+it('a page without a light and without a bumpy material is heard too, by the size that three.js asks for', () => {
+  const spot = new Vector2(), p = new Vector3();
+  const page = () => { camera.updateMatrixWorld(true); p.set(1, 2, -5).project(camera); spot.set(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5); };
+  const look = () => [spot.x, spot.y];
+  frame(page, look);
+  expect(frame(page, look)).toEqual([[0.5, 0.5], [0.5, 0.5]]); // not heard: the page's own place in both eyes
+  copies.hear(new Vector2());
+  expect(frame(page, look)).toEqual([[2.5, -1.5], [0.5, -1.5]]);
+});
+
 it('a frame that the page skips is drawn from where the head is now', () => {
   const m = new Matrix4();
   const page = () => { m.copy(camera.matrixWorld); };

@@ -64,10 +64,10 @@ export function lookThrough(camera: PerspectiveCamera, eye: Eye): () => void {
 }
 
 /** Everything that asks the renderer how big the picture is gets the size of one eye. */
-export function withSize(r: SizedRenderer, width: number, height: number, draw: () => void): void {
+export function withSize(r: SizedRenderer, width: number, height: number, draw: () => void, hear?: (size: Vector2) => void): void {
   const names = ['getDrawingBufferSize', 'getSize', 'getPixelRatio'] as const;
   const own = names.map((n) => Object.getOwnPropertyDescriptor(r, n));
-  r.getDrawingBufferSize = r.getSize = (size) => size.set(width, height);
+  r.getDrawingBufferSize = r.getSize = (size) => { hear?.(size); return size.set(width, height); };
   r.getPixelRatio = () => 1;
   try { draw(); } finally {
     names.forEach((n, i) => { if (own[i]) Object.defineProperty(r, n, own[i]!); else delete (r as Partial<SizedRenderer>)[n]; });
@@ -168,7 +168,7 @@ export class EyePipeline {
 
   /** Draws into each eye's layer of the headset's buffer, with the headset itself out of three.js's sight. */
   private toEyes(eyes: readonly Eye[], target: WebGLRenderTarget, draw: (eye: Eye, i: number) => void): void {
-    const r = this.renderer, { gpu } = this;
+    const r = this.renderer, { gpu } = this, hear = (size: Vector2): void => this.copies.hear(size);
     const { enabled } = r.xr, { depthBuffer } = target;
     const previous = r.getRenderTarget(), output = gpu.getOutputRenderTarget();
     r.xr.enabled = false;
@@ -179,7 +179,7 @@ export class EyePipeline {
       withSize(r as unknown as SizedRenderer, ...this.size(target), () => eyes.forEach((eye, i) => {
         r.setRenderTarget(target, i);
         draw(eye, i);
-      }));
+      }), hear);
     } finally {
       target.depthBuffer = depthBuffer;
       gpu.setOutputRenderTarget(output);
@@ -194,13 +194,13 @@ export class EyePipeline {
    * in the first frame that needs them, with the headset waiting.
    */
   prepare(target: WebGLRenderTarget, toScreen: boolean, draw: () => void): void {
-    const r = this.renderer, { gpu } = this;
+    const r = this.renderer, { gpu } = this, hear = (size: Vector2): void => this.copies.hear(size);
     const { enabled } = r.xr, previous = r.getRenderTarget(), output = gpu.getOutputRenderTarget();
     r.xr.enabled = false;
     gpu.setOutputRenderTarget(null);
     if (toScreen) r.setRenderTarget(null);
     try {
-      withCanvasBuffers(gpu, () => r.domElement, () => withSize(r as unknown as SizedRenderer, ...this.size(target), draw));
+      withCanvasBuffers(gpu, () => r.domElement, () => withSize(r as unknown as SizedRenderer, ...this.size(target), draw, hear));
     } finally {
       gpu.setOutputRenderTarget(output);
       r.setRenderTarget(previous);
