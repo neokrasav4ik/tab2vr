@@ -202,6 +202,27 @@ test("effects that the page draws with copies of its camera's matrices are in th
   expect(errors).toEqual([]);
 });
 
+test("a pipeline for each eye: a light's map of its shadows is drawn once for both", async ({ page }) => {
+  const errors = await open(page, 'mode=pipeline');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  await page.waitForTimeout(1500);
+  const drawn = await page.evaluate(async () => {
+    interface Lamp { castShadow: boolean; shadow?: { autoUpdate: boolean; updateMatrices(l: unknown): void } }
+    const t = window.__tab2vr as unknown as { active: { selector: { main: { traverse(f: (o: Lamp) => void): void } } }; frameStats: { frames: number } };
+    let lamp: Lamp | null = null, maps = 0;
+    t.active.selector.main.traverse((o) => { if (o.castShadow && o.shadow) lamp = o; });
+    const { shadow } = lamp! as Required<Lamp>, { updateMatrices } = shadow, from = t.frameStats.frames;
+    shadow.updateMatrices = function (l) { maps++; updateMatrices.call(this, l); };
+    while (t.frameStats.frames < from + 20) await new Promise((ok) => setTimeout(ok, 5));
+    return { each: maps / (t.frameStats.frames - from), autoUpdate: shadow.autoUpdate };
+  });
+  expect(drawn.each).toBeGreaterThan(0.8);
+  expect(drawn.each).toBeLessThan(1.2);
+  expect(drawn.autoUpdate, 'the light is the page\'s again').toBe(true);
+  expect(errors).toEqual([]);
+});
+
 test('a pipeline knows what has moved: the head is still, and so is a near thing, for each eye', async ({ page }, info) => {
   const errors = await open(page, 'mode=motion');
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });

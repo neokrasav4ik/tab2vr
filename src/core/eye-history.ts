@@ -90,6 +90,18 @@ export class EyeHistory {
     this.now[i] = new Map();
   }
 
+  /** Was it drawn for this eye in its last picture? */
+  drewFor(eye: number, t: PageTexture): boolean { return !!this.drew[eye]?.has(t); }
+
+  /** They have been drawn for the first eye and serve this one too: no memory of an earlier picture. */
+  share(maps: readonly PageTexture[]): void {
+    for (const t of maps) {
+      this.given.add(t);
+      const kept = this.remembered.get(t);
+      if (kept) { this.free(kept); this.remembered.delete(t); }
+    }
+  }
+
   /** The picture of this eye is finished: keep what it will need again. */
   end(): void {
     const { eye } = this;

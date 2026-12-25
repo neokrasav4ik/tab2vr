@@ -5,6 +5,7 @@ import { EyeHistory } from './eye-history';
 import { OwnPlace, type Drawing } from './own-place';
 import { BlurWidth, type Drawing as Blurred } from './blur-width';
 import { GpuCanvas } from './gpu-canvas';
+import { LightMaps } from './light-maps';
 import { Resting } from './resting';
 import type { Color, Matrix4, Vector2 } from 'three';
 import type { CameraCopies } from './camera-copies';
@@ -100,6 +101,7 @@ export class EyePipeline {
   private readonly resting = new Resting();
   private readonly restore: Array<() => void> = [];
   private readonly homes = new OwnPlace();
+  private readonly lights = new LightMaps();
   private readonly history: EyeHistory;
   readonly blurs: BlurWidth;
   private readonly blursBack: () => void;
@@ -147,6 +149,8 @@ export class EyePipeline {
     this.toEyes(eyes, target, (eye, i) => {
       if (this.frame) this.frame.frameId++; // what the page draws once a frame is drawn for every eye
       this.history.begin(i, this.frame?.frameId ?? 0);
+      const shadows = i ? this.lights.keep(this.world(), (t) => this.history.drewFor(0, t)) : null;
+      if (shadows) this.history.share(shadows.maps);
       const back = lookThrough(camera, eye), copiesBack = this.copies.toEye(camera, this.world(), i);
       const paint = () => {
         this.clear(background);
@@ -156,7 +160,7 @@ export class EyePipeline {
       };
       try {
         if (other && this.canvas.wanted(quad)) this.canvas.draw(target, i, width, height, paint); else paint();
-      } finally { r.autoClear = autoClear; copiesBack(); back(); this.history.end(); }
+      } finally { r.autoClear = autoClear; shadows?.back(); copiesBack(); back(); this.history.end(); }
     });
   }
 
