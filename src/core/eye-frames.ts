@@ -150,6 +150,9 @@ function keepsHtml(canvas: HTMLElement, run: () => void): void {
   }
 }
 
+/** With what the canvas is in by now, if it has been moved since `known`: a page may ask that for its size. */
+export function boxesOf({ parentElement: now }: HTMLElement, known: HTMLElement[]): HTMLElement[] { return !now || known.includes(now) ? known : [...known, now]; }
+
 /** While `run` runs, these elements say that they are `width` x `height`. Nothing moves on the page. */
 export function withBox(elements: readonly HTMLElement[], width: number, height: number, run: () => void): void {
   const undo: Array<() => void> = [];
@@ -325,7 +328,8 @@ export class EyeFrames {
   /** Where the page itself has put its camera in this run, world. */
   private readonly pageWorld: Matrix4;
   /** The canvas and what holds it: pages take the size of their picture from either, or from the window. */
-  private readonly boxes: HTMLElement[];
+  private readonly before: HTMLElement[];
+  private get boxes(): HTMLElement[] { return boxesOf(this.renderer.domElement, this.before); }
   private readonly onResize = () => { if (!this.resizing) this.sized = false; };
 
   constructor(
@@ -336,7 +340,7 @@ export class EyeFrames {
     private readonly density = 1,
   ) {
     const canvas = renderer.domElement; // before the session: an emulator takes the canvas away from its place
-    this.boxes = canvas.parentElement ? [canvas, canvas.parentElement] : [canvas];
+    this.before = canvas.parentElement ? [canvas, canvas.parentElement] : [canvas];
     this.pos = camera.position.clone();
     this.quat = camera.quaternion.clone();
     this.scl = camera.scale.clone();

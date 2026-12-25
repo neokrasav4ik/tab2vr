@@ -7,7 +7,7 @@ import { Left, shared, unround, withAreaLimit, withoutLimits, type Detail } from
 import type { Eye } from './eye-pipeline';
 import { holdMatrices, withSize } from './eye-pipeline';
 import { GpuCanvas, partOf, type Part } from './gpu-canvas';
-import { evenLens, withBox, withWindow, standsWith } from './eye-frames';
+import { evenLens, boxesOf, withBox, withWindow, standsWith } from './eye-frames';
 import { EyeMemory, isSummary, type PageTexture } from './eye-memory';
 import { eyeLens, EyeNumbers, shiftOf, type Made, type Target } from './eye-numbers';
 import { OwnPlace, type Updated } from './own-place';
@@ -153,7 +153,8 @@ export class FrameSteps {
   private hasShare = false;
   /** drawn frames since the last skipped one */
   private steady = Infinity;
-  private readonly boxes: HTMLElement[];
+  private readonly before: HTMLElement[];
+  private get boxes(): HTMLElement[] { return boxesOf(this.renderer.domElement, this.before); }
   private readonly restore: Array<() => void> = [];
   private readonly canvas: GpuCanvas;
   /** The page's own lens in this frame. */
@@ -172,7 +173,7 @@ export class FrameSteps {
     this.canvas = new GpuCanvas(renderer, gpu);
     this.blurs = new BlurWidth(renderer.domElement.height);
     const canvas = renderer.domElement;
-    this.boxes = canvas.parentElement ? [canvas, canvas.parentElement] : [canvas];
+    this.before = canvas.parentElement ? [canvas, canvas.parentElement] : [canvas];
     this.watchBackend();
     this.watchSize();
     this.restore.unshift(this.blurs.listen(gpu.backend as unknown as Drawing)); // the last to listen is the first to stop

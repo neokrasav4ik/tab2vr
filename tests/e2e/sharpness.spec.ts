@@ -55,6 +55,20 @@ test('a page that takes the size of its window only in the next frame gets that 
   await expect.poll(() => page.evaluate(() => { const { width, height } = (window as unknown as { __fixture: Inside }).__fixture.cabin.outside; return width / height; }), 'the page has its window again').toBeCloseTo(1280 / 720, 1);
 });
 
+test('a page that takes the size of what its canvas is in just now gets that of the eye, too, wherever the canvas has gone', async ({ page }) => {
+  await open(page, 'holder');
+  await card(page, 2);
+  await page.evaluate(() => {
+    const canvas = document.querySelector('canvas')!, box = document.createElement('div');
+    box.style.cssText = 'width: 100vw; height: 100vh';
+    canvas.before(box);
+    box.append(canvas);
+  });
+  await expect.poll(async () => (await sharp(page)).y, { timeout: 20_000 }).toBeGreaterThan(1.1);
+  const { x, y } = await sharp(page);
+  expect(Math.abs(x / y - 1), 'the shape of the eye').toBeLessThan(0.02);
+});
+
 test('a page with a limit for a monitor draws as sharp as the eye when the card is quick', async ({ page }) => {
   await open(page, 'limit=500');
   await page.waitForTimeout(300);

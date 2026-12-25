@@ -437,7 +437,8 @@ const cabin = mode === 'cockpit' ? (() => {
     // `exact`: that limits the canvas, too, and the last step wants to meet each pixel once.
     if (params.has('exact')) renderer.setSize(Math.round(innerWidth * k), Math.round(innerHeight * k), false); else renderer.setSize(innerWidth, innerHeight);
     asked = innerHeight;
-    for (const t of [outside, inside]) t.setSize(Math.round(innerWidth * k), Math.round(innerHeight * k));
+    const holder = params.has('holder') ? renderer.domElement.parentElement : null; // it asks what its canvas is in at that moment
+    for (const t of [outside, inside]) t.setSize(Math.round((holder?.clientWidth ?? innerWidth) * k), Math.round((holder?.clientHeight ?? innerHeight) * k));
     for (const c of [camera, driver]) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }
   };
   // `puts=frame`: the new size waits for the next frame, not for the window to come to rest.
