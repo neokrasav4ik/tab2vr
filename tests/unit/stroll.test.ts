@@ -162,6 +162,25 @@ describe('pages in which nothing can walk', () => {
     push(1500, 0, -1, Math.atan2(at[0], at[2]));
     expect(far(), 'but to it').toBeLessThan(22);
   });
+
+  it('does not sink or rise by itself at the end of its reach', () => {
+    const s = new Stroll(), at: [number, number, number] = [0, 6, 8], start = [...at];
+    let t = 0;
+    const far = () => Math.hypot(...at);
+    const push = (ms: number, left: { x: number; y: number }, right = NONE, yaw = 0, pitch = 0) => {
+      for (const end = t + ms; t < end; t += 14) { s.poll(left, right, yaw, pitch, t, at.map((v) => -v) as [number, number, number], 10)?.move.forEach((v, i) => { at[i]! += v; }); expect(far()).toBeLessThan(10.01); }
+      s.poll(NONE, NONE, yaw, pitch, t += 14, at.map((v) => -v) as [number, number, number], 10);
+    };
+    push(20000, { x: 1, y: 0 });
+    expect(at[1], 'to the side').toBeCloseTo(start[1]!, 3);
+    expect(at[0], 'and he has gone there').toBeGreaterThan(7);
+    push(20000, { x: 0, y: 1 }, NONE, Math.atan2(at[0], at[2]), -0.6);
+    expect(at[1], 'back, his eyes on the board').toBeCloseTo(start[1]!, 1);
+    push(3000, NONE, { x: 0, y: -1 });
+    expect(at[1], 'up when he asks').toBeGreaterThan(8);
+    push(4000, NONE, { x: 0, y: 1 });
+    expect(at[1], 'and down').toBeLessThan(6);
+  });
   it('points at a small thing far away although the hand trembles, and is there when it has moved on', () => {
     const pick = new HandPick(), off: number[] = [], at = (yaw: number, t: number) => {
       const y = yaw + 0.5 * Math.sin(t * 0.05), p = -40 + 0.5 * Math.sin(t * 0.043), r = Math.PI / 180;

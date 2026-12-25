@@ -17,12 +17,15 @@ const pushed = (v: number): number => (Math.abs(v) < DEAD ? 0 : (v - Math.sign(v
 
 export interface Going { /** in the page's world, meters */ move: Vec; /** to the left, radians */ turn: number; /** he goes round what the page shows, and does not turn on the spot */ round?: boolean }
 
-/** Beyond his reach there is nothing, and he would be lost in the dark: at its end he goes along it, and not further out. */
+/** Beyond his reach there is nothing, and he would be lost in the dark: at its end he goes along it, and not further out.
+ *  He does not sink or rise there of himself: only as far as he asks for it. */
 function within(move: Vec, to: Vec, reach: number): Vec {
-  const next = Math.hypot(to[0] - move[0], to[1] - move[1], to[2] - move[2]), most = Math.max(reach, Math.hypot(...to));
+  const x = move[0] - to[0], y = move[1] - to[1], z = move[2] - to[2];
+  const next = Math.hypot(x, y, z), most = Math.max(reach, Math.hypot(...to));
   if (next <= most) return move;
-  const k = most / next;
-  return [to[0] - (to[0] - move[0]) * k, to[1] - (to[1] - move[1]) * k, to[2] - (to[2] - move[2]) * k];
+  const along = (y * most) / next + to[1], up = along * move[1] <= 0 ? 0 : Math.sign(along) * Math.min(Math.abs(along), Math.abs(move[1]));
+  const flat = Math.hypot(x, z), k = flat ? Math.min(1, Math.sqrt(Math.max(0, most ** 2 - (up - to[1]) ** 2)) / flat) : 0;
+  return [to[0] + x * k, up, to[2] + z * k];
 }
 
 export class Stroll {
