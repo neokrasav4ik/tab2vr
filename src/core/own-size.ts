@@ -105,9 +105,12 @@ export class AskedSize {
   /** How large the page believes its canvas to be. `told`: the size of its window. `step`: what it draws there. */
   canvas(told: readonly [number, number], step: Object3D): readonly [number, number] {
     const { asked, ratio } = this;
-    if (!asked || Math.abs((asked[0] / asked[1]) * (told[1] / told[0]) - 1) > 0.02) return told; // of before the session
+    if (!asked) return told;
+    // A picture of that size: the page counts its pixels by it, whatever its shape. It is stretched to the eye again at the end.
+    const made = [...read(step)].some(({ width, height }) => Math.abs(width - asked[0]) < 3 && Math.abs(height - asked[1]) < 3);
+    if (!made && Math.abs((asked[0] / asked[1]) * (told[1] / told[0]) - 1) > 0.02) return told; // of before the session
     // Where the page asks how many pixels there are to a px, it is told one. So its canvas may still be as large as its window.
-    if (ratio !== 1 && ![...read(step)].some(({ width, height }) => Math.abs(width - asked[0]) < 3 && Math.abs(height - asked[1]) < 3)) return told;
+    if (ratio !== 1 && !made) return told;
     return asked;
   }
 

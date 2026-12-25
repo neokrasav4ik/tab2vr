@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Mesh, PlaneGeometry, ShaderMaterial, Texture } from 'three';
 import { withWindow } from '../../src/core/eye-frames';
 import { AskedSize } from '../../src/core/own-size';
 
@@ -26,5 +27,13 @@ describe('the size that a page is told', () => {
     asked.dispose();
     expect(size()).toEqual([1292, 692]);
     expect(Object.keys(gl)).toEqual([]);
+  });
+
+  it('its last step gets a canvas as large as the picture that it has made, even of another shape', () => {
+    const renderer = { getContext: () => null, setSize() {}, setPixelRatio() {}, setDrawingBufferSize() {} }, asked = new AskedSize(renderer as never);
+    (renderer.setSize as (w: number, h: number) => void)(162, 121);
+    const step = (width: number, height: number) => new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({ uniforms: { image: { value: new Texture({ width, height } as never) } } }));
+    expect(asked.canvas([323, 346], step(162, 121))).toEqual([162, 121]);
+    expect(asked.canvas([323, 346], step(323, 346)), 'the size is of before the session').toEqual([323, 346]);
   });
 });
