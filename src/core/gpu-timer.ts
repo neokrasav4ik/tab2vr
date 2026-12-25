@@ -10,9 +10,10 @@ export class GpuTimer {
   private running = false;
   private menu = false;
   private frame = 0;
+  private asked = 0;
 
-  /** `note`: gets the ms of a frame, and whether it showed a menu. */
-  constructor(private readonly gl: Gl, private readonly note: (ms: number, menu: boolean) => void) {
+  /** `note`: gets the ms of a frame, whether it showed a menu, and how many ms after the start of that frame the card was done with it. */
+  constructor(private readonly gl: Gl, private readonly note: (ms: number, menu: boolean, after: number) => void) {
     // Browsers that hide the card may not have it.
     this.on = typeof gl.createQuery === 'function' && !!gl.getExtension('EXT_disjoint_timer_query_webgl2');
   }
@@ -26,6 +27,7 @@ export class GpuTimer {
     this.query = this.gl.createQuery();
     if (!this.query) return;
     this.menu = menu;
+    this.asked = performance.now();
     this.gl.beginQuery(TIME_ELAPSED, this.query);
     this.running = true;
   }
@@ -46,7 +48,7 @@ export class GpuTimer {
     const { gl, query } = this;
     if (!query || !gl.getQueryParameter(query, AVAILABLE)) return;
     // The card has changed its pace meanwhile: the number means nothing.
-    if (!gl.getParameter(DISJOINT)) this.note((gl.getQueryParameter(query, RESULT) as number) / 1e6, this.menu);
+    if (!gl.getParameter(DISJOINT)) this.note((gl.getQueryParameter(query, RESULT) as number) / 1e6, this.menu, performance.now() - this.asked);
     gl.deleteQuery(query);
     this.query = null;
   }

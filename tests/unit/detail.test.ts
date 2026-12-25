@@ -82,6 +82,37 @@ describe('sharpness', () => {
     }
     return sizes;
   };
+  /**
+   * Into a place that needs `ms` for a picture as sharp as the eye, from an easy one. The browser starts frames in time until the card has half a second of
+   * them in line, and then none until they are done, as Chrome does. `line`: the card really is behind. After how many ms did the picture get smaller?
+   */
+  const enter = (ms: number, line = true) => {
+    const d = new Detail(() => {});
+    let t = 0, free = 0, asked: { ms: number; from: number; done: number } | null = null;
+    const step = (full: number) => {
+      const size = d.told.scale, takes = full * size * size;
+      free = Math.max(free, t) + (line ? takes : 1);
+      if (asked && t >= asked.done) { d.card(asked.ms, t - asked.from); asked = null; }
+      else if (!asked) asked = { ms: takes, from: t, done: free + PERIOD };
+      d.script = 5;
+      t = free - t > 500 ? free : t + PERIOD;
+      return d.frame(size, 1, PERIOD, t);
+    };
+    for (let i = 0; i < 72 * 6; i++) step(11);
+    const start = t, before = d.told.scale;
+    while (t - start < 2500) if (step(ms)) return { after: t - start, size: d.told.scale / before };
+    return { after: Infinity, size: 1 };
+  };
+
+  it('gets smaller at once where frames begin to wait in line for the card, before the headset misses many', () => {
+    const { after, size } = enter(18);
+    expect(after).toBeLessThan(500);
+    expect(size).toBeGreaterThan(0.75);
+    expect(size).toBeLessThan(0.86);
+  });
+
+  it('does not when the ms are as many and nothing waits', () => { expect(enter(18, false).after).toBe(Infinity); });
+
   it('keeps its size when the script is late and the card takes no longer than when frames were in time', () => {
     expect(Math.min(...lateScript((s, i) => 13 + 4 * s * s + (i > 1000 ? 1 : 0)))).toBe(1);
   });

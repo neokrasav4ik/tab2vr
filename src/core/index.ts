@@ -1046,7 +1046,7 @@ export class Tab2VR {
       if (this.mouseAim) pos.set(...this.orbit.place([pos.x, pos.y, pos.z], anglesOf(look), this.rig!.heading!, this.mouseAim.level ?? 0, !!this.controls?.stands, this.win.performance.now()));
     };
     const stats = this.frameStats = new FrameStats();
-    const card = (ms: number, menu: boolean) => { stats.card(ms, menu); if ((!menu || this.played) && this.detail) { this.detail.script = stats.js; this.detail.card(ms); } if (!v.gpu) this.sharpen(v, ms); };
+    const card = (ms: number, menu: boolean, after = 0) => { stats.card(ms, menu); if ((!menu || this.played) && this.detail) { this.detail.script = stats.js; this.detail.card(ms, after); } if (!v.gpu) this.sharpen(v, ms); };
     this.timer = v.gpu ? new GpuClock(v.gpu.backend.device as unknown as GPUDevice, card) : new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, card);
     this.idleFrames = 0;
     this.shadersDue = null;
@@ -1907,7 +1907,7 @@ export class Tab2VR {
     const now = () => this.win.performance.now();
     this.frameStats.begin(now());
     this.frameStats.menu = this.ui.state === 'menu';
-    this.timer?.begin(this.frameStats.menu, !!this.detail?.eager && this.settings.autoSharp);
+    this.timer?.begin(this.frameStats.menu, !!(this.detail?.eager || this.detail?.pressed) && this.settings.autoSharp);
     if (this.frameStats.frames === 1) {
       this.log.info('step 4/4: first headset frame');
       const old = v.gpu ? 0 : takeGlError(v.renderer.getContext());

@@ -29,6 +29,7 @@ const MEMORY = 0.03; // of a frame in the share of late ones: that is about the 
 const CALM_SHARE = 0.02, LATE_SHARE = 0.12, BAD_SHARE = 0.3;
 const LATELY = 3000, LONGER = 12_000; // ms that tell how many frames there really are: a card that is behind lets many begin in time, and then none for half a second
 const BEHIND = 1.03; // times a frame from one to the next, on average, in both halves of one of these
+const LINE = 2.5, LONG_LINE = 5; // times a frame from the start of one until the card is done with it: usually about two. When it can't keep up, frames wait in line for it, more and more
 const ITS_OWN = 0.8; // so much of that time the card must have worked for it to be the reason
 const FITS = 0.85; // of a frame: what a change aims at when the ms are known to be right
 const ROOM = 0.9; // of a frame: what a larger picture may take where the ms for a pixel are known
@@ -107,12 +108,17 @@ export class Detail {
   private telling = false;
   /** A large step has been too much. */
   private careful = false;
+  private period = 0;
+  /** ms of the last sample. */
+  private took = 0;
+  /** The last frames in a row that took the card too long: how long, and how many ms after their start it was done. */
+  private line: Array<{ ms: number; after: number }> = [];
 
   /** `free`: may it be changed at all. */
   constructor(private readonly note: (text: string) => void) {}
 
   /** The page has been told a size, or has begun anew. */
-  begin(): void { this.frames = 0; this.samples = []; this.late = 0; this.turns = []; }
+  begin(): void { this.frames = 0; this.samples = []; this.late = 0; this.turns = []; this.line = []; }
 
   /** The page does not get over another size: it keeps this one. */
   stay(told: Told = this.told): void {
@@ -124,11 +130,16 @@ export class Detail {
   /** Nothing has been too much for the card yet, and it may have room for more: it should be asked often how long it works. */
   get eager(): boolean { return !this.rest && !this.brief && this.frames < SOON; }
 
+  /** The card has just taken longer than a frame. Whether it goes on like that should be known within moments. */
+  get pressed(): boolean { return this.period > 0 && this.took > this.period; }
+
   /** Frames have been in time for a while. */
   get calm(): boolean { return this.frames > (this.eager ? 20 : 40) && this.late < CALM_SHARE; }
 
-  /** ms of the graphics card for a frame of the game (not of a menu). */
-  card(ms: number): void {
+  /** ms of the graphics card for a frame of the game (not of a menu), and how many ms after its start the card was done with it, 0: not known. */
+  card(ms: number, after = 0): void {
+    this.took = ms;
+    if (this.pressed && after > this.period * LINE) this.line = [...this.line.slice(-1), { ms, after }]; else this.line = [];
     this.samples.push(ms);
     if (this.samples.length > SAMPLES + SKIP) this.samples.splice(SKIP, 1);
   }
@@ -139,6 +150,7 @@ export class Detail {
    */
   frame(size: number, shape: number, period: number, now: number): boolean {
     const took = now - this.last;
+    this.period = period;
     this.last = now;
     if (took >= 1000) this.turns = [];
     this.turns.push(now);
@@ -173,6 +185,13 @@ export class Detail {
     if (now >= this.restUntil) this.top = this.most;
     // More than the card can do shows within moments.
     if (this.rise && this.late > BAD_SHARE) return this.fall(now, this.rise.size, 0);
+    if (this.inLine && this.script < period * LATE) { // no need to miss frames for seconds first
+      const ms = Math.min(...this.line.map((l) => l.ms));
+      this.line = [];
+      this.telling = true;
+      this.inTime = null;
+      return this.fall(now, Math.max(this.rise?.size ?? 0, size * Math.sqrt((FITS * period) / ms)), ms);
+    }
     const last = this.samples.slice(SKIP).sort((a, b) => a - b), ms = last[Math.floor(last.length * 0.8)];
     const hopeless = last.length >= FEW && last[0]! > period * HOPELESS;
     if ((last.length < (this.eager ? EAGER : SAMPLES) && !hopeless) || !ms || !period) return false;
@@ -222,6 +241,9 @@ export class Detail {
     if (now - turns[0]! < span * 0.9 || half <= from || end <= half) return 0;
     return Math.min((turns[half]! - turns[from]!) / (half - from), (now - turns[half]!) / (end - half)) / period;
   }
+
+  /** Frames wait in line for the card: it can't keep up, whether the headset has missed one yet or not. */
+  private get inLine(): boolean { return this.line.length > 1 && this.line[1]!.after > this.period * LONG_LINE; }
 
   /** There are fewer frames than there should be, and as few as the card can do in its ms. */
   private behind(ms: number, period: number, now: number): boolean {
