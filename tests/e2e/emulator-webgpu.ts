@@ -109,7 +109,10 @@ class Mirror {
 
 const xr = navigator.xr!;
 const requestSession = xr.requestSession.bind(xr);
-xr.requestSession = async (sessionMode, options) => {
+// A frame of the same site has the headset of the page around it (emulator.ts), which is wrapped there already. A page may take the frame away,
+// and what comes from the frame's own functions after that never arrives.
+const shared = (() => { try { return parent !== window && parent.navigator.xr === xr; } catch { return false; } })();
+if (!shared) xr.requestSession = async (sessionMode, options) => {
   if (!options?.requiredFeatures?.includes('webgpu')) return requestSession(sessionMode, options);
   const mine = (f: string) => f === 'webgpu' || f === 'layers';
   const session = await requestSession(sessionMode, {

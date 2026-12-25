@@ -46,9 +46,17 @@ export function lentTo(win: Win): Lent | null {
   } catch { return null; } // a page of another site
 }
 
+/** Some sites answer a frame with an error, and the tab with the page. */
+function refused(win: Win): boolean {
+  const [page] = win.performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+  return (page?.responseStatus ?? 0) >= 400;
+}
+
 export class NextPage {
   private frame: HTMLIFrameElement | null = null;
   private leaving = false;
+  /** the page in the frame has drawn to the headset */
+  private shows = false;
   private readonly sounds = new Set<AudioContext>();
 
   constructor(private readonly win: Win, private readonly log: Log, private readonly host: Host) {
@@ -68,7 +76,7 @@ export class NextPage {
     const { host, frame } = this, here = (act: () => void) => { if (this.frame === frame) act(); };
     return {
       session,
-      taken: () => here(() => host.resumed()),
+      taken: () => here(() => { this.shows = true; host.resumed(); }),
       gone: () => here(() => host.pause()),
       failed: (why) => here(() => host.end(why)),
     };
@@ -76,6 +84,7 @@ export class NextPage {
 
   private open(url: string): void {
     const { win, host } = this, { document: doc } = win;
+    this.shows = false;
     if (this.frame) { // the page in the frame sends the whole tab on
       host.pause();
       this.frame.contentWindow!.location.replace(url);
@@ -98,6 +107,7 @@ export class NextPage {
     try { at = frame!.contentWindow!.location.href; } catch { /* the site forbids frames, or has sent us to another one */ }
     if (at === null) return this.leave(url);
     if (at === 'about:blank') return;
+    if (!this.shows && refused(frame!.contentWindow as Win)) return this.leave(url);
     win.history.replaceState(null, '', at); // the tab shows it, and loads it again when asked to
     win.document.title = frame!.contentDocument!.title;
     frame!.contentWindow!.focus();

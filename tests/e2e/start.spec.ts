@@ -130,8 +130,13 @@ test('outside VR the page changes as ever', async ({ page }) => {
   expect(inside(page)).toBeUndefined();
 });
 
-test('a page that may not open in a frame: one press there goes back into VR, and only for a player who was in VR', async ({ page }) => {
-  await page.route(/race=/, async (route) => { const r = await route.fetch(); await route.fulfill({ response: r, headers: { ...r.headers(), 'x-frame-options': 'DENY' } }); });
+for (const how of ['with a header', 'with an error']) test(`a page that may not open in a frame, the site says so ${how}: one press there goes back into VR, and only for a player who was in VR`, async ({ page }) => {
+  await page.route(/race=/, async (route) => {
+    const request = route.request();
+    if (how === 'with an error') return request.isNavigationRequest() && request.frame().parentFrame() ? route.fulfill({ status: 403, contentType: 'text/html', body: '<h1>403 Forbidden</h1>' }) : route.fallback();
+    const r = await route.fetch();
+    await route.fulfill({ response: r, headers: { ...r.headers(), 'x-frame-options': 'DENY' } });
+  });
   await open(page, '/');
   await enterVr(page);
   await page.evaluate(() => { location.href = '/?race=1'; });
