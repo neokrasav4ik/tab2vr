@@ -367,7 +367,8 @@ export class KeyWords {
       for (const [i, code] of keys.entries()) this.words.some((w) => w.code === code) || this.words.push({ code, act: i ? 'down' : 'up', held: true });
       return;
     }
-    for (const code of keys) {
+    for (const key of keys) {
+      const code = key === 'Mouse' && what === 'fire' && keys.length === 1 ? 'Button0' : key; // "mouse look and shoot": with its button
       if (code === 'Mouse' || code === 'Escape' || /^Key[WASD]$/.test(code) || (what === 'other' && /^Button|^Wheel/.test(code))) continue;
       const old = this.words.find((w) => w.code === code), was = this.labels.get(code)?.toLowerCase();
       // "Focus" in the list, "Hold Shift to focus and zoom" while he plays: the same, and its button stays the same.

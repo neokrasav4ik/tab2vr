@@ -61,7 +61,7 @@ export interface Style {
 /** A page that has caught the mouse shoots with it, unless it clearly names another key. */
 function shotAtLeft(words: KeyWords): boolean {
   const shot = words.words.find((w) => w.act === 'fire');
-  return !shot || (!!shot.unsure && !words.actOf('Button0'));
+  return !shot || words.actOf('Button0') === 'fire' || (!!shot.unsure && !words.actOf('Button0'));
 }
 
 /** The page says which key fires, and nothing of driving: the trigger is no gas there. */

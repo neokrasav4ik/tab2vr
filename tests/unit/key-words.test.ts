@@ -50,6 +50,11 @@ describe('what the keys of a page do, in its own words', () => {
   it('where the cursor is what is shot at, the trigger is the click, whatever key fires as well', () => {
     expect(layoutOf('keys', { points: true, words: read('<p>Right mouse aim · E shove · Y fire</p>') })['right-trigger']).toBe('Button0');
   });
+  it('a mouse that looks and shoots does it with its button, though a key shoots something else', () => {
+    const game = (mouse: string) => read(`<div><b>W A S D</b> walk, <b>Shift</b> run, <b>Space</b> jump, <b>C</b> slide, <b>mouse</b> ${mouse}<br><b>right mouse</b> or <b>F</b> aim, <b>R</b> reload, <b>Q</b> shoot the sky, <b>Esc</b> pause</div>`);
+    const map = layoutOf('mouse', { words: game('look and shoot') });
+    expect(map).toMatchObject({ 'right-trigger': 'Button0', 'left-trigger': 'Button2', 'right-grip': 'KeyR' });
+  });
   it('up and down, one key each, are on the right stick', () => {
     const w = read('<p>WASD move · Space up / Q down · Shift sprint · R read scroll</p>');
     expect(w.words.map((x) => [x.code, x.act])).toEqual(expect.arrayContaining([['Space', 'up'], ['KeyQ', 'down']]));
