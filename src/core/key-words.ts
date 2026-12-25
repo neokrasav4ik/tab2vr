@@ -103,6 +103,7 @@ const ACTS: Array<[Act, RegExp]> = ([
 const FLIES = /飞行|(?<!\p{L})(?:fly|flying|flight|pitch|yaw|roll|nose|(?:steer|turn|bank|control) (?:the |your )?(?:glider|plane|jet|ship|aircraft|spaceship)|пол[её]т|лет\p{L}*)(?!\p{L})/iu;
 /** A bird or a glider leans into its turns: it does not roll over. */
 const BANKS = /^\W*bank(?:ing)?(?!\p{L})/iu;
+const LANDS = /^\W*(?:hover|fly|land|take ?off) ?(?:and|or|\/|&) ?(?:land|hover|take ?off)\W*$/i;
 const DRIVES = /驾驶|转弯|(?<!\p{L})(?:drive|driving|steer|accelerate|gas|рул\p{L}*)(?!\p{L})/iu;
 const WALKS = /漫步|行走|走动|走路|步行|(?<!\p{L})(?:walk|stroll|wander)(?:ing)?(?!\p{L})/iu;
 /** "Radio · pause": the game stands still meanwhile, but that is not what the key is for. */
@@ -149,6 +150,7 @@ interface Turns { after: Pair[]; before: Pair[]; sure: 'after' | 'before' | null
 export class KeyWords {
   /** Each key once, in the order in which the page names them. */
   readonly words: Word[] = [];
+  private lands = false;
   way: Way | null = null;
   /** The keys for that are the arrows, and no letters are named for it. */
   arrows = false;
@@ -244,6 +246,7 @@ export class KeyWords {
     for (const w of this.words) if (!shown.has(w.code)) this.unseen.add(w.code);
     // Two keys of their own only to roll, and none to jump: nobody walks here, whatever the word for the turns is.
     if (this.way !== 'drive' && this.roll && !this.codeOf('jump') && list.some((p) => /^\W*roll(?: left\W+(?:and |or )?(?:roll )?right)?\W*$/i.test(p.does) && codesOf(p.keys).join() === this.roll!.join())) this.way = 'fly';
+    this.landing();
     return JSON.stringify(this) !== before;
   }
 
@@ -272,13 +275,18 @@ export class KeyWords {
       const all = el?.parentElement, spot = all && all !== root && all.childElementCount < 12 && (all.textContent ?? '').length < SPOT ? all : el;
       if (spot && !pressed && does.length < 40 && this.spots.size < 24 && !this.spots.has(spot) && seen(spot)) this.spots.set(spot, '');
     }
+    this.landing();
     return JSON.stringify(this) !== before;
   }
+
+  /** One key to hover and land, and none to jump: it flies, also when the page calls the turns "steer". */
+  private landing(): void { if (this.lands && this.way !== 'walk' && !this.codeOf('jump')) this.way = 'fly'; }
 
   private add({ keys, does: all, held, unsure, pressed, told, many }: Pair, list: boolean): void {
     if (WHEN.test(all)) return;
     const does = many ? all : all.replace(ALSO_PAUSES, ''), bare = keys.length === 1 && !pressed && !/^(?:Key[WASD]$|Arrow|Mouse|Button|Wheel|Escape)/.test(keys[0]!) ? BARE_WAY.exec(does) : null, said = bare ? (bare[1] ? 'up' : 'down') : actOf(does), act = said === 'none' && this.photos && PHOTO.test(does) ? 'other' : said;
     if (act === 'other' && COUNTS.test(all)) return;
+    if (!pressed && !unsure && LANDS.test(does)) this.lands = true;
     if (pressed && act === 'none') return; // "Close  E" on a button: in play the key does something else
     if (keys.length === 1 && !pressed && !unsure && !many) {
       if (keys[0] === 'KeyW' && act === 'other' && list && !PLAIN.test(does)) this.ahead.up ??= labelFrom(does);

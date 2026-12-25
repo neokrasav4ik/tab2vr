@@ -194,6 +194,15 @@ it('a wide gap between two keys with colons ends what the first one does', () =>
   expect(w.labelOf('KeyC')).toBe('Brake for tight');
 });
 
+it('one key to hover and land: it flies, and both triggers boost; who also jumps is on foot', () => {
+  const help = '<div><span><kbd>Space</kbd> boost</span><span><kbd>Shift</kbd> hover and land</span><span><kbd>Tab</kbd> map</span></div>';
+  const w = read(help);
+  expect(w.way).toBe('fly');
+  expect(layoutOf('keys', { words: w, flies: true })).toMatchObject({ 'right-trigger': 'Space', 'left-trigger': 'Space' });
+  expect(read(help.replace('map', 'jump')).way).not.toBe('fly');
+  expect(read(help.replace('hover and land', 'land mines')).way).not.toBe('fly');
+});
+
 it('a caption with a colon is about the keys after it, what stands before the dot is about the key before', () => {
   // The page has other lists as well, in which the key comes last.
   const others = ['Crouch', 'Reload', 'Jump'].map((t, i) => `<div><span>${t}</span><kbd>${'XRT'[i]}</kbd></div>`).join('');
