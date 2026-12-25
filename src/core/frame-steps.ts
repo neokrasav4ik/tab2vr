@@ -494,7 +494,8 @@ export class FrameSteps {
   private shiftOf(i: number, step: Step): Shift | null {
     if (step.aware || !step.readings) return null;
     const { target } = step.state, { width, height } = target && !step.toScreen ? target : this;
-    return width > this.width * 0.4 ? shiftOfLens(this.eyes[i]!.projectionMatrix.elements, width, height) : null;
+    // Pages that make a small picture and enlarge it at the end may put these on the small one.
+    return width >= 256 && Math.abs(width * this.height - height * this.width) <= this.width + this.height ? shiftOfLens(this.eyes[i]!.projectionMatrix.elements, width, height) : null;
   }
 
   /** The camera looks through an eye, with the page's depth and its shift by a part of a pixel. */
