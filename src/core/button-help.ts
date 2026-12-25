@@ -25,6 +25,8 @@ export interface HelpHost {
   controls: ControlChoice;
   gamepad: VirtualGamepad;
   keys: KeySender;
+  /** The player wants to see the pictures of the controllers. */
+  shows(): boolean;
   note(text: string): void;
   error(what: string, e: unknown): void;
 }
@@ -136,7 +138,8 @@ export class ButtonHelp {
     else {
       const [x, y] = gate.hides('right', 'stick') ? [0, 0] : [right?.axes[2] ?? 0, right?.axes[3] ?? 0], went = !gate.hides('left', 'stick') && Math.hypot(left?.axes[2] ?? 0, left?.axes[3] ?? 0) > 0.3;
       flight.poll(place.pos, place.dir, !!right?.buttons[0]?.pressed || !!left?.buttons[0]?.pressed, now);
-      if (steps.poll(went && controls.goes, Math.abs(x) > 0.3 && Math.abs(x) > Math.abs(y), now) || flight.on) this.cards?.watch.announce(now, AFTER);
+      const untried = steps.poll(went && controls.goes, Math.abs(x) > 0.3 && Math.abs(x) > Math.abs(y), now), waits = flight.tells(now);
+      if (untried || waits) this.cards?.watch.announce(now, AFTER);
     }
     if (`${steps.untried('left')}${steps.untried('right')}${flight.on}` !== before) this.stale = true;
   }
@@ -210,6 +213,7 @@ export class ButtonHelp {
   private cardsOf(make: (canvas: HTMLCanvasElement) => CardPicture): HandCards { return new HandCards(make, this.on.win.document, this.ring); }
   private place(head: Head, plays: boolean, rays: Partial<Record<Hand, Ray>>, now: number): boolean {
     const cards = this.cards!;
+    cards.watch.off = !this.on.shows();
     cards.rows = this.rows;
     cards.choices = this.choices;
     this.shown = cards.place(head, plays, rays, now);

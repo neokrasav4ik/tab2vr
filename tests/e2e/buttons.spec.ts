@@ -6,12 +6,13 @@ interface Buttons { rows: string[]; ring: string[]; shown: string | null; aloft:
 const buttons = (page: Page) => page.evaluate(() => (window.__tab2vr.report() as unknown as { buttons: Buttons }).buttons);
 const HELP = [['WASD', 'Move'], ['Space', 'Jump'], ['Shift', 'Sprint'], ['R', 'Reload'], ['E', 'Use'], ['C', 'Crouch'], ['F', 'Flashlight'], ['G', 'Grenade'], ['V', 'Melee'], ['H', 'Heal'], ['M', 'Map'], ['X', 'Seal suit'], ['T', 'Pulse'], ['Q', 'Scan']];
 
-async function open(page: Page, html = ''): Promise<void> {
+async function open(page: Page, html = '', help = true): Promise<void> {
   await page.route(/\/\?/, async (route) => {
     const r = await route.fetch();
     await route.fulfill({ response: r, body: await r.text() + `<script>window.help = ${JSON.stringify(HELP)}</script>${html}` });
   });
   await page.addInitScript({ path: 'dist/test/emulator.js' });
+  if (help) await page.addInitScript(() => localStorage.setItem('tab2vr.settings', '{"buttonHelp":true}'));
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
   await page.goto('/?mode=shooter&pad=off');
   await expect.poll(() => frames(page)).toBeGreaterThan(5);
@@ -157,4 +158,25 @@ test('a slanted button whose colour the page lays under the words with ::after h
   await enterVr(page);
   const yellow = () => page.evaluate(() => ((window.__tab2vr as unknown as { ui: { last: { boxes: Array<Record<string, unknown>> } | null } }).ui.last?.boxes ?? []).filter((b) => b['w'] === 260 && b['h'] === 68).map((b) => [b['kind'], b['color']]));
   await expect.poll(yellow, { timeout: 15000 }).toEqual([['button', 'rgba(255, 237, 100, 1)'], ['plate', 'rgba(255, 237, 100, 1)']]);
+});
+
+test('the pictures of the controllers are there only for who has switched them on; the ring of the right stick is for everybody', async ({ page }) => {
+  await open(page, undefined, false);
+  await expect.poll(async () => (await buttons(page)).ring.length, { timeout: 15000 }).toBeGreaterThan(0);
+  const seen = await page.evaluate(async () => { const all = new Set<string>(); for (let i = 0; i < 40; i++) { all.add(String((window.__tab2vr.report() as unknown as { buttons: { shown: string | null } }).buttons.shown)); await new Promise((r) => setTimeout(r, 50)); } return [...all]; });
+  expect(seen).toEqual(['null']);
+  await page.evaluate(() => {
+    const d = window.__xrDevice;
+    d.quaternion.set(-0.34, 0, 0, 0.94);
+    for (const [h, x] of [['left', -0.12], ['right', 0.12]] as const) { d.controllers[h]!.position.set(x, 1.2, -0.42); d.controllers[h]!.quaternion.set(0.3, 0, 0, 0.95); }
+  });
+  await page.waitForTimeout(1500);
+  expect((await buttons(page)).shown, 'nor when he looks at a controller').toBeNull();
+  await button(page, 'thumbstick', 1);
+  await page.evaluate(() => window.__xrDevice.controllers.right!.updateAxes('thumbstick', 0, -1));
+  await expect.poll(async () => (await buttons(page)).shown).toBe('ring');
+  await page.evaluate(() => window.__xrDevice.controllers.right!.updateAxes('thumbstick', 0, 0));
+  await button(page, 'thumbstick', 0);
+  await page.evaluate(() => (window.__tab2vr as unknown as { change(s: object): void }).change({ buttonHelp: true }));
+  await expect.poll(async () => (await buttons(page)).shown).toBe('hands');
 });

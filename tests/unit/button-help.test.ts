@@ -161,6 +161,12 @@ describe('flight and names of the buttons', () => {
     for (let t = 12000; t < 12600; t += 14) w.poll(true, down, low, t);
     expect(w.poll(true, down, low, 12600)).toBe('hands');
   });
+  it('the pictures do not stay in front of him, however much there is to say, and not at all if he does not want them', () => {
+    const run = (off: boolean) => { const w = new CardWatch(), head = { pos: [0, 1.6, 0] as Vec, dir: [0, 0, -1] as Vec }, low = {}; w.off = off; let ms = 0, row = 0, longest = 0; for (let t = 0; t < 120000; t += 14) { w.announce(t); const on = w.poll(true, head, low, t) === 'front'; row = on ? row + 14 : 0; longest = Math.max(longest, row); if (on) ms += 14; } return { ms, longest }; };
+    expect(run(false).longest).toBeLessThan(12100);
+    expect(run(false).ms, 'two minutes').toBeLessThan(40000);
+    expect(run(true).ms).toBe(0);
+  });
   it('a gamepad that the page has seen stays, with nothing pressed', () => {
     const native = [null], win = { navigator: { getGamepads: () => native }, performance: { now: () => 0 } } as unknown as Window;
     const g = new VirtualGamepad(win, () => ({ inputSources: [] }) as unknown as XRSession);

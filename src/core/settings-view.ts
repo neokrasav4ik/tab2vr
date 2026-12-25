@@ -74,6 +74,7 @@ const CONTROLS: Control[] = [
   { kind: 'range', key: 'settingsWidth', label: 'Settings size', min: 0.8, max: 3, step: 0.1, note: meters('settingsWidth') },
   { kind: 'range', key: 'menuDistance', label: 'Menu distance', min: 1, max: 4, step: 0.1, note: meters('menuDistance') },
   { kind: 'check', key: 'hud', label: 'HUD during play' },
+  { kind: 'check', key: 'buttonHelp', label: 'Button hints', note: ({ settings: { buttonHelp: on } }) => (on ? 'briefly, and when you look at a controller' : 'off') },
   { kind: 'check', key: 'hideLayers', webgl: true, invert: true, label: 'WebXR Layers', note: () => 'experimental, needs restart' },
   { kind: 'check', key: 'antialias', webgl: true, label: 'MSAA 4×', note: () => 'after a page reload' },
 ];

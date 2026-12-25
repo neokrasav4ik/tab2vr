@@ -7,6 +7,8 @@ import type { Hand } from './input';
 const W = 640, H = 400, RING = 640;
 const FONT = '"Segoe UI", system-ui, sans-serif, "Segoe UI Emoji", "Noto Color Emoji"';
 const FIRST = 11000, CHANGED = 6000; // ms
+const LONGEST = 12000; // ms in front of the player at a time, whatever there is to say
+const REST = 4; // … and then so many times as long without them
 const LOOK = 0.3, AWAY = 0.7; // radians: the player looks at a controller, and does not aim along his look with it
 const LOOK_MS = 250;
 
@@ -102,12 +104,18 @@ export class CardWatch {
   private looks = 0;
   private last = 0;
   private started = false;
+  /** ms they have been in front of the player, less what he has had without them */
+  private spent = 0;
+  private full = false;
+  /** The player does not want them. */
+  off = false;
   fresh = false;
   /** Something has changed that the player has to know. */
   announce(now: number, ms = CHANGED): void { this.until = Math.max(this.until, now + ms); this.fresh = true; }
   poll(playing: boolean, head: { pos: Vec; dir: Vec }, rays: Partial<Record<Hand, Ray>>, now: number): 'front' | 'hands' | null {
     const dt = Math.min(100, now - this.last);
     this.last = now;
+    if (this.off) { this.until = this.looks = 0; return null; }
     if (!playing) { this.looks = 0; if (this.started && this.until > now) this.until += dt; return null; }
     if (!this.started) { this.started = true; this.until = now + FIRST; }
     const at = (['left', 'right'] as const).some((h) => {
@@ -116,7 +124,10 @@ export class CardWatch {
     });
     this.looks = at ? Math.min(LOOK_MS + 400, this.looks + dt) : Math.max(0, this.looks - dt);
     if (this.looks > LOOK_MS) return 'hands';
-    if (now < this.until) return 'front';
+    if (this.spent >= LONGEST) this.full = true;
+    else if (!this.spent) this.full = false;
+    if (now < this.until && !this.full) { this.spent += dt; return 'front'; }
+    this.spent = Math.max(0, this.spent - dt / REST);
     this.fresh = false;
     return null;
   }
@@ -172,8 +183,8 @@ export class HandCards {
       const card = this.cards[hand], side = hand === 'left' ? -1 : 1, ray = rays[hand], mine = this.rows.filter((r) => r.hand === hand);
       if (where === 'hands' && !ray) { card.picture.visible = false; continue; }
       this.paint(card, `${this.watch.fresh}|${mine.map((r) => r.part + r.how + r.icon + r.text + !!r.now).join()}`, (c) => drawCard(c, hand, mine, this.watch.fresh));
-      const at: Vec = where === 'front' ? front(side * 0.29, 0.4, 1.05) : [ray!.origin[0], ray!.origin[1] + 0.13, ray!.origin[2]];
-      this.put(card.picture, head, pos, { at, size: where === 'front' ? [0.54, 0.3375] : [0.3, 0.1875] });
+      const at: Vec = where === 'front' ? front(side * 0.215, 0.42, 1.05) : [ray!.origin[0], ray!.origin[1] + 0.13, ray!.origin[2]];
+      this.put(card.picture, head, pos, { at, size: where === 'front' ? [0.4, 0.25] : [0.3, 0.1875] });
     }
     return where;
   }

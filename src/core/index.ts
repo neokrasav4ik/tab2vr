@@ -331,7 +331,7 @@ export class Tab2VR {
     if (!this.own) {
       this.controls = new ControlChoice(readJson(safeLocalStorage(), CONTROLS_KEY) ?? {});
       this.gamepad.careful = true;
-      this.help = new ButtonHelp({ win, controls: this.controls, gamepad: this.gamepad, keys: this.keys, note: (t) => this.log.note(t), error: (w, e) => this.log.error(w, e) });
+      this.help = new ButtonHelp({ win, controls: this.controls, gamepad: this.gamepad, keys: this.keys, shows: () => this.settings.buttonHelp, note: (t) => this.log.note(t), error: (w, e) => this.log.error(w, e) });
       this.gamepad.onPause = () => {
         if (this.controls?.channel !== 'gamepad') return false;
         const { way } = this.pauseWays, at = win.performance.now(), other = way ? way !== 'start' : this.help!.names.startIsOther(this.controls.words);

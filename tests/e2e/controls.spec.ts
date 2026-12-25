@@ -494,13 +494,13 @@ for (const drive of ['board', 'walk'] as const) test(`scripts that name no keys 
   expect((await report(page)).log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
 });
 
-test('where only the sticks take the player about, the pictures of them stay until he has tried both, and say to wait while the page flies its camera', async ({ page }) => {
+test('where only the sticks take the player about, the pictures of them light both, and say to wait while the page flies its camera', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tab2vr.settings', '{"buttonHelp":true}'));
   await open(page, 'mode=game&pad=off&drive=board');
   await expect.poll(() => channel(page)).toBe('keys');
   await page.evaluate(() => { const { controls } = window.__tab2vr as unknown as { controls: { words: { scripted: object }; learn(): void } }; Object.defineProperty(controls.words, 'scripted', { get: () => ({ moves: false }), set() {} }); controls.learn(); });
   const help = async () => ((await report(page)) as unknown as { buttons: { rows: string[]; shown: string | null } }).buttons;
   await expect.poll(async () => (await help()).rows.join()).toMatch(/Move.*Turn.*Pick/);
-  await page.waitForTimeout(13_000); // the pictures of any game are gone by then
   expect((await help()).shown).toBe('front');
   await page.evaluate(() => { const camera = (window.__tab2vr as unknown as { active: { camera: { position: { z: number } } } }).active.camera; const id = setInterval(() => { camera.position.z += 0.02; }, 16); setTimeout(() => clearInterval(id), 2500); });
   await expect.poll(async () => (await help()).rows.join()).toContain('Wait a moment');

@@ -57,13 +57,15 @@ export interface Settings {
   menuDistance: number;
   /** Show the page's text there during play too (timer, speed): every change is a texture upload. */
   hud: boolean;
+  /** The pictures of the controllers with the names of their buttons: briefly when there is something new, and when the player looks at a controller. */
+  buttonHelp: boolean;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
   fullPicture: true, framebufferScale: 1, autoSharp: true, frameRate: 0, hideLayers: true, antialias: false,
   shadows: true, softShadows: true, shadowSize: 0, shadowEvery: 1, drawDistance: 0, exposure: 1, filmColors: false,
   levelHorizon: true, steadyWalk: true, forward: 0, up: 0, worldScale: 1, chase: false, chaseBack: 2.6, chaseUp: 0.9, steadyAim: 1, weaponParallax: 0.35, weaponSize: 0.8,
-  menuScreen: true, menuWidth: 2.4, settingsWidth: 1.5, menuDistance: 1.6, hud: true,
+  menuScreen: true, menuWidth: 2.4, settingsWidth: 1.5, menuDistance: 1.6, hud: true, buttonHelp: false,
 };
 
 const KEY = 'tab2vr.settings';

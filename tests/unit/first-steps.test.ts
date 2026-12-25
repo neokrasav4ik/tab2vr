@@ -8,7 +8,7 @@ describe('pages where the sticks take the player himself about', () => {
   it('the pictures stay until both sticks have been tried, a touch is not enough', () => {
     const s = new FirstSteps(); let t = 0;
     const run = (ms: number, left: boolean, right: boolean) => { let on = false; for (const end = t + ms; t < end; t += 14) on = s.poll(left, right, t); return on; };
-    expect(run(15000, false, false), 'longer than the pictures of any game').toBe(true);
+    expect(run(9000, false, false)).toBe(true);
     expect(run(300, true, false)).toBe(true);
     expect(s.untried('left')).toBe(true);
     run(800, true, false);
@@ -17,7 +17,7 @@ describe('pages where the sticks take the player himself about', () => {
   });
   it('who tries nothing is left alone after a while, also when he comes back', () => {
     const s = new FirstSteps();
-    for (let t = 0; t < 31000; t += 14) s.poll(false, false, t);
+    for (let t = 0; t < 13000; t += 14) s.poll(false, false, t);
     expect(s.poll(false, false, 90000)).toBe(false);
   });
   it('a camera on a way of its own is waited for, a trembling one is not, and one that never rests is no flight', () => {
@@ -31,6 +31,13 @@ describe('pages where the sticks take the player himself about', () => {
     const round = run((t) => [[Math.sin(t / 5000) * 9, 3, Math.cos(t / 5000) * 9], [-Math.sin(t / 5000), 0, -Math.cos(t / 5000)]], 40000);
     expect(round[1000]).toBe(true);
     expect(round.at(-1)).toBe(false);
+  });
+  it('a film that flies its camera from cut to cut tells him to wait once, and not all the time', () => {
+    const f = new OwnFlight(); let told = 0, flew = 0;
+    for (let t = 0; t < 72000; t += 14) { const s = t % 6000 < 4500 ? t : t - (t % 6000) + 4500; f.poll([s / 500, 2, 0], [0, 0, -1], false, t); if (f.on) flew += 14; if (f.tells(t)) told += 14; }
+    expect(flew, 'the test is about something').toBeGreaterThan(30000);
+    expect(told).toBeGreaterThan(3000);
+    expect(told).toBeLessThan(6000);
   });
   it('the sticks are lit until then, and the trigger says to wait', () => {
     const state = (more: Partial<State>): State => ({ channel: 'keys', keys: {}, words: new KeyWords(), pad: new PadNames(), aims: false, looks: false, aloft: false, drives: false, flies: false, strolls: true, ...more });

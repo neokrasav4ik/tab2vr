@@ -240,6 +240,7 @@ for (const query of ['swim', 'swim&zup']) {
     interface Swim { keys: Set<string>; swimmer: { yaw: number; pitch: number; at: number[]; light: number } }
     const swim = () => page.evaluate(() => { const { keys, swimmer } = window.__fixture as unknown as Swim; return { ...swimmer, keys: [...keys], menu: getComputedStyle(document.querySelector('#menu')!).display !== 'none' }; });
     const stick = (hand: 'left' | 'right', x: number, y: number) => page.evaluate(([h, a, b]) => window.__xrDevice.controllers[h]!.updateAxes('thumbstick', a, b), [hand, x, y] as const);
+    await page.addInitScript(() => localStorage.setItem('tab2vr.settings', '{"buttonHelp":true}'));
     const errors = await open(page, query);
     await enterVr(page);
     await expect.poll(async () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { state: string } }).ui.state)).toBe('menu');
