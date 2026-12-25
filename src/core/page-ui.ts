@@ -36,7 +36,7 @@ export interface Box extends Rect {
   kind: 'text' | 'plate' | 'button' | 'selected' | 'check' | 'range' | 'bar';
   own: boolean;
   color?: string;
-  /** plate: how round its corners are, px, and the colour of its edge */
+  /** plate, button: how round its corners are, px, and the colour of its edge */
   round?: number;
   edge?: string;
   /** plate: the shape its colour is cut into, its middle counted from the corner of the box */
@@ -266,7 +266,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     if (selected && r.width * r.height < width * height * 0.5 && tag !== 'canvas') box('selected');
     if (button && !plate) {
       const color = coloured ? colorOf(cs) ?? backOf(el, win) : cs.backgroundColor; // of a gradient, its average
-      if (color && alphaOf(color) > 0.1 && cutOf(cs.clipPath, r.width, r.height) >= MOST && !(art && hasCut(cs))) box('button', { color });
+      if (color && alphaOf(color) > 0.1 && cutOf(cs.clipPath, r.width, r.height) >= MOST && !(art && hasCut(cs))) box('button', { color, round: roundOf(cs, el, r) });
     }
     if (input) {
       if (input.type === 'checkbox' || input.type === 'radio') box('check', { value: +input.checked });
@@ -508,7 +508,7 @@ function quiet(color: string): string | null {
 export type ScreenState = 'menu' | 'hud' | 'empty';
 /** `clip`: the part of it that shows, when it doesn't fit its scrolling container. `src`: of an image, which looks the same until that changes.
  * `hole`: a square in the middle of a canvas that is left out, a fraction of its height. */
-export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number; /** parts of the page where it is not shown */ without?: Rect[]; /** the part of the image that shows, its own pixels */ from?: Rect; /** its corners, px */ round?: number; /** a canvas that has been looked at: another number, another picture */ version?: number; /** a colour over it */ shade?: string; /** a background: under everything else */ behind?: boolean; /** the only colour of an icon */ ink?: string; /** the page's colour behind it */ back?: string; /** how much of it the page lets show, if not all */ opacity?: number }
+export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number; /** a canvas that is the face of a button (a map to press, a card with a car): the colour of the button goes behind it */ face?: true; /** parts of the page where it is not shown */ without?: Rect[]; /** the part of the image that shows, its own pixels */ from?: Rect; /** its corners, px */ round?: number; /** a canvas that has been looked at: another number, another picture */ version?: number; /** a colour over it */ shade?: string; /** a background: under everything else */ behind?: boolean; /** the only colour of an icon */ ink?: string; /** the page's colour behind it */ back?: string; /** how much of it the page lets show, if not all */ opacity?: number }
 export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[]; pictures?: Picture[]; drawings?: Drawing[] }
 
 const VIEW_PAD = 12;
@@ -627,6 +627,13 @@ function pictureOf(el: HTMLElement, doc: Document, clips: Clips, hole?: number, 
   const picture: Picture = { canvas, ...placeOf(own ?? box), ...rounded(el, box) }, opacity = shownOf(el);
   if (opacity < 1) picture.opacity = opacity;
   if (hole) picture.hole = hole;
+  const button = own ? null : el.closest<HTMLElement>('button, [role="button"]');
+  if (button) {
+    picture.face = true;
+    // A round button cuts what is in it.
+    const cs = doc.defaultView!.getComputedStyle(button);
+    if (!picture.round && cs.overflow !== 'visible') Object.assign(picture, rounded(button, box));
+  }
   // Half of an eye may be half a pixel short of the canvas: what the page never wipes there would show as a line along the edge.
   return clipped(el, picture, clips, own ? { x: picture.x + 1, y: picture.y + 1, w: picture.w - 2, h: picture.h - 2 } : undefined);
 }
@@ -976,7 +983,7 @@ export function drawPageUi(
       if (b.edge) { ctx.strokeStyle = b.edge; ctx.lineWidth = 2 * s; ctx.stroke(); }
     });
     for (const b of content.boxes) if (b.cut && b.color) paintCut(ctx, b, b.cut, b.color, s);
-    paint(front?.filter((p) => !p.src));
+    paint(front?.filter((p) => !p.src && !p.face));
     if (content.drawings) paintDrawings(ctx, content.drawings.filter((d) => !onButton(d)), s);
     const onPlate = (i: Rect) => content.drawings?.some((d) => d.solid?.some((b) => inside(i, b))) || plates.some((b) => alphaOf(b.color ?? 'transparent') > 0.6 && inside(i, b));
     for (const p of content.pictures ?? []) { // a dark icon of a light tab can't be seen against a night
@@ -1000,7 +1007,7 @@ export function drawPageUi(
   for (const b of content.boxes.filter((o) => o.kind !== 'plate' && o.kind !== 'text').sort((a, c) => order.indexOf(a.kind) - order.indexOf(c.kind))) uncovered(b, () => {
     const [x, y, w, h] = [b.x * s, b.y * s, b.w * s, b.h * s];
     const value = Math.max(0, Math.min(1, b.value ?? 0));
-    if (b.kind === 'button') { ctx.fillStyle = b.color ?? '#444'; shape(x, y, w, h, 8); ctx.fill(); }
+    if (b.kind === 'button') { ctx.fillStyle = b.color ?? '#444'; shape(x, y, w, h, Math.max(8, Math.min((b.round ?? 0) * s, h / 2))); ctx.fill(); }
     else if (b.kind === 'bar') {
       const t = Math.max(h, 6 * s), top = y + (h - t) / 2;
       ctx.fillStyle = 'rgba(0,0,0,0.55)'; shape(x - 2 * s, top - 2 * s, w + 4 * s, t + 4 * s, t / 2); ctx.fill();
@@ -1020,7 +1027,7 @@ export function drawPageUi(
     }
   });
   if (backdrop !== 'solid' && content.drawings) paintDrawings(ctx, content.drawings.filter(onButton), s);
-  paint(front?.filter((p) => p.src)); // icons are often inside buttons
+  paint(front?.filter((p) => p.src || p.face)); // icons are often inside buttons
   ctx.textBaseline = 'middle';
   for (const i of content.items) {
     ctx.globalAlpha = Math.min(1, i.opacity);

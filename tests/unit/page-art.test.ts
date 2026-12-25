@@ -61,3 +61,16 @@ it('faint grey words get no light strip, black ones do', () => {
   expect(fills('rgb(20, 20, 20)')).toEqual(['rgba(255,255,255,0.75)', 'rgb(20, 20, 20)']);
   expect(fills('rgb(240, 240, 240)')).toEqual(['rgba(0,0,0,0.55)', 'rgb(240, 240, 240)']);
 });
+
+it('a canvas in a button, a map to press, is painted over the colour of the button', () => {
+  const order = (face?: true) => {
+    const done: string[] = [], ctx = new Proxy({} as Record<string, unknown>, {
+      get: (o, k: string) => k === 'fill' || k === 'drawImage' ? () => { done.push(k); } : o[k] ?? (() => {}),
+    }) as unknown as CanvasRenderingContext2D;
+    const map = { x: 13, y: 13, w: 74, h: 74, canvas: {} as HTMLCanvasElement, ...(face && { face }) };
+    drawPageUi(ctx, { x: 0, y: 0, w: 100, h: 100 }, { state: 'hud', items: [], boxes: [{ kind: 'button', x: 10, y: 10, w: 80, h: 80, color: '#dcd8cc', round: 40 } as Box], pictures: [map] }, '', 'none', { width: 100, height: 100 });
+    return done;
+  };
+  expect(order(true)).toEqual(['fill', 'drawImage']);
+  expect(order()).toEqual(['drawImage', 'fill']);
+});
