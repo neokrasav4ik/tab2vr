@@ -70,6 +70,7 @@ import { PauseKey, PauseWays, type Shown, type Way } from './pause';
 import type { Profile } from './profile';
 import { findProfile } from './profile';
 import { Rig } from './rig';
+import { SkippedFrame } from './skipped-frame';
 import { bindSession, EndListeners, Entry, ENTRY_LIMITS, keepSize, sessionOptions, stopLateStart, takeXrLoop, type XrInfo } from './session';
 import { clearSettings, loadSettings, saveSettings, type Settings } from './settings';
 import { ShaderPatches } from './shader-patches';
@@ -189,7 +190,7 @@ export class Tab2VR {
   private drawnBefore = 0;
   /** why the full picture is not used on this page any more */
   private autoTrouble: string | null = null;
-  readonly stats = { main: 0, aux: 0, post: 0, repeated: 0 };
+  readonly stats = { main: 0, aux: 0, post: 0, repeated: 0, movedOn: 0 };
   frameStats = new FrameStats();
   session: XRSession | null = null;
   xrInfo: XrInfo | null = null;
@@ -321,6 +322,7 @@ export class Tab2VR {
   private headsetLayer: HeadsetLayer | null = null;
   private inXrFrame = false;
   private mainDrawn = false;
+  private readonly skippedFrame = new SkippedFrame();
   private idleFrames = 0;
   private holds: HoldButton[];
   private readonly menuPresses = new MenuPresses();
@@ -1957,10 +1959,14 @@ export class Tab2VR {
         if (this.pipelineLayers || !this.makesShaders(v, v.selector.main, v.camera, layers)) {
           this.stats[this.pipelineLayers ? 'main' : 'repeated']++;
           if (this.pipelineLayers) v.renderer.autoClear = true; // as in the pipeline, whatever the page set for its own draws
-          try { this.drawXr(v, v.selector.main, v.camera, layers); } finally { v.renderer.autoClear = autoClear; }
+          const { main } = v.selector, cam = v.camera, draw = () => { this.drawXr(v, main, cam, layers); };
+          try { if (this.pipelineLayers || this.headCamera?.applied) draw(); else if (this.skippedFrame.skipped(main, cam, time, draw)) this.stats.movedOn++; } finally { v.renderer.autoClear = autoClear; }
         }
       }
-      if (this.mainDrawn && this.stats.repeated === repeated && (!this.eyeFrames || this.eyeFrames.fresh)) this.frameStats.fresh();
+      if (this.mainDrawn && this.stats.repeated === repeated && (!this.eyeFrames || this.eyeFrames.fresh)) {
+        this.frameStats.fresh();
+        if (!this.eyeFrames && !this.eyePipeline && !this.frameSteps && v.selector.main && v.camera) this.skippedFrame.drawn(v.selector.main, v.camera, time);
+      }
       this.tune(v, this.frameStats.began);
       const drawn = now();
       if (this.mainDrawn) { this.drawSight(v); this.drawScreen(v); }
