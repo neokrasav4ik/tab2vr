@@ -206,7 +206,7 @@ if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
 }
 
 // The same grey as on the wall comes out of the page's own shaders too, which know nothing about colour spaces.
-let hdr: { world: THREE.WebGLRenderTarget; reflection: THREE.WebGLRenderTarget; below: THREE.PerspectiveCamera; quad: THREE.Mesh } | null = null;
+let hdr: { world: THREE.WebGLRenderTarget; reflection: THREE.WebGLRenderTarget; below: THREE.PerspectiveCamera; quad: THREE.Mesh; steps?: () => void } | null = null;
 if (mode === 'hdr' || mode === 'water') {
   const grey = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShaderMaterial({
     vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -226,6 +226,20 @@ if (mode === 'hdr' || mode === 'water') {
   }));
   quad.frustumCulled = false;
   hdr = { world, reflection: buffer(0.7), below, quad };
+  if (params.get('steps') === 'camera') { // one mesh for all steps, drawn with the camera of the world; the world's materials have the same uniforms
+    const last = quad.material as THREE.ShaderMaterial, small = buffer(0.5), stage = new THREE.Scene().add(quad);
+    const first = new THREE.ShaderMaterial({ uniforms: { map: { value: null }, gain: { value: 1 } }, vertexShader: last.vertexShader, fragmentShader: last.fragmentShader, depthTest: false });
+    grey.material.uniforms = last.uniforms;
+    hdr.steps = () => {
+      renderer.setRenderTarget(small);
+      quad.material = first;
+      first.uniforms['map']!.value = world.texture;
+      renderer.render(stage, camera);
+      renderer.setRenderTarget(null);
+      quad.material = last;
+      renderer.render(stage, camera);
+    };
+  }
 }
 
 // Cyan while the page's camera sees something red straight ahead: known from a picture of the scene drawn before the frame.
@@ -667,7 +681,7 @@ function frame(time = 0): void {
     renderer.setRenderTarget(hdr.world);
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);
-    renderer.render(hdr.quad, hudCamera);
+    if (hdr.steps) hdr.steps(); else renderer.render(hdr.quad, hudCamera);
   }
   else renderer.render(scene, camera);
   if (over) { // straight to the screen, with no buffer

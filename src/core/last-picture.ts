@@ -146,6 +146,15 @@ const four = ({ x, y, z, w }: Four): Four => ({ x, y, z, w });
 const turn = (to: WebGLRenderTarget, { view, cut, test }: Part['own']): void => { Object.assign(to.viewport, view); Object.assign(to.scissor, cut); to.scissorTest = test; };
 const isSame = (a: Four, b: Four): boolean => a.x === b.x && a.y === b.y && a.z === b.z && a.w === b.w;
 
+const LITTLE = 3; // things in a scene: a page's world has more
+/** A step of the picture: one full-screen mesh, not a world. Its vertices ask for no camera, so some pages hand in the one they have, their player's. */
+function isStep(object: Object3D, camera: PerspectiveCamera): boolean {
+  if (!camera.isPerspectiveCamera) return true;
+  let n = 0;
+  const few = (o: Object3D): boolean => !o.visible || ((!(o as Mesh).material || ++n < LITTLE) && o.children.every(few));
+  return few(object) && n > 0;
+}
+
 type Step = Pick<Call, 'target' | 'apart' | 'args'>;
 /** These need not be drawn again: they don't depend on the eye, and what they have drawn is still there. */
 export function lasting<T extends Step>(calls: readonly T[]): Set<T> {
@@ -435,6 +444,7 @@ export class LastPicture {
     }
     const [object, camera] = (args ?? []) as [Object3D?, PerspectiveCamera?], scene = object as Scene | undefined;
     const often = scene?.isScene && (!this.ready || this.shared.has(rootOf(scene)));
+    const step = !!object && isStep(object, camera!);
     const color: Color = { r: 0, g: 0, b: 0, alpha: r.getClearAlpha() };
     r.getClearColor({ copy: ({ r, g, b }: Color) => Object.assign(color, { r, g, b }) } as never);
     return {
@@ -443,8 +453,8 @@ export class LastPicture {
       args, clear, blit: null, follows, target, part: target && isFlat(target) && target !== this.screen?.() ? this.partOf(target) : null, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
       state: some(own, STATE),
       scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,
-      hidden: often ? hiddenIn(scene) : null, worn: object && (often || !camera!.isPerspectiveCamera) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,
-      uniforms: object && !camera!.isPerspectiveCamera ? this.uniformsOf(object) : [],
+      hidden: often ? hiddenIn(scene) : null, worn: object && (often || step) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,
+      uniforms: step ? this.uniformsOf(object!) : [],
       shows: object && camera!.isPerspectiveCamera && this.always ? this.shownIn(object) : [],
     };
   }

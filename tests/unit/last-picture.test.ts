@@ -233,6 +233,21 @@ describe('a step drawn again', () => {
   });
 });
 
+it('a step drawn with the camera of the player reads what it read, like any other', () => {
+  const quad = new Mesh(new PlaneGeometry(2, 2)), scene = new Scene().add(quad), camera = new PerspectiveCamera(), to = new WebGLRenderTarget(8, 8);
+  const first = new Texture(), second = new Texture(), src = { value: null as Texture | null }, blur = new ShaderMaterial({ uniforms: { src } }), last = new ShaderMaterial({ uniforms: { src: { value: second } } });
+  const read = () => (quad.material as unknown as ShaderMaterial).uniforms.src!.value;
+  const seen = again((picture, on) => {
+    on(to);
+    quad.material = blur as never;
+    for (const t of [first, second]) { src.value = t; picture.note([scene, camera] as never, true); }
+    quad.material = last as never;
+    picture.note([scene, camera] as never, true);
+  }, read);
+  expect(seen).toEqual([first, second, second]);
+  expect(read()).toBe(second);
+});
+
 describe('a page that smooths its picture with the one of the frame before', () => {
   const eye = new OrthographicCamera();
   /** What each draw reads and where it goes, by eye: the page's own frame, then the same for the second eye. */
