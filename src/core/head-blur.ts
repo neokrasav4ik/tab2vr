@@ -78,11 +78,20 @@ export class HeadBlur {
   private readonly made = new Map<Texture, WebGLRenderTarget>();
   private asked: { texture: Texture; seen: Way; sync: WebGLSync } | null = null;
 
+  private next: Texture | null = null;
+
   constructor(private readonly renderer: WebGLRenderer, private readonly say: (text: string) => void = () => {}) { this.gl = renderer.getContext() as WebGL2RenderingContext; }
 
   /** May this be a picture of ways? */
   mayBe(texture: Texture): boolean {
     return !this.broken && (texture.type === FLOAT || texture.type === HALF) && (this.known.get(texture)?.tries ?? 0) < TRIES;
+  }
+
+  /** One is looked at after another. */
+  among(textures: Iterable<Texture>): void {
+    let least = Infinity;
+    this.next = null;
+    for (const t of textures) { const { tries = 0, scale } = this.known.get(t) ?? {}; if (!scale && tries < least) { least = tries; this.next = t; } }
   }
 
   /** The same without the head's part. `now`: where the picture is for this eye. Null: it is not such a picture, or that is not known yet. */
@@ -92,7 +101,7 @@ export class HeadBlur {
       this.poll();
       const { scale } = this.known.get(texture) ?? {};
       if (scale) return this.clean(texture, now, of, ways, scale);
-      if (!this.asked && Math.max(...[-0.8, 0, 0.8].map((x) => Math.hypot(...wayAt(ways.seen, x, 0)))) > TURNED) this.look(texture, now, ways.seen);
+      if (!this.asked && texture === this.next && Math.max(...[-0.8, 0, 0.8].map((x) => Math.hypot(...wayAt(ways.seen, x, 0)))) > TURNED) this.look(texture, now, ways.seen);
     } catch { this.broken = true; }
     return null;
   }

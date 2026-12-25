@@ -275,13 +275,13 @@ export class LastPicture {
 
   /** Takes the turn of the head out of such pictures. */
   heads: { blur: HeadBlur; ways: (eye: number) => Ways | null } | null = null;
-  /** Pictures that the page's world is drawn to, and that may say how things have moved. */
-  private moves = new Set<unknown>();
+  /** Pictures that may say how things have moved: the page's world is drawn to them, or a step as large as that. */
+  private moves = new Set<Texture>();
 
   /** What a step that blurs gets instead of the page's picture of how things have moved. */
   private steady(uniforms: Iterable<Pick<Kept, 'uniform' | 'value'>>, eye: number): Array<readonly [Uniform, Texture]> {
     const { heads } = this, found: Array<readonly [Uniform, Texture]> = [];
-    if (heads && this.moves.size) for (const { uniform, value } of uniforms) if (this.moves.has(value)) {
+    if (heads && this.moves.size) for (const { uniform, value } of uniforms) if (this.moves.has(value as Texture)) {
       const own = heads.blur.without(value as Texture, this.owners.get(value as object)!, heads.ways(eye), this.asSeen(value) as Texture);
       if (own) found.push([uniform, own]);
     }
@@ -291,7 +291,7 @@ export class LastPicture {
   /** The page draws such a step itself. */
   steadily(object: Object3D, eye: number, draw: () => void): void {
     const all: Array<Pick<Kept, 'uniform' | 'value'>> = [];
-    if (this.moves.size) object.traverseVisible((o) => { for (const m of [(o as Mesh).material ?? []].flat() as WithUniforms[]) for (const uniform of Object.values(m.uniforms ?? {})) if (this.moves.has(uniform.value) && settable(uniform)) all.push({ uniform, value: uniform.value }); });
+    if (this.moves.size) object.traverseVisible((o) => { for (const m of [(o as Mesh).material ?? []].flat() as WithUniforms[]) for (const uniform of Object.values(m.uniforms ?? {})) if (this.moves.has(uniform.value as Texture) && settable(uniform)) all.push({ uniform, value: uniform.value }); });
     const own = this.steady(all, eye);
     for (const [uniform, texture] of own) uniform.value = texture;
     try { draw(); } finally { if (own.length) for (const { uniform, value } of all) uniform.value = value; }
@@ -363,10 +363,15 @@ export class LastPicture {
         const of = (v: unknown): WebGLRenderTarget | undefined => this.owners.get(v as object);
         for (const t of memories(this.calls, of)) if (!this.twins.has(t)) this.twins.set(t, null);
         this.moves = new Set();
-        if (this.heads) for (const { args, target, apart } of this.calls) if (args && target && !apart && (args[1] as PerspectiveCamera).isPerspectiveCamera && this.owners.has(texturesOf(target)[0]!)) {
-          for (const t of texturesOf(target)) if (this.heads.blur.mayBe(t)) this.moves.add(t);
+        if (this.heads) {
+          let size = 0;
+          for (const { args, target, apart } of this.calls) if (args && target && !apart && this.owners.has(texturesOf(target)[0]!)) {
+            if ((args[1] as PerspectiveCamera).isPerspectiveCamera) size = target.width * 1e5 + target.height;
+            if (size === target.width * 1e5 + target.height) for (const t of texturesOf(target)) if (this.heads.blur.mayBe(t)) this.moves.add(t);
+          }
+          this.heads.blur.among(this.moves);
         }
-        const only = blurring(this.calls, of, (t) => this.moves.has(t));
+        const only = blurring(this.calls, of, (t) => this.moves.has(t as Texture));
         for (const c of this.calls) for (const [, m] of c.worn) for (const one of [m].flat()) if (c.args && !(c.args[1] as PerspectiveCamera).isPerspectiveCamera) { if (only.has(c)) this.blurs.add(one); else this.blurs.delete(one); }
       }
       this.apart = apart && this.twins.size > 0;
