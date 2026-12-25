@@ -88,6 +88,16 @@ test('the diagnostics tell why, and not who', async ({ page, context, baseURL })
   expect(copied).not.toMatch(/abcdefghijklmnop|den@/);
 });
 
+test('it may start on a page that is already there', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/other.html');
+  await page.addScriptTag({ path: 'dist/tab2vr.user.js' });
+  await expect(page.locator('tab2vr-panel')).toHaveCount(1);
+  expect(await page.evaluate(() => typeof (window as unknown as { __tab2vr?: object }).__tab2vr)).toBe('object');
+  expect(errors).toEqual([]);
+});
+
 test('a game that opens another page: one press there goes back into VR, and only for a player who was in VR', async ({ page }) => {
   await open(page, '/');
   await enterVr(page);

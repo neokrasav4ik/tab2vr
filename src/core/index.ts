@@ -368,6 +368,7 @@ export class Tab2VR {
     installCapture({ win, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how), onScene: (scene) => { if (this.picksPicture) hookMath(scene); } });
     this.others = new OtherEngines(win);
     this.framed = new GameFrame(win, () => this.views.length > 0 || !!this.direct?.drawing, () => !!this.others.find());
+    this.back = new WayBack(win, () => this.ready && !this.presenting && !this.entering, () => { this.log.info('back into VR after a change of page'); void this.enter(); }, PANEL_TAG); // before the panel: on a page that is already there, it asks at once
     this.panel = new Panel(win, this);
     this.ui = new UiMirror(win, this.log, this.settings, this.panel, () => this.pointer.adjusting, this.profile ?? undefined);
     if (!this.own) {
@@ -409,7 +410,6 @@ export class Tab2VR {
     });
     // The headset would go on waiting for a page that is no longer there, and the next page would not get in.
     win.addEventListener('pagehide', () => { this.back.leaves(this.presenting); this.exit('the page is closed'); });
-    this.back = new WayBack(win, () => this.ready && !this.presenting && !this.entering, () => { this.log.info('back into VR after a change of page'); void this.enter(); }, PANEL_TAG);
     watchWorkers(win);
     this.lookForHeadset();
     if (!this.own) for (const type of ['pointerdown', 'keydown']) win.addEventListener(type, () => this.readBeforeStart(), true);
