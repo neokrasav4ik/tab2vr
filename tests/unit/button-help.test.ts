@@ -6,7 +6,7 @@ import type { Vec } from '../../src/core/flat-screen';
 import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
 import { KeyWords } from '../../src/core/key-words';
-import { codedIn, dottedIn, flipsIn, flyKeyIn, hintsIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readsIn, spelledIn, toldIn, unpackedIn, wheelIn } from '../../src/core/page-source';
+import { codedIn, dottedIn, flipsIn, flyKeyIn, hintedIn, hintsIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readsIn, spelledIn, toldIn, unpackedIn, wheelIn } from '../../src/core/page-source';
 
 const LIST = "x=[['Move','W A S D'],['Sprint','SHIFT'],['Aim / discharge','RMB / LMB'],['Evade','SPACE'],['Recharge','R'],['Interact','E'],['Pulse','Q'],['Seal suit','H'],['Headlamp','F'],['Locate target','TAB'],['Free look','ALT'],['Hide HUD','V'],['Pause','ESC / P']]";
 const PAD = 'a={gamepad:{Space:0,evade:1,reloadOrSwap:2,KeyV:3,KeyQ:4,KeyE:5,aim:6,fire:7,ShiftLeft:10,KeyC:11,KeyG:13}}';
@@ -431,4 +431,16 @@ it('a page that gives the list of buttons a name of its own, and says in quotes 
   i.jump ||= b[0] > .5; i.boost ||= b[5] > .5; i.back ||= b[11] > .5; const hit = n => b[n] > .5 && !(was[n] > .5);
   if (hit(12)) want = 'grab'; if (hit(2)) want = 'spin'; if (hit(3)) want = 'flip'; if (hit(1)) want = 'roll'; if (hit(9)) act(mode === 'pause' ? 'resume' : 'pause'); if (hit(8)) act('restart'); was = b; }`;
   expect(readsIn(sled)).toEqual({ 0: { name: 'jump' }, 1: { name: 'roll' }, 2: { name: 'spin' }, 3: { name: 'flip' }, 5: { name: 'boost' }, 6: { name: 'brake' }, 7: { name: 'gas' }, 8: { name: 'restart' }, 11: { name: 'look back' }, 12: { name: 'grab' } });
+});
+
+it('a gamepad in a script made small: only the names that are given back are whole', () => {
+  const car = 'let E=[],S={9:"pause",2:"assist"},I=.5;function T(){let N=[...navigator.getGamepads?.()??[]].find(j=>j&&j.connected);let U=j=>N.buttons[j]?N.buttons[j].value:0;let Y=j=>Math.max(0,j-.04),$=Y(U(7)),G=Y(U(6)),O=U(0)>.5;return{steer:q,throttle:$,brake:G,handbrake:O}}';
+  expect(readsIn(car)).toEqual({ 0: { name: 'handbrake' }, 2: { name: 'assist' }, 6: { name: 'brake' }, 7: { name: 'throttle' }, 9: { name: 'pause' } });
+});
+
+it('a table with the hints for a gamepad', () => {
+  const hints = "[['Move', 'Left stick'], ['Rise / sink', 'A', 'B'], ['Run / fly fast', 'Click left stick'], ['Dash', 'X'], ['Tech beam', 'LT'], ['Tear the sky', 'D-pad up'], ['Pause', 'Menu']]";
+  expect(hintedIn(`const L = ${hints};`)).toEqual({ 0: { name: 'rise' }, 1: { name: 'sink' }, 2: { name: 'dash' }, 6: { name: 'tech beam' }, 10: { name: 'run / fly fast' }, 12: { name: 'tear the sky' } });
+  expect(hintedIn('[["A","Jump"],["B","Roll"],["X","Reload"],["RT","Fire"],["LT","Aim"]]')).toMatchObject({ 0: { name: 'jump' }, 7: { name: 'fire' } });
+  expect(hintedIn('[["a","b"],["c","d"],["e","f"],["g","h"],["i","j"]]')).toEqual({});
 });

@@ -228,6 +228,28 @@ export function toldIn(source: string): Said['pad'] {
   return {};
 }
 
+/** `[["Rise / sink","A","B"],["Tech beam","LT"],["Tear the sky","D-pad up"]]`: the hints of a page for a gamepad, before it shows them. */
+const HINTS = /\[\s*(?:\[\s*(?:(["'`])[^"'`\n]{1,40}\1\s*,?\s*){2,4}\]\s*,?\s*){5,24}\]/g, HINT = /^(?:(?:press|click)(?: the)? )?(?:(A|B|X|Y|[LR][BT12])|d-?pad (up|down|left|right)|(left|right) stick( press)?)$/i;
+function placeOf(name: string): number | null {
+  const [whole, button, cross, stick, press] = HINT.exec(name.trim()) ?? [];
+  if (!whole) return null;
+  return button ? PAD_BUTTONS[button.toUpperCase()]! : cross ? CROSS[cross.toLowerCase()]! : press || /^(?:press|click)/i.test(whole) ? (/^l/i.test(stick!) ? 10 : 11) : -1; // -1: it is tilted
+}
+export function hintedIn(source: string): Said['pad'] {
+  for (const [table] of source.matchAll(HINTS)) {
+    const pad: Said['pad'] = {};
+    for (const [row] of table.slice(1).matchAll(/\[[^\]]*\]/g)) {
+      const said = [...row.matchAll(/(["'`])([^"'`\n]+)\1/g)].map((m) => m[2]!);
+      if (placeOf(said[0]!) !== null) said.reverse(); // the button comes first
+      const [does, ...on] = said, at = on.map(placeOf), each = does!.split(/\s*\/\s*/);
+      if (!at.length || at.includes(null)) continue;
+      at.forEach((b, i) => { const what = (each.length === at.length ? each[i]! : does!).toLowerCase(); if (b! >= 0 && !pad[b!] && /^\p{L}/u.test(what)) pad[b!] = { name: what }; });
+    }
+    if (Object.keys(pad).length >= 5) return pad;
+  }
+  return {};
+}
+
 /** One clause of a help that names no "press": "A to drift", "RT / LT to drive and brake", "D-pad up to repair", "Press left stick to look back". */
 const CLAUSE = /^(?:(?:press|click|hold|tap)\s+(?:the\s+)?)?(A|B|X|Y|[LR][BT]|[LR][12]|D-?pad (?:up|down|left|right)|(?:left|right) stick)(?:\s*\/\s*(A|B|X|Y|[LR][BT]|[LR][12]))?\s+(?:to|for)\s+(?:the\s+|your\s+)?([a-z][a-z' ]{1,40})$/i;
 const CROSS: Record<string, number> = { up: 12, down: 13, left: 14, right: 15 };
@@ -340,6 +362,10 @@ function leverIn(near: string): Said['pad'] {
   return {};
 }
 
+/** `s = U(7), h = U(0) > .5; return { throttle: s, handbrake: h }`: a tool that makes a script small leaves only the last names whole. */
+const SMALL = /(?<![\w$.])([\w$]{1,3})\s*=\s*(?:[\w$]{1,3}\()?[\w$]{1,12}\((\d{1,2})\)\)?(?:\s*>=?\s*[\d.]+)?\s*(?=[,;}])/g, WHOLE = /[{,]\s*([A-Za-z]\w{2,24})\s*:\s*([\w$]{1,3})\s*(?=[,}])/g;
+/** `{9:"pause",2:"assist"}`: the few that need no more than a press. */
+const FEW = /\{(\s*\d{1,2}\s*:\s*["'`][A-Za-z]\w{2,24}["'`]\s*,?\s*){2,}\}/;
 const PEDALS: Record<string, string> = { up: 'gas', thr: 'gas', down: 'brake', brk: 'brake' };
 /** `if (press(3)) recover(); gas = b(7)`: what a page that names nothing does with the buttons, right where it reads them. */
 export function readsIn(source: string): Said['pad'] {
@@ -364,6 +390,10 @@ export function readsIn(source: string): Said['pad'] {
     for (const [, button, name, way] of near.matchAll(CALLS)) put(Number(button), name!, way);
     for (const give of [GIVES, HOLDS]) for (const [, name, button] of near.matchAll(give)) put(Number(button), name!);
     for (const [, name, all] of near.matchAll(EITHER)) for (const [, button] of all!.matchAll(/\((\d+)\)/g)) put(Number(button), name!);
+    const held = new Map([...near.matchAll(SMALL)].map(([, short, button]) => [short!, Number(button)]));
+    for (const [, name, short] of near.matchAll(WHOLE)) if (held.has(short!)) put(held.get(short!)!, name!);
+    const few = FEW.exec(text.slice(Math.max(0, at - 300), at))?.[0] ?? '';
+    if (/\b9\s*:\s*["'`]pause/.test(few)) for (const [, button, name] of few.matchAll(/(\d{1,2})\s*:\s*["'`](\w+)/g)) { listed.add(button!); put(Number(button), name!); }
     const all = Object.entries(pad), sure = all.filter(([, p]) => !/^(?:other|none|move)$/.test(actOf(p.name!)));
     // Names that nobody can read are left out: of short ones there are too many.
     if (sure.length >= 4) return Object.fromEntries(sure.concat(all.filter((p) => !sure.includes(p) && (listed.has(p[0]) || p[1].name!.includes(' ')))));
@@ -416,7 +446,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
     said.flies ||= !!said.flyKey || TAKES_OFF.test(piece);
     if (lines.length < 400) for (const m of piece.matchAll(LINE)) lines.push(m[0]);
     if (!Object.keys(said.pad).length) said.pad = padIn(piece);
-    if (!told && (told = found(toldIn(piece)))) reads = told;
+    if (!told && (told = found(toldIn(piece)) ?? found(hintedIn(piece)))) reads = told;
     if (!told && !Object.keys(reads).length) reads = readsIn(piece);
     win.setTimeout(() => read(text, at + PIECE), 15);
   };
