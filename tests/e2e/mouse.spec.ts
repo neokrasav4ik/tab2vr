@@ -394,7 +394,7 @@ test('a game that hands the mouse on to itself in a way of its own is played wit
   expect(await page.evaluate(() => document.pointerLockElement?.localName), 'its own way').toBe('canvas');
 });
 
-for (const menu of [false, true]) test(`a page that asked for the mouse too long after a click gets it in VR${menu ? ', but not while its menu is open' : ''}`, async ({ page }) => {
+for (const [menu, gives] of [[false, false], [true, false], [false, true]]) test(`a page that asked for the mouse too long after a click gets it in VR${menu ? ', but not while its menu is open' : gives ? ', also when it has noted the refusal and gives it back' : ''}`, async ({ page }) => {
   // As a browser does it at the end of a long load: the click is forgotten by then.
   await page.addInitScript(() => {
     Element.prototype.requestPointerLock = function () { setTimeout(() => document.dispatchEvent(new Event('pointerlockerror'))); return Promise.reject(new DOMException('no gesture', 'NotAllowedError')); };
@@ -403,6 +403,13 @@ for (const menu of [false, true]) test(`a page that asked for the mouse too long
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
   await page.goto('/?mode=shooter');
   await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  if (gives) await page.evaluate(() => {
+    const request = Element.prototype.requestPointerLock;
+    let wants = false;
+    Element.prototype.requestPointerLock = function () { wants = true; return request.call(this).catch(() => { wants = false; }); };
+    document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement && !wants) document.exitPointerLock(); });
+    document.addEventListener('keydown', (e) => { if (e.code === 'Escape') document.body.dataset.paused = 'by the key'; });
+  });
   await page.evaluate(() => document.querySelector('canvas')!.requestPointerLock().catch(() => {}));
   if (menu) await page.evaluate(() => {
     const el = document.createElement('div');
@@ -429,6 +436,7 @@ for (const menu of [false, true]) test(`a page that asked for the mouse too long
   await page.waitForTimeout(100);
   await button(page, 'y-button', 0, 'left');
   await expect.poll(has, 'Y is a pause').toBeNull();
+  if (gives) expect(await page.evaluate(() => document.body.dataset.paused), 'it takes the loss for no pause, but knows the key').toBe('by the key');
   await page.waitForTimeout(1500);
   expect(await has(), 'and it stays one').toBeNull();
 });

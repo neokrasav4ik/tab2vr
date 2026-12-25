@@ -255,6 +255,9 @@ export class PointerLock {
   /** What the page wanted to catch the mouse with when the browser said no, and it has not changed its mind since. */
   refused: Element | null = null;
   private asked: Element | null = null;
+  /** The page has it, though it wanted to give it back at once, see `grant`. */
+  kept = false;
+  private granting = false;
   /** The headset has it, no longer the browser. */
   private started = false;
   /** What has the mouse as the browser sees it, and how to let go of it there. */
@@ -281,6 +284,7 @@ export class PointerLock {
     listen.call(doc, 'pointerlockerror', () => { if (!self.started) self.refused = self.asked; });
     listen.call(doc, 'pointerlockchange', () => { self.refused = null; });
     const leave = () => {
+      if (self.granting && self.element) { self.kept = true; return; }
       self.refused = null;
       if (self.active) { if (self.element) self.onLeave?.(); self.set(null); } else (Document.prototype.exitPointerLock ?? exit).call(win.document);
     };
@@ -346,19 +350,20 @@ export class PointerLock {
     this.restore = null;
     const had = this.element;
     this.element = null;
-    this.lent = false;
+    this.lent = this.kept = false;
     if (had && this.browser.has() !== had) this.tell();
   }
 
   /**
    * The browser gives the mouse only soon after a click. A page that asked at the end of a long load plays on without it, and many of them
    * then neither turn nor pause, not even with a gamepad. A session has no such limit: the page gets what it asked for.
+   * Some have noted the refusal and give back at once what comes later. They have it all the same, until they let go of it at another time.
    */
   grant(): boolean {
     const { refused } = this;
     if (!this.active || this.element || !refused?.isConnected) return false;
     this.refused = null;
-    this.set(refused);
+    this.set(refused, true);
     return true;
   }
 
@@ -384,19 +389,23 @@ export class PointerLock {
     this.lent = true;
   }
 
-  /** As Escape does it. False: the page did not have it. */
+  /** As Escape does it. False: the page did not have it, or counts itself as one that has not: there Escape is a key like any other. */
   letGo(): boolean {
     if (!this.active || !this.element) return false;
+    const { kept } = this;
     this.set(null);
-    return true;
+    return !kept;
   }
 
-  private set(element: Element | null): void {
-    if (this.element === element) return;
+  private set(element: Element | null, granted = false): void {
+    if (this.element === element && !this.kept) return; // who gave it back and asks again waits for the answer
     this.element = element;
-    this.lent = false;
+    this.lent = this.kept = false;
     this.had ||= !!element;
-    this.win.setTimeout(() => this.tell());
+    this.win.setTimeout(() => {
+      this.granting = granted && this.element === element;
+      try { this.tell(); } finally { this.granting = false; }
+    });
   }
   private tell(): void { this.win.document.dispatchEvent(new this.win.Event('pointerlockchange', { bubbles: true })); }
 }

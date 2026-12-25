@@ -1217,7 +1217,7 @@ export class Tab2VR {
     const { channel, person, flies, rolls } = controls, looks = !!controls.mouse, stick = pads.left, free = !gate.all && !gate.hides('left', 'stick');
     const [x, y] = free ? [stick?.axes[2] ?? 0, stick?.axes[3] ?? 0] : [0, 0];
     const changed = controls.poll({
-      now: this.win.performance.now(), locked: !!lock.element, ownLock: lock.ownWay, wanted: lock.wanted, cares: lock.cares, touch: this.touch.there, lent: lock.lent, used: this.usedCar, padReads: this.gamepad.takeReads(), padSticks: this.gamepad.takeSticks(), menu: this.ui.menu && !lock.element,
+      now: this.win.performance.now(), locked: !!lock.element, ownLock: lock.ownWay, wanted: lock.wanted, cares: lock.cares, touch: this.touch.there, lent: lock.lent || lock.kept, used: this.usedCar, padReads: this.gamepad.takeReads(), padSticks: this.gamepad.takeSticks(), menu: this.ui.menu && !lock.element,
       ...place, yaw: anglesOfRay(place.dir).yaw, walks: Math.hypot(x, y) > 0.3, forward: y < -0.6, side: x, ahead: -y,
       fires: !gate.all && !gate.hides('right', 0) && !!pads.right?.buttons[0]?.pressed,
       drives: !gate.all && [pads.left, pads.right].some((p) => p?.buttons[0]?.pressed),
@@ -1231,7 +1231,7 @@ export class Tab2VR {
     if (this.mouseAim || this.stickLook) Object.assign((this.mouseAim ?? this.stickLook)!.options, { turn: controls.turn, keepsBack: !!(controls.keys['right-stick-up'] || controls.keys['right-stick-down']) });
     if (pads.left?.buttons[0]?.pressed || pads.right?.buttons[0]?.pressed) this.ui.aim.shotAt = at;
     if (controls.lends) lock.lend(this.ui.gameCanvas?.() ?? null);
-    else if (lock.lent && controls.deaf) lock.letGo();
+    else if ((lock.lent || lock.kept) && controls.deaf) lock.letGo();
     if (!changed) return;
     this.help?.changed();
     this.gamepad.silent = controls.channel === 'mouse' || controls.channel === 'keys';
