@@ -379,3 +379,13 @@ it('where A and D adjust the aim nobody walks or drives: the trigger only clicks
   expect(layoutOf('keys', { words: read('<p>←/→ aim · Space shoot</p>') })['left-stick-left']).toBe('KeyA');
   for (const html of ['<p>WASD move · A/D aim</p>', '<p>A/D aim</p><p>WASD drive</p>', '<p>WASD aim</p>']) expect(read(html).swings, html).toBe(false);
 });
+
+it('a row of a list may tell of two keys at once, each with its own', () => {
+  const row = (does: string, keys: string) => `<div class="row"><span>${does}</span><b>${keys}</b></div>`;
+  const w = read('<h2>Controls</h2>' + row('Move  /  Sprint', 'W A S D  /  Shift') + row('Look  /  Focus', 'Mouse  /  Right click') + row('Fire  /  Reload', 'Left click  /  R')
+    + row('Interact  /  First aid', 'E  /  H') + row('Flashlight  /  Objective', 'F  /  Tab') + row('Quick turn  /  Pause', 'Q  /  Esc') + row('Mission map', 'M'));
+  for (const [act, code] of [['use', 'KeyE'], ['heal', 'KeyH'], ['reload', 'KeyR'], ['sprint', 'ShiftLeft'], ['light', 'KeyF'], ['map', 'KeyM']] as const) expect(w.codeOf(act), act).toBe(code);
+  expect(w.labelOf('KeyH')).toBe('First aid');
+  const one = read(row('Jump  /  Double jump', 'Space  /  J') + row('Reload', 'R'));
+  expect(one.codeOf('jump')).toBe('Space');
+});

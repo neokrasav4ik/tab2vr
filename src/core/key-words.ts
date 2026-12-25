@@ -149,7 +149,7 @@ export function codesOf(text: string): string[] {
 }
 
 /** A piece of the page: a key, a text, or the end of what belongs together. */
-type Piece = { keys: string[]; held?: boolean; /** "or" stands after it */ or?: boolean } | { text: string } | null;
+type Piece = { keys: string[]; held?: boolean; /** "or" stands after it */ or?: boolean; /** "E / H": each by itself */ each?: string[] } | { text: string } | null;
 interface Pair { keys: string[]; does: string; /** several keys in a row with one text: nobody knows which of them it is about */ many?: boolean; /** the part of the page that says so */ el?: Element; /** on a button of a menu, where the mouse does the same */ pressed?: boolean; held?: boolean; unsure?: boolean; told?: boolean; /** from the tooltip of a button, which can be read in one way only */ named?: boolean }
 /** Keys and texts that take turns: what a key does stands after it or before it. `sure`: there is only one way to read them. */
 interface Turns { after: Pair[]; before: Pair[]; sure: 'after' | 'before' | null; pressed: boolean; el?: Element }
@@ -457,7 +457,7 @@ export class KeyWords {
     if (!text) return [];
     if (/^(?:or|или)$/i.test(text)) return []; // between two keys
     const only = KEYS_ONLY.exec(text);
-    if (only) return [{ keys: codesOf(only[1]!), ...(/^\W*hold\s/i.test(text) && { held: true }) }];
+    if (only) return [{ keys: codesOf(only[1]!), ...(/^\W*hold\s/i.test(text) && { held: true }), ...(/\s\/\s/.test(only[1]!) && { each: only[1]!.split(/\s+\/\s+/) }) }];
     if (OTHER_KEYS.test(text)) return [{ keys: [] }];
     if (UNIT.test(text)) return [null];
     if (!/[\p{L}]/u.test(text)) return /^[/+,&-]$/.test(text) ? [] : [null]; // a number: a compass, a score
@@ -593,7 +593,21 @@ function sentences(run: Piece[]): Pair[] {
 }
 
 /** Null: there are only keys, or only texts. */
-function pairUp(run: Piece[]): Omit<Turns, 'pressed'> | null {
+/** "Interact / First aid" beside "E / H": as many keys as things to do, each its own. "Jump / double jump" is one thing, and "up / down" a pair. */
+function inTurn(run: Piece[]): Piece[] {
+  const out: Piece[] = [];
+  for (let i = 0; i < run.length; i++) {
+    const one = run[i]!, two = run[i + 1], [keys, said] = one && 'keys' in one ? [one, two] : [two, one];
+    const does = keys && 'keys' in keys && keys.each && said && 'text' in said ? said.text.split(/\s+\/\s+/) : [], acts = does.map(actOf);
+    if (!keys || !('keys' in keys) || !keys.each || does.length !== keys.each.length || new Set(acts).size !== acts.length || acts.includes('none') || does.some((t) => /^(?:up|down|left|right|in|out|on|off|back)$/i.test(t))) { out.push(one); continue; }
+    keys.each.forEach((k, n) => { const key = { keys: codesOf(k), held: keys.held }, text = { text: does[n]! }; out.push(...(one === keys ? [key, text] : [text, key])); });
+    i++;
+  }
+  return out;
+}
+
+function pairUp(pieces: Piece[]): Omit<Turns, 'pressed'> | null {
+  const run = inTurn(pieces);
   const row: Array<{ keys: string[]; held?: boolean; or?: boolean; many?: boolean } | { texts: string[] }> = [];
   for (const p of run) {
     const last = row.at(-1);
