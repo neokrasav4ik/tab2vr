@@ -504,6 +504,7 @@ if (drive === 'bird') {
 const range = { x: 0, y: 0, shots: [] as { x: number; y: number }[] };
 if (drive === 'range') {
   Object.assign(state, { range, camera });
+  document.addEventListener('pointerlockchange', () => {}); // as three's own controls do; it never catches the mouse
   document.body.append(Object.assign(document.createElement('p'), { innerText: 'Left click: Fire \u00b7 Right click: Aim' }));
   addEventListener('pointermove', (e) => { range.x = (e.clientX / innerWidth) * 2 - 1; range.y = 1 - (e.clientY / innerHeight) * 2; });
   addEventListener('pointerdown', (e) => { if (e.button === 0) range.shots.push({ x: range.x, y: range.y }); });
