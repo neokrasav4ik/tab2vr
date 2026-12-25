@@ -654,6 +654,7 @@ test('steps: a page that takes another size between two frames, as for its menu,
   await sameSharpness(page); // the measured sharpness would take its own size of the picture in between
   const errors = await open(page, 'mode=steps&pixels&tunes');
   await enterVr(page);
+  await keepSize(page);
   const made = () => page.evaluate(() => (window as unknown as { __world(): number[] }).__world());
   await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); }, { message: 'the picture is there', timeout: 20_000 }).toBeGreaterThan(1000);
   const own = await eyes(page, 'red'), [width, height] = await made();
