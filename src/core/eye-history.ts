@@ -54,6 +54,9 @@ export class EyeHistory {
   private readonly now: Written[] = [];
   private readonly drew: Array<ReadonlySet<PageTexture>> = [];
   private readonly numbers = new Set<Numbers>();
+  /** Those that an effect has set by itself while an eye was drawn. All others are the page's: the same for both eyes, and new in every frame. */
+  private readonly ofEyes = new Set<Numbers>();
+  private readonly starts = new Map<Numbers, number[]>();
   private readonly ends: Array<Map<Numbers, number[]>> = [];
   private readonly pictures = new WeakMap<object, ValueNode[]>();
   private readonly patched = new WeakSet<object>();
@@ -74,10 +77,12 @@ export class EyeHistory {
   begin(i: number, frameId: number): void {
     if (i === 0) this.frameId = frameId;
     const { last } = this, mine = this.ends[i], others = last === i ? undefined : this.ends[last];
-    if (mine && others) for (const v of this.numbers) {
+    if (mine && others) for (const v of this.ofEyes) {
       const n = mine.get(v), o = others.get(v);
       if (n && !same(n, o) && same(v.toArray(), o)) v.fromArray(n); // not what the page has set since
     }
+    this.starts.clear();
+    for (const v of this.numbers) if (!this.ofEyes.has(v)) this.starts.set(v, v.toArray());
     this.eye = i;
     this.written.clear();
     this.given.clear();
@@ -96,7 +101,8 @@ export class EyeHistory {
       kept.copies[eye] = copyPicture(this.backend.device!, texture, kept.copies[eye]);
     }
     this.drew[eye] = new Set(this.written);
-    this.ends[eye] = new Map([...this.numbers].map((v) => [v, v.toArray()]));
+    for (const [v, was] of this.starts) if (!same(v.toArray(), was)) this.ofEyes.add(v);
+    this.ends[eye] = new Map([...this.ofEyes].map((v) => [v, v.toArray()]));
     this.last = eye;
     this.eye = -1;
   }
@@ -105,7 +111,7 @@ export class EyeHistory {
     for (const f of this.restore.splice(0)) f();
     for (const k of this.remembered.values()) this.free(k);
     this.remembered.clear();
-    this.numbers.clear();
+    for (const all of [this.numbers, this.ofEyes, this.starts]) all.clear();
   }
 
   /** A step is about to read it. Not drawn yet for this eye: it is a memory of an earlier picture, and the other eye's lies there. */
