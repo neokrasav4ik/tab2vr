@@ -555,6 +555,43 @@ const still = params.get('pause') === 'still';
 let redraws = 0;
 addEventListener('resize', () => { redraws = 4; });
 
+// `shadows`: like a page with shadows of its own: the map for what is near and the one for what is far lie side by side in one buffer. A card shows
+// magenta where the near map has a shadow, on its right half, and cyan elsewhere. `told`: the page tells the renderer the place, not the buffer.
+const shadows = params.has('shadows') ? (() => {
+  const maps = new THREE.WebGLRenderTarget(256, 128), told = params.get('shadows') === 'told', casters = new THREE.Scene();
+  const suns = [0, 1].map((i) => { const c = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 10); c.position.set(i * 50, 0, 5); return c; });
+  const caster = new THREE.Mesh(new THREE.PlaneGeometry(1, 2), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  caster.position.x = 0.5;
+  casters.add(caster);
+  const card = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.8), new THREE.ShaderMaterial({
+    uniforms: { maps: { value: maps.texture } },
+    vertexShader: 'varying vec2 st; void main() { st = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform sampler2D maps; varying vec2 st; void main() { gl_FragColor = texture2D(maps, vec2(st.x * 0.5, st.y)).r > 0.5 ? vec4(1.0, 0.0, 1.0, 1.0) : vec4(0.0, 1.0, 1.0, 1.0); }',
+  }));
+  card.position.set(0.8, 1.6, 1);
+  scene.add(card);
+  return () => {
+    renderer.setClearColor(0x000000, 1);
+    suns.forEach((sun, i) => {
+      if (told) {
+        renderer.setRenderTarget(maps);
+        renderer.setViewport(i * 128, 0, 128, 128);
+        renderer.setScissor(i * 128, 0, 128, 128);
+        renderer.setScissorTest(true);
+      } else {
+        maps.viewport.set(i * 128, 0, 128, 128);
+        renderer.setRenderTarget(maps);
+      }
+      if (told || !i) renderer.clear(); // without a scissor that is all of it
+      renderer.autoClear = false;
+      renderer.render(casters, sun);
+      renderer.autoClear = true;
+    });
+    if (told) { renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight); }
+    renderer.setRenderTarget(null);
+  };
+})() : null;
+
 const rest = Number(params.get('every') ?? 0), copy = params.get('copy');
 const flash = params.get('flash') === 'on';
 let drawnAt = -Infinity;
@@ -606,6 +643,7 @@ function frame(time = 0): void {
   }
   if (flash) red.visible = state.frames % 2 === 1;
   spinner.rotation.y += 0.02;
+  shadows?.();
   if (cabin) cabin.render();
   else if (engine) engine.render();
   else if (composer && (state as { race?: boolean }).race) renderer.render(scene, chase);

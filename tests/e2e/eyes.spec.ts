@@ -135,3 +135,20 @@ for (const once of [true, false]) test(`both eyes see a thing with the same tria
   expect(near.right.count, 'the right eye sees the box too').toBeGreaterThan(200);
   expect(far.left.count + far.right.count, 'and no ball').toBeLessThan(20);
 });
+
+// Side by side in one buffer: drawn again for the second eye, a map that lands in the place of another leaves that eye without the shadow.
+for (const three of ['three', 'three-r150', 'three-r128']) for (const way of ['buffer', 'told']) test(`${three}: both eyes see the same shadow, its place in the page's maps set through the ${way === 'told' ? 'renderer' : 'buffer'}`, async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await sameSharpness(page);
+  await page.goto(`/?three=${three}&mode=composer&shadows=${way}`);
+  await expect.poll(() => frames(page)).toBeGreaterThan(20);
+  await enterVr(page);
+  await page.evaluate(() => { window.__xrDevice.ipd = 0; }); // from one place the eyes have to see the same
+  await page.waitForTimeout(1000);
+  const dark = await eyes(page, 'magenta'), light = await eyes(page, 'cyan');
+  expect(dark.left.count).toBeGreaterThan(200);
+  expect(light.left.count).toBeGreaterThan(200);
+  for (const { left, right } of [dark, light]) expect(Math.abs(right.count - left.count), JSON.stringify([dark, light])).toBeLessThan(left.count * 0.05);
+  expect(dark.left.x, 'on its right half').toBeGreaterThan(light.left.x);
+});
