@@ -63,6 +63,9 @@ export class Detail {
   private met = false;
   private odd = 0;
   private oddAt = 0;
+  /** The shape that it was first told about, and the one that it keeps whatever it is told: some draw 4:3 in any window that is higher than wide. */
+  private oddShape = 0;
+  private ownShape = 1;
   /** The shape was right when last seen, or at least once. */
   private right = false;
   private known = false;
@@ -144,14 +147,15 @@ export class Detail {
     if (!this.frames++) this.since = now;
     // Pages that find themselves too slow, or quick again, change their size on their own, and take it from the real window. That is seen at
     // once, and must not last. Those that do it again and again within moments are asked less often.
-    const other = Math.abs(shape - 1) > OTHER;
+    const other = Math.abs(shape - 1) > OTHER && Math.abs(shape / this.ownShape - 1) > OTHER;
     const there = !!this.want && this.known && Math.abs(size / this.want - 1) <= STEP; // no need to wait for the window any more
     if (this.samples.length && Math.abs(size / this.lastSize - 1) > 0.01) this.samples = []; // they are about the old size
     this.lastSize = size;
     if (!(other && this.right) && (this.frames < LOOK || (!there && now - this.since < WAIT))) return false;
-    if (other) {
+    if (other && !this.known && this.odd >= TRIES && Math.abs(shape / this.oddShape - 1) <= OTHER) this.ownShape = shape; // as sharp as any other from now on
+    else if (other) {
       if (this.odd >= TRIES && (!this.known || now - this.oddAt < AGAIN)) return false;
-      this.odd++;
+      if (!this.odd++) this.oddShape = shape;
       this.oddAt = now;
       this.right = false;
       this.begin();

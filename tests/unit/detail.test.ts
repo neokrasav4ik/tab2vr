@@ -222,7 +222,11 @@ describe('a page that takes the size of the window by itself', () => {
     expect(wrong, 'the fourth within moments has to wait').toBeGreaterThan(300);
     expect(wrong, 'but not for ever').toBeLessThan(900);
   });
-  it('but not for ever', () => { expect(play(usual, 6, 4000, () => 2).changes).toBe(3); });
+  it('but not for ever', () => { expect(play(() => 1, 11, 4000, () => 2).changes, 'nor for its size, which is right').toBe(3); });
+  it('and gets as sharp as any other if it keeps a shape of its own', () => {
+    expect(play((k) => 0.84 * k, 2, 4000, () => 1.43).last).toBeGreaterThan(1.1);
+    expect(play(() => 0.7, 2, 4000, () => 1.9).d.fixed, 'or is left alone').toBe(true);
+  });
 });
 
 describe('limits of a page', () => {
