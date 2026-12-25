@@ -23,6 +23,7 @@ export class FrameQueue {
   /** true while the headset drives the frames */
   redirect = false;
   private queue = new Map<number, FrameRequestCallback>();
+  private stopped = false;
   private nextId = FAKE_BASE;
   readonly nativeRAF: typeof requestAnimationFrame;
 
@@ -32,7 +33,7 @@ export class FrameQueue {
     const nativeCAF = win.cancelAnimationFrame.bind(win);
     win.requestAnimationFrame = (cb) => {
       if (!this.redirect) return this.nativeRAF(cb);
-      this.queue.set(++this.nextId, cb);
+      if (!this.stopped) this.queue.set(++this.nextId, cb);
       return this.nextId;
     };
     win.cancelAnimationFrame = (id) => { if (!this.queue.delete(id)) nativeCAF(id); };
@@ -68,8 +69,12 @@ export class FrameQueue {
     }
   }
 
+  /** The page is not to draw any more. */
+  stop(): void { this.stopped = this.redirect = true; this.queue.clear(); }
+
   /** VR is over: hand the pending callbacks back to the browser. */
   release(): void {
+    if (this.stopped) return;
     this.redirect = false;
     // Through the queue, so that ids the page already holds can still be cancelled.
     if (this.queue.size) this.nativeRAF((t) => { this.flush(t); });

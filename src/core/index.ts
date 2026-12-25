@@ -12,6 +12,7 @@ import { EyeNumbers } from './eye-numbers';
 import { EyePipeline } from './eye-pipeline';
 import { FirstPose } from './first-pose';
 import { WayBack } from './way-back';
+import { NextPage, lentTo, type Lent } from './next-page';
 import { FreshStart } from './fresh-start';
 import { FrameSteps } from './frame-steps';
 import { GameFrame } from './game-frame';
@@ -357,7 +358,7 @@ export class Tab2VR {
         this.menuButton!.sent(win.performance.now(), this.shown);
       };
       this.gamepad.onUnseen = () => { if (this.controls?.channel === 'gamepad' && this.gamepad.start.looks === 'own') this.pressPause(); };
-      stayAwake(win, () => this.presenting || !!this.entering);
+      stayAwake(win, () => this.presenting || !!this.entering || !!this.lent);
       const page = new PagePointer(win), { lock, keys } = this;
       keys.unlock = () => !!lock?.letGo() || !!this.menuButton?.press();
       this.cursor = new CursorSender(win, (x, y) => page.pick(x, y, false));
@@ -384,6 +385,12 @@ export class Tab2VR {
     this.others = new OtherEngines(win);
     this.framed = new GameFrame(win, () => this.views.length > 0 || !!this.direct?.drawing, () => !!this.others.find());
     this.back = new WayBack(win, () => this.ready && !this.presenting && !this.entering, () => { this.log.info('back into VR after a change of page'); void this.enter(); }, PANEL_TAG); // before the panel: on a page that is already there, it asks at once
+    this.nextPage = new NextPage(win, this.log, {
+      session: () => { const { session } = this; return session && !this.exitReason && !this.lent && !this.isDirect && !this.active?.gpu && !session.enabledFeatures?.includes('webgpu') ? session : null; },
+      pause: () => { void this.pausePage(); },
+      resumed: () => { this.room?.close(); this.room = null; this.pausing?.cancel('the next page is there'); },
+      end: (why) => this.exit(why),
+    });
     this.panel = new Panel(win, this);
     this.ui = new UiMirror(win, this.log, this.settings, this.panel, () => this.pointer.adjusting, this.profile ?? undefined);
     if (!this.own) {
@@ -424,17 +431,30 @@ export class Tab2VR {
       this.panel.refresh();
     });
     // The headset would go on waiting for a page that is no longer there, and the next page would not get in.
-    win.addEventListener('pagehide', () => { this.back.leaves(this.presenting); this.exit('the page is closed'); });
+    win.addEventListener('pagehide', (e) => {
+      if (!e.isTrusted) return; // for the page only: see next-page.ts
+      if (this.lent) return this.giveBack();
+      this.back.leaves(this.presenting);
+      this.exit('the page is closed');
+    });
     watchWorkers(win);
     this.lookForHeadset();
     if (!this.own) for (const type of ['pointerdown', 'keydown']) win.addEventListener(type, () => this.readBeforeStart(), true);
     win.navigator.xr?.addEventListener?.('devicechange', () => this.lookForHeadset());
     win.addEventListener('focus', () => { if (this.headset === false && !this.session) this.lookForHeadset(); }); // connected meanwhile
+    this.lent = lentTo(win);
+    if (this.lent) void this.goOn(this.lent);
   }
 
   /** null: not known yet */
   private headset: boolean | null = null;
   private readonly back: WayBack;
+  /** What opens when the page wants to go to another one in VR. */
+  readonly nextPage: NextPage;
+  /** The session of the page around this one, which has opened it in VR. */
+  private lent: Lent | null = null;
+  private room: WaitingRoom | null = null;
+  private pausing: Entry | null = null;
   private others!: OtherEngines;
   /** has the player pressed Enter VR? From then on the panel says how that went */
   private asked = false;
@@ -900,7 +920,8 @@ export class Tab2VR {
     if (this.trouble === OUT_OF_MEMORY || this.trouble === GRAPHICS_BACK || this.trouble === CANT_DRAW) this.trouble = null; // the player tries again, perhaps with fewer programs open
     try {
       this.log.info('step 1/4: asking for a VR session');
-      const request = this.win.navigator.xr.requestSession('immersive-vr', sessionOptions(!v || !!v.gpu)).then((s) => { this.lensMask.listen(s); return s; });
+      const asked = this.lent ? Promise.resolve(this.lent.session) : this.win.navigator.xr.requestSession('immersive-vr', sessionOptions(!v || !!v.gpu));
+      const request = asked.then((s) => { this.lensMask.listen(s); return s; });
       session = await entry.wait(request, limits.session, `no answer in ${limits.session / 1000} s`, (late) => {
         this.log.info('the headset has answered too late: closing that session');
         late.end().catch(() => {});
@@ -928,6 +949,57 @@ export class Tab2VR {
       if (!this.session) this.attempt('mouse', () => this.lock?.stop());
       this.panel.refresh();
     }
+  }
+
+  /** This page draws no more, the next one is loading in its frame. The session stays, with the waiting room in it. */
+  private async pausePage(): Promise<void> {
+    const { session, limits } = this;
+    if (!session || this.exitReason) return;
+    this.changing?.cancel('the page opens another one');
+    this.pausing?.cancel('and another one');
+    const entry = this.pausing = new Entry(this.win);
+    if (this.active) this.disconnect(this.active);
+    this.frames.stop();
+    this.discardViews();
+    this.room?.close();
+    this.room = null;
+    const poll = () => { const hands = readHands(session.inputSources), now = this.win.performance.now(); for (const h of this.holds) h.poll(hands, now); };
+    try {
+      this.room = await entry.wait(WaitingRoom.open(this.win, session, poll), limits.connect, 'no answer', (late) => late.close()).catch((e) => {
+        if (!entry.cancelled) this.log.error('no waiting room', e);
+        return null;
+      });
+      await entry.wait(new Promise<never>(() => {}), limits.renderer, `the next page shows nothing in ${limits.renderer / 1000} s`);
+    } catch (e) {
+      if (entry.cancelled || this.session !== session) return;
+      this.exit((e as Error).message);
+    }
+  }
+
+  /** The page around this one was in VR: goes on there as soon as there is something to show. */
+  private async goOn(lent: Lent): Promise<void> {
+    const { session } = lent, entry = this.changing = new Entry(this.win);
+    session.addEventListener('end', () => { if (this.lent === lent) this.lent = null; entry.cancel('VR has ended'); });
+    this.log.info('this page was opened in VR: it goes on when the game is ready');
+    try {
+      await entry.wait(this.nextView(entry), this.limits.renderer, `nothing in ${this.limits.renderer / 1000} s`);
+      this.changing = null;
+      await this.enter();
+      if (this.session === session) lent.taken();
+    } catch (e) {
+      if (!entry.cancelled) { this.log.error('going on in VR', e); lent.failed('the next page can\'t go on in VR'); }
+    } finally { if (this.changing === entry) this.changing = null; }
+  }
+
+  /** This page goes away, the session belongs to the one around it. */
+  private giveBack(): void {
+    const lent = this.lent!;
+    this.lent = null;
+    this.changing?.cancel('the page is closed');
+    this.entering?.cancel('the page is closed');
+    if (this.active) this.disconnect(this.active);
+    this.session = null;
+    lent.gone();
   }
 
   /** Hands the session to this renderer and prepares everything that depends on it. */
@@ -1499,11 +1571,12 @@ export class Tab2VR {
 
   /** A renderer that shows its world and has its shaders ready. */
   private nextView(entry: Entry): Promise<View> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const look = () => {
         if (this.changing !== entry) return;
         const v = this.pickView();
         const now = this.win.performance.now();
+        if (v?.gpu && this.lent) return reject(new Error('it draws with WebGPU, the page before did not'));
         if (v && !v.gpu && now - v.drawnAt < RECENT) {
           if (v.warm && v.warmedUp === v.selector.main) return resolve(v);
           if (now - v.foundAt > WARM_AFTER) void this.warmUp(v); // the page made it while VR was still in the old one
@@ -1721,6 +1794,9 @@ export class Tab2VR {
     this.session = this.exitReason = this.threeEnd = null;
     this.restarting = false;
     this.changing?.cancel(reason);
+    this.pausing?.cancel(reason);
+    this.room?.close();
+    this.room = null;
     if (active) this.disconnect(active);
     if (directVr) this.disconnectDirect(directVr);
     if (session) this.attempt('gamepad', () => this.gamepad.announce(false));

@@ -98,7 +98,40 @@ test('it may start on a page that is already there', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('a game that opens another page: one press there goes back into VR, and only for a player who was in VR', async ({ page }) => {
+const inside = (page: Page) => page.frames().find((f) => f.parentFrame() === page.mainFrame());
+const framesInside = (page: Page) => inside(page)?.evaluate(() => (window.__tab2vr?.presenting ? window.__tab2vr.frameStats.frames : 0)).catch(() => 0) ?? 0;
+
+test('a game that opens another page stays in VR, with nothing pressed: also when that page goes on, or loads itself again', async ({ page }) => {
+  await open(page, '/');
+  await enterVr(page);
+  await page.evaluate(() => { Object.assign(window, { first: true }); new AudioContext(); location.href = '/?race=1'; });
+  await expect.poll(() => framesInside(page), { timeout: 20_000 }).toBeGreaterThan(10);
+  expect(page.url()).toContain('race=1');
+  const old = await page.evaluate(() => window.__fixture!.frames);
+  for (const go of [() => { location.href = '/?race=2'; }, () => { location.reload(); }, () => { top!.location.href = '/?race=3'; }]) {
+    await inside(page)!.evaluate(() => { Object.assign(window, { seen: true }); });
+    await inside(page)!.evaluate(go).catch(() => {});
+    await expect.poll(() => inside(page)?.evaluate(() => !('seen' in window)).catch(() => false)).toBe(true);
+    await expect.poll(() => framesInside(page), { timeout: 20_000 }).toBeGreaterThan(10);
+  }
+  expect(page.url()).toContain('race=3');
+  expect(await page.evaluate(() => 'first' in window), 'the tab has not changed its page').toBe(true);
+  expect(await page.evaluate(() => window.__fixture!.frames), 'the first page stands still').toBeLessThanOrEqual(old + 1);
+  await inside(page)!.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+  await inside(page)!.getByRole('button', { name: 'Enter VR' }).click();
+  await expect.poll(() => framesInside(page)).toBeGreaterThan(10);
+});
+
+test('outside VR the page changes as ever', async ({ page }) => {
+  await open(page, '/');
+  await page.evaluate(() => { location.href = '/?race=1'; });
+  await expect(said(page)).toHaveText('Ready: press Enter VR and put on the headset');
+  expect(inside(page)).toBeUndefined();
+});
+
+test('a page that may not open in a frame: one press there goes back into VR, and only for a player who was in VR', async ({ page }) => {
+  await page.route(/race=/, async (route) => { const r = await route.fetch(); await route.fulfill({ response: r, headers: { ...r.headers(), 'x-frame-options': 'DENY' } }); });
   await open(page, '/');
   await enterVr(page);
   await page.evaluate(() => { location.href = '/?race=1'; });

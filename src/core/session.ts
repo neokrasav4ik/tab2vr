@@ -10,9 +10,11 @@ import { asGpu } from './webgpu';
  * It picks them when XRWebGLBinding has createProjectionLayer (from r173 on), or when the session's state has `layers` (up to r171):
  * an old one would call the hidden method if only that were gone.
  */
-export function hideLayers(win: Window, log: Log): () => void {
+export function hideLayers(win: Window, log: Log, session?: XRSession): () => void {
   const { XRWebGLBinding: binding, XRRenderState: state } = win as unknown as Record<'XRWebGLBinding' | 'XRRenderState', { prototype: object } | undefined>;
-  const undo = [hide(binding?.prototype, 'createProjectionLayer', log), hide(state?.prototype, 'layers', log)];
+  // the session may come from the page around this one, and has the state of that page's kind
+  const states = new Set([state?.prototype, session?.renderState && Object.getPrototypeOf(session.renderState) as object]);
+  const undo = [hide(binding?.prototype, 'createProjectionLayer', log), ...[...states].map((s) => hide(s, 'layers', log))];
   return () => { for (const back of undo) back(); };
 }
 
@@ -44,7 +46,7 @@ export async function bindSession(win: Window, renderer: WebGLRenderer, session:
   // (crbug.com/529457611): with a smaller layer each eye sees parts of both pictures. EyePipeline applies the scale inside instead.
   const gpu = asGpu(renderer), scale = gpu ? 1 : s.framebufferScale;
   xr.setFramebufferScaleFactor(scale);
-  const restore = !gpu && (s.hideLayers || !hasLayers(win)) ? hideLayers(win, log) : () => {};
+  const restore = !gpu && (s.hideLayers || !hasLayers(win)) ? hideLayers(win, log, session) : () => {};
   const heard = made?.listen(win);
   try { await xr.setSession(session); } finally { heard?.(); restore(); }
   const l = (xr.getBaseLayer?.() ?? made?.layer) as (XRWebGLLayer & Partial<XRProjectionLayer>) | null | undefined;

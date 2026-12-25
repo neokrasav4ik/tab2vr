@@ -1,0 +1,136 @@
+// Some games open another page for the race itself, or load their own page again. No headset session lives through that, and the browser
+// gives the next one only for a press of the mouse, which the player can't see with the headset on. So in VR the page stays: it stops, and
+// the next one opens in a frame that covers it. tab2vr runs in the frame too, and goes on there with the session of the page around it.
+import type { Log } from './log';
+
+type Win = Window & typeof globalThis;
+
+export interface Navigate extends Event {
+  navigationType: string; hashChange: boolean; downloadRequest: string | null; formData: FormData | null;
+  destination: { url: string; sameDocument: boolean };
+}
+
+/** What the page around gives to the one in its frame. */
+export interface Lent {
+  session: XRSession;
+  /** the frame draws to the headset now */
+  taken(): void;
+  /** the page in the frame goes away: the next one there may go on */
+  gone(): void;
+  /** the frame can't go on */
+  failed(why: string): void;
+}
+
+/** What the page needs from tab2vr for that. */
+export interface Host {
+  /** the session that a next page could go on with; null: not in VR, or one that can't be passed on */
+  session(): XRSession | null;
+  /** the page draws no more, and the headset shows the waiting room */
+  pause(): void;
+  /** the next page draws to the headset */
+  resumed(): void;
+  end(why: string): void;
+}
+
+/** Another page, or this one again, that can open in a frame here. `at`: the address of the page that asks. */
+export function opensPage(e: Pick<Navigate, 'cancelable' | 'navigationType' | 'hashChange' | 'downloadRequest' | 'formData' | 'destination'>, at: string): boolean {
+  if (!e.cancelable || e.destination.sameDocument || e.hashChange || e.navigationType === 'traverse' || e.downloadRequest !== null || e.formData) return false;
+  try { return new URL(e.destination.url).origin === new URL(at).origin; } catch { return false; }
+}
+
+/** What the page around this one lends it, if it is one that tab2vr has opened. */
+export function lentTo(win: Win): Lent | null {
+  try {
+    if (win.parent === win || win.location.href === 'about:blank') return null;
+    return (win.parent as Win & { __tab2vr?: { nextPage?: NextPage } }).__tab2vr?.nextPage?.lend(win) ?? null;
+  } catch { return null; } // a page of another site
+}
+
+export class NextPage {
+  private frame: HTMLIFrameElement | null = null;
+  private leaving = false;
+  private readonly sounds = new Set<AudioContext>();
+
+  constructor(private readonly win: Win, private readonly log: Log, private readonly host: Host) {
+    this.watchSound();
+    (win as unknown as { navigation?: EventTarget }).navigation?.addEventListener('navigate', (event) => {
+      const e = event as Navigate;
+      if (e.defaultPrevented || this.leaving || !host.session() || !opensPage(e, win.location.href)) return;
+      e.preventDefault();
+      this.open(e.destination.url);
+    });
+  }
+
+  /** The frame's page asks as soon as it starts. */
+  lend(asks: Window): Lent | null {
+    const session = this.host.session();
+    if (!session || !this.frame || this.frame.contentWindow !== asks) return null;
+    const { host, frame } = this, here = (act: () => void) => { if (this.frame === frame) act(); };
+    return {
+      session,
+      taken: () => here(() => host.resumed()),
+      gone: () => here(() => host.pause()),
+      failed: (why) => here(() => host.end(why)),
+    };
+  }
+
+  private open(url: string): void {
+    const { win, host } = this, { document: doc } = win;
+    if (this.frame) { // the page in the frame sends the whole tab on
+      host.pause();
+      this.frame.contentWindow!.location.replace(url);
+      return;
+    }
+    this.log.info('the game opens another page: it opens inside this one, and VR goes on');
+    this.stopPage();
+    host.pause();
+    const frame = this.frame = doc.createElement('iframe');
+    frame.allow = 'xr-spatial-tracking; gamepad; autoplay; fullscreen; clipboard-write';
+    frame.src = url;
+    frame.style.cssText = 'all: initial !important; position: fixed !important; inset: 0 !important; width: 100% !important; height: 100% !important; border: 0 !important; z-index: 2147483647 !important; background: #000 !important';
+    frame.addEventListener('load', () => this.loaded(url));
+    doc.body.replaceChildren(frame);
+  }
+
+  private loaded(url: string): void {
+    const { win, frame } = this;
+    let at: string | null = null;
+    try { at = frame!.contentWindow!.location.href; } catch { /* the site forbids frames, or has sent us to another one */ }
+    if (at === null) return this.leave(url);
+    if (at === 'about:blank') return;
+    win.history.replaceState(null, '', at); // the tab shows it, and loads it again when asked to
+    win.document.title = frame!.contentDocument!.title;
+    frame!.contentWindow!.focus();
+  }
+
+  /** It can't stay inside: the tab goes there, as without us, and one press brings VR back. */
+  private leave(url: string): void {
+    this.log.info('the next page does not open inside this one: VR ends');
+    this.leaving = true;
+    this.win.location.href = url;
+  }
+
+  /** The page believes that it is closed; and what goes on by itself is stopped. */
+  private stopPage(): void {
+    const { win } = this, { document: doc } = win;
+    const stop = (what: string, act: () => void) => { try { act(); } catch (e) { this.log.error('stopping the page: ' + what, e); } };
+    stop('its end', () => { win.dispatchEvent(new win.PageTransitionEvent('pagehide')); });
+    for (const s of this.sounds) if (s.state !== 'closed') stop('sound', () => void s.close().catch(() => {}));
+    this.sounds.clear();
+    for (const p of doc.querySelectorAll<HTMLMediaElement>('audio, video')) stop('music', () => p.pause());
+    stop('timers', () => { for (let id = win.setTimeout(() => {}); id > 0; id--) win.clearTimeout(id); });
+  }
+
+  private watchSound(): void {
+    const { win, sounds } = this, Own = win.AudioContext;
+    if (!Own) return;
+    win.AudioContext = new Proxy(Own, {
+      construct(Class, args, as) {
+        const c = Reflect.construct(Class, args, as) as AudioContext;
+        sounds.add(c);
+        c.addEventListener('statechange', () => { if (c.state === 'closed') sounds.delete(c); });
+        return c;
+      },
+    });
+  }
+}
