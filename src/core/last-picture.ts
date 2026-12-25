@@ -201,6 +201,37 @@ export function lasting<T extends Step>(calls: readonly T[], alike: (c: T) => bo
   return found;
 }
 
+const HOOKS = ['onBeforeCompile', 'onBeforeRender'];
+type Same = Pick<Call, 'target' | 'args' | 'state' | 'uniforms' | 'shows' | 'worn' | 'scene' | 'follows' | 'side' | 'shift'>;
+/**
+ * Steps that add to a picture which is the same for both eyes: prints in the snow, frost wiped off a glass. Once more would be too much, and a buffer
+ * of its own for the second eye would miss all that was there before. The page's own serves both.
+ * `of`: the buffer that a texture belongs to. `apart`: does it hold what one eye sees, if nothing has been drawn there in this frame?
+ */
+export function alike<T extends Same>(calls: readonly T[], of: (texture: unknown) => WebGLRenderTarget | undefined, apart: (texture: unknown) => boolean): Set<T> {
+  const last = new Map<WebGLRenderTarget, number>(), shared = new Set<WebGLRenderTarget>(), reads = calls.map((c) => [...c.uniforms, ...c.shows].flatMap(({ value }) => value));
+  calls.forEach(({ target, args, state }, i) => {
+    if (!target) return;
+    if (args && !last.has(target) && state.autoClear === false) shared.add(target); // not wiped first
+    last.set(target, i);
+  });
+  const drops = (c: T, i: number): boolean => {
+    const { target, args, uniforms, worn, scene } = c;
+    if (!target || !shared.has(target)) { // drawn again: a picture that is not has to be finished by then
+      for (const v of reads[i]!) { const t = of(v); if (t && shared.has(t) && last.get(t)! >= i) return shared.delete(t); }
+      return false;
+    }
+    if (!args) return false;
+    const world = [scene?.background, scene?.environment, scene?.overrideMaterial].some(Boolean);
+    const eyes = world || c.follows || c.side || !!c.shift || !!(args[1] as PerspectiveCamera).isPerspectiveCamera || uniforms.some((u) => !!u.live)
+      || worn.some(([mesh, m]) => [mesh, ...[m].flat()].some((o) => HOOKS.some((k) => Object.hasOwn(o, k)))) // these may read anything
+      || reads[i]!.some((v) => { const t = of(v); return t && last.has(t) ? !shared.has(t) : apart(v); });
+    return eyes && shared.delete(target);
+  };
+  while (calls.some(drops));
+  return new Set(calls.filter(({ target }) => !!target && shared.has(target)));
+}
+
 type Reads = Pick<Call, 'target' | 'uniforms' | 'shows'>;
 const FEW = 16; // pixels: that only says how bright the whole view is, and has to be the same for both eyes
 /**
@@ -282,7 +313,7 @@ export class LastPicture {
   private readonly owners = new WeakMap<object, WebGLRenderTarget>();
   /** Buffers with the picture of the frame before, and one like that for the second eye: smoothed with what the other eye has seen, edges would tear. */
   private readonly twins = new Map<WebGLRenderTarget, { twin: WebGLRenderTarget; drawn: boolean } | null>();
-  /** Buffers whose picture is the same for both eyes: a map of the ground from above, and what steps have made of it. */
+  /** Buffers whose picture is the same for both eyes, also while nothing new is drawn there: a map of the ground from above, what steps have made of it, prints in the snow. */
   private readonly common = new WeakSet<WebGLRenderTarget>();
   /** Does something of ours give each eye its own value of this? */
   hangs: ((value: unknown) => boolean) | null = null;
@@ -411,7 +442,7 @@ export class LastPicture {
     if (!apart) this.poses.rest();
     this.playing = true;
     try {
-      const done = this.lasting();
+      const done = this.finished();
       if (apart) {
         const of = (v: unknown): WebGLRenderTarget | undefined => this.owners.get(v as object);
         for (const t of memories(this.calls, of)) if (!this.twins.has(t) && !this.common.has(t)) this.twins.set(t, null);
@@ -500,6 +531,21 @@ export class LastPicture {
       }
     });
     return good;
+  }
+
+  /** What need not be drawn again: what lasts, and what the page only adds to. */
+  private finished(): Set<Call> {
+    const { calls, common } = this, before = new Set(calls.flatMap(({ target }) => (target && common.has(target) ? [target] : [])));
+    const done = this.lasting(), of = (v: unknown): WebGLRenderTarget | undefined => (v && typeof v === 'object' ? this.owners.get(v) : undefined);
+    const same = alike(calls, of, (v) => {
+      const t = v as { isTexture?: boolean; isRenderTargetTexture?: boolean; isFramebufferTexture?: boolean } | null, from = of(v);
+      return from ? !common.has(from) : !!t?.isTexture && !!(t.isRenderTargetTexture || t.isFramebufferTexture);
+    });
+    for (const c of same) done.add(c);
+    // At most wiped in this frame: nothing there hangs on the eye.
+    const kept = [...before].filter((t) => calls.every((c) => c.target !== t || (!c.args && !c.blit && !c.copy)));
+    for (const t of new Set([...kept, ...[...same].map((c) => c.target!)])) if (!common.has(t)) { common.add(t); this.forget(t); }
+    return done;
   }
 
   private redo(c: Call): void {
@@ -597,7 +643,7 @@ export class LastPicture {
     const now = this.call(null, [], false), painted = new Set<unknown>();
     this.playing = true;
     try {
-      const done = lasting(this.calls);
+      const done = this.finished();
       for (const c of this.calls) {
         if (done.has(c)) continue;
         this.to = c.target;

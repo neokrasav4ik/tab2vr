@@ -421,6 +421,42 @@ describe('a page that smooths its picture with the one of the frame before', () 
   });
 });
 
+describe('a buffer that the page adds to: frost that is wiped off a glass, prints in the snow', () => {
+  const eye = new OrthographicCamera();
+  /** Wiped in the frames of `wipes`, shown in all of them. What each wiping went to, and what the glass showed, the page's own frame first. */
+  function run(wipes: number[], given: object = {}, change: (m: Mesh, world: WebGLRenderTarget) => void = () => {}) {
+    const [clean, world] = [0, 1].map(() => new WebGLRenderTarget(64, 64)) as [WebGLRenderTarget, WebGLRenderTarget], shown = { value: clean.texture };
+    const hand = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { at: { value: 0.5 } } })), glass = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { shown } })), log: string[] = [];
+    change(hand, world);
+    const { last, renderer, on } = noting(() => {}, { autoClear: false, ...given }), camera = new PerspectiveCamera(), scene = new Scene().add(glass);
+    let who = 'left';
+    renderer.render = ((o: unknown) => { const page = o === hand ? renderer.getRenderTarget() === clean : shown.value === clean.texture; log.push(`${who} ${o === hand ? 'wipes' : 'sees'} ${page ? 'the page\'s' : 'its own'}`); }) as never;
+    const draw = (o: Mesh | Scene, by: object, to: WebGLRenderTarget, follows: boolean) => { on(to); last.note([o, by] as never, follows); renderer.render(o as never, by as never); };
+    for (let frame = 0; frame < 6; frame++) {
+      [who, log.length] = ['left', 0];
+      last.begin(frame, true);
+      if (wipes.includes(frame)) draw(hand, eye, clean, false);
+      draw(scene, camera, world, true);
+      last.end(true);
+      who = 'right';
+      last.play((_, d) => d(), 1, true);
+    }
+    return [...log];
+  }
+
+  it('is wiped once, and both eyes see all of it, also after a rest', () => {
+    expect(run([0, 1, 5])).toEqual(['left wipes the page\'s', 'left sees the page\'s', 'right sees the page\'s']);
+    expect(run([0, 1])).toEqual(['left sees the page\'s', 'right sees the page\'s']);
+  });
+  it.each<[string, object, (m: Mesh, world: WebGLRenderTarget) => void]>([
+    ['one that is drawn anew each time', { autoClear: true }, () => {}],
+    ['one made of what an eye sees', {}, (m, world) => { (m.material as ShaderMaterial).uniforms.at!.value = world.texture; }],
+    ['one that may ask for the camera just before it is drawn', {}, (m) => { m.onBeforeRender = () => {}; }],
+  ])('%s is drawn for the other eye too', (_, given, change) => {
+    expect(run([0, 1, 5], given, change)).toContain('right wipes its own');
+  });
+});
+
 describe('a page that draws every frame a part of a pixel off, for smooth edges', () => {
   /** Where the middle of the lens is while the world is drawn for the second eye, whose own is at 0.3. */
   function middleOf(moved: number): number {
