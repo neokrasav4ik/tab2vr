@@ -1213,7 +1213,7 @@ export class Tab2VR {
       this.log.note(button === 'known' ? "controls: the page's own menu button is the pause" : "controls: nothing came of the key for a pause, the page's own menu button is pressed");
     }
     if (this.pauseWays.poll(at, this.shown, place.pos, () => this.waysToPause)) this.usePauseWay();
-    this.help?.poll(pads, { pos: place.pos, dir: place.dir, ...anglesOfRay(place.dir) }, this.playing, !!this.mouseAim && !!lock.element, !!this.stickLook || !!this.controls?.drag.works, at);
+    this.help?.poll(pads, { pos: place.pos, dir: place.dir, ...anglesOfRay(place.dir) }, this.playing, !!this.mouseAim && !!lock.element, !!this.stickLook || (!!this.controls?.drag.works || (!!this.controls?.words.dragLooks && !this.controls.drag.deaf)), at);
     const { channel, person, flies, rolls } = controls, looks = !!controls.mouse, stick = pads.left, free = !gate.all && !gate.hides('left', 'stick');
     const [x, y] = free ? [stick?.axes[2] ?? 0, stick?.axes[3] ?? 0] : [0, 0];
     const changed = controls.poll({
@@ -1303,7 +1303,7 @@ export class Tab2VR {
     if (!controls || !dragger) return false;
     const { drag, cursor, words } = controls, known = drag.works, clicks = /^(?:fire|aim|melee|missile)$/;
     const may = !cursor.steers && !controls.wheel && !controls.flies && !controls.turnTaken && !gate.hides('right', 'stick') && !pad?.buttons[3]?.pressed && !keys.holds('Button0') && !keys.holds('Button2')
-      && (known || (cursor.still && !clicks.test(words.actOf('Button0') ?? '') && !clicks.test(words.actOf('Button2') ?? '')));
+      && (known || words.dragLooks || (cursor.still && !clicks.test(words.actOf('Button0') ?? '') && !clicks.test(words.actOf('Button2') ?? '')));
     const move = drag.poll(pad?.axes[2] ?? 0, anglesOfRay(dir).yaw, may, Math.hypot(left?.[2] ?? 0, left?.[3] ?? 0) < 0.3, controls.glide, this.win.performance.now());
     if (move) dragger.send(move, () => this.dragged(v));
     if (drag.works && !known) { this.log.note('controls: the page turns when the picture is dragged: the right stick does that'); controls.tell(); }

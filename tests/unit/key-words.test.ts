@@ -97,6 +97,18 @@ describe('what the keys of a page do, in its own words', () => {
     expect(read('<p>WASD 驾驶 · 空格 手刹 · H 喇叭</p>').drives).toBe(true);
     expect(read('<p>第A章 开始</p>').words).toEqual([]);
   });
+  it('"Drag to look": the page says itself that dragging the picture turns the view', () => {
+    const says = (html: string) => read(html).dragLooks;
+    expect(says('<dl><dt>WASD / Shift / X</dt><dd>Move / Sprint / Walk</dd>\n<dt>Drag <span> / </span> Wheel</dt><dd>Look / Zoom</dd>\n<dt>Click <span> / </span> J</dt><dd>Sword combo</dd></dl>')).toBe(true);
+    expect(says('<p>WASD to walk · drag to look around · F camera</p>')).toBe(true);
+    expect(says('<li><b>Drag</b> Rotate the camera</li>')).toBe(true);
+    expect(says('<p>Drag: camera</p>')).toBe(true);
+    for (const drag of ['Drag / Wheel', 'Click and drag', 'Mouse drag', 'Right-drag']) expect(says(`<dl><dt>${drag}</dt><dd>Look</dd></dl>`), drag).toBe(true);
+    expect(says('<dl><dt>Drag</dt><dd>Throw</dd><dt>Mouse</dt><dd>Look</dd></dl>'), 'the look is the mouse').toBe(false);
+    expect(says('<p>Drag the card to turn it over</p><p>Mouse to look</p>')).toBe(false);
+    expect(says('<p>The dragon turns</p><p>Look at the view</p>')).toBe(false);
+    expect(says('<button>Drag</button><button>Look</button>')).toBe(false);
+  });
   it('an arrow in front of the name of a place is a button that leads there, not a key', () => {
     for (const text of ['← 福慧 0 闲游 地图 游记', '← Menu', '→ Map', '← 离池漫步', '← К пруду']) {
       const w = read(`<p>WASD to walk</p><button>${text}</button>`);

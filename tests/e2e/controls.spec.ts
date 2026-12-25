@@ -362,6 +362,17 @@ for (const by of [0.005, -0.012]) test(`a page that turns while the mouse drags 
   await expect.poll(async () => (await dragged(page)).held).toBe(false);
 });
 
+test('a click strikes and a drag looks around, as the page says itself: the right stick drags', async ({ page }) => {
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => document.body.insertAdjacentHTML('beforeend', '<dl style="position:fixed;left:0;bottom:0"><dt>WASD</dt><dd>Move</dd><dt>Click</dt><dd>Fire</dd><dt>E</dt><dd>Interact</dd><dt>R</dt><dd>Reload</dd><dt>Drag / Wheel</dt><dd>Look / Zoom</dd></dl>')));
+  await open(page, 'mode=game&pad=off&drive=drag&drag=0.005');
+  await expect.poll(() => channel(page)).toBe('keys');
+  await page.waitForTimeout(1500);
+  await rightStick(page, 1);
+  await expect.poll(async () => (await dragged(page)).yaw, { timeout: 15000 }).toBeLessThan(-1);
+  await rightStick(page, 0);
+  await expect.poll(async () => (await dragged(page)).held).toBe(false);
+});
+
 test('a page that does not turn while its picture is dragged gets one press of each button and no more', async ({ page }) => {
   await open(page, 'mode=game&pad=off&drive=drag&drag=0');
   await expect.poll(() => channel(page)).toBe('keys');

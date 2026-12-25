@@ -110,6 +110,11 @@ const DRIVES = /驾驶|转弯|(?<!\p{L})(?:drive|driving|steer|accelerate|gas|р
 const WALKS = /漫步|行走|走动|走路|步行|(?<!\p{L})(?:walk|stroll|wander)(?:ing)?(?!\p{L})/iu;
 /** "Radio · pause": the game stands still meanwhile, but that is not what the key is for. */
 /** A photo of the page itself is of no use in VR. One that is counted, or has to be ready first, is a part of the game. */
+const LOOK_WORD = '(?:look|turn|rotate|orbit|(?:move |turn |rotate )?(?:the )?(?:camera|view))(?![\\p{L}])';
+const LOOKS = new RegExp(`^\\W*${LOOK_WORD}`, 'iu');
+const DRAG_ALONE = /^\W*(?:(?:click|hold|mouse|left|right|lmb|rmb)[\s&+-]*(?:and\s+)?)*drag(?: (?:the )?mouse)?(?:\s*(?:[/,]|or)\s*(?:wheel|scroll|swipe|touch|arrows|arrow keys))?\W*$/i;
+/** "Drag to look around", "drag: camera". Not "drag the card to turn it over". */
+const DRAG_LOOKS = new RegExp(`(?<![\\p{L}])drag(?: (?:the )?mouse)?(?: to |\\s*[:=–—-]\\s*)${LOOK_WORD}`, 'iu');
 const PHOTO = /\bphotos?\b/i, PLAYS_PHOTO = /\bphotos? (?:ready|\(?\d+)|\b(?:snap|take|shoot) (?:an? |the |your )?(?:\p{L}+ )?photos?\b/iu;
 const ALSO_PAUSES = /(?<=\p{L})\s*[·•|]\s*(?:pauses?|пауза)\s*$/iu;
 const PAUSES = /pause|пауза/i, MENUS = /(?<!\p{L})(?:pause|menu|пауза|меню)(?!\p{L})/iu, LEAVES = /quit|exit|leave|main menu|title/i;
@@ -222,6 +227,10 @@ export class KeyWords {
   /** What the page calls forward and back, where that is no plain walk or drive: "[W] Flap", "[S] Brake". */
   readonly ahead: { up?: string; down?: string } = {};
   private photos = false;
+  /** The page says that dragging the picture turns the view: "Drag to look", "Drag | Look". A click may do something else there. */
+  dragLooks = false;
+  /** "Drag" was the last text, and the next one says what it does. */
+  private drags = false;
   labelOf(code: string): string | undefined { return this.labels.get(code); }
   /** "Enter  Select" is about the menu: the ray does that, and on the road the key opens what nobody asked for. */
   ofMenu(code: string): boolean { return code === 'Enter' && this.car && /^(?:select|choose|confirm|ok)$/i.test(this.labels.get(code) ?? ''); }
@@ -287,7 +296,9 @@ export class KeyWords {
   /** What the page says now; what it has said before stays. True: there is something new. */
   read(root: Element): boolean {
     const before = JSON.stringify(this), found: Array<Pair | Turns> = [];
+    this.drags = false;
     this.last(root, found);
+    this.drags = false;
     const pairs = inGame(inOrder(found), root);
     // A key alone with a word that nobody knows is only believed among others that are known.
     if (!this.photos && pairs.some((p) => !p.pressed && PLAYS_PHOTO.test(p.does))) {
@@ -483,11 +494,18 @@ export class KeyWords {
     return all.length > 12 ? [null] : all;
   }
 
+  private dragged(text: string): void {
+    if (DRAG_LOOKS.test(text)) this.dragLooks = true;
+    else if (DRAG_ALONE.test(text)) this.drags = true;
+    else if (this.drags && /\p{L}/u.test(text) && !onlyKeys(text)) { this.dragLooks = LOOKS.test(text); this.drags = false; }
+  }
+
   private text(raw: string, out: Array<Pair | Turns>, pressed: boolean, el: Element): Piece[] {
     // "Shift: boost &nbsp; C: brake": a wide gap ends what the first key does.
     const plain = raw.replace(/(?:\s\u00a0|\u00a0\s)\s*(?=[^\s:]{1,10}(?: ?\/ ?[^\s:]{1,10})?: )/g, ' · ').replace(/\s+/g, ' ').trim(), text = HAN_ANY.test(plain) ? spaced(plain) : plain;
     if (!text) return [];
     if (/^(?:or|или)$/i.test(text)) return []; // between two keys
+    if (!this.dragLooks && !pressed) this.dragged(text);
     const only = KEYS_ONLY.exec(text);
     if (only) return [{ keys: codesOf(only[1]!), ...(/^\W*hold\s/i.test(text) && { held: true }), ...(/\s\/\s/.test(only[1]!) && { each: only[1]! }) }];
     if (OTHER_KEYS.test(text)) return [{ keys: [] }];
