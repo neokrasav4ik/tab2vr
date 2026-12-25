@@ -39,6 +39,14 @@ describe('what the keys of a page do, in its own words', () => {
     expect(layoutOf('keys', { words: w })).toMatchObject({ 'right-trigger': 'Space', a: 'KeyE', 'right-grip': 'KeyR', 'left-stick-up': 'KeyW' });
     expect(layoutOf('keys', { words: read('<p>WASD drive · Space handbrake</p><button title="Fire (F)"></button>') })['right-trigger']).toBe('Button0+KeyW');
   });
+  it('"Arrows" is the name of keys with a capital letter, too: a plane is steered, and both triggers speed it up', () => {
+    for (const name of ['Arrows', 'arrows', 'ARROWS', 'Arrow Keys', 'Стрелки']) {
+      const w = read(`<div><span><span>WASD</span> / <span>${name}</span> Fly</span><span><span>Space</span> Boost</span><span><span>C</span> Cam</span></div>`);
+      expect([w.way, w.arrows], name).toEqual(['fly', false]);
+      expect(layoutOf('keys', { words: w, flies: true }), name).toMatchObject({ 'right-trigger': 'Space', 'left-trigger': 'Space', 'left-stick-up': 'KeyW' });
+    }
+    expect(read('<div><span>Arrows</span><b>12</b></div><div><span>Health</span><b>100</b></div>').words, 'an archer has them, too').toEqual([]);
+  });
   it('a key that changes how the weapon fires is not the one that fires', () => {
     const w = read('<p>WASD move · R reload · E melee · G grenade · B switch fire mode</p><p>Left click: lock target</p>');
     expect(w.actOf('KeyB')).toBe('other');

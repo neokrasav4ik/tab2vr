@@ -26,7 +26,7 @@ const LONG = Object.keys(NAMES).filter((n) => n.length > 1).sort((a, b) => b.len
 const TOGETHER = /^(?:[WASD]{4}|[ZQSD]{4}|WS|SW|AD|DA|QE|EQ|QD|ZS|RF|ZX|ZC)$/;
 /** A letter with Shift held down: "⇧T", "Shift+T". The letters for moving are not among them: "Shift + W" is to run. */
 const SHIFTED = '(?:⇧|shift ?[+] ?)[B-CE-RT-VX-Z](?![\\p{L}\\d\'’])';
-const ONE = `(?:${SHIFTED}|(?:${LONG}|arrow keys|arrows|стрелки)(?![\\p{L}\\d])|(?:[WASD]{4}|[ZQSD]{4}|WS|SW|AD|DA|QE|EQ|QD|ZS|RF|ZX|ZC|[A-Z])(?![\\p{L}\\d'’])|[↑↓←→]|⇧(?![\\p{L}\\d/+?-]))`;
+const ONE = `(?:${SHIFTED}|(?:${LONG}|[Aa]rrow [Kk]eys|[Aa]rrows|ARROW KEYS|ARROWS|[Сс]трелки|СТРЕЛКИ)(?![\\p{L}\\d])|(?:[WASD]{4}|[ZQSD]{4}|WS|SW|AD|DA|QE|EQ|QD|ZS|RF|ZX|ZC|[A-Z])(?![\\p{L}\\d'’])|[↑↓←→]|⇧(?![\\p{L}\\d/+?-]))`;
 const KEY = `(?:\\[\\s*${ONE}\\s*\\]|${ONE})`;
 const KEYS = `${KEY}(?:\\s*(?:[/,+&]|\\bor\\b|\\band\\b|\\bили\\b)?\\s*(?:(?:the|tap|hold|press)\\s+)?${KEY})*`;
 const flags = (s: string) => s.replace(new RegExp(LONG, 'g'), (n) => [...n].map((c) => (/\p{L}/u.test(c) ? `[${c}${c.toUpperCase()}]` : c)).join('')); // letters alone must be capitals, words need not
