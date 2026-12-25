@@ -232,18 +232,20 @@ test("a pipeline for each eye: a light's map that is drawn in every second pictu
     interface Lamp { castShadow: boolean; shadow?: Shadow }
     interface Second { tapes: Array<{ items: object[] }> }
     const t = window.__tab2vr as unknown as { active: { selector: { main: { traverse(f: (o: Lamp) => void): void } } }; frameStats: { frames: number }; eyePipeline: { second: Second; history: { remembered: Map<object, unknown> } } };
-    let lamp: Lamp | null = null, maps = 0, kept = 0, bundled = 0, looks = 0;
+    let lamp: Lamp | null = null, maps = 0, kept = 0, bundled = 0, looks = 0, asked = 0;
     t.active.selector.main.traverse((o) => { if (o.castShadow && o.shadow) lamp = o; });
     const { shadow } = lamp! as Required<Lamp>, { updateMatrices } = shadow;
     shadow.updateMatrices = function (l) { maps++; updateMatrices.call(this, l); };
     shadow.autoUpdate = false;
-    let from = 0;
+    let from = 0, at = 0;
     for (let last = t.frameStats.frames, end = last + 80; t.frameStats.frames < end;) {
       if (t.frameStats.frames !== last) {
         last = t.frameStats.frames;
-        if (last % 2) shadow.needsUpdate = true;
+        const now = last - at >= 2; // a slow machine lets us miss a picture
+        if (now) { at = last; shadow.needsUpdate = true; }
         if (last > end - 30) { // by then it is known what is the same for both
-          if (!from) { from = last; maps = 0; }
+          if (!from) { from = last; maps = asked = 0; }
+          if (now) asked++;
           looks++;
           if ([shadow.map!.texture, shadow.map!.depthTexture].some((m) => t.eyePipeline.history.remembered.has(m))) kept++;
           if (t.eyePipeline.second.tapes[0]!.items.some((i) => 'bundle' in i)) bundled++;
@@ -251,12 +253,12 @@ test("a pipeline for each eye: a light's map that is drawn in every second pictu
       }
       await new Promise((ok) => setTimeout(ok, 2));
     }
-    return { kept, bundled: bundled / looks, each: maps / (t.frameStats.frames - from) };
+    return { kept, bundled: bundled / looks, each: maps / asked };
   });
   expect(found.kept).toBe(0);
   expect(found.bundled).toBeGreaterThan(0.8);
-  expect(found.each).toBeGreaterThan(0.3);
-  expect(found.each).toBeLessThan(0.7);
+  expect(found.each).toBeGreaterThan(0.7);
+  expect(found.each).toBeLessThan(1.3);
   expect(errors).toEqual([]);
 });
 
