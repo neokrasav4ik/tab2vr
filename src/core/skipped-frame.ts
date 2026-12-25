@@ -40,18 +40,31 @@ function instead<T extends object, K extends keyof T>(o: T, name: K, make: (thei
   return () => { if (own) Object.defineProperty(o, name, own); else delete o[name]; };
 }
 
-/** `draw` with these where they are moved on to. After that everything is where the page has put it. */
-export function drawMoved(scene: Scene, camera: PerspectiveCamera, moved: readonly Moved[], draw: () => void): void {
+/** These are where they are moved on to, whenever three.js draws, until what this returns is called: then everything is where the page has put it. */
+export function holdMoved(scene: Scene, moved: readonly Moved[]): () => void {
   // three.js places everything anew before it draws (before r152 whatever `matrixWorldAutoUpdate` says): moved on right after that
   const place = () => { for (const { o, to } of moved) { o.matrixWorld.fromArray(to); bind(o); } };
-  const undo = [
-    instead(scene, 'updateMatrixWorld', (theirs) => (force?: boolean) => { theirs.call(scene, force); place(); }),
-    instead(camera, 'updateWorldMatrix', () => () => { /* it is where it has to be */ }),
-  ];
-  try { place(); draw(); } finally {
-    for (const back of undo) back();
+  const back = instead(scene, 'updateMatrixWorld', (theirs) => (force?: boolean) => { theirs.call(scene, force); place(); });
+  place();
+  return () => {
+    back();
     for (const { o, own } of moved) { o.matrixWorld.fromArray(own); bind(o); o.matrixWorldNeedsUpdate = true; }
-  }
+  };
+}
+
+/** `draw` with these where they are moved on to, the camera too. */
+export function drawMoved(scene: Scene, camera: PerspectiveCamera, moved: readonly Moved[], draw: () => void): void {
+  const undo = holdMoved(scene, moved);
+  const back = instead(camera, 'updateWorldMatrix', () => () => { /* it is where it has to be */ });
+  try { draw(); } finally { back(); undo(); }
+}
+
+/** `run` with the camera there. */
+export function withCameraAt(camera: PerspectiveCamera, at: Moved | null, run: () => void): void {
+  if (!at) return run();
+  const back = instead(camera, 'updateWorldMatrix', () => () => { /* it is where it has to be */ });
+  camera.matrixWorld.fromArray(at.to);
+  try { run(); } finally { back(); camera.matrixWorld.fromArray(at.own); }
 }
 
 export class SkippedFrame {

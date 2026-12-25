@@ -124,10 +124,10 @@ for (const three of ['three', 'three-r150', 'three-r128']) test(`${three}: a fra
   expect(paused.stood).toBeGreaterThan(80);
 });
 
-for (const three of ['three', 'three-r150', 'three-r128']) for (const steps of [100, 0]) test(`${three}: a page that moves its world ${steps ? 'in steps of a hundredth of a second goes evenly' : 'with the clock is left alone'}`, async ({ page }) => {
+for (const [three, mode] of [['three', 'raf'], ['three-r150', 'raf'], ['three-r128', 'raf'], ['three', 'composer'], ['three-r150', 'composer']] as const) for (const steps of [100, 0]) test(`${three}, ${mode}: a page that moves its world ${steps ? 'in steps of a hundredth of a second goes evenly' : 'with the clock is left alone'}`, async ({ page }) => {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
-  await page.goto(`/?three=${three}&matrices=ahead&steps=${steps}`);
+  await page.goto(`/?three=${three}&mode=${mode}&matrices=ahead&steps=${steps}`);
   await expect.poll(() => frames(page)).toBeGreaterThan(3);
   await enterVr(page);
   await expect.poll(() => xrFrames(page)).toBeGreaterThan(120);

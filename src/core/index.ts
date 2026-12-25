@@ -71,8 +71,8 @@ import { PauseKey, PauseWays, type Shown, type Way } from './pause';
 import type { Profile } from './profile';
 import { findProfile } from './profile';
 import { Rig } from './rig';
-import { SkippedFrame } from './skipped-frame';
-import { EvenSteps } from './even-steps';
+import { holdMoved, SkippedFrame, withCameraAt } from './skipped-frame';
+import { EvenSteps, updateWorld } from './even-steps';
 import { bindSession, EndListeners, Entry, ENTRY_LIMITS, keepSize, sessionOptions, stopLateStart, takeXrLoop, type XrInfo } from './session';
 import { clearSettings, loadSettings, saveSettings, type Settings } from './settings';
 import { ShaderPatches } from './shader-patches';
@@ -327,6 +327,8 @@ export class Tab2VR {
   private mainDrawn = false;
   private readonly skippedFrame = new SkippedFrame();
   private readonly evenSteps = new EvenSteps();
+  private evenBack: (() => void) | null = null; // the world is moved on in this frame of the headset
+  private evenDone = false;
   private frameTime = 0; // what the page gets as the time of this frame
   private idleFrames = 0;
   private holds: HoldButton[];
@@ -707,6 +709,7 @@ export class Tab2VR {
         }
       }
       const apart = this.profile?.handCamera === 'apart' && (candidate || held) && scene !== v.selector.main;
+      if (info.isMainScene && v.depth === 1 && !this.evenDone && this.eyeFrames.isFirst && scene === v.selector.main) this.evenWorld(scene, camera);
       this.drawEyeFrame(v, args, target, info.isMainScene, apart);
       return;
     }
@@ -757,6 +760,17 @@ export class Tab2VR {
   }
 
   /** Everything the page draws for one eye. Its canvas is that eye's part of the headset's picture. */
+  /** The world of a page that moves it in steps goes on to where it would be by now, for both eyes. The rig has done so by itself. */
+  private evenWorld(scene: Scene, camera: PerspectiveCamera): void {
+    this.evenDone = true;
+    if (!this.evenSteps.active) return;
+    updateWorld(scene);
+    if (!camera.parent) camera.updateMatrixWorld();
+    const moved = this.evenSteps.things(scene, camera);
+    if (moved.length) this.evenBack = holdMoved(scene, moved);
+    if (this.evenSteps.moves) this.stats.evened++;
+  }
+
   private drawEyeFrame(v: View, args: Parameters<RenderFn>, target: WebGLRenderTarget | null, main: boolean, apart: boolean): void {
     const r = v.renderer;
     const toScreen = target === null || target === this.xrTarget;
@@ -1404,6 +1418,9 @@ export class Tab2VR {
     before?.dispose();
     this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig!, this.settings, p.marks ?? [], p.drawsEvery, p.redraws, p.eyeLens, p.eyeTurn, p.eyeDensity);
     this.eyeFrames.whole = v.copied && !v.buffered;
+    this.eyeFrames.onward = (camera, follow) => {
+      withCameraAt(camera, this.evenSteps.see(camera, this.frameTime), follow);
+    };
     if (v.selector.main) this.eyeFrames.watchViews(v.selector.main);
     this.eyeFrames.last = new LastPicture(v.renderer, v.camera!, () => v.depth > 0);
     this.eyeFrames.last.screen = () => this.eyeFrames?.target ?? null;
@@ -1933,6 +1950,7 @@ export class Tab2VR {
     const old = this.headsetTarget; // the frame may end the session
     this.inXrFrame = true;
     this.frameTime = time;
+    this.evenDone = false;
     this.mainDrawn = false;
     this.pipelineLayers = 0;
     const { repeated } = this.stats;
@@ -2002,6 +2020,8 @@ export class Tab2VR {
       this.giveUp();
     } finally {
       this.inXrFrame = false;
+      this.evenBack?.();
+      this.evenBack = null;
       old?.end();
       this.headCamera?.endFrame();
       this.parts.endFrame();

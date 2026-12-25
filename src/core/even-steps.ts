@@ -54,6 +54,12 @@ export function findSteps(times: readonly number[], far: readonly number[]): { s
   return best;
 }
 
+/** As three.js does before it draws. */
+export function updateWorld(scene: Scene): void {
+  const { matrixWorldAutoUpdate, autoUpdate } = scene as { matrixWorldAutoUpdate?: boolean; autoUpdate?: boolean };
+  if (matrixWorldAutoUpdate ?? autoUpdate ?? true) scene.updateMatrixWorld();
+}
+
 export class EvenSteps {
   private times: number[] = [];
   private far: number[] = [];
@@ -65,20 +71,47 @@ export class EvenSteps {
   private wrong = 0;
   private pace = 0; // how far the camera gets in one step
 
+  /** The steps of the page are known. */
+  get active(): boolean { return this.found !== null; }
+  /** The camera is moved on in this frame. */
+  get moves(): boolean { return this.plan !== null; }
+
   /** The page draws its world: `draw` it where it would be at this time. True: it was moved on. */
   draw(scene: Scene, camera: PerspectiveCamera, time: number, draw: () => void): boolean {
-    this.frame++;
-    if (camera !== this.camera) this.forget(camera);
     if (camera.matrixAutoUpdate) camera.updateWorldMatrix(true, false);
+    const own = this.see(camera, time);
+    if (!own) { draw(); return false; }
+    updateWorld(scene);
+    drawMoved(scene, camera, [...this.things(scene, camera), own], draw);
+    return true;
+  }
+
+  /** How far this frame is past the last step of the page. Null: the page moves nothing in steps. */
+  private plan: { steps: number; gone: number; late: number } | null = null;
+  private when = NaN;
+  private before: Float64Array | null = null;
+
+  /** Where the page has put its camera for this frame. Returns where that would be by now, or null. A page may put it anew in the same frame. */
+  see(camera: PerspectiveCamera, time: number): Moved | null {
     const m = camera.matrixWorld.elements, was = this.times[this.times.length - 1];
+    if (time === this.when && camera === this.camera && this.last) {
+      if (this.before && this.far.length) this.far[this.far.length - 1] = stepOf(m, this.before);
+      this.last.set(m);
+      this.seen.get(camera)?.at.set(m);
+      return this.plan && this.onward(camera);
+    }
+    this.when = time;
+    this.frame++;
+    this.plan = null;
+    if (camera !== this.camera) this.forget(camera);
     if (!this.last || was === undefined || !(time > was) || time - was > 200) {
       this.forget(camera);
       this.last = Float64Array.from(m);
       this.times.push(time);
-      draw();
-      return false;
+      return null;
     }
     const far = stepOf(m, this.last);
+    this.before = Float64Array.from(this.last);
     this.last.set(m);
     this.times.push(time); this.far.push(far);
     if (this.far.length > WINDOW) { this.far.shift(); this.times.shift(); }
@@ -87,26 +120,40 @@ export class EvenSteps {
       this.seen = new WeakMap(); this.wrong = 0; this.pace = 0;
     }
     const steps = this.found && this.count(was, time, far);
-    if (steps === null) { draw(); return false; }
-    const { step, at } = this.found!, late = (((time - at) % step) + step) % step, moved: Moved[] = [];
-    if ((scene as { matrixWorldAutoUpdate?: boolean }).matrixWorldAutoUpdate ?? (scene as { autoUpdate?: boolean }).autoUpdate ?? true) scene.updateMatrixWorld();
-    const move = (o: Object3D) => {
-      const s = this.note(o, steps, time - was);
-      if (!s?.gap || s.steps >= s.even) return;
-      const to = [...o.matrixWorld.elements] as Moved['to'], own = [...to] as Moved['own'];
-      if (moveOn(s.at, s.before, late / (s.gap * step), to)) moved.push({ o, own, to });
+    if (steps === null) return null;
+    const { step, at } = this.found!;
+    this.plan = { steps, gone: time - was, late: (((time - at) % step) + step) % step };
+    this.note(camera, steps, time - was);
+    const own = this.onward(camera);
+    if (!own) this.plan = null; // without the camera all the rest would jerk against it
+    return own;
+  }
+
+  /** The things that go in steps, moved on like the camera. What hangs on that goes with it. Their matrices are those of this frame. */
+  things(scene: Scene, camera: PerspectiveCamera): Moved[] {
+    const { plan } = this, moved: Moved[] = [];
+    if (!plan) return moved;
+    const visit = (o: Object3D) => {
+      if (!o.visible || o === camera) return;
+      this.note(o, plan.steps, plan.gone);
+      const to = this.onward(o);
+      if (to) moved.push(to);
+      for (const c of o.children) visit(c);
     };
-    scene.traverseVisible(move);
-    if (this.seen.get(camera)?.frame !== this.frame) move(camera);
-    // Without the camera all the rest would jerk against it.
-    if (!moved.some((x) => x.o === camera)) { draw(); return false; }
-    drawMoved(scene, camera, moved, draw);
-    return true;
+    visit(scene);
+    return moved;
+  }
+
+  private onward(o: Object3D): Moved | null {
+    const s = this.seen.get(o);
+    if (!s?.gap || s.frame !== this.frame || s.steps >= s.even) return null;
+    const to = [...o.matrixWorld.elements] as Moved['to'], own = [...to] as Moved['own'];
+    return moveOn(s.at, s.before, this.plan!.late / (s.gap * this.found!.step), to) ? { o, own, to } : null;
   }
 
   private forget(camera: PerspectiveCamera): void {
     this.camera = camera;
-    this.last = this.found = null;
+    this.last = this.found = this.before = this.plan = null;
     this.times = []; this.far = [];
   }
 
@@ -136,15 +183,15 @@ export class EvenSteps {
   }
 
   /** What moves with the clock and not in steps is even already: of each thing it is noted which of the two fits better. */
-  private note(o: Object3D, steps: number, gone: number): Seen | null {
+  private note(o: Object3D, steps: number, gone: number): void {
     const s = this.seen.get(o), m = o.matrixWorld.elements;
-    if (!s) { this.seen.set(o, { at: Float64Array.from(m), before: Float64Array.from(m), frame: this.frame, gap: 0, far: 0, pace: 0, even: 0, steps: 0 }); return null; }
-    if (s.frame !== this.frame - 1) { s.at.set(m); s.gap = 0; s.frame = this.frame; return null; }
+    if (!s) { this.seen.set(o, { at: Float64Array.from(m), before: Float64Array.from(m), frame: this.frame, gap: 0, far: 0, pace: 0, even: 0, steps: 0 }); return; }
+    if (s.frame !== this.frame - 1) { s.at.set(m); s.gap = 0; s.frame = this.frame; return; }
     s.frame = this.frame;
     const far = stepOf(m, s.at);
     if (!steps) {
       if (far > 1e-6) { s.steps += far; s.at.set(m); s.gap = 0; } else s.even += s.far;
-      return s;
+      return;
     }
     [s.at, s.before] = [s.before, s.at];
     s.at.set(m);
@@ -153,6 +200,5 @@ export class EvenSteps {
       s.even = s.even * 0.9 + (Math.abs(far / gone - s.pace) * gone) / steps;
     }
     s.gap = steps; s.far = far / steps; s.pace = far / gone;
-    return s;
   }
 }

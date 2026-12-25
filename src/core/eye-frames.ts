@@ -489,6 +489,8 @@ export class EyeFrames {
   private left: { camera: PerspectiveCamera; world: Matrix4 } | null = null;
   /** All the eyes, while the page draws with its camera for the first one. */
   firstOf(camera: PerspectiveCamera): readonly EyeCamera[] | null { return this.eye && this.applied && !this.index && camera === this.camera ? this.eyes : null; }
+  /** The page draws for the first eye. */
+  get isFirst(): boolean { return !!this.eye && !this.index; }
   /** The shadows are those of the first eye: not the page's wish. */
   get isSecond(): boolean { return !!this.eye && this.index > 0; }
 
@@ -836,9 +838,13 @@ export class EyeFrames {
     }
   }
 
+  /** Lets the rig follow the page's camera to where that would be by now. */
+  onward: ((camera: PerspectiveCamera, follow: () => void) => void) | null = null;
+
   private follow(): void {
     this.followed = true;
-    this.rig.follow(this.camera, this.settings);
+    const follow = () => { this.rig.follow(this.camera, this.settings); };
+    if (this.onward) { this.camera.updateWorldMatrix(true, false); this.onward(this.camera, follow); } else follow();
     put(this.at, this.camera.matrixWorld);
     this.renderer.xr.updateCamera(this.rig.eye);
   }
