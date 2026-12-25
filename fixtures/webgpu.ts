@@ -212,7 +212,8 @@ const state = mountPage(params);
 state.warming = params.has('warm');
 const warm = new THREE.RenderTarget(innerWidth, innerHeight);
 const wet = params.has('wet') ? { scene: new THREE.Scene(), target: new THREE.RenderTarget(innerWidth, innerHeight) } : null;
-if (wet) for (let i = 0; i < 3; i++) wet.scene.add(new THREE.Mesh(new THREE.TorusKnotGeometry(0.3), new THREE.MeshBasicNodeMaterial({ color: 0x004000 })));
+// About as heavy as the world: what it shows is most of that.
+if (wet) for (let i = 0; i < 5; i++) wet.scene.add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshBasicNodeMaterial({ color: 0x004000 })));
 // While it loads, the page draws nothing, but gets the next scene ready between frames.
 state.worlds = 0;
 scene.onBeforeRender = () => { state.worlds!++; };
