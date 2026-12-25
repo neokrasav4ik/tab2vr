@@ -10,7 +10,7 @@ function dom(html: string): Element {
   for (const [all, close, tag, text] of html.matchAll(/<(\/?)([a-z0-9]+)[^>]*>|([^<]+)/g)) {
     if (text !== undefined) open.at(-1)!.childNodes.push({ nodeType: 3, localName: '', data: text, childNodes: [] });
     else if (close) open.pop();
-    else { const title = / title="([^"]*)"/.exec(all)?.[1] ?? null, el: N = { nodeType: 1, localName: tag!, data: '', childNodes: [], parentElement: open.at(-1), getAttribute: (n) => (n === 'title' ? title : null) }; open.at(-1)!.childNodes.push(el); if (tag !== 'br') open.push(el); }
+    else { const el: N = { nodeType: 1, localName: tag!, data: '', childNodes: [], parentElement: open.at(-1), getAttribute: (n) => new RegExp(` ${n}="([^"]*)"`).exec(all)?.[1] ?? null }; open.at(-1)!.childNodes.push(el); if (tag !== 'br') open.push(el); }
   }
   return root as unknown as Element;
 }
@@ -216,6 +216,9 @@ describe('the line under a menu', () => {
     expect(String(w)).toBe('drive: Space handbrake, ShiftLeft boost');
     expect(w.labelOf('KeyF')).toBeUndefined();
     expect(list('<p>↑↓ select · R random · Enter confirm · Esc back</p>')).toEqual({});
+  });
+  it('nor does a choice in a menu say it in its tooltip', () => {
+    expect(list('<button role="radio" title="No laps, no finish (F)">FREE RUN</button>')).toEqual({});
   });
   it('is no list of the game with Enter and Escape in it', () => {
     expect(list('<div>' + key('F', 'Lights') + key('Enter', 'Chat') + key('Esc', 'Pause') + '</div>')).toMatchObject({ F: 'light' });

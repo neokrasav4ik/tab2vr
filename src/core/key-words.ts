@@ -419,6 +419,7 @@ export const seen = (el: Element): boolean => el.checkVisibility?.({ opacityProp
 /** "Load shell (R)" on a button that is only a picture: its tooltip has the key, and what it is for. */
 const TIP = /^\s*(\p{L}[^()[\]]{1,30}?)\s*[([]([^()[\]]{1,12})[)\]]\s*$/u;
 function tipOf(el: Element): Pair | null {
+  if (/^(?:radio|tab|option|menuitem\w*)$/.test(el.getAttribute?.('role') ?? '')) return null; // a choice in a menu
   const m = TIP.exec(el.getAttribute?.('title') || el.getAttribute?.('aria-label') || '');
   return m && onlyKeys(m[2]!) ? { keys: codesOf(m[2]!), does: m[1]!, el, told: true, named: true } : null;
 }
