@@ -22,9 +22,11 @@
 //   ?lights=plain | clustered           red lights along a white wall, sorted by three.js into the parts of the picture they reach, or not
 //   ?wet                                before its pipeline the page draws what a wet street shows: a scene of its own, with the player's camera
 //   ?puddles                            before its pipeline the page draws what puddles show: the world straight above the player, into a large square
+//   ?told                               rows of boxes, each told by the page where the camera is: upper row all the same, lower row how far it is
+//                                       from that box. Magenta: that is not where the camera of the picture is
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
-import { Fn, float, getViewPosition, ivec2, length, mix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
+import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
 import { afterImage } from 'three/examples/jsm/tsl/display/AfterImageNode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { gaussianBlur } from 'three/examples/jsm/tsl/display/GaussianBlurNode.js';
@@ -120,6 +122,19 @@ if (params.has('lights')) {
     const light = new THREE.PointLight(0xff0000, 6, 0.9);
     light.position.set(i * 1.1, 1.6 + (i % 2) * 0.8, -0.6);
     scene.add(light);
+  }
+}
+
+if (params.has('told')) {
+  scene.remove(red);
+  type Told = { value: THREE.Vector3 };
+  const place = uniform(new THREE.Vector3()).onObjectUpdate(({ camera: c }, self) => { (self as unknown as Told).value.setFromMatrixPosition(c!.matrixWorld); });
+  const apart = uniform(new THREE.Vector3()).onObjectUpdate(({ camera: c, object: o }, self) => { (self as unknown as Told).value.setFromMatrixPosition(c!.matrixWorld).sub(o!.position); });
+  const here = modelWorldMatrix.mul(vec4(0, 0, 0, 1)).xyz;
+  for (const [row, off] of [place.sub(cameraPosition), apart.sub(cameraPosition.sub(here))].entries()) for (let i = 0; i < 8; i++) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshBasicNodeMaterial({ colorNode: length(off).lessThan(0.002).select(vec4(0.6, 0, 0, 1), vec4(0.6, 0, 0.6, 1)) }));
+    m.position.set(i * 0.25 - 0.9, 1.7 - row * 0.3, 1);
+    scene.add(m);
   }
 }
 

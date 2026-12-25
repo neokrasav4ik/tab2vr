@@ -6,8 +6,10 @@ import type { Material, Matrix4, Object3D, PerspectiveCamera, Scene } from 'thre
 import type { Eye } from './eye-pipeline';
 import type { GpuRenderer } from './webgpu';
 
-/** `values`: what three.js compares new numbers with. */
-interface Binding { buffer?: ArrayBufferView | null; values?: number[]; groupNode?: { shared?: boolean }; textureNode?: { value?: unknown } }
+/** One number, vector or matrix of a shader: three.js takes it from its node, which many things may share. */
+interface Uniform { offset?: number; nodeUniform?: { node?: object }; getValue?(): unknown }
+/** `values`: what three.js compares new numbers with. `updateByType` puts one of them into the buffer, and tells whether it is a new one. */
+interface Binding { buffer?: ArrayBufferView | null; values?: number[]; uniforms?: readonly Uniform[]; updateByType?(u: Uniform): boolean; clearUpdateRanges?(): void; groupNode?: { shared?: boolean }; textureNode?: { value?: unknown } }
 interface Group { bindings: readonly Binding[] }
 /** One draw as three.js prepares it. */
 interface Drawn { pipeline?: object | null; context?: object; getBindings(): readonly Group[] }
@@ -35,12 +37,14 @@ interface Renderer {
 }
 
 /** What one draw read: compared with the same draw for the other eye. */
-interface Look { pipeline: unknown; groups: unknown[]; numbers: Uint8Array[] }
+interface Look { pipeline: unknown; groups: unknown[]; numbers: Uint8Array[]; own: readonly Binding[] }
+/** Numbers of one thing that are others for the second eye, although they stand among its own. */
+interface Eyed { binding: Binding; uniforms: Uniform[] }
 /** What is known about a thing with one of its materials. */
 interface Known { version: number; before: unknown; after: unknown; same: number; other: number }
 type Item = { bundle: GPURenderBundle } | { args: Args; known: Known | null; looks: Look[] };
-interface Tape { target: object | null; mrt: object | null; items: Item[]; /** they set the shared numbers for the second eye */ leaders: Args[]; led: Set<Binding>; broken: boolean }
-interface Now { tape: Tape; eye: number; context: object | null; open: boolean; lens: (() => void) | null; look: Look[] | null; /** something else was drawn on the way */ busy: boolean; /** passes of three.js's own within this one */ inner: number }
+interface Tape { target: object | null; mrt: object | null; items: Item[]; /** they set the shared numbers for the second eye */ leaders: Args[]; led: Set<object>; eyed: Eyed[]; /** what those numbers were for the first eye */ told: Map<object, number[]>; broken: boolean }
+interface Now { tape: Tape; eye: number; context: object | null; open: boolean; lens: (() => void) | null; look: Look[] | null; /** something else was drawn on the way */ busy: boolean; /** passes of three.js's own within this one */ inner: number; /** numbers that hang on the eye, as the second one has them */ seen: Map<object, number[]> }
 
 const SURE = 2, GIVE_UP = 4; // looks that found the same for both eyes, or not
 const CUSTOM_BLENDING = 5;
@@ -48,6 +52,27 @@ const CUSTOM_BLENDING = 5;
 const bytes = (v: ArrayBufferView): Uint8Array => new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
 const alike = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((n, i) => n === b[i]);
 const list = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/** The numbers in a value of three.js, or null if it is something else. */
+function numbersOf(v: unknown): number[] | null {
+  if (typeof v === 'number') return [v];
+  const o = v as { elements?: ArrayLike<number>; toArray?(): number[] } | null | undefined;
+  return o?.elements ? Array.from(o.elements) : typeof o?.toArray === 'function' ? o.toArray() : null;
+}
+
+/** Whose numbers differ between two copies of a buffer? Null: that can't be told. */
+export function differing(uniforms: readonly Uniform[], a: Uint8Array, b: Uint8Array): Set<Uniform> | null {
+  const found = new Set<Uniform>(), sorted = uniforms.filter((u) => u.offset !== undefined).sort((x, y) => x.offset! - y.offset!);
+  if (a.length !== b.length || sorted.length !== uniforms.length) return null;
+  let k = -1;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === b[i]) continue;
+    while (k + 1 < sorted.length && sorted[k + 1]!.offset! * 4 <= i) k++;
+    if (k < 0) return null;
+    found.add(sorted[k]!);
+  }
+  return found;
+}
 
 /** Has the thing a function of its own that three.js calls when it draws it? */
 function plain(o: Object3D, name: 'onBeforeRender' | 'onAfterRender'): boolean {
@@ -98,7 +123,11 @@ export class SecondEye {
   private readonly taken = new WeakSet<object>();
   /** what goes into the bundle at the moment */
   private leader: Args | null = null;
-  private readonly known = new WeakMap<object, WeakMap<Material, Known>>();
+  private known = new WeakMap<object, WeakMap<Material, Known>>();
+  /** Nodes whose number hangs on the eye alone, like where its camera was in the last picture; and those that turned out to hang on the thing too. */
+  private readonly ofEye = new Set<object>();
+  private readonly ofThing = new WeakSet<object>();
+  private eyed = new WeakMap<object, Eyed[]>();
   private readonly shared = new WeakMap<object, readonly Binding[]>();
   private readonly held = new Set<Object3D>();
   private readonly renderer: Renderer;
@@ -138,9 +167,9 @@ export class SecondEye {
     if (this.eye < 0 || own || scene.overrideMaterial || !camera.isPerspectiveCamera) return draw();
     const target = r.getRenderTarget(), mrt = r.getMRT?.() ?? null, k = this.turn++;
     let tape = this.tapes[k];
-    if (this.eye === 0) this.tapes[k] = tape = { target, mrt, items: [], leaders: [], led: new Set(), broken: false };
+    if (this.eye === 0) this.tapes[k] = tape = { target, mrt, items: [], leaders: [], led: new Set(), eyed: [], told: new Map(), broken: false };
     if (!tape || tape.target !== target || tape.mrt !== mrt || tape.broken) return draw();
-    const now: Now = this.now = { tape, eye: this.eye, context: null, open: false, lens: null, look: null, busy: false, inner: 0 };
+    const now: Now = this.now = { tape, eye: this.eye, context: null, open: false, lens: null, look: null, busy: false, inner: 0, seen: new Map() };
     const lens = camera.projectionMatrix.clone();
     now.lens = () => { camera.projectionMatrix.copy(lens); now.lens = null; };
     wideLens(camera.projectionMatrix, this.eyes, this.eye, camera.near);
@@ -170,6 +199,7 @@ export class SecondEye {
   dispose(): void {
     for (const f of this.restore.splice(0)) f();
     this.tapes = [];
+    this.ofEye.clear();
     this.eye = -1;
   }
 
@@ -184,7 +214,7 @@ export class SecondEye {
     if (sure && now.busy) { // a mirror that another thing has asked for until now
       known.same = 0;
       known.other = GIVE_UP;
-      if (now.open && now.tape.leaders.at(-1) !== args) now.tape.leaders.push(args);
+      if (now.open) now.tape.leaders.unshift(args); // before those that set the numbers: the mirror's camera sets them too
     }
     if (!now.open) now.tape.items.push({ args, known: sure ? null : known, looks });
   }
@@ -194,6 +224,11 @@ export class SecondEye {
     const { tape } = now, r = this.renderer;
     this.muted = true;
     try { for (const args of tape.leaders) r.renderObject(...args); } finally { this.muted = false; }
+    for (const { binding, uniforms } of tape.eyed) {
+      if (!uniforms.reduce((is, u) => binding.updateByType!(u) || is, false)) continue;
+      this.backend.updateBinding(binding);
+      binding.clearUpdateRanges?.();
+    }
     for (const item of tape.items) {
       if ('bundle' in item) { this.execute(now, item.bundle); continue; }
       const { args, known, looks } = item, mine: Look[] = [];
@@ -202,7 +237,7 @@ export class SecondEye {
       now.busy = false;
       try { r.renderObject(...args); } finally { now.look = null; }
       const same = !now.busy && looks.length === mine.length
-        && looks.every((a, i) => { const b = mine[i]!; return a.pipeline === b.pipeline && list(a.groups, b.groups) && a.numbers.length === b.numbers.length && a.numbers.every((n, j) => alike(n, b.numbers[j]!)); });
+        && looks.every((a, i) => { const b = mine[i]!; return a.pipeline === b.pipeline && list(a.groups, b.groups) && this.agree(a, b); });
       if (same) known.same++; else { known.same = 0; known.other++; }
     }
   }
@@ -249,8 +284,50 @@ export class SecondEye {
     return all;
   }
 
-  private ownOf(drawn: Drawn): ArrayBufferView[] {
-    return drawn.getBindings().flatMap((g) => g.bindings.flatMap((b) => (b.groupNode && !b.groupNode.shared && ArrayBuffer.isView(b.buffer) ? [b.buffer] : [])));
+  private ownOf(drawn: Drawn): Binding[] {
+    return drawn.getBindings().flatMap((g) => g.bindings.filter((b) => b.groupNode && !b.groupNode.shared && ArrayBuffer.isView(b.buffer)));
+  }
+
+  /** Are a thing's own numbers the same for both eyes, but for those that hang on the eye? */
+  private agree(a: Look, b: Look): boolean {
+    if (a.numbers.length !== b.numbers.length) return false;
+    return a.numbers.every((n, j) => {
+      const m = b.numbers[j]!, binding = b.own[j]!;
+      if (alike(n, m)) return true;
+      const others = binding.values && binding.updateByType && binding.uniforms ? differing(binding.uniforms, n, m) : null;
+      return !!others && [...others].every((u) => {
+        const node = u.nodeUniform?.node;
+        if (!node || !u.getValue || this.ofThing.has(node) || !numbersOf(u.getValue())) return false;
+        if (!this.ofEye.has(node)) { this.ofEye.add(node); this.eyed = new WeakMap(); }
+        return true;
+      });
+    });
+  }
+
+  private eyedOf(drawn: Drawn): Eyed[] {
+    const groups = drawn.getBindings();
+    let all = this.eyed.get(groups);
+    if (!all) this.eyed.set(groups, all = this.ownOf(drawn).flatMap((binding) => {
+      const uniforms = (binding.uniforms ?? []).filter((u) => u.nodeUniform?.node && this.ofEye.has(u.nodeUniform.node));
+      return uniforms.length ? [{ binding, uniforms }] : [];
+    }));
+    return all;
+  }
+
+  /** One value for all things that are drawn? If it is another for this one, it hangs on the thing: nothing that reads it goes into a bundle again. */
+  private oneForAll(eyed: readonly Eyed[], told: Map<object, number[]>): boolean {
+    for (const { uniforms } of eyed) for (const u of uniforms) {
+      const node = u.nodeUniform!.node!, v = numbersOf(u.getValue!())!, was = told.get(node);
+      if (!was) told.set(node, v);
+      else if (!list(was, v)) {
+        this.ofThing.add(node);
+        this.ofEye.delete(node);
+        this.eyed = new WeakMap();
+        this.known = new WeakMap();
+        return false;
+      }
+    }
+    return true;
   }
 
   /** three.js takes such a picture for the first thing that needs it: which one that is may change. */
@@ -259,7 +336,8 @@ export class SecondEye {
   }
 
   private lookAt(drawn: Drawn): Look {
-    return { pipeline: drawn.pipeline, groups: drawn.getBindings().map((g) => this.backend.get(g).group), numbers: this.ownOf(drawn).map((v) => bytes(v).slice()) };
+    const own = this.ownOf(drawn);
+    return { pipeline: drawn.pipeline, groups: drawn.getBindings().map((g) => this.backend.get(g).group), numbers: own.map((b) => bytes(b.buffer!).slice()), own };
   }
 
   private listen(): void {
@@ -275,10 +353,14 @@ export class SecondEye {
           if (self.remembers(drawn) || self.readsTaken(drawn)) now.busy = true;
           now.look.push(self.lookAt(drawn));
         }
-        const { led, leaders } = now.tape, args = self.leader;
+        const { tape } = now, eyed = self.ofEye.size ? self.eyedOf(drawn) : [];
+        if (eyed.length && !self.oneForAll(eyed, now.eye ? now.seen : tape.told)) tape.broken = true;
+        const { led, leaders } = tape, args = self.leader;
         if (!args || !now.open) return;
         let leads = false;
         for (const b of self.sharedBy(drawn)) if (!led.has(b)) { led.add(b); leads = true; }
+        for (const e of eyed) for (const u of e.uniforms) if (!led.has(u.nodeUniform!.node!)) { led.add(u.nodeUniform!.node!); leads = true; }
+        tape.eyed.push(...eyed);
         if (leads && leaders.at(-1) !== args) leaders.push(args);
       },
       beginRender(context) {
@@ -298,7 +380,7 @@ export class SecondEye {
         was.finishRender.call(this, context);
       },
       updateBinding(binding) {
-        if (self.silent && !binding.groupNode?.shared) { // the first eye has set it, and three.js is to set it again next time
+        if (self.silent && !binding.groupNode?.shared && !binding.uniforms?.some((u) => u.nodeUniform?.node && self.ofEye.has(u.nodeUniform.node))) { // the first eye has set it, and three.js is to set it again next time
           (binding.values ?? binding.buffer as Float32Array | null | undefined)?.fill(NaN);
           return;
         }

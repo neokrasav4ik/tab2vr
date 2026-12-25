@@ -294,6 +294,26 @@ test('a pipeline for each eye: a mirror in the world has the same in it for the 
   expect(errors).toEqual([]);
 });
 
+test('a pipeline for each eye: numbers that hang on the eye are right for the second one, also those that a thing has as its own', async ({ page }, info) => {
+  const errors = await open(page, 'mode=pipeline&pixels&told');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  await keepSize(page);
+  interface Tape { items: object[]; eyed: object[] }
+  await page.waitForFunction(() => (window.__tab2vr as unknown as { eyePipeline: { second: { tapes: Tape[] } } }).eyePipeline.second.tapes[0]?.eyed.length === 8, null, { timeout: 20_000 });
+  for (const x of [0, 0.15, 0.3]) {
+    await page.evaluate((to) => { window.__xrDevice.position.set(to, 1.6, 0); }, x);
+    await page.waitForTimeout(400);
+    const red = await eyes(page, 'red'), wrong = await eyes(page, 'magenta');
+    info.annotations.push({ type: 'numbers', description: JSON.stringify({ x, red, wrong }) });
+    await info.attach('x' + x, { body: await page.screenshot(), contentType: 'image/png' });
+    expect(Math.min(red.left.count, red.right.count)).toBeGreaterThan(1000);
+    expect(wrong.left.count + wrong.right.count).toBe(0);
+  }
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test('a pipeline knows what has moved: the head is still, and so is a near thing, for each eye', async ({ page }, info) => {
   const errors = await open(page, 'mode=motion');
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });

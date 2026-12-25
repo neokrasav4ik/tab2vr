@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { Matrix4, PerspectiveCamera, Vector3 } from 'three';
-import { wideLens } from '../../src/core/second-eye';
+import { differing, wideLens } from '../../src/core/second-eye';
 
 const NEAR = 0.1;
 /** An eye of a headset: its lens is uneven, and it is turned outwards. */
@@ -34,4 +34,15 @@ it('a picture that holds both eyes has in it all that one of them sees, and litt
   }
   expect(missed).toBe(0);
   expect(extra / all).toBeLessThan(0.12);
+});
+
+it('tells whose numbers differ', () => {
+  const at = (...offsets: number[]) => offsets.map((offset) => ({ offset })), uniforms = at(4, 0, 20);
+  const a = new Float32Array(24), b = new Float32Array(24), of = (x: Float32Array) => new Uint8Array(x.buffer);
+  expect(differing(uniforms, of(a), of(b))!.size).toBe(0);
+  b[19] = 1;
+  b[21] = 2;
+  expect([...differing(uniforms, of(a), of(b))!]).toEqual([uniforms[0], uniforms[2]]);
+  expect(differing(at(4, 20), of(new Float32Array([1])), of(new Float32Array(1)))).toBe(null);
+  expect(differing([...uniforms, {}], of(a), of(b)), 'one is nowhere').toBe(null);
 });
