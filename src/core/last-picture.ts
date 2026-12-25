@@ -109,6 +109,13 @@ function givenTo(m: WithUniforms, renderer: WebGLRenderer): Uniform[] {
   return all ? [...picturesOf(m), ...Object.values(all).filter((u) => (u?.value as Texture | null)?.isTexture)] : picturesOf(m);
 }
 
+/** The numbers and switches of a material. three.js gives each material its own ones: those that several have in common are the page's. */
+function plainOf(m: WithUniforms, renderer: WebGLRenderer): Uniform[] {
+  const { properties } = renderer as unknown as { properties?: { get(o: object): { uniforms?: Record<string, Uniform> } } };
+  const all = m.uniforms ?? (Object.hasOwn(m, 'onBeforeCompile') ? properties?.get(m).uniforms : undefined);
+  return Object.values(all ?? {}).filter((u) => typeof u?.value === 'number' || typeof u?.value === 'boolean');
+}
+
 /** A page may give three.js a uniform that only works its value out, anew each time it is read: there is nothing to put back. */
 function settable(uniform: Uniform): boolean {
   for (let o: object | null = uniform; o; o = Object.getPrototypeOf(o) as object | null) {
@@ -270,7 +277,7 @@ export class LastPicture {
   /** How the page has left the buffers that are drawn to again. */
   private readonly turned = new Map<WebGLRenderTarget, Part['own']>();
   private readonly poses = new Poses();
-  private readonly windows = new WeakMap<object, { left: number; uniforms: Uniform[] }>();
+  private readonly windows = new WeakMap<object, { left: number; uniforms: Uniform[]; common: Uniform[] }>();
   private range: Range = [0, 1];
   private setRange: ((...range: Range) => void) | null = null;
   private readonly restore: () => void;
@@ -600,26 +607,30 @@ export class LastPicture {
       scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,
       hidden: often ? hiddenIn(scene) : null, worn: object && (often || step) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,
       uniforms: step ? this.uniformsOf(object!) : [],
-      shows: object && camera!.isPerspectiveCamera && this.always ? this.shownIn(object) : [],
+      shows: object && camera!.isPerspectiveCamera ? this.shownIn(object) : [],
     };
   }
 
-  /** The page's own pictures that things in its world show. */
+  /**
+   * The page's own pictures that things in its world show, and the numbers and switches that its materials have in common: a page may say there, for as long
+   * as it draws its world into a buffer, that the last step does the colours. Drawn again without that, the world gets them twice and is pale in one eye.
+   */
   private shownIn(object: Object3D): Call['shows'] {
     let known = this.windows.get(object);
     if (!known || !known.left--) {
-      const uniforms = new Set<Uniform>(), seen = new Set<Material>();
+      const uniforms = new Set<Uniform>(), seen = new Set<Material>(), once = new Set<Uniform>(), common = new Set<Uniform>();
       object.traverse((o) => {
         const { material } = o as Mesh;
         for (const m of (material ? [material].flat() : []) as WithUniforms[]) {
           if (seen.has(m)) continue;
           seen.add(m);
           for (const u of givenTo(m, this.renderer)) if (this.owners.has(u.value as object) && settable(u)) uniforms.add(u);
+          for (const u of plainOf(m, this.renderer)) if (once.has(u)) common.add(u); else once.add(u);
         }
       });
-      this.windows.set(object, (known = { left: LOOK, uniforms: [...uniforms] }));
+      this.windows.set(object, (known = { left: LOOK, uniforms: [...uniforms], common: [...common].filter(settable) }));
     }
-    return known.uniforms.map((uniform) => ({ uniform, value: uniform.value }));
+    return [...(this.always ? known.uniforms : []), ...known.common].map((uniform) => ({ uniform, value: uniform.value }));
   }
 
   private turnBack(): void { for (const [to, own] of this.turned) turn(to, own); }

@@ -329,6 +329,26 @@ describe('a page that smooths its picture with the one of the frame before', () 
     }
     expect(log.slice(-4)).toEqual(['left reflects left', 'right reflects right', 'left reflects left', 'right reflects right']);
   });
+  it.each([['a shader of its own', true], ['a shader of its own', false], ['a material of three.js that the page adds to', true]])('a switch that the materials of the world have in common is as it was while the page drew its world: %s, both eyes in each frame %s', (kind, always) => {
+    const hdr = { value: false }, own = { value: 0.5 }, buffer = new WebGLRenderTarget(64, 64), shaders = kind === 'a shader of its own';
+    const make = () => { if (shaders) return new ShaderMaterial({ uniforms: { hdr } }); const m = new MeshBasicMaterial(); m.onBeforeCompile = (shader) => { shader.uniforms.hdr = hdr; }; return m; };
+    const materials = [make(), make(), make()], world = new Scene().add(...materials.map((m) => new Mesh(new PlaneGeometry(), m))), seen: string[] = [];
+    if (shaders) (materials[0] as ShaderMaterial).uniforms.own = own;
+    const { last, renderer, on } = noting(() => { seen.push(`${hdr.value} ${own.value}`); own.value = 0.5; }), camera = new PerspectiveCamera();
+    Object.assign(renderer, { properties: { get: (o: unknown) => (materials.includes(o as ShaderMaterial) ? { uniforms: { hdr } } : {}) } });
+    for (let frame = 0; frame < 3; frame++) {
+      last.begin(frame, always);
+      on(buffer);
+      hdr.value = true;
+      last.note([world, camera] as never, true);
+      hdr.value = false;
+      own.value = 0.7; // of one material only: the page sets it when it likes
+      last.end(true);
+      last.play((_, d) => d(), 1, always);
+      expect(hdr.value, 'the page keeps its own').toBe(false);
+    }
+    expect(seen).toEqual(Array.from({ length: 3 }, () => 'true 0.7'));
+  });
   it('one pixel says how bright the view is: that stays the same for both', () => {
     expect(run(6, 1).log[0]).toBe('left right');
   });
