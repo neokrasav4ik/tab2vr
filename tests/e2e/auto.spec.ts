@@ -423,6 +423,17 @@ test('a shadow that fades away in a corner and a corner that is turned over are 
   expect((await boxes()).filter((w) => w === 600 || w === 167)).toEqual([]);
 });
 
+test('a gradient over the whole window is a pane where a menu stands on its dense side, and nothing without the menu', async ({ page }) => {
+  await open(page, 'mode=composer');
+  await page.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;inset:0;background:linear-gradient(270deg, rgba(6,17,29,.98), rgba(9,23,35,.8) 400px, rgba(7,21,35,.1) 80%)"></div>'
+    + `<div id="menu" style="position:fixed;right:20px;top:60px;width:340px">${['Resume', 'Restart', 'Settings', 'Quit'].map((t) => `<button style="display:block;width:300px;height:50px;border:0;background:none;color:#fff">${t}</button>`).join('')}</div>`); });
+  await enterVr(page);
+  const panes = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { boxes: Array<{ x: number; w: number; h: number; own: boolean }> } | null } }).ui.last?.boxes.filter((b) => !b.own && b.h === innerHeight).map((b) => [innerWidth - b.x - b.w, b.w > 400 && b.w < innerWidth * 0.6]) ?? []);
+  await expect.poll(panes, { timeout: 10_000 }).toEqual([[0, true]]);
+  await page.evaluate(() => { document.getElementById('menu')!.style.display = 'none'; });
+  await expect.poll(panes).toEqual([]);
+});
+
 test('a colour that a page cuts out with a picture keeps that shape: a blot of paint on the screen is no square', async ({ page }) => {
   const errors = await open(page, 'mode=composer');
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="blot" style="position:fixed;left:480px;top:200px;width:300px;height:300px;background-color:#0ff"></div><p style="position:fixed;left:40px;top:400px;color:#fff">Score 12</p>'));

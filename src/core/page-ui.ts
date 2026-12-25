@@ -3,7 +3,7 @@
 
 import type { Sight } from './freed-mouse';
 import { asksName } from './name-field';
-import { fillsOf, gradientColor, hasCut, shownPart, type Cut, type PageArt } from './page-art';
+import { denseSide, fillsOf, gradientColor, hasCut, shownPart, type Cut, type PageArt } from './page-art';
 import { paintDrawings, withAlpha, type Drawing } from './page-drawings';
 import { overlap } from './hud-pieces';
 import { isLikelyKey, keyCapOf, makeRoom, type Edit, type Hints } from './hints';
@@ -248,11 +248,30 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     }
   };
 
+  /** A page may lay a gradient over the whole window, dense at the side where its menu stands. That side is the pane the menu is read on; the rest is only a shadow. */
+  const underMenu = (el: HTMLElement, cs: CSSStyleDeclaration): boolean => {
+    if (!cs.backgroundImage.includes('linear-gradient(') || cs.visibility !== 'visible' || el.offsetWidth * el.offsetHeight <= width * height * 0.35 || alphaOf(cs.backgroundColor) > 0.1) return false;
+    const b = el.getBoundingClientRect(), side = denseSide(cs.backgroundImage, b.width, b.height), { opacity } = inherited(el);
+    if (!side || opacity < MIN_OPACITY) return false;
+    const x = Math.max(0, b.left + side.x), y = Math.max(0, b.top + side.y), r = Math.min(width, b.left + side.x + side.w), d = Math.min(height, b.top + side.y + side.h);
+    let on = 0;
+    for (const e of doc.querySelectorAll('button,a[href],[role=button],input,select')) {
+      const q = e.getBoundingClientRect(), cx = q.x + q.width / 2, cy = q.y + q.height / 2;
+      if (q.width && cx > x && cx < r && cy > y && cy < d && e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && ++on >= CHOICES) break;
+    }
+    if (on < CHOICES) return false;
+    const box: Box = { x: Math.round(x), y: Math.round(y), w: Math.round(r - x), h: Math.round(d - y), kind: 'plate', own: false, color: opacity < 0.95 ? withAlpha(side.color, Math.round(opacity * 10) / 10) : side.color };
+    out.boxes.push(box);
+    if (alphaOf(side.color) * opacity >= FAINT) panels.push({ el, box, dark: alphaOf(side.color) * opacity });
+    return true;
+  };
+
   /** What it has of its own: a colour, an edge. Over most of the window it would only darken the game, but it hides what is under it all the same, and a menu is read on it. */
   const readPlate = (el: HTMLElement) => {
     const cs = win.getComputedStyle(el), filling = fillingOf(el, cs, win), color = filling ?? colorOf(cs) ?? (cs.position !== 'static' && el.firstChild && el.offsetWidth * el.offsetHeight <= width * height * 0.35 ? backOf(el, win) : null);
     const edge = filling ? colorOf(cs) ?? undefined : parseFloat(cs.borderTopWidth) && parseFloat(cs.borderBottomWidth) && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 ? cs.borderTopColor : undefined;
     const smears = blurOf(cs) >= UNREADABLE;
+    if (!edge && !smears && !filling && underMenu(el, cs)) return;
     if ((!color && !edge && !smears) || cs.visibility !== 'visible' || cs.display === 'contents' || (!edge && !smears && isShade(el, cs))) return;
     const b = el.getBoundingClientRect(), { opacity, clip } = inherited(el);
     if (opacity < MIN_OPACITY || cutOf(cs.clipPath, b.width, b.height) < MOST) return;

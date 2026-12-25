@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { fillsOf, gradientColor, shownPart } from '../../src/core/page-art';
+import { denseSide, fillsOf, gradientColor, shownPart } from '../../src/core/page-art';
 import { drawPageUi, type Box } from '../../src/core/page-ui';
 
 it('a gradient becomes a plate of its average colour', () => {
@@ -7,6 +7,17 @@ it('a gradient becomes a plate of its average colour', () => {
   expect(gradientColor('linear-gradient(90deg, rgba(200, 0, 0, 0.5), rgba(0, 0, 0, 0))')).toBe('rgba(200, 0, 0, 0.25)');
   expect(gradientColor('none')).toBeNull();
   expect(gradientColor('url("a.webp")')).toBeNull();
+});
+
+it('a gradient that is dense at one side: that side is a pane', () => {
+  const right = denseSide('linear-gradient(270deg, rgba(6, 17, 29, 0.98) 0px, rgba(9, 23, 39, 0.92) 311px, rgba(9, 23, 35, 0.8) 423px, rgba(7, 21, 35, 0.36) 564px, rgba(7, 21, 35, 0.06) 88%), linear-gradient(0deg, rgba(2, 11, 26, 0.38), rgba(0, 0, 0, 0) 51%)', 1280, 720)!;
+  expect([right.x, right.y, right.w, right.h].map(Math.round)).toEqual([793, 0, 487, 720]);
+  expect(right.color).toBe('rgba(8, 21, 34, 0.9)');
+  expect(denseSide('linear-gradient(to right, rgb(0, 0, 0) 30%, rgba(0, 0, 0, 0) 80%)', 1000, 500)).toMatchObject({ x: 0, w: 500, h: 500 });
+  expect(denseSide('linear-gradient(rgba(0, 0, 0, 0) 50%, rgb(0, 0, 0))', 1000, 500)).toMatchObject({ x: 0, y: 400, w: 1000, h: 100 });
+  expect(denseSide('linear-gradient(90deg, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0))', 1000, 500), 'thin all over').toBeNull();
+  expect(denseSide('linear-gradient(90deg, rgb(0, 0, 0), rgb(9, 9, 9))', 1000, 500), 'dense all over').toBeNull();
+  expect(denseSide('linear-gradient(rgb(0, 0, 0), rgba(0, 0, 0, 0) 40%, rgb(0, 0, 0))', 1000, 500), 'both edges').toBeNull();
 });
 
 it('a line under the words is not what they stand on', () => {

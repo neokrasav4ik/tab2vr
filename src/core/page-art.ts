@@ -19,6 +19,36 @@ export function gradientColor(image: string): string | null {
   return `rgba(${sum.slice(0, 3).map((n) => Math.round(n / alpha)).join(', ')}, ${Math.round((alpha / colors.length) * 100) / 100})`;
 }
 
+const DENSE = 0.6, THIN = 0.4, SIDE = [0.04, 0.6] as const; // opacity; share of the box
+
+/** A gradient from one side of its box that is dense there and fades towards the other: the dense part, and its colour. Null: nothing like that. */
+export function denseSide(image: string, w: number, h: number): { x: number; y: number; w: number; h: number; color: string } | null {
+  for (const layer of layersOf(image)) {
+    const m = /^linear-gradient\(\s*(?:(-?[\d.]+)deg\s*,|to (left|right|top|bottom)\s*,)?(.*)\)$/.exec(layer.trim());
+    const turn = !m ? null : m[2] ? { top: 0, right: 90, bottom: 180, left: 270 }[m[2]]! : (((m[1] === undefined ? 180 : +m[1]) % 360) + 360) % 360;
+    if (turn === null || turn % 90) continue;
+    const flat = turn % 180 === 90, long = flat ? w : h;
+    const stops = [...m![3]!.matchAll(/rgba?\(([^)]+)\)(?:\s+(-?[\d.]+)(px|%))?/g)].map(([, c, at, unit]) => {
+      const [r = 0, g = 0, b = 0, a = 1] = c!.split(/[\s,/]+/).filter(Boolean).map(Number);
+      return { r, g, b, a, at: at === undefined ? NaN : unit === '%' ? +at / 100 : +at / long };
+    });
+    if (stops.length < 2) continue;
+    if (Number.isNaN(stops[0]!.at)) stops[0]!.at = 0;
+    if (Number.isNaN(stops.at(-1)!.at)) stops.at(-1)!.at = 1;
+    stops.forEach((s, i) => { if (Number.isNaN(s.at)) { const n = stops.findIndex((o, k) => k > i && !Number.isNaN(o.at)), from = stops[i - 1]!.at; s.at = from + (stops[n]!.at - from) / (n - i + 1); } });
+    const ends = stops[0]!.a < stops.at(-1)!.a, line = ends ? [...stops].reverse().map((s) => ({ ...s, at: 1 - s.at })) : stops;
+    const end = line.findIndex((s) => s.a < DENSE);
+    if (end < 1 || line.at(-1)!.a >= THIN || line.slice(end).some((s) => s.a >= DENSE)) continue;
+    const last = line[end - 1]!, next = line[end]!, far = Math.min(1, last.at + ((last.a - DENSE) / (last.a - next.a)) * (next.at - last.at));
+    if (far < SIDE[0] || far > SIDE[1]) continue;
+    const dark = line.slice(0, end), mean = (k: 'r' | 'g' | 'b' | 'a') => dark.reduce((n, s) => n + s[k], 0) / dark.length;
+    const size = far * long, after = (turn === 90 || turn === 180) === ends; // it lies at the right or at the bottom
+    return { x: flat && after ? w - size : 0, y: !flat && after ? h - size : 0, w: flat ? size : w, h: flat ? h : size,
+      color: `rgba(${[mean('r'), mean('g'), mean('b')].map(Math.round).join(', ')}, ${Math.round(mean('a') * 100) / 100})` };
+  }
+  return null;
+}
+
 const SLIVER = 10; // %
 const LINE = 6; // px: thinner than that, a gradient is a line under the words or at the side of them
 
