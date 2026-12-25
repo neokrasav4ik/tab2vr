@@ -4,7 +4,7 @@
 import type { Sight } from './freed-mouse';
 import { asksName } from './name-field';
 import { PageWalk } from './page-walk';
-import { denseSide, fillsOf, gradientColor, hasCut, shownPart, type Cut, type PageArt } from './page-art';
+import { denseSide, fillsOf, gradientColor, hasCut, inLetters, shownPart, type Art, type Cut, type PageArt } from './page-art';
 import { paintDrawings, withAlpha, type Drawing } from './page-drawings';
 import { usedOf } from './hud-extent';
 import { overlap } from './hud-pieces';
@@ -127,11 +127,11 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   const isUnder = (it: TextItem): boolean => { const el = from.get(it); return !!el && isHidden(win, panels, el, it); };
 
   const addText = (r: DOMRect, text: string, cs: CSSStyleDeclaration, opacity: number, own: boolean, zoom: number) => {
-    // Gradient text is transparent text over a background: show it white.
+    // Gradient text is transparent text that shows its background: it gets the colour of that.
     const fill = cs.getPropertyValue('-webkit-text-fill-color') || cs.color;
     out.items.push({
       ...rect(r), text: cs.textTransform === 'uppercase' ? text.toUpperCase() : text,
-      color: alphaOf(fill) < 0.1 ? '#fff' : fill,
+      color: alphaOf(fill) < 0.1 ? (inLetters(cs) && fillOf(cs)) || '#fff' : fill,
       style: cs.fontStyle, weight: cs.fontWeight, size: Math.min(parseFloat(cs.fontSize) * zoom, r.height), family: cs.fontFamily,
       spacing: (parseFloat(cs.letterSpacing) || 0) * zoom, opacity: Math.round(opacity * 10) / 10, own,
     });
@@ -501,7 +501,8 @@ export function isAbove(win: Window, a: Element, b: Element): boolean {
 }
 
 /** The colour of what is behind the contents of an element. */
-function colorOf(cs: CSSStyleDeclaration): string | null {
+function colorOf(cs: CSSStyleDeclaration): string | null { return inLetters(cs) ? null : fillOf(cs); }
+function fillOf(cs: CSSStyleDeclaration): string | null {
   return alphaOf(cs.backgroundColor) > 0.1 ? cs.backgroundColor : gradientColor(fillsOf(cs));
 }
 
@@ -590,7 +591,7 @@ function quiet(color: string): string | null {
 export type ScreenState = 'menu' | 'hud' | 'empty';
 /** `clip`: the part of it that shows, when it doesn't fit its scrolling container. `src`: of an image, which looks the same until that changes.
  * `hole`: a square in the middle of a canvas that is left out, a fraction of its height. */
-export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number; /** a canvas that is the face of a button (a map to press, a card with a car): the colour of the button goes behind it */ face?: true; /** parts of the page where it is not shown */ without?: Rect[]; /** the part of the image that shows, its own pixels */ from?: Rect; /** its corners, px */ round?: number; /** a canvas that has been looked at: another number, another picture */ version?: number; /** a colour over it */ shade?: string; /** a background: under everything else */ behind?: boolean; /** the only colour of an icon */ ink?: string; /** the page's colour behind it */ back?: string; /** how much of it the page lets show, if not all */ opacity?: number }
+export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number; /** a canvas that is the face of a button (a map to press, a card with a car): the colour of the button goes behind it */ face?: true; /** parts of the page where it is not shown */ without?: Rect[]; /** the part of the image that shows, its own pixels */ from?: Rect; /** its corners, px */ round?: number; /** a canvas that has been looked at: another number, another picture */ version?: number; /** a colour over it */ shade?: string; /** the colour under it, and how the page mixes the two */ tint?: Art['tint']; /** a background: under everything else */ behind?: boolean; /** the only colour of an icon */ ink?: string; /** the page's colour behind it */ back?: string; /** how much of it the page lets show, if not all */ opacity?: number }
 export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[]; pictures?: Picture[]; drawings?: Drawing[]; /** under everything else */ wide?: Wide[] }
 
 const VIEW_PAD = 12;
@@ -1132,8 +1133,10 @@ export function drawPageUi(
         leave(p, r);
       }
       if (p.back) { ctx.fillStyle = p.back; ctx.fillRect(p.x * s, p.y * s, p.w * s, p.h * s); }
+      if (p.tint) { ctx.fillStyle = p.tint.color; ctx.fillRect(p.x * s, p.y * s, p.w * s, p.h * s); ctx.globalCompositeOperation = p.tint.blend; }
       if (p.from) ctx.drawImage(p.canvas, p.from.x, p.from.y, p.from.w, p.from.h, p.x * s, p.y * s, p.w * s, p.h * s);
       else ctx.drawImage(p.canvas, p.x * s, p.y * s, p.w * s, p.h * s);
+      if (p.tint) ctx.globalCompositeOperation = 'source-over';
       if (p.shade) { ctx.fillStyle = p.shade; ctx.fillRect(p.x * s, p.y * s, p.w * s, p.h * s); }
       ctx.restore();
     }

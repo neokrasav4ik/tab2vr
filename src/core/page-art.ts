@@ -106,7 +106,10 @@ export function layersOf(list: string): string[] {
 export interface Cut { canvas: HTMLImageElement; src: string; from: Rect; w: number; h: number; x: number; y: number; turn: [number, number, number, number] }
 
 /** `src`: it looks the same until that changes. `from`: the part of it that shows. `ink`: the text colour, if it is drawn in that. */
-export interface Art { canvas: HTMLImageElement; src: string; from?: Rect; ink?: string; /** a colour over it */ shade?: string }
+export interface Art { canvas: HTMLImageElement; src: string; from?: Rect; ink?: string; /** a colour over it */ shade?: string; /** the colour under it, and how the two are mixed */ tint?: { color: string; blend: GlobalCompositeOperation } }
+
+/** Only the letters show its background: nothing of it stands behind them. */
+export const inLetters = (cs: Pick<CSSStyleDeclaration, 'backgroundClip'>): boolean => !!cs.backgroundClip && cs.backgroundClip.split(',').every((c) => c.trim() === 'text');
 
 /** Is its colour cut out with a picture? A gradient only fades it at an edge. */
 export function hasCut(cs: Pick<CSSStyleDeclaration, 'maskImage'>): boolean { return !!cs.maskImage && cs.maskImage.includes('url('); }
@@ -121,11 +124,12 @@ export class PageArt {
   of(el: Element): Art | null {
     const cs = this.win.getComputedStyle(el);
     if (el.localName === 'svg') return this.drawing(el as SVGSVGElement, cs);
+    if (inLetters(cs)) return null;
     // Often there is a gradient over it, to make the texts stand out.
     const found = this.layerOf(el as HTMLElement, cs.backgroundImage, cs.backgroundSize, cs.backgroundPosition);
     if (!found) return null;
-    const { layer, images, ...picture } = found, shade = layer > 0 ? gradientColor(images.slice(0, layer).join()) : null;
-    return { ...picture, ...(shade && { shade }) };
+    const { layer, images, ...picture } = found, shade = layer > 0 ? gradientColor(images.slice(0, layer).join()) : null, blends = (cs.backgroundBlendMode || 'normal').split(','), blend = blends[layer % blends.length]!.trim();
+    return { ...picture, ...(shade && { shade }), ...(blend !== 'normal' && { tint: { color: cs.backgroundColor, blend: blend as GlobalCompositeOperation } }) };
   }
 
   /** The picture that cuts the colour of an element into a shape: an icon, a blot of paint. Undefined: there is none. Null: not here yet, or it can't be drawn. */

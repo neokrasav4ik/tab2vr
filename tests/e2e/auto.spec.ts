@@ -394,12 +394,32 @@ test('a HUD that goes by the window, on a canvas made for the shape of an eye, f
   const errors = await open(page, 'mode=composer&ui=window-hud');
   await enterVr(page);
   const shown = () => page.evaluate(() => {
-    const { pictures = [] } = (window.__tab2vr as unknown as { ui: { last?: { pictures?: Array<{ x: number; y: number; w: number; h: number }> } } }).ui.last ?? {}, c = [...document.querySelectorAll('canvas')].at(-1)!;
-    return { eye: c.height > innerHeight * 1.1, places: pictures.map(({ x, y, w, h }) => `${x < innerWidth * 0.2 ? 'left' : x + w > innerWidth * 0.8 ? 'right' : 'middle'} ${y < innerHeight * 0.2 ? 'top' : y + h > innerHeight * 0.8 ? 'bottom' : 'middle'} ${w < innerWidth * 0.3 ? 'small' : 'large'}`).sort() };
+    const { pictures = [] } = (window.__tab2vr as unknown as { ui: { last?: { pictures?: Array<{ x: number; y: number; w: number; h: number }> } } }).ui.last ?? {}, c = [...document.querySelectorAll('canvas')].find((e) => e.style.zIndex === '1')!;
+    return { eye: Math.abs(c.width / c.height / (innerWidth / innerHeight) - 1) > 0.05, places: pictures.map(({ x, y, w, h }) => `${x < innerWidth * 0.2 ? 'left' : x + w > innerWidth * 0.8 ? 'right' : 'middle'} ${y < innerHeight * 0.2 ? 'top' : y + h > innerHeight * 0.8 ? 'bottom' : 'middle'} ${w < innerWidth * 0.3 ? 'small' : 'large'}`).sort() };
   });
   await expect.poll(shown, { timeout: 10_000 }).toEqual({ eye: true, places: ['left bottom small', 'right top small'] });
   await page.waitForTimeout(1500);
   expect(await shown(), 'it stays so').toEqual({ eye: true, places: ['left bottom small', 'right top small'] });
+  expect(errors).toEqual([]);
+});
+
+test('letters that show their background have no plate behind them, and a texture on a button keeps its colour', async ({ page }) => {
+  const errors = await open(page, 'mode=composer');
+  await page.evaluate(() => {
+    const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), g = c.getContext('2d')!;
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, 64, 64);
+    const art = `url(${c.toDataURL()})`;
+    document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;inset:0;z-index:30;background:#000c"><h1 style="position:absolute;left:300px;top:150px;font-size:60px;margin:0;color:transparent;background:#eeede3 ${art};background-clip:text">PAUSED</h1>
+      <button style="position:absolute;left:300px;top:300px;width:300px;height:80px;border:0;font-size:30px;color:#fff;background:#0ff ${art};background-blend-mode:multiply">Resume</button></div>`);
+  });
+  await enterVr(page);
+  const last = () => page.evaluate(() => {
+    const { items = [], pictures = [], boxes = [] } = (window.__tab2vr as unknown as { ui: { last: { items: Array<{ text: string; color: string }>; pictures?: Array<{ y: number; tint?: { blend: string } }>; boxes: Array<{ kind: string; x: number; y: number; w: number; h: number }> } | null } }).ui.last ?? {};
+    return { title: items.find((i) => i.text === 'PAUSED')?.color, pictures: pictures.map((p) => [Math.round(p.y), p.tint?.blend]), plates: boxes.filter((b) => b.kind === 'plate' && b.x >= 290 && b.y > 100 && b.y < 250 && b.w < 600).length };
+  });
+  await expect.poll(last, { timeout: 10_000 }).toEqual({ title: 'rgb(238, 237, 227)', pictures: [[300, 'multiply']], plates: 0 });
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, 'the button is not white, in both eyes').toBeGreaterThan(100);
   expect(errors).toEqual([]);
 });
 

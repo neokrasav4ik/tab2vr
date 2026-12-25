@@ -176,8 +176,8 @@ export class HudPieces {
   /** Call before anything else changes how the page draws on it. */
   watch(canvas: HTMLCanvasElement): void {
     if (this.letters.has(canvas)) return;
-    this.letters.set(canvas, new Letters(canvas, () => this.win.performance.now()));
     this.noted.set(canvas, noteUsed(canvas, this.win));
+    this.letters.set(canvas, new Letters(canvas, () => this.win.performance.now()));
   }
 
   /** `shown`: where all of it would be on the page. Only what is there: the rest of it would be drawn and handed over for nothing. Null: that can't be told. */

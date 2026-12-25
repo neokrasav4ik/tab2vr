@@ -13,24 +13,54 @@ export function usedOf(canvas: HTMLCanvasElement): Size {
   return { width: Math.min(width, part?.width ?? width), height: Math.min(height, part?.height ?? height) };
 }
 
-/** Notes it from now on. Call before anything else changes how the page draws on it. Returns what undoes it. */
+/** What a canvas forgets when it gets another size. */
+const STATE = ['fillStyle', 'strokeStyle', 'font', 'textAlign', 'textBaseline', 'lineWidth', 'lineCap', 'lineJoin', 'miterLimit', 'globalAlpha', 'globalCompositeOperation', 'shadowColor', 'shadowBlur', 'shadowOffsetX', 'shadowOffsetY', 'imageSmoothingEnabled'] as const;
+
+function enlarge(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, width: number, height: number): void {
+  const at = ctx.getTransform(), was = STATE.map((k) => ctx[k]);
+  canvas.width = Math.max(canvas.width, width);
+  canvas.height = Math.max(canvas.height, height);
+  STATE.forEach((k, i) => { (ctx as unknown as Record<string, unknown>)[k] = was[i]; });
+  ctx.setTransform(at);
+}
+
+/**
+ * Notes it from now on. A window may also be larger than the picture of an eye: what the page draws beyond the canvas then would be lost,
+ * so it gets a larger one. Call before anything else changes how the page draws on it. Returns what undoes it.
+ */
 export function noteUsed(canvas: HTMLCanvasElement, win: Pick<Window, 'innerWidth' | 'innerHeight'>): () => void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return () => {};
-  const { clearRect } = ctx, own = Object.hasOwn(ctx, 'clearRect');
-  const noting: typeof clearRect = function (this: CanvasRenderingContext2D, x, y, w, h) {
-    const { a, b, c, d, e, f } = this.getTransform(), { width, height } = canvas, right = a * (x + w) + e, bottom = d * (y + h) + f, { innerWidth, innerHeight } = win;
-    const all = right > width - 2 && bottom > height - 2, window = Math.abs((right * innerHeight) / (bottom * innerWidth) - 1) < SAME;
-    if (!b && !c && a * x + e < 1 && d * y + f < 1 && (all || (window && right > width * LEAST && bottom > height * LEAST))) {
-      if (all) parts.delete(canvas);
-      else parts.set(canvas, { width: Math.min(width, Math.round(right)), height: Math.min(height, Math.round(bottom)) });
-    }
-    clearRect.call(this, x, y, w, h);
+  const page = { clearRect: ctx.clearRect, fillRect: ctx.fillRect, fillText: ctx.fillText }, own = Object.keys(page).filter((k) => Object.hasOwn(ctx, k));
+  let short = false, lost = false; // the page has cleared more than there is, and drawn there
+  const look = (x: number, y: number): void => {
+    if (!short || lost) return;
+    const { a, b, c, d, e, f } = ctx.getTransform();
+    lost = a * x + c * y + e > canvas.width || b * x + d * y + f > canvas.height;
   };
-  ctx.clearRect = noting;
+  const noting: typeof page = {
+    clearRect(x, y, w, h) {
+      const { a, b, c, d, e, f } = ctx.getTransform(), { innerWidth, innerHeight } = win, right = a * (x + w) + e, bottom = d * (y + h) + f;
+      if (!b && !c && a * x + e < 1 && d * y + f < 1) {
+        const window = Math.abs((right * innerHeight) / (bottom * innerWidth) - 1) < SAME;
+        if (window && lost) enlarge(ctx, canvas, Math.round(right), Math.round(bottom));
+        const { width, height } = canvas;
+        lost = false;
+        short = window && (right > width + 2 || bottom > height + 2);
+        if (right > width - 2 && bottom > height - 2) parts.delete(canvas);
+        else if (window && right > width * LEAST && bottom > height * LEAST) parts.set(canvas, { width: Math.min(width, Math.round(right)), height: Math.min(height, Math.round(bottom)) });
+      }
+      page.clearRect.call(ctx, x, y, w, h);
+    },
+    fillRect(x, y, w, h) { look(x, y); page.fillRect.call(ctx, x, y, w, h); },
+    fillText(text, x, y, ...most) { look(x, y); page.fillText.call(ctx, text, x, y, ...most); },
+  };
+  Object.assign(ctx, noting);
   return () => {
     parts.delete(canvas);
-    if (ctx.clearRect !== noting) return;
-    if (own) ctx.clearRect = clearRect; else delete (ctx as Partial<CanvasRenderingContext2D>).clearRect;
+    for (const k of Object.keys(page) as Array<keyof typeof page>) {
+      if (ctx[k] !== noting[k]) continue;
+      if (own.includes(k)) Object.assign(ctx, { [k]: page[k] }); else delete (ctx as Partial<CanvasRenderingContext2D>)[k];
+    }
   };
 }
