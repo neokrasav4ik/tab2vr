@@ -52,9 +52,9 @@ export function refusal(e: unknown, headset: boolean | null): string | null {
   return headset === false ? NO_HEADSET : null;
 }
 
-const contexts = new WeakSet<HTMLCanvasElement>(), away = new WeakSet<HTMLCanvasElement>();
+const contexts = new WeakMap<HTMLCanvasElement, WebGLRenderingContext>(), away = new WeakSet<HTMLCanvasElement>();
 /** The page has asked this canvas for WebGL. */
-export function noteGl(canvas: HTMLCanvasElement): void { contexts.add(canvas); }
+export function noteGl(canvas: HTMLCanvasElement, gl: RenderingContext): void { contexts.set(canvas, gl as WebGLRenderingContext); }
 
 /** The page may hand a canvas to a worker, where no extension can follow it. */
 export function watchWorkers(win: Window & typeof globalThis): void {
@@ -65,6 +65,12 @@ export function watchWorkers(win: Window & typeof globalThis): void {
     away.add(this);
     return out;
   };
+}
+
+/** A page may ask for WebGL only to see that it is there, long before its engine has arrived. */
+function draws(canvas: HTMLCanvasElement): boolean {
+  const gl = contexts.get(canvas);
+  return !gl || !!gl.getParameter(gl.CURRENT_PROGRAM);
 }
 
 const WAIT_MS = 5000; // an engine that has just begun may still be a loading screen, or three.js that has not told of itself
@@ -87,7 +93,8 @@ export class OtherEngines {
     if (away.has(canvas)) return { name: null, how: 'worker' };
     const told = canvas.dataset.engine ?? ''; // three.js and Babylon.js both sign their canvas
     if (/^three/i.test(told)) return { name: 'three.js', how: 'late' };
-    return { name: /^babylon/i.test(told) ? 'Babylon.js' : this.named(canvas), how: 'other' };
+    const name = /^babylon/i.test(told) ? 'Babylon.js' : this.named(canvas);
+    return name || draws(canvas) ? { name, how: 'other' } : null;
   }
 
   private named(canvas: HTMLCanvasElement): string | null {

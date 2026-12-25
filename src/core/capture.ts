@@ -42,7 +42,7 @@ export function installCapture({ win, antialias, onRenderer, onScene }: CaptureO
     noteTextures(gl);
     keepVertexShadows(gl);
     keepGlowClear(gl);
-    if (gl) noteGl(this);
+    if (gl) noteGl(this, gl);
     noteCanvas(this, type, gl);
     return gl;
   } as typeof proto.getContext;

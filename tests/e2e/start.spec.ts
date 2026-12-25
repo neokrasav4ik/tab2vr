@@ -23,6 +23,12 @@ for (const [engine, text] of [['unity', 'made with Unity'], ['babylon', 'made wi
   });
 }
 
+test('a page that has only looked whether there is WebGL may still load three.js', async ({ page }) => {
+  await open(page, '/other.html?engine=asked');
+  await page.waitForTimeout(8000);
+  await expect(said(page)).toContainText('No 3D scene on this page yet');
+});
+
 test('a page without 3D says what is needed', async ({ page }) => {
   await open(page, '/other.html');
   await expect(said(page)).toContainText('No 3D scene on this page yet');

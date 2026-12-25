@@ -5,7 +5,7 @@
 <style>body { margin: 0 } canvas { display: block; width: 100vw; height: 100vh }</style>
 <body>
 <script>
-  // ?engine=unity|babylon|unknown|worker: what draws the page. Without it there is no 3D here at all.
+  // ?engine=unity|babylon|unknown|worker|asked: what draws the page (asked: nothing yet, it has only looked whether there is WebGL). Without it there is no 3D here at all.
   const engine = new URLSearchParams(location.search).get('engine');
   if (!engine) document.body.textContent = 'A usual page';
   else {
@@ -15,6 +15,14 @@
     if (engine === 'worker') canvas.transferControlToOffscreen();
     else {
       const gl = canvas.getContext('webgl2');
+      if (engine === 'unknown') {
+        const program = gl.createProgram();
+        for (const [type, text] of [[gl.VERTEX_SHADER, 'void main() { gl_Position = vec4(0.0); }'], [gl.FRAGMENT_SHADER, 'void main() { gl_FragColor = vec4(1.0); }']]) {
+          const shader = gl.createShader(type);
+          gl.shaderSource(shader, text); gl.compileShader(shader); gl.attachShader(program, shader);
+        }
+        gl.linkProgram(program); gl.useProgram(program);
+      }
       const draw = () => { gl.clearColor(0.2, 0.3, 0.5, 1); gl.clear(gl.COLOR_BUFFER_BIT); requestAnimationFrame(draw); };
       draw();
     }
