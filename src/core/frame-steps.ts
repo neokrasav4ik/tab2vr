@@ -493,7 +493,7 @@ export class FrameSteps {
   /** For a finishing touch on the whole picture: drops, dark corners. Asked when its shader is about to run, and what it reads is known. */
   private shiftOf(i: number, step: Step): Shift | null {
     if (step.aware || !step.readings) return null;
-    const { target } = step.state, { width, height } = target && !step.toScreen ? target : this;
+    const { target } = step.state, { width, height } = target && !step.toScreen ? target : this.painted ?? this;
     // Pages that make a small picture and enlarge it at the end may put these on the small one.
     return width >= 256 && Math.abs(width * this.height - height * this.width) <= this.width + this.height + width + height ? shiftOfLens(this.eyes[i]!.projectionMatrix.elements, width, height) : null;
   }
@@ -527,6 +527,9 @@ export class FrameSteps {
     }
   }
 
+  /** What the last step for the screen is drawn into: the eye itself, or a canvas as large as the page believes. */
+  private painted: { width: number; height: number } | null = null;
+
   private toScreen(i: number, draw: () => void, step?: Step): void {
     const r = this.renderer, target = this.target!, { depthBuffer } = target, previous = r.getRenderTarget();
     Object.assign(target, { samples: 0, depthBuffer: false }); // no samples until the end of the frame, as in EyePipeline
@@ -535,9 +538,9 @@ export class FrameSteps {
     const { canvas } = this, [width, height] = this.canvasSize, object = step?.object, first = object && (this.steps.find((s) => s.toScreen) ?? step) === step;
     const paint = () => { this.apart(object ? () => canvas.watch(object, draw) : draw); };
     try {
-      const part = this.even?.parts[i];
-      if (first && part) canvas.draw(target, i, width, height, paint, part);
-      else if (first && (width !== target.width || height !== target.height) && canvas.wanted(object)) canvas.draw(target, i, width, height, paint); else paint();
+      const part = first ? this.even?.parts[i] : undefined, own = !!part || (first && (width !== target.width || height !== target.height) && canvas.wanted(object));
+      this.painted = own ? { width, height } : target;
+      if (own) canvas.draw(target, i, width, height, paint, part); else paint();
     } finally {
       target.depthBuffer = depthBuffer;
       r.setRenderTarget(previous);
