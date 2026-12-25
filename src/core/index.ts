@@ -781,8 +781,12 @@ export class Tab2VR {
   private noteInside(v: View, args: Parameters<RenderFn>): void {
     const [scene, camera] = args as [Scene, PerspectiveCamera];
     if (!scene?.isScene || !camera?.isPerspectiveCamera || scene.overrideMaterial || cutsAway(camera)) return;
-    if (scene === v.selector.main) v.selector.seen(scene, this.win.performance.now(), null);
-    else if (isViewSized(v.renderer.getRenderTarget() as WebGLRenderTarget | null, v.canvasWidth)) this.noteCandidate(v, scene, camera, v.canvasWidth, null);
+    // A page may keep its passes out of sight. What it draws in here goes to the screen, unlike what its puddles show, drawn beside it:
+    // without a word from here, their camera would soon be the only one still seen.
+    if (scene === v.selector.main && (camera === v.camera || v.cameras.known(this.win.performance.now()))) {
+      v.selector.seen(scene, this.win.performance.now(), null);
+      if (camera === v.camera) v.cameras.seen(camera, v.canvasWidth, this.win.performance.now(), true);
+    } else if (isViewSized(v.renderer.getRenderTarget() as WebGLRenderTarget | null, v.canvasWidth)) this.noteCandidate(v, scene, camera, v.canvasWidth, null, scene === v.selector.main);
   }
 
   private noteCandidate(v: View, scene: Scene, camera: PerspectiveCamera, width: number, triangles: number | null, shown = false): boolean {

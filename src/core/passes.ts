@@ -81,6 +81,8 @@ export class CameraSelector<C extends object> {
     this.lastSeen = now;
     return true;
   }
+  /** The player's camera is known from what goes to the screen, not only from the size of its picture, and is still in use. */
+  known(now: number): boolean { return this.shown && now - this.lastSeen <= STALE_MS; }
   reset(): void { this.main = this.next = null; this.width = 0; this.shown = false; }
 }
 

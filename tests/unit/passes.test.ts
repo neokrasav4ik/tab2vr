@@ -104,6 +104,15 @@ describe('CameraSelector', () => {
     expect(c.seen(player, 500, 100), 'smaller: when the old one is gone').toBe(false);
     expect(c.seen(player, 500, 600)).toBe(true);
   });
+  it('is known while the picture on the screen comes from it, and not when it has gone', () => {
+    const c = new CameraSelector<object>();
+    c.seen(player, 1000, 0);
+    expect(c.known(1), 'only the largest so far').toBe(false);
+    c.seen(player, 1000, 16, true);
+    expect(c.known(100)).toBe(true);
+    expect(c.known(1000)).toBe(false);
+    expect(c.seen(cutscene, 1000, 1000, true), 'the page has another one now').toBe(true);
+  });
   it('the page may lower its resolution', () => {
     const c = new CameraSelector<object>();
     c.seen(player, 1000, 0);
