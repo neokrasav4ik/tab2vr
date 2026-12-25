@@ -1,6 +1,8 @@
 // Animation frames: page ↔ headset. While VR is on, requestAnimationFrame callbacks are run on headset frames.
 
 const FAKE_BASE = 1e9;
+/** A frame may well have begun a little before the page asked for it. One this much older, ms, waited behind a page that was busy loading. */
+const STALE_MS = 100;
 
 /** `run` sees `performance.now()` this many ms behind. It still goes on, for pages that work until their time is up. */
 export function withLateClock(win: Window, late: number, run: () => number): number {
@@ -26,17 +28,41 @@ export class FrameQueue {
   private stopped = false;
   private nextId = FAKE_BASE;
   readonly nativeRAF: typeof requestAnimationFrame;
+  private readonly now: () => number;
+  /** The time that the page was told last. */
+  private told = -Infinity;
+  /** Callbacks of the page are running. */
+  private running = false;
 
   /** `onError`: true when the page isn't to blame, and its callback gets another go in the next frame. */
   constructor(win: Window, private readonly onError: (e: unknown) => boolean | void) {
     this.nativeRAF = win.requestAnimationFrame.bind(win);
     const nativeCAF = win.cancelAnimationFrame.bind(win);
+    const { performance } = win;
+    this.now = performance ? performance.now.bind(performance) : () => -Infinity;
     win.requestAnimationFrame = (cb) => {
-      if (!this.redirect) return this.nativeRAF(cb);
-      if (!this.stopped) this.queue.set(++this.nextId, cb);
+      const timed = this.onward(cb);
+      if (!this.redirect) return this.nativeRAF(timed);
+      if (!this.stopped) this.queue.set(++this.nextId, timed);
       return this.nextId;
     };
     win.cancelAnimationFrame = (id) => { if (!this.queue.delete(id)) nativeCAF(id); };
+  }
+
+  /**
+   * `cb` with a time that never goes back. After a long load the browser gives the first frame the time at which it was due, seconds before the page asked for it,
+   * and between the clock of the screen and that of the headset there may be a step too. Pages limit how long a frame may be, but not that it is shorter than
+   * nothing: their fades then grow without end, and the picture is torn or black for good.
+   */
+  private onward(cb: FrameRequestCallback): FrameRequestCallback {
+    const asked = this.running ? -Infinity : this.now();
+    return (time) => {
+      const known = Math.min(this.told, this.now()), at = Math.max(time < asked - STALE_MS ? asked : time, known);
+      const outer = this.running;
+      this.told = at;
+      this.running = true;
+      try { cb(at); } finally { this.running = outer; }
+    };
   }
 
   /** Run everything requested before this frame; callbacks added meanwhile wait for the next one. */

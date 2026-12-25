@@ -67,6 +67,36 @@ describe('FrameQueue', () => {
     for (let i = 0; i < 4; i++) q.flush(i);
     expect([late, early]).toEqual([4, 4]);
   });
+  it('a frame never takes the page back in time: not the first one after a long load, and not on the way into VR and out of it', () => {
+    const native: FrameRequestCallback[] = [], seen: number[] = [];
+    let now = 20_000;
+    const win = { performance: { now: () => now }, requestAnimationFrame: (cb: FrameRequestCallback) => native.push(cb), cancelAnimationFrame: vi.fn() } as unknown as Window;
+    const q = new FrameQueue(win, vi.fn());
+    const at = (time: number, run: (t: number) => void) => { now = Math.max(now, time) + 5; run(time); };
+    win.requestAnimationFrame(function loop(t) { seen.push(t); win.requestAnimationFrame(loop); });
+    at(5_000, (t) => { native.shift()!(t); }); // it was due while the page was loading
+    at(20_016, (t) => { native.shift()!(t); });
+    q.redirect = true;
+    at(20_032, (t) => { native.shift()!(t); });
+    at(20_020, (t) => { q.flush(t); });
+    at(20_045, (t) => { q.flush(t); });
+    expect(seen).toEqual([20_000, 20_016, 20_032, 20_032, 20_045]);
+  });
+  it('a frame that began just before the page asked for it keeps its time, and one from the future does not stop the clock', () => {
+    const native: FrameRequestCallback[] = [], seen: number[] = [];
+    let now = 1000;
+    const win = { performance: { now: () => now }, requestAnimationFrame: (cb: FrameRequestCallback) => native.push(cb), cancelAnimationFrame: vi.fn() } as unknown as Window;
+    new FrameQueue(win, vi.fn());
+    const loop = (t: number) => { seen.push(t); };
+    win.requestAnimationFrame(loop);
+    native.shift()!(990);
+    win.requestAnimationFrame(loop);
+    native.shift()!(900_000);
+    now = 1032;
+    win.requestAnimationFrame(loop);
+    native.shift()!(1030);
+    expect(seen).toEqual([990, 900_000, 1032]);
+  });
   it('hands the loop back to the browser after VR', () => {
     const { win, q, native } = setup();
     q.redirect = true;
