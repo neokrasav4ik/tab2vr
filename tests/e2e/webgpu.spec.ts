@@ -469,20 +469,40 @@ test('steps: a page that works out its size again in the middle of a frame, from
   expect(errors).toEqual([]);
 });
 
+/** Lenses that look to the sides and down, as those of a headset. */
+const headsetLenses = (page: Page) => page.evaluate(() => {
+  const own = Object.getOwnPropertyDescriptor(XRView.prototype, 'projectionMatrix')!;
+  Object.defineProperty(XRView.prototype, 'projectionMatrix', { configurable: true, get(this: XRView) {
+    const m = new Float32Array(own.get!.call(this) as Float32Array);
+    m[8] = this.eye === 'left' ? -0.2424 : 0.2424;
+    m[9] = -0.193;
+    return m;
+  } });
+});
+
+test('a page that works out by hand where each point looks to, and only knows lenses that look straight ahead: what it draws so is in its place for each eye', async ({ page }, info) => {
+  const errors = await open(page, 'mode=steps&ray');
+  await headsetLenses(page);
+  await enterVr(page);
+  await keepSize(page);
+  // The ball is right above the red box.
+  const places = async () => {
+    const box = await eyes(page, 'red'), ball = await eyes(page, 'magenta');
+    return Math.min(box.left.count, box.right.count, ball.left.count, ball.right.count) < 100 ? null : { box, ball };
+  };
+  await expect.poll(async () => { const p = await places(); return p ? Math.max(Math.abs(p.box.left.x - p.ball.left.x), Math.abs(p.box.right.x - p.ball.right.x)) : 1; }, { timeout: 20_000 }).toBeLessThan(0.01);
+  await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
+  const { box } = (await places())!;
+  expect(box.left.x - box.right.x, 'the lenses of the headset still look to the sides').toBeGreaterThan(0.1);
+  expect(errors).toEqual([]);
+});
+
 for (const mode of ['pipeline', 'steps']) test(`${mode}: lights that three.js sorts by parts of the picture reach as far as others, with the lenses of a headset`, async ({ page: plain, context }) => {
   const seen: Array<Awaited<ReturnType<typeof eyes>>> = [];
   for (const lights of ['plain', 'clustered']) {
     const page = lights === 'plain' ? plain : await context.newPage();
     const errors = await open(page, `mode=${mode}&lights=${lights}`);
-    await page.evaluate(() => {
-      const own = Object.getOwnPropertyDescriptor(XRView.prototype, 'projectionMatrix')!;
-      Object.defineProperty(XRView.prototype, 'projectionMatrix', { configurable: true, get(this: XRView) {
-        const m = new Float32Array(own.get!.call(this) as Float32Array);
-        m[8] = this.eye === 'left' ? -0.2424 : 0.2424;
-        m[9] = -0.193;
-        return m;
-      } });
-    });
+    await headsetLenses(page);
     await enterVr(page);
     await keepSize(page);
     const before = await xrFrames(page);

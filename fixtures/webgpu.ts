@@ -13,6 +13,7 @@
 //   ?ui=menu | hud | form | canvas               HTML interface over the canvas
 //   ?reversed                           a depth buffer the other way round: 1 is near, 0 is far
 //   ?behind                             a dark wall behind the red box
+//   ?ray                                with steps: the last one draws a ball over the red box, from the way the camera looks and how wide its lens is
 //   ?sheet                              with steps: one quad for all of them, which gets another material each time
 //   ?tunes                              with steps: the page works its size out from its window, and does it again in the frame after `__tune = <pixels to a px>`
 //   ?pixels                             the last step of the pipeline, or of the steps, takes its picture pixel by pixel, as sharpening does
@@ -159,7 +160,15 @@ if (mode === 'steps') {
     return mix(texture(world.texture, uv()), before.sample(there), inside.select(0.9, 0));
   })());
   const measure = quad(Fn(() => lightBefore.sample(vec2(0.5)).add(0.2).min(1))());
-  const finish = quad(Fn(() => vec4((params.has('pixels') ? picture.load(ivec2(screenCoordinate.xy)) : picture.sample(uv())).rgb.mul(light.sample(vec2(0.5)).r), 1))());
+  // Knows only lenses that look straight ahead, as pages do that march through fog by hand.
+  const sight = { right: uniform(new THREE.Vector3()), up: uniform(new THREE.Vector3()), ahead: uniform(new THREE.Vector3()), from: uniform(new THREE.Vector3()), wide: uniform(new THREE.Vector2()) };
+  const overBall = (colour: THREE.Node<'vec4'>) => {
+    const at = uv().sub(0.5).mul(vec2(1, -1)).mul(sight.wide), ray = normalize(sight.ahead.add(sight.right.mul(at.x)).add(sight.up.mul(at.y)));
+    const to = uniform(new THREE.Vector3(0, 2.2, 1.8)).sub(sight.from), miss = length(to.sub(ray.mul(to.dot(ray))));
+    return miss.lessThan(0.2).and(to.dot(ray).greaterThan(0)).select(vec4(0.8, 0, 0.8, 1), colour);
+  };
+  const seen = (colour: THREE.Node<'vec4'>) => (params.has('ray') ? overBall(colour) : colour);
+  const finish = quad(Fn(() => seen(vec4((params.has('pixels') ? picture.load(ivec2(screenCoordinate.xy)) : picture.sample(uv())).rgb.mul(light.sample(vec2(0.5)).r), 1)))());
   let turn = 0;
   const limit = Number(params.get('limit') ?? Infinity);
   let sharp = 1;
@@ -188,6 +197,11 @@ if (mode === 'steps') {
       if ((drawn = !drawn)) return;
     }
     was.copy(now);
+    camera.matrixWorld.extractBasis(sight.right.value, sight.up.value, sight.ahead.value);
+    sight.ahead.value.negate();
+    sight.from.value.setFromMatrixPosition(camera.matrixWorld);
+    const high = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    sight.wide.value.set(high * camera.aspect, high);
     now.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     back.value.multiplyMatrices(was, turned.copy(now).invert());
     const { toneMapping } = renderer;
