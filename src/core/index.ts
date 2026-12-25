@@ -488,9 +488,10 @@ export class Tab2VR {
 
   private attach(renderer: WebGLRenderer, how: string): void {
     if (this.views.some((v) => v.renderer === renderer)) return;
+    const gpu = asGpu(renderer);
+    if (!gpu && hasNoContext(renderer)) return this.log.info('a renderer of the page itself in the clothes of three.js (' + how + '): it draws with something else than WebGL');
     this.direct?.dispose();
     this.direct = null;
-    const gpu = asGpu(renderer);
     const v: View = {
       renderer, gpu, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: (how === 'late' && gpu?.getAnimationLoop?.()) || null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), reflections: new WeakSet(), camera: null,
@@ -2110,6 +2111,10 @@ function goesBefore(v: View, best: View): boolean {
   const [a, b] = [seesThrough(v), seesThrough(best)];
   if (a !== b && area(a ? best : v) > area(a ? v : best) / 2) return b;
   return v.canvasWidth > best.canvasWidth;
+}
+/** Some pages keep the scenes of three.js and draw them with WebGPU of their own, behind the same functions. There is nothing of WebGL to take over. */
+function hasNoContext(r: WebGLRenderer): boolean {
+  try { return typeof r.getContext === 'function' && !r.getContext(); } catch { return false; }
 }
 function isLost(v: View): boolean { return !v.gpu && v.renderer.getContext().isContextLost(); }
 

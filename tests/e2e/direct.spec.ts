@@ -23,6 +23,18 @@ async function open(page: Page, query = '', binding = true): Promise<string[]> {
   return errors;
 }
 
+test('own WebGPU behind the functions of three.js: the page still goes into VR with its own drawing', async ({ page }) => {
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+    const facade = { domElement: document.createElement('canvas'), render() {}, setAnimationLoop() {}, getContext: () => null, getRenderTarget: () => null, xr: {}, info: { render: {} } };
+    (window as unknown as { __THREE_DEVTOOLS__?: EventTarget }).__THREE_DEVTOOLS__?.dispatchEvent(new CustomEvent('observe', { detail: facade }));
+  }));
+  await open(page);
+  expect((await report(page)).log.join('\n')).toContain('in the clothes of three.js');
+  await enterVr(page);
+  await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); }).toBeGreaterThan(100);
+  expect((await report(page)).direct).not.toBeNull();
+});
+
 for (const query of ['', 'zup', 'still', 'origin', 'limit=5']) {
   test(`own WebGPU ${query}: stereo in, the page's effects in their place, clean exit`, async ({ page }, info) => {
     const errors = await open(page, query);
