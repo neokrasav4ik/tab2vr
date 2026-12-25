@@ -1409,6 +1409,7 @@ export class Tab2VR {
       const numbers = this.eyeFrames.numbers = new EyeNumbers(v.camera!, true);
       const { eyeFrames } = this;
       numbers.ahead = () => eyeFrames.ahead();
+      numbers.blursOnly = () => eyeFrames.last?.remembers === false;
       eyeFrames.last!.live = (value) => numbers.liveOf(value);
       eyeFrames.last!.aside = (f) => numbers.aside(f);
       eyeFrames.last!.middle = () => eyeFrames.middle;

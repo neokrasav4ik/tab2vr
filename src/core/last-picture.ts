@@ -224,6 +224,8 @@ export class LastPicture {
   /** Buffers with the picture of the frame before, and one like that for the second eye: smoothed with what the other eye has seen, edges would tear. */
   private readonly twins = new Map<WebGLRenderTarget, { twin: WebGLRenderTarget; drawn: boolean } | null>();
   private apart = false;
+  /** Does the page use a picture of its last frame in the next one? Null: not known yet. */
+  remembers: boolean | null = null;
   /** How the page has left the buffers that are drawn to again. */
   private readonly turned = new Map<WebGLRenderTarget, Part['own']>();
   private readonly poses = new Poses();
@@ -304,7 +306,11 @@ export class LastPicture {
     this.playing = true;
     try {
       const done = lasting(this.calls);
-      if (apart) for (const t of memories(this.calls, (v) => this.owners.get(v as object))) if (!this.twins.has(t)) this.twins.set(t, null);
+      if (apart) {
+        const kept = memories(this.calls, (v) => this.owners.get(v as object));
+        for (const t of kept) if (!this.twins.has(t)) this.twins.set(t, null);
+        this.remembers = !!this.remembers || kept.size > 0;
+      }
       this.apart = apart && this.twins.size > 0;
       for (const c of this.calls) {
         if (done.has(c)) continue;

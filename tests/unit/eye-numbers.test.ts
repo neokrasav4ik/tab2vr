@@ -417,3 +417,23 @@ it('a page may know the reach of its lens from edge to edge, and not that a lens
   expect(wide.toArray()).toEqual(own);
   n.dispose();
 });
+
+it('a page that only blurs what moves is not told that the head has turned, just where the body has gone', () => {
+  const head = (yaw: number, x: number) => ({ ...view(0), world: new Matrix4().makeRotationY(yaw).setPosition(x + 0.03, 1.6, 0) });
+  const seen = (blurs: boolean, body: number) => {
+    const p = page(), scene = new Scene(), { numbers } = p;
+    numbers.blursOnly = () => blurs;
+    let back = () => {};
+    for (const [at, yaw] of [[0, 0], [0, 0], [body, 0.2]] as const) {
+      back();
+      p.frame(at);
+      numbers.body = new Matrix4().makeTranslation(at, 0, 0);
+      look(numbers, 0, head(yaw, at));
+      back = numbers.toEye(0, scene);
+    }
+    return p.was.clone();
+  };
+  near(seen(true, 0), clip(head(0.2, 0))); // only the head has moved: nothing to blur
+  near(seen(true, 0.5), clip(head(0.2, 0))); // the body has gone: from where it was, looking as now
+  near(seen(false, 0.5), clip(head(0, 0))); // what smooths its picture with the last one needs what the eye has really seen
+});

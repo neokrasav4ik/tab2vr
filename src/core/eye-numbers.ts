@@ -29,7 +29,7 @@ type Sight = Middle | Axis | Reach | Glass;
 /** What an eye sees. `sides`: through the page's other cameras. */
 export interface EyeView { world: Matrix4; projection: Matrix4; sides?: readonly EyeView[] }
 /** `cameras`: whose views the `sides` are. A recipe is asked again later on, and by then the page's picture may have other parts. */
-interface Known extends EyeView { cameras: readonly PerspectiveCamera[] }
+interface Known extends EyeView { cameras: readonly PerspectiveCamera[]; /** where the player's body was, without the head */ body?: Matrix4 }
 export type Target = Matrix4 | Vector3 | Vector2;
 /** How the page made a matrix. `place`: only where that matrix puts things. */
 export interface Made { recipe: Recipe | Sight; place: boolean }
@@ -135,6 +135,12 @@ export class EyeNumbers {
   private sight = 0;
   /** Pages look for what is in view before they draw, and some before they have placed their camera: what the eyes will see then. Null: the camera is the eye already. */
   ahead: (() => Matrix4 | null) | null = null;
+  /** Where the player's body is. Null: not known. */
+  body: Matrix4 | null = null;
+  /** The page keeps none of its pictures for the next frame, so it only compares two views for the blur of what moves. */
+  blursOnly: () => boolean = () => false;
+  /** What the eyes would have seen before with the head as it is now. */
+  private readonly heldStill = new WeakMap<Known, { before: Known; view: Known }>();
   /** Near and far of all the page's cameras, in the numbers of their projections: an eye's lens takes them over. */
   private depths: readonly number[] = [];
 
@@ -279,9 +285,10 @@ export class EyeNumbers {
     if (this.otherDepths()) this.sight++;
     // Without a view through each of the other cameras, what those are at the moment counts, and that may be anything.
     if (known && known.cameras === this.sides && sides.length === this.sides.length && sees(known, world, projection) && sides.length === (known.sides?.length ?? 0)
+      && (this.body && known.body ? same(this.body, known.body.elements) : !this.body === !known.body)
       && sides.every((v, k) => sees(known.sides![k]!, v.world, v.projection))) return;
     this.sight++;
-    const now = { world: world.clone(), projection: projection.clone(), cameras: this.sides, ...(sides.length && { sides: sides.map((v) => ({ world: v.world.clone(), projection: v.projection.clone() })) }) };
+    const now = { world: world.clone(), projection: projection.clone(), cameras: this.sides, ...(this.body && { body: this.body.clone() }), ...(sides.length && { sides: sides.map((v) => ({ world: v.world.clone(), projection: v.projection.clone() })) }) };
     if (this.views[i]) this.views[i]!.now = now; else this.views[i] = { now, before: now, earlier: now };
   }
 
@@ -322,12 +329,26 @@ export class EyeNumbers {
     if (r.op === 'inverse') return this.forEye(r.a, i).invert();
     if (r.op === 'turn') { const a = this.forEye(r.a, i); return a.clone().identity().extractRotation(a); }
     if (r.op === 'product') { const a = this.forEye(r.a, i); return a.multiplyMatrices(a, this.forEye(r.b, i)); }
-    const { now, before } = this.views[i]!, whole = r.frame >= this.from ? now : before, other = r.side;
+    const { now, before } = this.views[i]!, whole = r.frame >= this.from ? now : this.withoutHead(now, before), other = r.side;
     const v = other ? through(whole, other) ?? through(now, other) ?? { world: other.matrixWorld, projection: other.projectionMatrix } : whole;
     if (r.key === 'matrixWorld') return v.world.clone();
     if (r.key === 'matrixWorldInverse') return v.world.clone().invert();
     const lens = eyeLens(v.projection.clone(), v.projection, (other ?? this.camera).projectionMatrix, r.shift);
     return r.key === 'projectionMatrix' ? lens : lens.invert();
+  }
+
+  /**
+   * The eye's view before, for a page that only blurs by it. A head turns all the time, and the player's eyes stay on what they look at:
+   * a blur along with the head would smear just that. So only the way the body has gone since then is left in it.
+   */
+  private withoutHead(now: Known, before: Known): Known {
+    if (now === before || !now.body || !before.body || !this.blursOnly()) return before;
+    const kept = this.heldStill.get(now);
+    if (kept?.before === before) return kept.view;
+    const way = before.body.clone().multiply(now.body.clone().invert()), back = (v: EyeView): Matrix4 => way.clone().multiply(v.world);
+    const view: Known = { ...before, world: back(now), ...(before.sides && { sides: before.sides.map((v, k) => (now.sides?.[k] ? { ...v, world: back(now.sides[k]!) } : v)) }) };
+    this.heldStill.set(now, { before, view });
+    return view;
   }
 
   /** What this would be for an eye, if the page has made it of its camera's matrices. */
