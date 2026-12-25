@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { layoutOf } from '../../src/core/controls';
 import { pairsIn } from '../../src/core/page-source';
-import { KeyWords } from '../../src/core/key-words';
+import { codesOf, KeyWords, labelFrom, onlyKeys } from '../../src/core/key-words';
 
 /** As much of a document as is read here. */
 function dom(html: string): Element {
@@ -201,6 +201,24 @@ it('one key to hover and land: it flies, and both triggers boost; who also jumps
   expect(layoutOf('keys', { words: w, flies: true })).toMatchObject({ 'right-trigger': 'Space', 'left-trigger': 'Space' });
   expect(read(help.replace('map', 'jump')).way).not.toBe('fly');
   expect(read(help.replace('hover and land', 'land mines')).way).not.toBe('fly');
+});
+
+it('a letter together with Shift is a key of its own', () => {
+  expect(codesOf('⇧T')).toEqual(['Shift:KeyT']);
+  expect(codesOf('Shift+T')).toEqual(['Shift:KeyT']);
+  expect(codesOf('⇧')).toEqual(['ShiftLeft']);
+  expect(codesOf('Shift + W')).toEqual(['ShiftLeft', 'KeyW']);
+  expect(onlyKeys('⇧/')).toBe(false);
+  const w = read('<p><code>A</code> <code>D</code> lean · hold <code>⇧</code> for speed · <code>⇧T</code> turbo · <code>⇧H</code> hover and open the doors · <code>⇧F</code> drone (then <code>W</code><code>A</code><code>S</code><code>D</code> fly it)</p><button title="Hover (⇧H)"></button><button title="Turbo (⇧T)"></button><button title="Map (M)"></button>');
+  expect(w.actOf('Shift:KeyT')).toBe('boost');
+  expect(w.labelOf('Shift:KeyT')).toBe('Turbo');
+  expect(w.actOf('KeyT')).toBeUndefined();
+  expect(w.actOf('KeyM')).toBe('map');
+});
+
+it('a bracket that does not end is no part of the name', () => {
+  expect(labelFrom('drone (then')).toBe('Drone');
+  expect(labelFrom('drone (free) view')).toBe('Drone view');
 });
 
 it('a caption with a colon is about the keys after it, what stands before the dot is about the key before', () => {

@@ -16,7 +16,7 @@ function mouse(code: string, names: string[], side: string): Record<string, stri
 }
 const NAMES: Record<string, string> = {
   space: 'Space', spacebar: 'Space', 'space bar': 'Space', пробел: 'Space', shift: 'ShiftLeft', 'left shift': 'ShiftLeft', 'l shift': 'ShiftLeft', ctrl: 'ControlLeft', control: 'ControlLeft', 'left ctrl': 'ControlLeft',
-  tab: 'Tab', enter: 'Enter', return: 'Enter', esc: 'Escape', escape: 'Escape', '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight',
+  tab: 'Tab', enter: 'Enter', return: 'Enter', esc: 'Escape', escape: 'Escape', '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight', '⇧': 'ShiftLeft',
   ...mouse('Button0', ['lmb', 'click', 'mouse 1', 'mouse1', 'mb1', 'лкм'], 'left'), ...mouse('Button2', ['rmb', 'mouse 2', 'mouse2', 'mb2', 'пкм'], 'right'), ...mouse('Button1', ['mmb', 'mouse 3', 'mouse3', 'mb3', 'скм'], 'middle'),
   wheel: 'Wheel', 'mouse wheel': 'Wheel', 'scroll wheel': 'Wheel', scroll: 'Wheel', mouse: 'Mouse', мышь: 'Mouse',
 };
@@ -24,11 +24,13 @@ const ARROW_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 const LONG = Object.keys(NAMES).filter((n) => n.length > 1).sort((a, b) => b.length - a.length).join('|');
 /** The keys that go together are written together, too. */
 const TOGETHER = /^(?:[WASD]{4}|[ZQSD]{4}|WS|SW|AD|DA|QE|EQ|QD|ZS|RF|ZX|ZC)$/;
-const ONE = `(?:(?:${LONG}|arrow keys|arrows|стрелки)(?![\\p{L}\\d])|(?:[WASD]{4}|[ZQSD]{4}|WS|SW|AD|DA|QE|EQ|QD|ZS|RF|ZX|ZC|[A-Z])(?![\\p{L}\\d'’])|[↑↓←→])`;
+/** A letter with Shift held down: "⇧T", "Shift+T". The letters for moving are not among them: "Shift + W" is to run. */
+const SHIFTED = '(?:⇧|shift ?[+] ?)[B-CE-RT-VX-Z](?![\\p{L}\\d\'’])';
+const ONE = `(?:${SHIFTED}|(?:${LONG}|arrow keys|arrows|стрелки)(?![\\p{L}\\d])|(?:[WASD]{4}|[ZQSD]{4}|WS|SW|AD|DA|QE|EQ|QD|ZS|RF|ZX|ZC|[A-Z])(?![\\p{L}\\d'’])|[↑↓←→]|⇧(?![\\p{L}\\d/+?-]))`;
 const KEY = `(?:\\[\\s*${ONE}\\s*\\]|${ONE})`;
 const KEYS = `${KEY}(?:\\s*(?:[/,+&]|\\bor\\b|\\band\\b|\\bили\\b)?\\s*(?:(?:the|tap|hold|press)\\s+)?${KEY})*`;
 const flags = (s: string) => s.replace(new RegExp(LONG, 'g'), (n) => [...n].map((c) => (/\p{L}/u.test(c) ? `[${c}${c.toUpperCase()}]` : c)).join('')); // letters alone must be capitals, words need not
-const LEAD = '(?:(?![↑↓←→\\p{L}])\\W)*'; // an arrow is a key, too, and the letters of other scripts are no marks of a sentence
+const LEAD = '(?:(?![↑↓←→⇧\\p{L}])\\W)*'; // an arrow is a key, too, and the letters of other scripts are no marks of a sentence
 const REST = '(?:(?!\\p{L})\\W)*$';
 const [KEYS_FIRST, KEYS_LAST, KEYS_ONLY, KEYS_TOLD] = [
   `^${LEAD}(?:(?:press|hold|tap|hit|use|нажми(?:те)?)\\s+(?:the\\s+)?)?(${KEYS})(?:\\s+keys?)?\\s*(?:[—–:=-]+>?|\\bto\\b|\\bfor(?: the| a)?\\b)?\\s+(.+)$`,
@@ -135,6 +137,7 @@ export function onlyKeys(text: string): boolean { return KEYS_ONLY.test(text) &&
 export function codesOf(text: string): string[] {
   return (text.match(EACH) ?? []).flatMap((k) => {
     const name = k.toLowerCase();
+    if (/^(?:⇧.|shift ?[+])/.test(name)) return ['Shift:Key' + k.at(-1)];
     if (/^(?:arrow|стрелки)/.test(name)) return ARROW_KEYS;
     if (NAMES[name]) return [NAMES[name]];
     return k.length === 1 || TOGETHER.test(k) ? [...k].map((c) => 'Key' + c) : [];
@@ -472,7 +475,7 @@ const cut = (w: string): string => w.slice(0, 19).replace(/\/[^/]*$/, '').slice(
 const PRESSED_SO = /^(?:hold|tap|press)(?: (?:it )?down)?\s*[,;]\s*(?:(?:and|then)\s+)*(?:(?:let (?:it )?go|release)(?: it)?\s+(?=to\s))?/iu;
 /** Short enough for a small sign: "Jump / double jump / drop" → "Jump". */
 export function labelFrom(does: string): string {
-  const s = does.replace(/\([^)]*\)/g, '').trim().replace(PRESSED_SO, '').replace(/^(?:to|for)\s+(?=\p{L}{2})/iu, '').split(/\s*(?:[·•|;:,.]|\s\/\s|\s[—–-]\s)\s*/).find((p) => /\p{L}{2}/u.test(p)) ?? '';
+  const s = does.replace(/\([^)]*(?:\)|$)/g, '').trim().replace(PRESSED_SO, '').replace(/^(?:to|for)\s+(?=\p{L}{2})/iu, '').split(/\s*(?:[·•|;:,.]|\s\/\s|\s[—–-]\s)\s*/).find((p) => /\p{L}{2}/u.test(p)) ?? '';
   const words = s.split(/\s+/);
   let out = '';
   for (const w of words) { if (out && (out + ' ' + w).length > 18) break; out = out ? out + ' ' + w : w.length > 18 ? cut(w) : w; }

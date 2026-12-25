@@ -178,12 +178,23 @@ export class KeySender {
 
   private key(type: 'keydown' | 'keyup', code: string): void {
     const { document: doc, KeyboardEvent } = this.win;
+    if (code.startsWith('Shift:')) return this.withShift(type, code);
     if (type === 'keydown') this.last = { code, at: this.now };
     const shiftKey = this.down.has('ShiftLeft') || this.down.has('ShiftRight');
     // Escape closes a <dialog> of the page by itself, but the browser does that only for a real key.
     const dialog = type === 'keydown' && code === 'Escape' ? [...doc.querySelectorAll<HTMLDialogElement>('dialog[open]')].filter((d) => d.matches(':modal')).at(-1) : undefined;
     const goes = (doc.activeElement ?? doc.body).dispatchEvent(new KeyboardEvent(type, { ...describeKey(code), shiftKey, bubbles: true, cancelable: true, composed: true }));
     if (dialog?.open && goes && dialog.dispatchEvent(new this.win.Event('cancel', { cancelable: true })) && dialog.open) dialog.close();
+  }
+
+  /** A letter that the page wants together with Shift, as fingers do it: Shift goes down first and comes up last. */
+  private withShift(type: 'keydown' | 'keyup', code: string): void {
+    const { document: doc, KeyboardEvent } = this.win, letter = describeKey(code.slice(6)), own = !this.down.has('ShiftLeft');
+    if (type === 'keydown') this.last = { code, at: this.now };
+    const send = (key: object, shiftKey: boolean) => (doc.activeElement ?? doc.body).dispatchEvent(new KeyboardEvent(type, { ...key, shiftKey, bubbles: true, cancelable: true, composed: true }));
+    if (own && type === 'keydown') send(describeKey('ShiftLeft'), true);
+    send({ ...letter, key: letter.key.toUpperCase() }, true);
+    if (own && type === 'keyup') send(describeKey('ShiftLeft'), false);
   }
 
   private button(down: boolean, code: string): void {

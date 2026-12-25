@@ -39,6 +39,17 @@ describe('KeySender', () => {
     gate.update({}); k.poll({}, gate);
     expect(heard).toEqual(['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].map((t) => [t, 640, 360]));
   });
+  it('a letter with Shift: Shift is down first and up last, and stays down if it was', () => {
+    const seen: string[] = [], body = { dispatchEvent: (e: KeyboardEvent) => seen.push(`${e.type.slice(3)} ${e.key} ${e.shiftKey}`) };
+    class KeyboardEvent { type!: string; key!: string; shiftKey!: boolean; constructor(type: string, init: object) { Object.assign(this, init, { type }); } }
+    const k = new KeySender({ document: { activeElement: null, body }, KeyboardEvent } as never, { a: 'Shift:KeyT', 'left-trigger': 'ShiftLeft' });
+    const step = (p: Pads) => { gate.update(p); k.poll(p, gate); return seen.splice(0); };
+    expect(step({ right: pad([4]) })).toEqual(['down Shift true', 'down T true']);
+    expect(step({ right: pad([]) })).toEqual(['up T true', 'up Shift false']);
+    step({ left: pad([0]), right: pad([]) });
+    expect(step({ left: pad([0]), right: pad([4]) })).toEqual(['down T true']);
+    expect(step({ left: pad([0]), right: pad([]) })).toEqual(['up T true']);
+  });
   it('the wheel, both ways, only for what has the mouse', () => {
     const turned: number[] = [], element = { dispatchEvent: (e: { deltaY: number }) => turned.push(e.deltaY) };
     class WheelEvent { constructor(readonly type: string, init: object) { Object.assign(this, init); } }
