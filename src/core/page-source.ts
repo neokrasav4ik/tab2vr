@@ -24,7 +24,7 @@ export interface Said {
 const PIECE = 1 << 18, OVERLAP = 2000; // letters
 /** As much of the words of a page is looked through for the help of its gamepad. */
 const WORDS = 200_000;
-const LARGEST = 48e6, MOST = 600, WRITTEN = 400; // files to fetch, where a game that is not packed has hundreds; scripts in the page itself, where games in one file have dozens
+const LARGEST = 48e6, MOST = 600, AHEAD = 6, WRITTEN = 400; // files to fetch, where a game that is not packed has hundreds; scripts in the page itself, where games in one file have dozens
 const CODE = /^(?:Key[A-Z]|Digit\d|Arrow(?:Up|Down|Left|Right)|Space|Tab|Enter|Escape|(?:Shift|Control)(?:Left|Right))$/;
 /** ['Seal suit','H'] or ['[H]','Seal suit'] */
 const PAIR = /\[\s*(["'`])([^"'`<>{}\\\n]{1,48})\1\s*,\s*(["'`])([^"'`<>{}\\\n]{1,48})\3\s*\]/g;
@@ -494,20 +494,29 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
     if (!told && (told = found(toldIn(piece)) ?? found(hintedIn(piece)))) reads = told;
     if (!told && !Object.keys(reads).length) reads = readsIn(piece);
   };
+  // Hundreds of small files, one for each turn of a page that is busy loading, would take minutes: as much as one piece at a time, and the next ones are on their way.
+  let heard = 0;
+  const ahead: Array<Promise<string>> = [];
+  const load = async (from: string | URL): Promise<string> => {
+    if (typeof from === 'string') return from;
+    try { const r = await win.fetch(from, { cache: 'force-cache' }); if (r.ok) return await r.text(); } catch { /* the page forbids it */ }
+    whole = false;
+    return '';
+  };
   const read = (text: string, at: number) => {
     if (text.length > LARGEST) whole = false;
     if (at >= text.length || text.length > LARGEST) return void next();
+    if (heard > PIECE) { heard = 0; return void win.setTimeout(() => read(text, at), 15); }
     const piece = text.slice(at, at + PIECE + OVERLAP);
     try { hear(piece, at === 0, at + piece.length >= text.length); } catch (e) { failed(e); } // the others still tell theirs
-    win.setTimeout(() => read(text, at + PIECE), 15);
+    heard += piece.length;
+    read(text, at + PIECE);
   };
   const next = async (): Promise<void> => {
-    const from = waits.shift();
-    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (waits.length || !whole) said.moves ||= undefined; else said.moves ??= false; if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!said.keys.length) said.keys = keyed.length ? keyed : dotted.length ? dotted : colons.length ? colons : coded; said.keys = [...said.keys, ...sides]; if (flips && !escapes) said.pause ??= 'KeyP'; if (!Object.keys(said.pad).length) said.pad = found(reads) ?? spelledIn(wordsOf(doc.body)); return done(said); }
-    if (typeof from === 'string') return read(from, 0);
-    let text = '';
-    try { const r = await win.fetch(from, { cache: 'force-cache' }); if (r.ok) text = await r.text(); else whole = false; } catch { whole = false; /* the page forbids it */ }
-    read(text, 0);
+    while (ahead.length < AHEAD && waits.length) ahead.push(load(waits.shift()!));
+    const from = ahead.shift();
+    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (from || !whole) said.moves ||= undefined; else said.moves ??= false; if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!said.keys.length) said.keys = keyed.length ? keyed : dotted.length ? dotted : colons.length ? colons : coded; said.keys = [...said.keys, ...sides]; if (flips && !escapes) said.pause ??= 'KeyP'; if (!Object.keys(said.pad).length) said.pad = found(reads) ?? spelledIn(wordsOf(doc.body)); return done(said); }
+    read(await from, 0);
   };
   void next();
 }
