@@ -252,3 +252,64 @@ test('a world that is drawn straight into the headset\'s buffer gets larger on a
   const { log } = await page.evaluate(() => (window.__tab2vr as unknown as Vr).report());
   expect(log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
 });
+
+for (const three of ['three', 'three-r128']) {
+  test(`${three}: when the headset's buffer is another one, the world goes on in that, and after VR on the page`, async ({ page }) => {
+    // In a headset every layer has a buffer of its own, in the emulator they all are the canvas.
+    await page.addInitScript({ path: 'dist/test/emulator.js' });
+    await page.addInitScript(() => {
+      const all = XRWebGLLayer.prototype, own = new WeakMap<XRWebGLLayer, WebGLFramebuffer>(), Real = XRWebGLLayer;
+      Object.defineProperty(all, 'framebuffer', { configurable: true, get(this: XRWebGLLayer) { return own.get(this) ?? null; } });
+      (window as unknown as { XRWebGLLayer: typeof Real }).XRWebGLLayer = new Proxy(Real, { construct(_, [session, gl, init]: [XRSession, WebGL2RenderingContext, XRWebGLLayerInit]) {
+        const layer = new Real(session, gl, init), buffer = gl.createFramebuffer()!, was = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null, held = gl.getParameter(gl.RENDERBUFFER_BINDING) as WebGLRenderbuffer | null;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
+        for (const [at, kind] of [[gl.COLOR_ATTACHMENT0, gl.RGBA8], [gl.DEPTH_STENCIL_ATTACHMENT, gl.DEPTH24_STENCIL8]] as const) {
+          const store = gl.createRenderbuffer();
+          gl.bindRenderbuffer(gl.RENDERBUFFER, store);
+          gl.renderbufferStorage(gl.RENDERBUFFER, kind, gl.drawingBufferWidth, gl.drawingBufferHeight);
+          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, store);
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, was);
+        gl.bindRenderbuffer(gl.RENDERBUFFER, held);
+        own.set(layer, buffer);
+        return layer;
+      } });
+    });
+    await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+    await page.goto(`/?three=${three}&mode=raf`);
+    await expect.poll(() => frames(page)).toBeGreaterThan(5);
+    await enterVr(page);
+    interface Inner { headsetLayer: { change(k: { scale: number }): void }; active: { renderer: { getContext(): WebGL2RenderingContext } } }
+    /** How many points of the layer that the headset shows have something red. */
+    const red = () => page.evaluate(() => {
+      const vr = window.__tab2vr, gl = (vr as unknown as Inner).active.renderer.getContext(), was = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(w * h * 4);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, vr.session!.renderState.baseLayer!.framebuffer);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was);
+      let n = 0;
+      for (let i = 0; i < px.length; i += 4) if (px[i]! > 120 && px[i + 1]! < 80 && px[i + 2]! < 80) n++;
+      return n;
+    });
+    await expect.poll(red).toBeGreaterThan(100);
+    await page.evaluate(() => {
+      const w = window as unknown as { __tab2vr: Inner; __first: unknown; __drawer: unknown };
+      w.__first = window.__tab2vr.session!.renderState.baseLayer;
+      w.__drawer = w.__tab2vr.active.renderer;
+      w.__tab2vr.headsetLayer.change({ scale: 0.8 });
+    });
+    await expect.poll(() => page.evaluate(() => window.__tab2vr.session!.renderState.baseLayer !== (window as unknown as { __first: unknown }).__first)).toBe(true);
+    await expect.poll(red).toBeGreaterThan(100);
+    await page.evaluate(() => { // as a headset does before each frame
+      const vr = window.__tab2vr, gl = (vr as unknown as Inner).active.renderer.getContext(), was = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, vr.session!.renderState.baseLayer!.framebuffer);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, was);
+    });
+    await expect.poll(red, 'in the new buffer, frame after frame').toBeGreaterThan(100);
+    await page.getByRole('button', { name: 'Exit VR' }).click();
+    await expect(page.getByRole('button', { name: 'Enter VR' })).toBeVisible();
+    const target = () => page.evaluate(() => (window as unknown as { __drawer: { getRenderTarget(): object | null } }).__drawer.getRenderTarget() === null);
+    expect(await target(), 'the page draws on its canvas again').toBe(true);
+  });
+}

@@ -18,7 +18,7 @@ const SHARP = 2.5, LARGEST = 1024; // pixels for a px of the page, and of one pi
 
 interface Sprite { mesh: Mesh; texture: Texture; ctx: CanvasRenderingContext2D; key: string }
 /** What is shown out in the world. `marks`: at `places`, `far` away (0: nobody knows), seen through `sight`; `point`: where the page's cursor is, px of the window, seen through the page's own lens. */
-export interface World { marks: readonly FarMark[]; places: readonly Flat[]; far: readonly number[]; sight: Sight; point: { x: number; y: number } | null; page: Sight }
+export interface World { marks: readonly FarMark[]; places: readonly Flat[]; far: readonly number[]; sight: Sight; point: { x: number; y: number; far?: number | null } | null; page: Sight }
 
 interface MeshTile extends Tile { mesh: Mesh; texture: Texture }
 
@@ -224,7 +224,7 @@ export class VrScreen extends FlatScreen<MeshTile> {
     this.aimed.visible = !!point;
     if (!point) return;
     const r = (POINT * world.page.lens[5]! * size.h) / 4; // half of it, px
-    this.put(this.aimed, placeFar([1, 0, 0, 1, point.x, point.y], { x: -r, y: -r, w: 2 * r, h: 2 * r }, size, world.page, distance));
+    this.put(this.aimed, placeFar([1, 0, 0, 1, point.x, point.y], { x: -r, y: -r, w: 2 * r, h: 2 * r }, size, world.page, point.far ? inside(point.far) : distance));
   }
 
   private put(mesh: Mesh, to: number[]): void {

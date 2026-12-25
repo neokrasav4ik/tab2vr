@@ -161,6 +161,9 @@ export class HandCards {
     this.cards = { left: card(W, H), right: card(W, H), ring: card(RING, RING) };
   }
 
+  /** Something lies below, before the player's eyes: the cards stay over it. */
+  high = false;
+
   /** Once per headset frame, after the picture is finished. Null: there is nothing to show, and nothing to draw. */
   place(head: Head, playing: boolean, rays: Partial<Record<Hand, Ray>>, now: number): 'front' | 'hands' | 'ring' | null {
     const { matrix: e, meter } = head;
@@ -183,7 +186,7 @@ export class HandCards {
       const card = this.cards[hand], side = hand === 'left' ? -1 : 1, ray = rays[hand], mine = this.rows.filter((r) => r.hand === hand);
       if (where === 'hands' && !ray) { card.picture.visible = false; continue; }
       this.paint(card, `${this.watch.fresh}|${mine.map((r) => r.part + r.how + r.icon + r.text + !!r.now).join()}`, (c) => drawCard(c, hand, mine, this.watch.fresh));
-      const at: Vec = where === 'front' ? front(side * 0.215, 0.42, 1.05) : [ray!.origin[0], ray!.origin[1] + 0.13, ray!.origin[2]];
+      const at: Vec = where === 'front' ? front(side * 0.215, this.high ? 0.08 : 0.42, 1.05) : [ray!.origin[0], ray!.origin[1] + 0.13, ray!.origin[2]];
       this.put(card.picture, head, pos, { at, size: where === 'front' ? [0.4, 0.25] : [0.3, 0.1875] });
     }
     return where;

@@ -55,6 +55,8 @@ describe('flight and names of the buttons', () => {
     expect(texts(w)).toContain('Pause');
     w.noPause = true;
     expect(texts(w)).not.toContain('Pause');
+    const b = new KeyWords(); b.menuButton = true; // the page shows a button for its menu
+    expect(texts(b)).toContain('Pause');
     for (const said of [{ pause: 'KeyP' }, { menu: true }]) { const k = new KeyWords(); k.scripted = said; expect(texts(k)).toContain('Pause'); }
   });
   it('reads the list of keys and the buttons of a gamepad in the scripts', () => {

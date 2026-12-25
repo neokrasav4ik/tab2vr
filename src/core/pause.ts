@@ -84,6 +84,9 @@ export class PauseWays {
   private movedAt = -Infinity;
   private asked: { at: number; by: Way; /** the game stood still when it was pressed */ stood: boolean; /** it may only end a pause */ ends: boolean; /** how far the camera went in the first and in the last third of the watch */ went: [number, number]; /** pressed just before it, and nothing came of that */ before: readonly Way[]; /** pressed again too soon: a pause may have come and gone */ twice: boolean; /** the page has let go of the mouse, as for a menu */ lets: boolean; shown: Shown; from: number | null; pos: readonly number[]; polls: number; moves: number } | null = null;
 
+  /** Something else was tried after Y: what comes now is no answer to it. */
+  drop(): void { this.asked = null; }
+
   /** Y was pressed and has done this. */
   pressed(now: number, by: Way, shown: Shown): void {
     const was = this.asked;

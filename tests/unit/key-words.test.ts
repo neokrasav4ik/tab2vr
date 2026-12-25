@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { layoutOf } from '../../src/core/controls';
-import { pairsIn } from '../../src/core/page-source';
+import { keyedIn, pairsIn, sidesIn } from '../../src/core/page-source';
 import { codesOf, KeyWords, labelFrom, onlyKeys } from '../../src/core/key-words';
 
 /** As much of a document as is read here. */
@@ -289,4 +289,53 @@ it('a long text without keys is read at once', () => {
   const t = performance.now();
   read(`<div>${'A line of a story. '.repeat(100)} · ${'Another line of it, '.repeat(100)}</div>`);
   expect(performance.now() - t).toBeLessThan(1000);
+});
+
+describe('one thing at each side', () => {
+  const flippers = [{ keys: 'A', does: 'Left flipper' }, { keys: 'D', does: 'Right flipper' }];
+  it('is found in the scripts, with the first key of each', () => {
+    expect(sidesIn('X(K,{w:9,title:"Left flipper",copy:"A · ← · left Shift"}),X(K,{title:"Right flipper",copy:"D · → · right Shift"}),X(K,{title:"Plunger",copy:"Hold to pull"})')).toEqual(flippers);
+    expect(sidesIn('{title:"Left side",copy:"Nothing of a key"}')).toEqual([]);
+  });
+  it('is on the triggers, and the page is not said to drive or to walk for it', () => {
+    const words = new KeyWords();
+    words.readList(flippers);
+    expect(words.sides).toEqual({ name: 'flipper', left: 'KeyA', right: 'KeyD' });
+    expect(words.way).toBe(null);
+    expect(layoutOf('keys', { words })).toMatchObject({ 'left-trigger': 'KeyA', 'right-trigger': 'KeyD' });
+  });
+  it('a way to go or to look is none, and one side alone changes nothing', () => {
+    for (const does of ['turn', 'move', 'strafe', 'lean', 'arrow', 'click']) { const w = new KeyWords(); w.readList([{ keys: 'A', does: `Left ${does}` }, { keys: 'D', does: `Right ${does}` }]); expect(w.sides, does).toBe(null); }
+    const words = new KeyWords();
+    words.readList(flippers.slice(0, 1));
+    expect(layoutOf('keys', { words })['right-trigger']).toBe('Button0+KeyW');
+  });
+});
+
+it('a list for the help of a page says itself what is a key', () => {
+  const list = 'v=[{keys:["Enter"],text:"Start a new game (attract screen)"},{keys:["Space"],text:"Shake the table (frees a stuck ball)"},{keys:["Esc"],text:"Settings · pause"},{keys:["N"],text:"Next track"},{keys:["id"],text:"no key"}]';
+  expect(keyedIn(list)).toEqual([{ keys: 'Enter', does: 'Start a new game' }, { keys: 'Space', does: 'Shake the table' }, { keys: 'Esc', does: 'Settings · pause' }, { keys: 'N', does: 'Next track' }]);
+  expect(keyedIn('{keys:["Space"],text:"Jump"}'), 'one is no list').toEqual([]);
+});
+
+it('a page that waits for a key before it begins gets it from A, for as long as it asks', () => {
+  const words = read('<p>PRESS ENTER TO START</p>');
+  expect(words.asks).toBe('Enter');
+  expect(layoutOf('keys', { words }).a).toBe('Enter');
+  const sign = read('<p>press <kbd>enter</kbd> to start</p><p>created by <button>Somebody</button> © 2026</p>');
+  expect(sign.asks).toBe('Enter');
+  expect(layoutOf('keys', { words: sign }).a).toBe('Enter');
+  expect(list('<p>Press <kbd>E</kbd> to open doors</p><p><kbd>Q</kbd> Drop</p>')).toEqual(list('<p>Press E to open doors</p><p>Q Drop</p>'));
+  words.read(dom('<p>Ball 1</p>'));
+  expect(words.asks).toBe(null);
+  expect(layoutOf('keys', { words }).a).not.toBe('Enter');
+});
+it('where A and D adjust the aim nobody walks or drives: the trigger only clicks', () => {
+  const words = read('<dl><dt>Keyboard</dt><dd>Hold/release Space to shoot. A/D or ←/→ adjusts aim. Q/E raises or lowers the cue.</dd></dl>');
+  expect([words.way, words.swings]).toEqual([null, true]);
+  const keys = layoutOf('keys', { words });
+  expect(keys).toMatchObject({ 'right-trigger': 'Button0', 'left-stick-left': 'KeyA' });
+  expect(keys).not.toHaveProperty('left-trigger', 'KeyS');
+  expect(layoutOf('keys', { words: read('<p>←/→ aim · Space shoot</p>') })['left-stick-left']).toBe('KeyA');
+  for (const html of ['<p>WASD move · A/D aim</p>', '<p>A/D aim</p><p>WASD drive</p>', '<p>WASD aim</p>']) expect(read(html).swings, html).toBe(false);
 });

@@ -67,6 +67,8 @@ export interface State {
   strolls?: boolean;
   /** … and he has not tried these sticks yet */
   untried?: { left: boolean; right: boolean };
+  /** what the page shows lies before him, and he goes round it */
+  round?: boolean;
   /** the page takes its camera somewhere by itself */
   waits?: boolean;
   /** the button that was called "Fly" the last time he was in the air */
@@ -76,7 +78,7 @@ export interface State {
 export function rowsOf(s: State): Row[] {
   if (s.strolls) return [
     { hand: 'left', part: 'stick', how: '', icon: '🚶', text: 'Move', ...(s.untried?.left && { now: true }) }, { hand: 'left', part: 'stick', how: 'hold', icon: '↩️', text: 'Back to start' },
-    { hand: 'right', part: 'stick', how: '←→', icon: '🔃', text: 'Turn', ...(s.untried?.right && { now: true }) }, { hand: 'right', part: 'stick', how: '↑↓', icon: '↕️', text: 'Up / down' },
+    { hand: 'right', part: 'stick', how: '←→', icon: '🔃', text: s.round ? 'Go round' : 'Turn', ...(s.untried?.right && { now: true }) }, { hand: 'right', part: 'stick', how: '↑↓', icon: '↕️', text: 'Up / down' },
     s.waits ? { hand: 'right', part: 'trigger', how: '', icon: '⏳', text: 'Wait a moment', now: true } : { hand: 'right', part: 'trigger', how: '', icon: '👆', text: 'Pick' }, ...(s.words.pauses ? [{ hand: 'left', part: 'upper', how: '', icon: '⏸️', text: 'Pause' } as const] : []), // a board stands still by itself: only where the page has a pause
   ];
   const { keys, words } = s, rows: Row[] = [], turns = { icon: '🔃', text: s.looks && !s.aims ? 'Look' : 'Turn' };
@@ -85,6 +87,8 @@ export function rowsOf(s: State): Row[] {
   const car = s.drives || !words.alsoOnFoot && words.words.some((w) => /^(?:gas|brake|handbrake|gear|horn)$/.test(w.act));
   const side = s.channel === 'gamepad' ? s.pad.sideways : null;
   if (side?.only) rows.push({ hand: 'left', part: 'stick', how: '←→', icon: '↔️', text: labelFrom(side.does) });
+  else if (words.sides?.name === 'flipper' && !words.way) rows.push({ hand: 'left', part: 'stick', how: '↓', icon: '⤵️', text: 'Plunger' }); // no key of it is named; it is the arrow down on every such table
+  else if (words.swings && s.channel === 'keys') rows.push({ hand: 'left', part: 'stick', how: '←→', icon: '🎯', text: 'Aim' });
   else if (s.channel) rows.push({ hand: 'left', part: 'stick', how: '', ...steers });
   // What the bird flaps its wings with is worth a word of its own.
   if (s.channel === 'keys' || s.channel === 'mouse') for (const [how, name] of [['↑', words.ahead.up], ['↓', words.ahead.up && words.ahead.down]] as const) if (name) { const [icon, text] = named(actIn(name), name); rows.push({ hand: 'left', part: 'stick', how, icon, text }); }
@@ -106,8 +110,10 @@ export function rowsOf(s: State): Row[] {
     const way = /-stick-(up|down|left|right)$/.exec(control)?.[1];
     if (way && hand === 'left') continue;
     if (control === 'y-tap' && words.noPause) continue;
+    const own = control === 'a' && words.asks ? { icon: '▶️', text: 'Start', now: true } : /^(?:left|right)-trigger$/.test(control) && words.sides?.left && words.sides.right && codes === words.sides[hand] ? { icon: '👆', text: `${hand === 'left' ? 'Left' : 'Right'} ${words.sides.name}` } : null;
+    if (own) { rows.push({ hand, part: at[2], how: '', ...own }); continue; }
     const code = codes.split(/[ +]/)[0]!, act = words.actOf(code) ?? usualOf(words, code, s.flies), drives = code === 'Button0' && /Key|Arrow/.test(codes);
-    const label = words.labelOf(code), shot = drives || label || !armed(words) ? null : code === 'Button0' && (!act || control === 'left-trigger') ? (control === 'left-trigger' ? NAMES.aim! : NAMES.fire!) : code === 'Button2' && !act ? NAMES.aim! : null;
+    const label = words.labelOf(code), shot = words.swings && code === 'Button0' && (!label || act === 'again') ? NAMES.fire! : drives || label || !armed(words) ? null : code === 'Button0' && (!act || control === 'left-trigger') ? (control === 'left-trigger' ? NAMES.aim! : NAMES.fire!) : code === 'Button2' && !act ? NAMES.aim! : null;
     if (s.aloft && s.fly === code && !words.now.has(code)) { rows.push({ hand, part: at[2], how: /press/.test(control) ? 'press' : control.endsWith('-hold') ? 'hold' : '', ...inAir }); continue; }
     const usual = shot ?? (drives ? (car ? NAMES.gas! : AHEAD) : code === 'Pause' || /^y/.test(control) ? NAMES.pause! : control === 'left-trigger' && code === 'KeyS' ? (car ? NAMES.brake! : BACK) : null), { icon, text, now } = usual ? { icon: usual[0], text: usual[1], now: undefined } : nameOf(words, code, act);
     if (!text && code === 'Button0' && words.walks) { rows.push({ hand, part: at[2], how: '', icon: '👆', text: 'Pick' }); continue; }

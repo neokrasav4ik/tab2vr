@@ -57,6 +57,11 @@ export class HeadsetTarget {
     renderer.setRenderTarget(target);
     return target;
   }
+
+  /** At its end. A page that never sets a target itself would keep this one: also when the headset's buffer is another, and after VR. */
+  end(): void {
+    if (this.renderer.getRenderTarget() === this.target) this.renderer.setRenderTarget(null);
+  }
 }
 
 /** Small games may have no texture at all, and an old three.js has none for the headset either: one with everything that three.js looks at. */

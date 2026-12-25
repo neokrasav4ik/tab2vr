@@ -86,12 +86,16 @@ export class ButtonHelp {
   /** The controls are others now, or their words. */
   changed(): void { this.stale = true; }
 
+  /** What the page shows from above lies before the player: he can go round it, and the pictures of the controllers do not cover it. */
+  set board(is: boolean) { if (is !== this.before) { this.before = is; this.stale = true; } if (this.cards) this.cards.high = is; }
+  private before = false;
+
   begin(): void { this.aloft.forget(); this.flight.stop(); this.stale = true; }
   end(): void { this.on.gamepad.pedals = {}; this.shown = null; this.takeOff.stop(); this.hold(new Set()); this.on.gamepad.ahead = 0; this.on.gamepad.chosen.clear(); this.ring.open = false; }
 
   private get state(): State {
     const { controls } = this.on;
-    return { channel: controls.channel, keys: controls.keys, words: controls.words, pad: this.names, aims: this.aims, looks: this.looks, aloft: this.aloft.aloft, drives: controls.wheel || controls.words.drives, flies: controls.flies, strolls: controls.strolls, untried: { left: this.steps.untried('left'), right: this.steps.untried('right') }, waits: this.flight.on, leaves: this.leaves, fly: this.air.known ?? null };
+    return { channel: controls.channel, keys: controls.keys, words: controls.words, pad: this.names, aims: this.aims, looks: this.looks, aloft: this.aloft.aloft, drives: controls.wheel || controls.words.drives, flies: controls.flies, strolls: controls.strolls, round: this.before, untried: { left: this.steps.untried('left'), right: this.steps.untried('right') }, waits: this.flight.on, leaves: this.leaves, fly: this.air.known ?? null };
   }
 
   /** Once per headset frame, before the page reads its controls. */

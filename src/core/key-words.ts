@@ -35,7 +35,7 @@ const REST = '(?:(?!\\p{L})\\W)*$';
 const [KEYS_FIRST, KEYS_LAST, KEYS_ONLY, KEYS_TOLD] = [
   `^${LEAD}(?:(?:press|hold|tap|hit|use|нажми(?:те)?)\\s+(?:the\\s+)?)?(${KEYS})(?:\\s+keys?)?\\s*(?:[—–:=-]+>?|\\bto\\b|\\bfor(?: the| a)?\\b)?\\s+(.+)$`,
   `^(.+?)\\s*(?:[—–:=-]+|\\bwith\\b)\\s*(${KEYS})${REST}`, `^${LEAD}(?:(?:press|hold|tap)\\s+)?(${KEYS})${REST}`,
-  `\\b(?:[Pp]ress|[Hh]old|[Tt]ap|[Hh]it|PRESS|HOLD|[Нн]ажми(?:те)?)\\s+(?:the\\s+)?(${KEYS})(?:\\s+key)?\\s+(?:to|for|чтобы)\\s+(.+)$`,
+  `\\b(?:[Pp]ress|[Hh]old|[Tt]ap|[Hh]it|PRESS|HOLD|[Нн]ажми(?:те)?)\\s+(?:the\\s+)?(${KEYS})(?:\\s+key)?\\s+(?:to|TO|for|FOR|чтобы|ЧТОБЫ)\\s+(.+)$`,
 ].map((s) => new RegExp(flags(s), 'u')) as [RegExp, RegExp, RegExp, RegExp];
 const EACH_ONE = new RegExp(flags(ONE), 'u');
 /** Goes on after a key that has an element of its own: "[Shift] or the right mouse button to zoom". */
@@ -164,7 +164,7 @@ export class KeyWords {
   /** What the scripts of the page say of that, where no text does. */
   scripted: { pause?: string; menu?: boolean; uses?: readonly string[]; moves?: boolean } = {};
   /** Neither the page's texts nor its scripts know a key for moving about. */
-  get still(): boolean { return this.scripted.moves === false && !this.way && !this.words.some((w) => /^(?:Key[WASD]|Arrow.*)$/.test(w.code) && w.act !== 'none'); }
+  get still(): boolean { return this.scripted.moves === false && !this.way && !this.across && !this.words.some((w) => /^(?:Key[WASD]|Arrow.*)$/.test(w.code) && w.act !== 'none'); }
   /** The page tells of somebody who punches, ducks, or jumps and reloads: on foot at times, whatever it says of cars. */
   get alsoOnFoot(): boolean { const has = (act: Act) => this.words.some((w) => w.act === act); return has('melee') || has('crouch') || (has('jump') && has('reload')); }
   /** The page tells of a car, and of nobody outside it: otherwise the word says nothing of just now. */
@@ -180,8 +180,10 @@ export class KeyWords {
   noPause = false;
   /** The key that the page names for it, beside Escape or not. */
   get pauseCode(): string | null { return this.codeOf('pause') ?? this.scripted.pause ?? null; }
+  /** The page shows a button for its menu, and Y presses that where no key brings one. */
+  menuButton = false;
   /** The page tells of a pause or a menu, or Y has brought one. */
-  get pauses(): boolean { return !this.noPause && !!(this.pauseBy || this.escapes || this.scripted.menu || this.pauseCode); }
+  get pauses(): boolean { return !this.noPause && !!(this.pauseBy || this.menuButton || this.escapes || this.scripted.menu || this.pauseCode); }
   /** What a player gets who wants a pause; null: Escape, as everywhere. */
   get pauseKey(): string | null { return this.pauseBy === 'escape' || (!this.pauseBy && this.escapes) ? null : this.pauseCode; }
   /** The other one of the two: a menu that Escape opens beside a key for the pause, or a pause beside that menu. */
@@ -192,6 +194,13 @@ export class KeyWords {
   }
   /** Arrows that do something of their own beside the letters for moving: "↑ climb". */
   get spareArrows(): Word[] { return this.way && !this.arrows ? this.words.filter((w) => ARROW_KEYS.includes(w.code)) : []; }
+  /** The page has the same thing at the left and at the right, with a key for each: flippers, paddles, fists. */
+  sides: { name: string; left?: string; right?: string } | null = null;
+  /** The key that the page asks for at this moment before anything begins: "Press Enter to start". */
+  asks: string | null = null;
+  /** "A / D adjust the aim", and no word of a way ahead: a cue, a club, a cannon. Nobody walks or drives there. */
+  get swings(): boolean { return this.across && !this.way; }
+  private across = false;
   /** Some keys roll it to the side: [left, right]. */
   roll: [string, string] | null = null;
 
@@ -264,7 +273,7 @@ export class KeyWords {
   /** The page has said so in a sentence, not only side by side. */
   told(code: string): boolean { return !!this.words.find((w) => w.code === code)?.told; }
 
-  toString(): string { return `${this.way ?? '?'}${this.arrows ? ' (arrows)' : ''}${this.roll ? ', roll ' + this.roll.join('/') : ''}: ${this.words.map((w) => w.code + ' ' + w.act).join(', ')}`; }
+  toString(): string { return `${this.way ?? '?'}${this.arrows ? ' (arrows)' : ''}${this.roll ? ', roll ' + this.roll.join('/') : ''}${this.swings ? ', aims to the sides' : ''}: ${this.words.map((w) => w.code + ' ' + w.act).join(', ')}`; }
 
   /** What the page says now; what it has said before stays. True: there is something new. */
   read(root: Element): boolean {
@@ -276,6 +285,7 @@ export class KeyWords {
       this.photos = true;
       for (const w of this.words) if (w.act === 'none' && PHOTO.test(this.labels.get(w.code) ?? '')) w.act = 'other';
     }
+    this.asks = pairs.find((p) => p.told && !p.pressed && BEGINS.test(p.does) && p.keys.some((k) => /^(?:Enter|Space)$/.test(k)) && (!p.el || seen(p.el)))?.keys.find((k) => /^(?:Enter|Space)$/.test(k)) ?? null;
     const known = pairs.filter((p) => !/^(?:other|none)$/.test(actOf(p.does))).length;
     for (const p of pairs) this.add(p, (known >= 3 && !p.pressed) || !!p.named);
     // "Shift: hover and land" in the air, "Shift: sprint" on the ground: only one of the two is shown, and which one changes.
@@ -296,6 +306,13 @@ export class KeyWords {
 
   private add({ keys, does: all, held, unsure, pressed, told, many }: Pair, list: boolean): void {
     if (WHEN.test(all)) return;
+    const side = SIDED.exec(all), code = keys.find((k) => !/^(?:Mouse|Wheel|Escape)/.test(k));
+    if (side && code && !pressed) {
+      const name = side[2]!.toLowerCase(), at = side[1]!.toLowerCase() as 'left' | 'right';
+      if (!this.sides || (this.sides.name !== name && !(this.sides.left && this.sides.right))) this.sides = { name };
+      if (this.sides.name === name) this.sides[at] ??= code;
+      return;
+    }
     const does = many ? all : all.replace(ALSO_PAUSES, ''), bare = keys.length === 1 && !pressed && !/^(?:Key[WASD]$|Arrow|Mouse|Button|Wheel|Escape)/.test(keys[0]!) ? BARE_WAY.exec(does) : null, said = bare ? (bare[1] ? 'up' : 'down') : actOf(does), act = said === 'none' && this.photos && PHOTO.test(does) ? 'other' : said;
     if (act === 'other' && COUNTS.test(all)) return;
     if (!pressed && !unsure && LANDS.test(does)) this.lands = true;
@@ -315,6 +332,11 @@ export class KeyWords {
     if (pair && !this.roll && YAW.test(does)) { this.roll = [keys[0]!, keys[1]!]; return; }
     const letters = keys.filter((k) => /^Key[WASDZ]$/.test(k)), arrows = keys.filter((k) => ARROW_KEYS.includes(k)), rolls = ['KeyQ', 'KeyE'].filter((k) => keys.includes(k));
     if (letters.length + arrows.length >= 2 && /^(?:move|gas|brake|roll|sprint|aim|other)$/.test(act)) {
+      if (act === 'aim' && [...letters, ...arrows].every((k) => /^(?:Key[AD]|Arrow(?:Left|Right))$/.test(k))) {
+        this.across = true;
+        if (!this.way) this.arrows = !letters.length;
+        return;
+      }
       const way: Way = FLIES.test(does) || BANKS.test(does) ? 'fly' : DRIVES.test(does) ? 'drive' : 'walk';
       if (act !== 'other' && (!this.way || way === 'fly')) this.way = way;
       if (way === 'walk' && WALKS.test(does)) this.onFoot = true;
@@ -367,6 +389,7 @@ export class KeyWords {
     let run: Piece[] = [], hold = false;
     const all: Piece[] = [];
     const end = () => {
+      for (const told of sentences(run)) out.push({ ...told, pressed, el });
       const found = pairUp(run);
       if (found) { out.push({ ...found, pressed, el }); all.push(null); } else all.push(...run);
       run = [];
@@ -459,6 +482,9 @@ function nextOnes(text: string): [string, string] | null {
   const before = text.slice(0, Math.max(at, 0)).trimEnd(), after = text.slice(at + 1).trimStart();
   return /\p{L}/u.test(before) && /\p{L}/u.test(after) ? [before, after] : null;
 }
+/** "Left flipper", and no way to go or to look. */
+const SIDED = /^\W*(left|right)\s+((?!(?:turn|move|steer|strafe|lean|look|roll|yaw|bank|go|walk|step|side|arrow|key|click|mouse|button|stick|lane|rotate|tilt|pan|drag|shift|ctrl|control|alt|hand|foot)\b)\p{L}{3,12})\W*$/iu;
+const BEGINS = /^\W*(?:start|play|begin|continue|начать|играть|продолжить)(?!\p{L})/iu;
 const SPOT = 160; // letters: more is a list or a whole screen
 export const seen = (el: Element): boolean => el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true;
 
@@ -513,6 +539,21 @@ const PLAIN = /forward|ahead|back|reverse|move|walk|run|drive|\bgo\b|\bup\b|\bdo
 const HOW = /^\s*\(?(?:hold|удерживать)\)?\s*$/i;
 const SHORT = 3; // letters: "to", "the"
 const known = (pairs: readonly Pair[]) => pairs.filter((p) => actOf(p.does) !== 'other').length;
+
+const PRESS_LAST = /(?:^|\s)(?:press|hold|tap|hit|нажми(?:те)?)(?:\s+the)?\s*$/iu, TO_FIRST = /^(?:key\s+)?(?:to|for|чтобы)\s+(?=\p{L})/iu;
+/** "press <kbd>enter</kbd> to start": one sentence, with a sign for the key in the middle of it. Takes them out of `run`. */
+function sentences(run: Piece[]): Pair[] {
+  const out: Pair[] = [];
+  for (let i = run.length - 2; i > 0; i--) {
+    const [said, key, then] = [run[i - 1], run[i], run[i + 1]];
+    if (!key || !('keys' in key) || !key.keys.length || !said || !('text' in said) || !then || !('text' in then) || !PRESS_LAST.test(said.text) || !TO_FIRST.test(then.text)) continue;
+    const before = said.text.replace(PRESS_LAST, '').trim();
+    out.unshift({ keys: [...key.keys], does: then.text.replace(TO_FIRST, ''), told: true, held: !!key.held || HELD.test(said.text) });
+    run.splice(i - 1, 3, ...(before ? [{ text: before }] : []));
+    i--;
+  }
+  return out;
+}
 
 /** Null: there are only keys, or only texts. */
 function pairUp(run: Piece[]): Omit<Turns, 'pressed'> | null {

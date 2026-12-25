@@ -16,6 +16,8 @@ export class Rig {
   heading: number | null = null;
   /** Where the player stands instead of the page's camera, which goes round its hero as the hand aims. */
   stand: ((pos: Vector3, look: Quaternion) => void) | null = null;
+  /** A page that looks at its world from above: the player stands where he sees the same before him. `down`: radians, how steeply it looks. */
+  above: ((pos: Vector3, down: number, ahead: { x: number; z: number }, meter: number, view: { far: number; layers: number; lens?: number }) => void) | null = null;
   /** How much higher than the player the page's camera is now, because of its bobbing. */
   high = 0;
   /** How far the player has gone from the page's camera on his own, scene units and radians. */
@@ -69,7 +71,11 @@ export class Rig {
     this.pos.y -= this.high;
     if (this.heading !== null) this.stand?.(this.pos, this.quat);
     if (this.heading !== null) this.quat.setFromEuler(this.eul.set(0, this.heading, 0, 'YXZ'));
-    else if (s.levelHorizon) this.keepYaw(this.pitch);
+    else if (s.levelHorizon) {
+      const { x, y, z, w } = this.quat, down = Math.asin(Math.max(-1, Math.min(1, 2 * (w * x - y * z)))) * -1;
+      this.keepYaw(this.pitch);
+      if (!this.pitch && !s.chase) this.above?.(this.pos, down, { x: -Math.sin(this.eul.y), z: -Math.cos(this.eul.y) }, this.meter, { far: cam.far, layers: cam.layers.mask, ...(cam.fov > 0 && { lens: Math.tan((cam.fov * Math.PI) / 360) / (cam.zoom || 1) }) });
+    }
     if (this.goneYaw) this.quat.premultiply(this.turned.setFromEuler(this.eul.set(0, this.goneYaw, 0, 'YXZ')));
     this.mat.compose(this.stood.copy(this.pos.add(this.gone)), this.quat, this.one);
     const up = s.up + (s.chase ? s.chaseUp : 0);
@@ -84,11 +90,12 @@ export class Rig {
     this.eye.layers.mask = cam.layers.mask;
   }
 
-  /** The player goes his own way from the page's camera: `move` in meters, along the axes of the world; he turns where he stands, not round that camera. */
-  go(move: readonly [number, number, number], turn: number): void {
+  /** The player goes his own way from the page's camera: `move` in meters, along the axes of the world; he turns where he stands, not round that camera, or round `about`. */
+  go(move: readonly [number, number, number], turn: number, about: readonly [number, number, number] | null = null): void {
     if (turn) {
       const { stood } = this;
       this.tmp.multiplyMatrices(this.body.matrixWorld, this.head).decompose(this.pos, this.quat, this.scl); // the head, which is not where the body is
+      if (about) this.pos.set(...(about as [number, number, number]));
       const x = stood.x - this.pos.x, z = stood.z - this.pos.z, [c, s] = [Math.cos(turn), Math.sin(turn)];
       this.gone.x += x * c + z * s - x;
       this.gone.z += z * c - x * s - z;

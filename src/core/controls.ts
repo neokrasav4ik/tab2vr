@@ -111,7 +111,7 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
     if (up && down && !map['right-stick-up'] && !map['right-stick-down']) { map['right-stick-up'] = up; map['right-stick-down'] = down; taken.add(up).add(down); }
   }
   // The gas stays on its trigger whatever the page says about other keys.
-  if (slots === ANY && words?.walks) { map[TRIGGER] = 'Button0'; if (map['left-trigger'] === 'KeyS') delete map['left-trigger']; } // to click something is not to walk off
+  if (slots === ANY && (words?.walks || words?.swings)) { map[TRIGGER] = 'Button0'; if (map['left-trigger'] === 'KeyS') delete map['left-trigger']; } // to click something is not to walk off
   else if (slots === ANY) { map[TRIGGER] = 'Button0+KeyW'; map['left-trigger'] = 'KeyS'; }
   const more = (words?.words ?? []).filter((w) => !words!.ofMenu(w.code) && !taken.has(w.code) && !/^(?:none|pause|again)$/.test(w.act) && !/^(?:Button|Wheel)/.test(w.code) && (!w.code.startsWith('Arrow') || words!.spareArrows.includes(w)) && !(w.act !== 'other' && [...acts.values()].includes(w.act)));
   more.sort((a, b) => +(a.act === 'other') - +(b.act === 'other'));
@@ -134,6 +134,11 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
     map[TRIGGER] = 'Button0';
     delete map['left-trigger'];
   }
+  // One thing at each side is under the finger of that hand.
+  const { sides, asks } = words ?? {};
+  if (!mouse && !strolls && sides?.left && sides.right) { map['left-trigger'] = sides.left; map[TRIGGER] = sides.right; }
+  // Nothing begins without that key, and there is no keyboard in the headset.
+  if (asks && !strolls) { for (const c of ['a-tap', 'a-hold'] as const) delete map[c]; map.a = asks; }
   map['y-tap'] = (!mouse && words?.pauseKey) || 'Pause';
   if (menu) map[TRIGGER] = 'Button0';
   // The left stick moves it, and that is the arrows: a letter that the page names is something else, and has its own button.
@@ -514,6 +519,8 @@ export class ControlChoice {
   /** The page does not answer to the left stick: the player may go. */
   get goes(): boolean { return this.strolls && this.own.free; }
   get strolls(): boolean { return this.canStroll && !this.own.walks && this.channel === 'keys' && !this.flies && !this.cursor.steers && this.words.still; }
+  /** Nobody walks there: the page has no way to move about, or it has one thing for each hand, as a pinball table does. */
+  get table(): boolean { return this.strolls || (this.channel === 'keys' && !this.flies && !this.words.way && !!this.words.sides?.left && !!this.words.sides.right); }
   /** The right stick has something else to do: then it does not move the cursor. */
   stickTaken = false;
   /** The left stick turns wheels. */

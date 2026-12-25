@@ -571,3 +571,36 @@ test('on foot the page has the mouse, in the car it lets go of it: no menu comes
   expect(seat.menu).toBe(false);
   expect(seat.after, 'the trigger is the gas soon after he has sat down').toBeLessThan(900);
 });
+
+test('a page that shows its world from above: with a level horizon the middle of its picture is still before the player, no nearer and no further', async ({ page }) => {
+  await open(page, 'mode=game&pad=off&drive=above');
+  await expect.poll(() => channel(page)).toBe('keys');
+  const body = () => page.evaluate(() => { const m = (window.__tab2vr as unknown as { rig: { world: { elements: number[] } } }).rig.world.elements, [x, y, z] = [m[12]!, m[13]!, m[14]!]; return { down: (Math.atan2(y, Math.hypot(x, z)) * 180) / Math.PI, far: Math.hypot(x, y, z), up: m[5]! }; });
+  await expect.poll(async () => Math.round((await body()).down)).toBeLessThan(50);
+  const { far, up } = await body();
+  expect(up).toBeCloseTo(1, 4);
+  expect(Math.abs(far - 20 / Math.sin(Math.PI / 3))).toBeLessThan(2.5); // the headset's own height is not taken out of it
+});
+
+test('a page that knows no key for its menu gets a press of its own menu button from Y, and the next Y closes it', async ({ page }) => {
+  await open(page, 'mode=game&pad=off&drive=above');
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;top:8px;right:8px;z-index:99999">
+      <button id="corner" aria-label="Menu" aria-expanded="false" style="width:44px;height:44px;float:right">≡</button>
+      <div id="list" hidden style="clear:both;width:240px;font:18px sans-serif">${['Take back a move', 'Show a hint', 'Pace: calm', 'Sound: on', 'Leave the game'].map((t) => `<button style="display:block;width:240px;height:52px">${t}</button>`).join('')}</div></div>`);
+    const corner = document.querySelector<HTMLElement>('#corner')!, list = document.querySelector<HTMLElement>('#list')!;
+    corner.onclick = () => { list.hidden = !list.hidden; corner.ariaExpanded = String(!list.hidden); corner.ariaLabel = list.hidden ? 'Menu' : 'Close the menu'; };
+  });
+  const isOpen = () => page.evaluate(() => !document.querySelector<HTMLElement>('#list')!.hidden);
+  const y = async () => { await button(page, 'y-button', 1, 'left'); await page.waitForTimeout(150); await button(page, 'y-button', 0, 'left'); };
+  await expect.poll(() => channel(page)).toBe('keys');
+  await page.waitForTimeout(1500);
+  expect(await isOpen()).toBe(false);
+  await y();
+  await expect.poll(isOpen, 'the key does nothing, the button does').toBe(true);
+  await page.waitForTimeout(1500);
+  await y();
+  await expect.poll(isOpen, 'right away').toBe(false);
+  await y();
+  await expect.poll(isOpen, { timeout: 700 }).toBe(true);
+});

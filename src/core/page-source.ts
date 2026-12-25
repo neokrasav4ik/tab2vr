@@ -72,6 +72,21 @@ const SHORT: Record<string, string> = { hand: 'handbrake', ebrake: 'handbrake', 
 
 const spoken = (name: string) => name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase();
 
+/** `title: "Left flipper", copy: "A · ← · left Shift"`: one thing at each side, and the first key of each. */
+const TITLED = /(["'`])(left|right) ([\p{L} ]{3,16})\1\s*,\s*\w{1,16}\s*:\s*(["'`])([^"'`<>{}\\\n]{1,40})\4/giu;
+export function sidesIn(text: string): Said['keys'] {
+  const out = [...text.matchAll(TITLED)].flatMap((m) => { const keys = m[5]!.split(/\s*(?:[·•|/,]|\bor\b)\s*/)[0]!.trim(); return onlyKeys(keys) ? [{ keys, does: `${m[2]!} ${m[3]!}` }] : []; });
+  return out.filter((p, i) => out.findIndex((q) => q.does.toLowerCase() === p.does.toLowerCase()) === i);
+}
+
+/** `{ keys: ["Space"], text: "Shake the table" }`: a list for the page's own help. It says itself that these are keys. */
+const KEY_LIST = /\bkeys?["']?\s*:\s*\[([^\[\]{}]{2,60})\]\s*,\s*\w{1,16}\s*:\s*(["'`])([^"'`<>{}\\\n]{2,48})\2/g;
+export function keyedIn(text: string): Said['keys'] {
+  const out = [...text.matchAll(KEY_LIST)].map((m) => ({ keys: [...m[1]!.matchAll(/(["'`])(.+?)\1/g)].map((k) => k[2]!).join(' / '), does: m[3]!.replace(/\s*\(.*$/, ''), at: m.index })).filter((p) => onlyKeys(p.keys));
+  const near = out.filter((p) => out.filter((q) => Math.abs(q.at - p.at) < 900).length >= 4);
+  return near.map(({ keys, does }) => ({ keys, does }));
+}
+
 export function pairsIn(text: string): Said['keys'] {
   const out: Array<{ keys: string; does: string; at: number }> = [];
   for (const m of text.matchAll(PAIR)) {
@@ -453,6 +468,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   }
   let reads: Said['pad'] = {}, told: Said['pad'] | null = null;
   const found = (p: Said['pad']) => (Object.keys(p).length ? p : null);
+  let sides: Said['keys'] = [], keyed: Said['keys'] = [];
   let coded: Said['keys'] = [], dotted: Said['keys'] = [], colons: Said['keys'] = [], flips = false, escapes = false;
   const lines: string[] = [], translated = /^en/i.test(doc.documentElement.lang);
   const read = (text: string, at: number) => {
@@ -460,6 +476,8 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
     if (at >= text.length || text.length > LARGEST) return void next();
     const piece = text.slice(at, at + PIECE + OVERLAP);
     if (!said.keys.length) said.keys = pairsIn(piece);
+    if (!keyed.length) keyed = keyedIn(piece);
+    if (!sides.length) sides = sidesIn(piece);
     said.flyKey ??= flyKeyIn(piece);
     said.pause ??= pauseKeyIn(piece);
     flips ||= flipsIn(piece);
@@ -480,7 +498,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   };
   const next = async (): Promise<void> => {
     const from = waits.shift();
-    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (waits.length || !whole) said.moves ||= undefined; else said.moves ??= false; if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!said.keys.length) said.keys = dotted.length ? dotted : colons.length ? colons : coded; if (flips && !escapes) said.pause ??= 'KeyP'; if (!Object.keys(said.pad).length) said.pad = found(reads) ?? spelledIn(wordsOf(doc.body)); return done(said); }
+    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (waits.length || !whole) said.moves ||= undefined; else said.moves ??= false; if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!said.keys.length) said.keys = keyed.length ? keyed : dotted.length ? dotted : colons.length ? colons : coded; said.keys = [...said.keys, ...sides]; if (flips && !escapes) said.pause ??= 'KeyP'; if (!Object.keys(said.pad).length) said.pad = found(reads) ?? spelledIn(wordsOf(doc.body)); return done(said); }
     if (typeof from === 'string') return read(from, 0);
     let text = '';
     try { const r = await win.fetch(from, { cache: 'force-cache' }); if (r.ok) text = await r.text(); else whole = false; } catch { whole = false; /* the page forbids it */ }

@@ -36,7 +36,7 @@
 //   ?pad=off | keys                     never asks for a gamepad; keys: asks, but its pause is only on the keyboard
 //   ?blur=on                            composer: smears its picture by how far each point has moved since the last frame
 //   ?trail=on                           composer: what has been seen fades out over the next frames
-//   ?drive=walk | steps | car | plane | board     game: W, A, S and D walk, drive a car, or steer what flies by itself
+//   ?drive=walk | steps | car | plane | board | above     game: W, A, S and D walk, drive a car, or steer what flies by itself
 //   ?cull=own                           looks up, and leaves out the red box itself when that is not in view
 //   ?flash=on                           the red box is there in every other frame only, like the flash of a shot
 //   ?asks=eye                           before every second draw it asks the camera it gets where that looks
@@ -491,8 +491,11 @@ if (drive === 'board') {
   el.addEventListener('pointermove', (e) => { if (!down.on) return; board.turned += Math.abs(e.clientX - down.at); look.yaw -= (e.clientX - down.at) * 0.005; down.at = e.clientX; });
   el.addEventListener('pointerup', (e) => { down.on = false; if (Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 6) board.clicks++; });
 }
+// The world from above, on a large field.
+if (drive === 'above') scene.add(new THREE.Mesh(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x305030 })));
 function move(): void {
   if (!drive) return;
+  if (drive === 'above') { camera.position.set(0, 20, 20 / Math.tan(Math.PI / 3)); camera.rotation.set(-Math.PI / 3, 0, 0); return; }
   if (drive === 'board') { camera.rotation.set(0, look.yaw, 0); return; }
   const way = (a: string, b: string) => Number(keys.has(a)) - Number(keys.has(b));
   if (drive === 'steps') { camera.translateZ(-way('KeyW', 'KeyS') * 0.05); return; } // the player is nowhere but in the camera
