@@ -6,7 +6,7 @@ import type { Vec } from '../../src/core/flat-screen';
 import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
 import { KeyWords } from '../../src/core/key-words';
-import { codedIn, dottedIn, flipsIn, flyKeyIn, hintsIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readsIn, spelledIn, toldIn, wheelIn } from '../../src/core/page-source';
+import { codedIn, dottedIn, flipsIn, flyKeyIn, hintsIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readsIn, spelledIn, toldIn, unpackedIn, wheelIn } from '../../src/core/page-source';
 
 const LIST = "x=[['Move','W A S D'],['Sprint','SHIFT'],['Aim / discharge','RMB / LMB'],['Evade','SPACE'],['Recharge','R'],['Interact','E'],['Pulse','Q'],['Seal suit','H'],['Headlamp','F'],['Locate target','TAB'],['Free look','ALT'],['Hide HUD','V'],['Pause','ESC / P']]";
 const PAD = 'a={gamepad:{Space:0,evade:1,reloadOrSwap:2,KeyV:3,KeyQ:4,KeyE:5,aim:6,fire:7,ShiftLeft:10,KeyC:11,KeyG:13}}';
@@ -417,4 +417,10 @@ it('keys that the scripts of a page name in a table of their own, or in a line t
   expect(flipsIn('if(d==="KeyP"){CA=!CA;return}')).toBe(true);
   expect(flipsIn('if(d==="KeyP"){showPerf=!showPerf}')).toBe(false);
   expect(flipsIn('if(d==="KeyP"){a=!b}')).toBe(false);
+});
+
+it('a page that unpacks its own script says in its import map where it is', () => {
+  expect(unpackedIn('{"imports":{"https://a.b/app.js":"blob:https://a.b/1-2","three":"https://cdn.c/three.js"}}')).toEqual(['blob:https://a.b/1-2']);
+  expect(unpackedIn('{"imports":{')).toEqual([]);
+  expect(unpackedIn('{}')).toEqual([]);
 });

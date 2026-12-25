@@ -114,6 +114,11 @@ export function dottedIn(text: string): Said['keys'] {
   return [];
 }
 
+/** An import map: what of it the page has made itself. */
+export function unpackedIn(map: string): string[] {
+  try { return Object.values((JSON.parse(map) as { imports?: Record<string, unknown> }).imports ?? {}).filter((u): u is string => typeof u === 'string' && u.startsWith('blob:')); } catch { return []; }
+}
+
 /** `if (code === "KeyP") { a = !a; return }`, on a page that asks for no Escape: what else would it be? */
 const FLIPS = /["'`]KeyP["'`]\s*\)\s*\{?\s*([\w$.]{1,30})\s*=\s*!\s*([\w$.]{1,30})/;
 const NO_PAUSE = /perf|photo|post|panel|debug|path|map|music|audio|sound|show|stat/i;
@@ -364,6 +369,8 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   const waits: Array<string | URL> = [];
   let files = 0, whole = true; // whole: nothing of the page's own has been left out
   for (const s of [...doc.scripts].slice(0, WRITTEN)) {
+    // A page that unpacks its own script imports it from memory, and only its import map says where it is.
+    if (/importmap/i.test(s.type)) for (const url of unpackedIn(s.textContent ?? '')) { if (files++ < MOST) waits.push(new URL(url)); else whole = false; }
     if (/json|importmap|shader/i.test(s.type)) continue;
     if (!s.src) { waits.push(s.textContent ?? ''); continue; }
     const url = new URL(s.src, location.href);
