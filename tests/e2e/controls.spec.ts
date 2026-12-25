@@ -545,6 +545,34 @@ test('a pause whose Resume does not ask for the mouse again: the ray is gone aft
   }
 });
 
+for (const at of ['below the middle', 'in a corner'] as const) test(`somebody is spoken to and the page lets go of the mouse, with one button ${at}`, async ({ page }) => {
+  await open(page, 'mode=shooter&drive=walk');
+  await page.evaluate((at) => {
+    setInterval(() => navigator.getGamepads(), 8);
+    const b = Object.assign(document.createElement('button'), { textContent: 'CHOOSE LOOK.' }), game = document.querySelector<HTMLElement>('canvas[data-engine]')!;
+    b.style.cssText = `position:fixed;z-index:2147483000;display:none;width:220px;height:48px;bottom:60px;${at === 'in a corner' ? 'right:20px' : 'left:calc(50% - 110px)'}`;
+    b.onclick = () => { b.style.display = 'none'; void game.requestPointerLock(); };
+    document.body.append(b);
+    addEventListener('keydown', (e) => { if (e.code === 'KeyE') setTimeout(() => { document.exitPointerLock(); b.style.display = 'block'; }, 300); });
+    void game.requestPointerLock();
+  }, at);
+  await expect.poll(() => channel(page)).toBe('mouse');
+  await page.waitForTimeout(4000); // the mouse on the desk
+  await button(page, 'a-button', 1);
+  await page.waitForTimeout(150);
+  await button(page, 'a-button', 0);
+  const ray = () => page.evaluate(() => (window.__tab2vr as unknown as { pointer: { mode: string } }).pointer.mode);
+  await expect.poll(() => page.evaluate(() => !document.pointerLockElement)).toBe(true);
+  if (at === 'in a corner') {
+    await page.waitForTimeout(2500);
+    expect(await ray(), 'that is a part of the HUD: he plays on').not.toBe('menu');
+    return;
+  }
+  await expect.poll(ray, 'the ray can press it').toBe('menu');
+  await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'CHOOSE LOOK.')!.click());
+  await expect.poll(ray, 'it has been pressed').not.toBe('menu');
+});
+
 test('on foot the page has the mouse, in the car it lets go of it: no menu comes of that, and the gamepad drives', async ({ page }) => {
   await open(page, 'mode=shooter&drive=walk');
   await page.evaluate(() => { setInterval(() => navigator.getGamepads(), 8); });
