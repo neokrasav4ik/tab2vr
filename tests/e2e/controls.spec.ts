@@ -502,7 +502,7 @@ test('where only the sticks take the player about, the pictures of them stay unt
   await expect.poll(async () => (await help()).rows.join()).toMatch(/Move.*Turn.*Pick/);
   await page.waitForTimeout(13_000); // the pictures of any game are gone by then
   expect((await help()).shown).toBe('front');
-  await page.evaluate(() => { const camera = (window.__tab2vr as unknown as { active: { camera: { position: { x: number } } } }).active.camera; const id = setInterval(() => { camera.position.x += 0.02; }, 16); setTimeout(() => clearInterval(id), 2500); });
+  await page.evaluate(() => { const camera = (window.__tab2vr as unknown as { active: { camera: { position: { z: number } } } }).active.camera; const id = setInterval(() => { camera.position.z += 0.02; }, 16); setTimeout(() => clearInterval(id), 2500); });
   await expect.poll(async () => (await help()).rows.join()).toContain('Wait a moment');
   await expect.poll(async () => (await help()).rows.join(), { timeout: 10_000 }).toContain('Pick');
   await stick(page, 0, -1); await page.waitForTimeout(2200); await stick(page, 0, 0);
