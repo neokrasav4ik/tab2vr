@@ -238,8 +238,8 @@ test('a page that takes the size of its window by itself in the middle of the ga
   await expect.poll(async () => { const { x, y } = await sharp(page); return Math.abs(x / y - 1); }, { timeout: 8000 }).toBeLessThan(0.02);
 });
 
-test('a world that is drawn straight into the headset\'s buffer gets larger on a quick card, smaller on a slow one, and as it was when that is switched off', async ({ page }) => {
-  await open(page, '', 'raf');
+for (const query of ['', 'wet']) test(`a world that is drawn straight into the headset's buffer gets larger on a quick card, smaller on a slow one, and as it was when that is switched off${query && ', also when it shows a copy of the screen'}`, async ({ page }) => {
+  await open(page, query, 'raf');
   const layer = () => page.evaluate(() => { const l = window.__tab2vr.session!.renderState.baseLayer!; return { width: l.framebufferWidth, smooth: l.antialias, seen: (window.__tab2vr as unknown as { headsetLayer: { now: { scale: number } } }).headsetLayer.now.scale }; });
   const feed = (ms: number) => page.evaluate((ms) => {
     const w = window as unknown as { __feed?: number; __t?: number }, vr = window.__tab2vr as unknown as Vr, { card, frame } = Object.getPrototypeOf(vr.detail) as Card, own = vr.detail!;
@@ -251,8 +251,9 @@ test('a world that is drawn straight into the headset\'s buffer gets larger on a
   const before = await layer();
   await feed(2);
   await expect.poll(async () => (await layer()).seen, { timeout: 8000 }).toBeCloseTo(1.2, 2);
-  const { left, right } = await eyes(page, 'red');
+  const { left, right } = await eyes(page, query ? 'magenta' : 'red');
   expect(Math.min(left.count, right.count)).toBeGreaterThan(100);
+  if (query) expect(await page.evaluate(() => (window.__tab2vr as unknown as { auto: { mode: string } }).auto.mode)).toBe('full');
   await feed(60);
   await expect.poll(async () => (await layer()).seen, { timeout: 12_000 }).toBeLessThan(0.7);
   expect((await layer()).smooth, 'the samples that the page has asked for stay').toBe(before.smooth);

@@ -1047,7 +1047,7 @@ export class Tab2VR {
   private plain(): void {
     if (!this.detail) return;
     this.detail = this.newDetail();
-    if (this.eyeFrames) this.eyeFrames.retell(this.detail); else if (this.frameSteps) this.frameSteps.detail = this.detail; else this.headsetLayer?.asMade(this.settings.framebufferScale);
+    if (this.eyeFrames && !this.eyeFrames.whole) this.eyeFrames.retell(this.detail); else if (this.frameSteps) this.frameSteps.detail = this.detail; else this.headsetLayer?.asMade(this.settings.framebufferScale);
   }
 
   /** The first menu often has a lighter world behind it than the game. Later ones have the game itself, or are a HUD taken for a menu. */
@@ -1060,10 +1060,10 @@ export class Tab2VR {
     this.played ||= !this.frameStats.menu;
     if (!this.played) return;
     const period = this.frameStats.period(this.session?.frameRate) ?? 0;
-    if (eyeFrames) return eyeFrames.tune(period, now);
+    if (eyeFrames && !eyeFrames.whole) return eyeFrames.tune(period, now);
     if (this.frameSteps) return this.frameSteps.tune(period, now);
     if (this.eyePipeline) return void detail.frame(detail.told.scale, 1, period, now);
-    // The world goes straight into the headset's buffer, so that is what changes.
+    // The world goes straight into the headset's buffer, so that is what changes, also where each eye has a frame of its own.
     if (!layer?.canChange || this.film || settings.filmColors || !this.mainDrawn) return;
     detail.canSmooth = detail.smooth || !layer.now.smooth;
     const { smooth } = detail, tell = detail.frame(layer.now.scale / settings.framebufferScale, 1, period, now);
