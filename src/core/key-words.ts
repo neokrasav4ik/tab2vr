@@ -219,6 +219,9 @@ export class KeyWords {
   }
   /** the parts of the page that have said something about keys, with their last text */
   private readonly spots = new Map<Element, string>();
+  /** Keys that do one thing in the air and another on the ground, and which of them the page has shown last: such lines fade away after a few seconds. */
+  private readonly twice = new Set<string>();
+  private readonly shown = new Map<string, string>();
   /** Looks again only at the places where the page has named keys, and only if they have changed: often. True: `now` is another. */
   readNow(): boolean {
     let moved = false;
@@ -236,9 +239,11 @@ export class KeyWords {
       this.last(el, found);
       for (const p of inGame(inOrder(found), el)) {
         const code = p.keys.find((k) => !/^(?:Key[WASD]|Arrow.*|Mouse|Escape)$/.test(k)), label = labelFrom(p.does);
+        if (code && this.twice.has(code) && !p.pressed && (!p.el || seen(p.el))) this.shown.set(code, label);
         if (code && !WHEN.test(p.does) && !COUNTS.test(label) && !p.pressed && !p.unsure && !p.many && label.length > 2 && this.labels.has(code) && this.labels.get(code) !== label && (!p.el || seen(p.el))) this.now.set(code, label);
       }
     }
+    for (const [code, label] of this.shown) if (!this.now.has(code) && this.labels.get(code) !== label) this.now.set(code, label);
     return [...this.now].join() !== before;
   }
   /** The same from a list that the page keeps in its scripts. What it shows itself counts for more. */
@@ -274,9 +279,10 @@ export class KeyWords {
     const known = pairs.filter((p) => !/^(?:other|none)$/.test(actOf(p.does))).length;
     for (const p of pairs) this.add(p, (known >= 3 && !p.pressed) || !!p.named);
     // "Shift: hover and land" in the air, "Shift: sprint" on the ground: only one of the two is shown, and which one changes.
-    const twice = new Set<string>(), said = new Map<string, string>();
+    const { twice } = this, said = new Map<string, string>();
     for (const { keys, does, pressed } of pairs) if (keys.length === 1 && !pressed) { const was = said.get(keys[0]!), label = labelFrom(does); if (was === undefined) said.set(keys[0]!, label); else if (was !== label) twice.add(keys[0]!); }
     for (const { el, keys, pressed, does } of pairs) {
+      if (el && !pressed && keys.length === 1 && twice.has(keys[0]!) && seen(el)) this.shown.set(keys[0]!, labelFrom(does));
       // The element around it: pages put new elements in the place of the old ones.
       const all = el?.parentElement, spot = all && all !== root && all.childElementCount < 12 && (all.textContent ?? '').length < SPOT ? all : el;
       if (spot && !pressed && does.length < 40 && this.spots.size < 24 && !this.spots.has(spot) && (seen(spot) || twice.has(keys[0]!))) this.spots.set(spot, '');

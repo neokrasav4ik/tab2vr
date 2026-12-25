@@ -207,6 +207,16 @@ it('a page that flies and walks: a click for the map leaves the trigger to the b
   const w = read('<div><div><span><b>Space</b> boost</span><span><b>Shift</b> hover and land</span><span><b>Tab</b> map</span><span><b>C</b> film camera</span></div><div><span><b>Shift</b> land</span><span><b>Mouse or arrows</b> run</span><span><b>Shift</b> sprint</span><span><b>Space</b> take off</span></div><ul><li><span>Your pin. <span>Click</span> the map to move it</span></li></ul></div>');
   expect(layoutOf('keys', { words: w, flies: true, cursor: true })).toMatchObject({ 'left-trigger': 'Space', 'right-trigger': 'Space+Button0' });
   expect(layoutOf('keys', { words: w, flies: true, cursor: true, menu: true })['right-trigger']).toBe('Button0');
+  expect(layoutOf('keys', { words: w, flies: true })).toMatchObject({ 'left-trigger': 'Space', 'right-trigger': 'Space' }); // a click does nothing there that anybody knows of
+});
+
+it('a key that does one thing in the air and another on the ground keeps the name that was shown last, also when the line has faded', () => {
+  const root = dom('<p><b>Shift</b> hover and land</p><p><b>Shift</b> sprint</p>'), [air, ground] = root.childNodes as unknown as Array<Record<string, unknown> & { childNodes: object[]; on: boolean }>;
+  for (const line of [air!, ground!]) for (const el of [line, ...line.childNodes]) Object.assign(el, { isConnected: true, textContent: 'Shift', childElementCount: 1, checkVisibility: () => line.on });
+  const w = new KeyWords(), show = (a: boolean, g: boolean) => { air!.on = a; ground!.on = g; w.readNow(); return w.now.get('ShiftLeft') ?? w.labelOf('ShiftLeft'); };
+  air!.on = true; ground!.on = false;
+  w.read(root);
+  expect([show(false, false), show(false, true), show(false, false), show(true, false), show(false, false)]).toEqual(['Hover and land', 'Sprint', 'Sprint', 'Hover and land', 'Hover and land']);
 });
 
 it('a letter together with Shift is a key of its own', () => {
