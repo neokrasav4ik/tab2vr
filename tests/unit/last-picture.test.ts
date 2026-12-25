@@ -39,12 +39,12 @@ function again(step: (last: LastPicture, on: (target: WebGLRenderTarget) => void
   return seen;
 }
 
-function noting(render: (renderer: WebGLRenderer) => void) {
+function noting(render: (renderer: WebGLRenderer) => void, more: object = {}) {
   let target: unknown = null;
   const renderer: WebGLRenderer = {
     clear() {}, render() { render(renderer); }, getRenderTarget: () => target, setRenderTarget(t: unknown) { target = t; },
     getClearAlpha: () => 1, getClearColor() {}, setClearColor() {}, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0,
-    clippingPlanes: [], localClippingEnabled: false,
+    clippingPlanes: [], localClippingEnabled: false, ...more,
   } as unknown as WebGLRenderer;
   const last = new LastPicture(renderer as never, new PerspectiveCamera(), () => false);
   return { last, renderer, on: (t: WebGLRenderTarget) => { target = t; } };
@@ -401,6 +401,24 @@ it('a copy from one buffer to another, past three.js, is made for the other eye 
   expect(gl.bound).toEqual([null, 'a', 'b']);
   last.dispose();
   expect(gl.blitFramebuffer).toBe(blit);
+});
+
+it('hands that a page draws into a part of the depth of their own, in front of every wall, get that part again', () => {
+  const now = [0, 1], drawn: unknown[] = [], scene = new Scene(), camera = new PerspectiveCamera();
+  const gl = { DEPTH_RANGE: 1, getParameter: () => new Float32Array(now), depthRange(near: number, far: number) { now[0] = near; now[1] = far; } }, { depthRange } = gl;
+  const { last, renderer } = noting(() => { drawn.push([...now]); }, { getContext: () => gl });
+  const draw = () => { last.note([scene, camera] as never, false); renderer.render(scene, camera); };
+  last.begin(0);
+  gl.depthRange(0.1, 1); draw();
+  gl.depthRange(0, 0.1); draw();
+  gl.depthRange(0, 1); draw();
+  last.end(true);
+  drawn.length = 0;
+  last.play((_, d) => d());
+  expect(drawn).toEqual([[0.1, 1], [0, 0.1], [0, 1]]);
+  expect(now).toEqual([0, 1]);
+  last.dispose();
+  expect(gl.depthRange).toBe(depthRange);
 });
 
 describe('several maps side by side in one buffer', () => {

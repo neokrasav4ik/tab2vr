@@ -21,6 +21,7 @@ interface Four { x: number; y: number; z: number; w: number }
  * `own`: as the buffer did. */
 interface Part { width: number; height: number; view: Four; cut: Four; test: boolean; own: { view: Four; cut: Four; test: boolean } }
 interface Blit { from: WebGLFramebuffer; args: Parameters<WebGL2RenderingContext['blitFramebuffer']> }
+type Range = readonly [near: number, far: number];
 interface Call {
   args: RenderArgs | null;
   /** of `renderer.clear`, when it is that */
@@ -28,6 +29,8 @@ interface Call {
   /** Between two buffers, past three.js: many pages keep the depth of their world like that. */
   blit: Blit | null;
   state: Record<string, unknown>;
+  /** Which part of the depth it may fill: many pages keep the nearest one for the hands and the weapon, so that these are never inside a wall. */
+  range: Range;
   target: WebGLRenderTarget | null;
   /** Null: the headset's own buffer, where each eye has its place. */
   part: Part | null;
@@ -220,6 +223,8 @@ export class LastPicture {
   private readonly turned = new Map<WebGLRenderTarget, Part['own']>();
   private readonly poses = new Poses();
   private readonly windows = new WeakMap<object, { left: number; uniforms: Uniform[] }>();
+  private range: Range = [0, 1];
+  private setRange: ((...range: Range) => void) | null = null;
   private readonly restore: () => void;
 
   /** `drawing`: the renderer is in the middle of a draw, and clears for itself. */
@@ -230,9 +235,10 @@ export class LastPicture {
       clear.apply(this, args);
     };
     renderer.clear = mine;
-    const unblit = this.watchBlits(drawing);
+    const unblit = this.watchBlits(drawing), unrange = this.watchRange();
     this.restore = () => {
       unblit();
+      unrange();
       if (renderer.clear !== mine) return;
       if (own) Object.defineProperty(renderer, 'clear', own); else delete (renderer as Partial<WebGLRenderer>).clear;
     };
@@ -330,6 +336,24 @@ export class LastPicture {
     return () => {
       if (gl.blitFramebuffer !== mine) return;
       if (own) Object.defineProperty(gl, 'blitFramebuffer', own); else delete (gl as Partial<WebGL2RenderingContext>).blitFramebuffer;
+    };
+  }
+
+  /** three.js never sets it, and asking the graphics card each time would take long. */
+  private watchRange(): () => void {
+    const gl = this.renderer.getContext?.() as WebGL2RenderingContext | undefined, depthRange = gl?.depthRange;
+    if (!gl || !depthRange) return () => {};
+    const own = Object.getOwnPropertyDescriptor(gl, 'depthRange'), self = this, now = gl.getParameter(gl.DEPTH_RANGE) as ArrayLike<number> | null;
+    if (now) this.range = [now[0]!, now[1]!];
+    const mine: typeof depthRange = function (this: WebGL2RenderingContext, near, far) {
+      self.range = [near, far];
+      depthRange.call(this, near, far);
+    };
+    gl.depthRange = mine;
+    this.setRange = (near, far) => { mine.call(gl, near, far); };
+    return () => {
+      if (gl.depthRange !== mine) return;
+      if (own) Object.defineProperty(gl, 'depthRange', own); else delete (gl as Partial<WebGL2RenderingContext>).depthRange;
     };
   }
 
@@ -451,7 +475,7 @@ export class LastPicture {
       side, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
       shift: camera === this.camera && this.middle ? shiftFrom(this.middle(), camera!) : null,
       args, clear, blit: null, follows, target, part: target && isFlat(target) && target !== this.screen?.() ? this.partOf(target) : null, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
-      state: some(own, STATE),
+      state: some(own, STATE), range: this.range,
       scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,
       hidden: often ? hiddenIn(scene) : null, worn: object && (often || step) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,
       uniforms: step ? this.uniformsOf(object!) : [],
@@ -487,8 +511,9 @@ export class LastPicture {
     return { width, height, view: four(view), cut: four(cut), test: r.getScissorTest(), own };
   }
 
-  private set({ state, target, part, face, level, color: { alpha, ...color } }: Call): void {
+  private set({ state, range, target, part, face, level, color: { alpha, ...color } }: Call): void {
     Object.assign(this.renderer, state);
+    if (range[0] !== this.range[0] || range[1] !== this.range[1]) this.setRange?.(...range);
     this.renderer.setClearColor({ isColor: true, ...color } as never, alpha);
     const to = this.twinOf(target);
     // The page may have given it another size since.
