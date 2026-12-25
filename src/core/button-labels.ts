@@ -189,6 +189,8 @@ const ONE = /^(?:(tap|press|hold)\s+)?(d-?pad (?:up|down|left|right)|d-?pad [↑
 /** "Hold View / Create  Back to the road", "Press D-pad up to call the crew": a button that a headset lacks, and what for. An arrow alone is a key. */
 const ASKS = /(?:^|\s)(press|hold|tap)\s+(?:the\s+)?(view|select|back|create|share|d-?pad (?:up|down|left|right))(?:\s*(?:\/|\bor\b)\s*(?:view|select|back|create|share))*(?:\s+button)?(?:\s+(?:to|for)\b|\s*[:—–-])?\s+(?=[\p{L}\d])(.+)$/iu;
 const ASKS_ONLY = /^(?:press|hold|tap)\s+(?:the\s+)?(?:view|select|back|create|share|d-?pad (?:up|down|left|right))\b/i;
+const ASKING = /^\s*(?:press|hold|tap)\b/i;
+const NO_HINTS = /^(?:script|style|template|svg|canvas|textarea|select|iframe|tab2vr-panel)$/i;
 
 /** `hopL`, `lane left`, `strafe left`. A bare "left" is only what the button is called, and a dodge is not a way to walk. */
 const SIDEWAYS = /^(?:(hop|lane|step|side ?step|shuffle)|(move|walk|strafe|steer)) (l|left|r|right)$/;
@@ -282,11 +284,18 @@ export class PadNames {
   /** Hints that ask for a button, also those that the page does not show yet. */
   private findHints(root: Element): void {
     for (const el of this.hints) if (!el.isConnected) this.hints.delete(el);
+    // From the words up, not from the page down: the text of every part of a big page takes most of a frame to put together.
+    const climb = (from: Element): void => {
+      let hint: Element | null = null, text = '';
+      for (let el: Element | null = from; el; el = el === root ? null : el.parentElement) {
+        const all = piecesOf(el);
+        if (ASKS_ONLY.test(all)) { hint = el; text = all; } else if (hint || !ASKING.test(all)) break;
+      }
+      if (hint) this.hints.add(ASKS.test(text) || !hint.parentElement || hint.parentElement === root ? hint : hint.parentElement);
+    };
     const walk = (el: Element): void => {
-      if (this.hints.size >= 24 || /^(?:script|style|template|svg|canvas|textarea|select|iframe)$/i.test(el.localName) || el.localName === 'tab2vr-panel') return;
-      const text = piecesOf(el);
-      if (ASKS_ONLY.test(text)) { this.hints.add(ASKS.test(text) || !el.parentElement || el.parentElement === root ? el : el.parentElement); return; }
-      for (const c of el.children) walk(c);
+      if (this.hints.size >= 24 || NO_HINTS.test(el.localName)) return;
+      for (const n of el.childNodes) { if (n.nodeType === 1) walk(n as Element); else if (n.nodeType === 3 && ASKING.test((n as Text).data)) climb(el); }
     };
     walk(root);
   }
