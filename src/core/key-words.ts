@@ -65,7 +65,7 @@ const spaced = (text: string) => text.replace(/空格键?/gu, ' Space ').replace
 
 /** The first of these words in what a key is said to do. The order decides only between those that begin at the same place. */
 const ACTS: Array<[Act, RegExp]> = ([
-  ['other', 'record(?:ing)?|export'],
+  ['other', 'record(?:ing)?|export|(?:(?:switch|change|cycle|toggle|select|next) (?:the )?)?(?:fir(?:e|ing) ?(?:modes?|selector)|select[- ]fire)'], // how the weapon fires is no shot
   ['again', 're-?start|try again|new (?:run|game|race|route)|start (?:race|over|again|the race)|retry|заново|рестарт'],
   ['respawn', 'respawn|reset|recover|unstuck|back (?:on|to)(?: the)? (?:road|track|trail|course|run|slope|piste)|flip (?:the )?(?:car|vehicle)|вернуть'],
   ['none', 'mute|volume|music|sound|audio|chat|talk|score ?board|leaderboard|full ?screen|hide|debug|photo|screenshot|save|quit|exit(?: game| to)|fps|language|skip|close|back|cancel|confirm|demo|watch|weather|colou?r|settings|options|звук'],
