@@ -24,6 +24,7 @@ import { placeOf, WorldUp } from './world-up';
 import { GpuPage, type GpuPageInVr } from './gpu-page';
 import { type GpuOver, GpuScreen } from './gpu-screen';
 import { Graphics } from './graphics';
+import { HeadBlur } from './head-blur';
 import { HeadCamera } from './head-camera';
 import { CAREFUL_NAMES, pedalNames, HoldButton, MenuPresses, readHands, VirtualGamepad, type Hand } from './input';
 import { ButtonHelp } from './button-help';
@@ -1411,6 +1412,7 @@ export class Tab2VR {
       numbers.ahead = () => eyeFrames.ahead();
       eyeFrames.last!.old = (value) => numbers.isOld(value);
       eyeFrames.last!.blurring = (on) => { numbers.blurs = on; };
+      if (!v.gpu) eyeFrames.last!.heads = { blur: new HeadBlur(v.renderer, (t) => this.log.note(t)), ways: (i) => numbers.waysOf(i) };
       eyeFrames.last!.live = (value) => numbers.liveOf(value);
       eyeFrames.last!.aside = (f) => numbers.aside(f);
       eyeFrames.last!.middle = () => eyeFrames.middle;

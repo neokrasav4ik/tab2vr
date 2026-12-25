@@ -3,6 +3,7 @@
 // by call, and drawn again for an eye that got nothing: the same moment of the game, seen from where that eye is now.
 import { ownDepth, turnDepth, type OwnDepth } from './reversed-depth';
 import type { Matrix4, Texture, Vector3 } from 'three';
+import type { HeadBlur, Ways } from './head-blur';
 import { Poses } from './poses';
 import type { Material, Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 
@@ -195,13 +196,14 @@ export function memories<T extends Reads>(calls: readonly T[], of: (texture: unk
 /**
  * Steps that know the last view and have nothing to do with the last picture: they blur what moves. The others find the place of a point in
  * that picture, or tell it to a later step that does.
+ * `moves`: this may be a picture of how things have moved.
  */
-export function blurring<T extends Reads>(calls: readonly T[], of: (texture: unknown) => WebGLRenderTarget | undefined): Set<T> {
+export function blurring<T extends Reads>(calls: readonly T[], of: (texture: unknown) => WebGLRenderTarget | undefined, moves: (texture: unknown) => boolean = () => false): Set<T> {
   const found = new Set<T>(), drawn = new Set<unknown>();
   for (const c of calls) {
     const read = new Set([...c.uniforms, ...c.shows].map(({ value }) => of(value)).filter((t) => !!t));
     if ([...read].some((t) => !drawn.has(t) && t.width * t.height > FEW)) for (const b of found) { if (read.has(b.target!)) found.delete(b); }
-    else if (c.uniforms.some((u) => (u as Partial<Kept>).old)) found.add(c);
+    else if (c.uniforms.some((u) => (u as Partial<Kept>).old || moves(u.value))) found.add(c);
     drawn.add(c.target);
   }
   return found;
@@ -271,6 +273,30 @@ export class LastPicture {
     };
   }
 
+  /** Takes the turn of the head out of such pictures. */
+  heads: { blur: HeadBlur; ways: (eye: number) => Ways | null } | null = null;
+  /** Pictures that the page's world is drawn to, and that may say how things have moved. */
+  private moves = new Set<unknown>();
+
+  /** What a step that blurs gets instead of the page's picture of how things have moved. */
+  private steady(uniforms: Iterable<Pick<Kept, 'uniform' | 'value'>>, eye: number): Array<readonly [Uniform, Texture]> {
+    const { heads } = this, found: Array<readonly [Uniform, Texture]> = [];
+    if (heads && this.moves.size) for (const { uniform, value } of uniforms) if (this.moves.has(value)) {
+      const own = heads.blur.without(value as Texture, this.owners.get(value as object)!, heads.ways(eye), this.asSeen(value) as Texture);
+      if (own) found.push([uniform, own]);
+    }
+    return found;
+  }
+
+  /** The page draws such a step itself. */
+  steadily(object: Object3D, eye: number, draw: () => void): void {
+    const all: Array<Pick<Kept, 'uniform' | 'value'>> = [];
+    if (this.moves.size) object.traverseVisible((o) => { for (const m of [(o as Mesh).material ?? []].flat() as WithUniforms[]) for (const uniform of Object.values(m.uniforms ?? {})) if (this.moves.has(uniform.value) && settable(uniform)) all.push({ uniform, value: uniform.value }); });
+    const own = this.steady(all, eye);
+    for (const [uniform, texture] of own) uniform.value = texture;
+    try { draw(); } finally { if (own.length) for (const { uniform, value } of all) uniform.value = value; }
+  }
+
   /** Does the page only blur what moves with this? */
   isBlur(object: Object3D): boolean {
     let found = false;
@@ -336,7 +362,11 @@ export class LastPicture {
       if (apart) {
         const of = (v: unknown): WebGLRenderTarget | undefined => this.owners.get(v as object);
         for (const t of memories(this.calls, of)) if (!this.twins.has(t)) this.twins.set(t, null);
-        const only = blurring(this.calls, of);
+        this.moves = new Set();
+        if (this.heads) for (const { args, target, apart } of this.calls) if (args && target && !apart && (args[1] as PerspectiveCamera).isPerspectiveCamera && this.owners.has(texturesOf(target)[0]!)) {
+          for (const t of texturesOf(target)) if (this.heads.blur.mayBe(t)) this.moves.add(t);
+        }
+        const only = blurring(this.calls, of, (t) => this.moves.has(t));
         for (const c of this.calls) for (const [, m] of c.worn) for (const one of [m].flat()) if (c.args && !(c.args[1] as PerspectiveCamera).isPerspectiveCamera) { if (only.has(c)) this.blurs.add(one); else this.blurs.delete(one); }
       }
       this.apart = apart && this.twins.size > 0;
@@ -471,6 +501,7 @@ export class LastPicture {
 
   dispose(): void {
     this.restore();
+    this.heads?.blur.dispose();
     this.poses.dispose();
     for (const t of [...this.twins.keys()]) this.forget(t);
     this.calls = [];
@@ -496,6 +527,7 @@ export class LastPicture {
     if (blur) this.blurring?.(true);
     for (const { uniform, value, live } of uniforms) uniform.value = live ? live(this.camera, this.eye) : this.asSeen(value);
     if (blur) this.blurring?.(false);
+    if (blur) for (const [uniform, texture] of this.steady(uniforms, this.eye)) uniform.value = texture;
     try { this.renderer.render(...args); } finally {
       uniforms.forEach(({ uniform }, i) => { uniform.value = values[i]; });
       shows.forEach(({ uniform }, i) => { uniform.value = others[i]; });

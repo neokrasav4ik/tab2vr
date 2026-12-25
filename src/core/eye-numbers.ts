@@ -3,6 +3,7 @@
 // How the page got such a matrix is noted while it calculates, and calculated again for each eye.
 import { hookMath, type MathHooks, type MathWatcher } from './math-hooks';
 import type { Matrix4, Vector2, Vector3 } from 'three';
+import type { Way, Ways } from './head-blur';
 import type { PerspectiveCamera, Scene } from './three';
 
 export const SOURCES = ['matrixWorld', 'matrixWorldInverse', 'projectionMatrix', 'projectionMatrixInverse'] as const;
@@ -342,13 +343,33 @@ export class EyeNumbers {
    * a blur along with the head would smear just that. So only the way the body has gone since then is left in it.
    */
   private withoutHead(now: Known, before: Known): Known {
-    if (now === before || !now.body || !before.body || !this.blurs) return before;
+    return this.blurs ? this.asBody(now, before) : before;
+  }
+
+  private asBody(now: Known, before: Known): Known {
+    if (now === before || !now.body || !before.body) return before;
     const kept = this.heldStill.get(now);
     if (kept?.before === before) return kept.view;
     const way = before.body.clone().multiply(now.body.clone().invert()), back = (v: EyeView): Matrix4 => way.clone().multiply(v.world);
     const view: Known = { ...before, world: back(now), ...(before.sides && { sides: before.sides.map((v, k) => (now.sides?.[k] ? { ...v, world: back(now.sides[k]!) } : v)) }) };
     this.heldStill.set(now, { before, view });
     return view;
+  }
+
+  /** By how much what is far away has moved in the picture of eye `i` since the page's last frame. Null: it has not, or nobody knows. */
+  waysOf(i: number): Ways | null {
+    const { now, before } = this.views[i] ?? {};
+    if (!now || !before || now === before || !now.body || !before.body) return null;
+    const { elements: n } = now.world, way = ({ world: { elements: w }, projection: { elements: p } }: Known): Way => {
+      const q = now.projection.elements, turn = (r: number, c: number): number => { let s = 0, a = 0, b = 0; for (let k = 0; k < 3; k++) { s += w[r * 4 + k]! * n[c * 4 + k]!; a += w[r * 4 + k]! ** 2; b += n[c * 4 + k]! ** 2; } return s / Math.sqrt(a * b); };
+      const out: number[] = [], rows = [0, 1, 2].map((r) => {
+        const [x, y, z] = [turn(r, 0), turn(r, 1), turn(r, 2)]; // of a direction as the eye sees it now
+        return [x / q[0]!, y / q[5]!, (x * q[8]!) / q[0]! + (y * q[9]!) / q[5]! - z];
+      });
+      for (let c = 0; c < 3; c++) { out[c] = p[0]! * rows[0]![c]! + p[8]! * rows[2]![c]!; out[3 + c] = p[5]! * rows[1]![c]! + p[9]! * rows[2]![c]!; out[6 + c] = -rows[2]![c]!; }
+      return out;
+    };
+    return { seen: way(before), body: way(this.asBody(now, before)) };
   }
 
   /** Is there something of the page's last view in this? */

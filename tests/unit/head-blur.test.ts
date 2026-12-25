@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { Matrix4, PerspectiveCamera, Vector3 } from 'three';
+import { EyeNumbers } from '../../src/core/eye-numbers';
+import { scaleOf, wayAt, type Way } from '../../src/core/head-blur';
+
+const W = 24, H = 16;
+/** An eye that has turned, and a body that has turned by `body` meanwhile. */
+function turned(head: [number, number], body: number) {
+  const page = new PerspectiveCamera(70, 1, 0.1, 100), numbers = new EyeNumbers(page, true), projection = new Matrix4().makePerspective(-0.12, 0.08, 0.09, -0.1, 0.1, 100);
+  const see = (yaw: number, pitch: number, b: number) => {
+    const stands = new Matrix4().makeRotationY(b), world = stands.clone().multiply(new Matrix4().makeRotationY(yaw)).multiply(new Matrix4().makeRotationX(pitch));
+    numbers.watch(true); numbers.body = stands; numbers.look(0, world, projection);
+    return world;
+  };
+  const before = see(0.1, 0.05, 0), now = see(0.1 + head[0], 0.05 + head[1], body);
+  return { ways: numbers.waysOf(0)!, before, now, projection };
+}
+/** The numbers of a page that counts ways like this, with some people who walk on their own. */
+const page = (seen: Way, x: number, y: number, at = 0, people = 0): Float32Array => {
+  const out = new Float32Array(W * H * 4);
+  for (let i = 0; i < W * H; i++) { const [a, b] = wayAt(seen, ((i % W) + 0.5) / W * 2 - 1, (Math.floor(i / W) + 0.5) / H * 2 - 1); out[i * 4 + at] = a * x + (i % 10 < people ? 0.05 : 0); out[i * 4 + at + 1] = b * y; }
+  return out;
+};
+
+describe('where far things were in the picture', () => {
+  it('is what the matrices say', () => {
+    const { ways, before, now, projection } = turned([0.03, 0.01], 0.02);
+    for (const [x, y] of [[0, 0], [0.7, -0.4], [-0.8, 0.9]] as const) {
+      const far = new Vector3(x, y, 0.5).applyMatrix4(projection.clone().invert()).multiplyScalar(1e5).applyMatrix4(now), was = far.applyMatrix4(before.clone().invert()).applyMatrix4(projection);
+      const [a, b] = wayAt(ways.seen, x, y);
+      expect(a).toBeCloseTo(was.x - x, 4);
+      expect(b).toBeCloseTo(was.y - y, 4);
+    }
+  });
+  it('a head that turns alone has not moved the body', () => {
+    const { ways } = turned([0.03, 0.01], 0);
+    expect(Math.hypot(...wayAt(ways.body, 0.6, 0.5))).toBeLessThan(1e-9);
+  });
+  it('a body that turns alone is all of it', () => {
+    const { ways } = turned([0, 0], 0.03), a = wayAt(ways.body, 0.6, 0.5), b = wayAt(ways.seen, 0.6, 0.5);
+    expect(a[0]).toBeCloseTo(b[0], 6);
+    expect(a[1]).toBeCloseTo(b[1], 6);
+  });
+});
+
+describe('what the numbers of a page mean', () => {
+  const { seen } = turned([0.03, 0.004], 0).ways;
+  it.each([[0.5, 0.5, 0, 0], [-1, 1, 0, 2], [-0.5, -0.5, 2, 3]] as const)('x%s, x%s from the number %s on, %s of ten walk', (x, y, at, people) => {
+    const found = scaleOf(page(seen, x, y, at, people), W, H, seen)!;
+    expect(found.at).toBe(at);
+    expect(found.x).toBeCloseTo(x, 1);
+    expect(found.y).toBeCloseTo(y, 1);
+  });
+  it('colors are no ways', () => {
+    expect(scaleOf(Float32Array.from({ length: W * H * 4 }, (_, i) => Math.abs(Math.sin(i * 12.9898) * 0.8)), W, H, seen)).toBeNull();
+    expect(scaleOf(new Float32Array(W * H * 4).fill(0.3), W, H, seen)).toBeNull();
+    expect(scaleOf(new Float32Array(W * H * 4), W, H, seen)).toBeNull();
+  });
+  it('a head that rests tells nothing', () => {
+    const { seen: rests } = turned([0.0005, 0], 0).ways;
+    expect(scaleOf(page(rests, 0.5, 0.5), W, H, rests)).toBeNull();
+  });
+});

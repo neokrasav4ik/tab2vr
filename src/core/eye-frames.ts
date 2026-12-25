@@ -516,13 +516,13 @@ export class EyeFrames {
     const sides = this.sides.map((s) => ({ world: this.besideEye(s), projection: eye.projectionMatrix }));
     numbers.body = this.rig.world;
     numbers.look(index, eye.matrixWorld, eye.projectionMatrix, sides);
-    numbers.blurs = !!step && !camera!.isPerspectiveCamera && !!this.last?.isBlur(step);
+    const blurs = numbers.blurs = !!step && !camera!.isPerspectiveCamera && !!this.last?.isBlur(step);
     const back = numbers.toEye(index, scene);
     numbers.blurs = false;
     // Steps of the picture may be handed the place of a camera itself.
     const moved = sides.length && !camera?.isPerspectiveCamera ? this.sides.filter((s) => !s.camera.parent).map((s) => ({ c: s.camera, own: s.camera.position.clone(), to: sides[this.sides.indexOf(s)]!.world })) : [];
     for (const { c, to } of moved) c.position.setFromMatrixPosition(to);
-    try { draw(); } finally { for (const { c, own } of moved) c.position.copy(own); back(); }
+    try { if (blurs && !this.last!.isPlaying) this.last!.steadily(step!, index, draw); else draw(); } finally { for (const { c, own } of moved) c.position.copy(own); back(); }
   }
 
   /** The page is about to draw with its camera. If it writes the camera's place in the world itself, it has never asked it to update. */
