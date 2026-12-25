@@ -251,6 +251,25 @@ test('a page that has something else on Start, and its pause on the keyboard: Y 
   expect(await page.evaluate(() => [...(window as unknown as { __seen: Set<string> }).__seen])).toEqual(['Escape']);
 });
 
+test('a car whose page catches the mouse by a click: the trigger is still the gas, and is not let go', async ({ page }) => {
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+    const list = document.createElement('div');
+    list.style.cssText = 'position:fixed;left:40px;top:40px;z-index:9;pointer-events:none';
+    list.innerHTML = [['W', 'Throttle'], ['S', 'Brake'], ['A / D', 'Steer'], ['C', 'Camera'], ['R', 'Reset car']].map(([k, d]) => `<div><kbd>${k}</kbd><span>${d}</span></div>`).join('');
+    document.body.append(list);
+    addEventListener('click', () => void document.querySelector<HTMLElement>('canvas[data-engine]')!.requestPointerLock());
+  }));
+  await open(page, 'mode=game&pad=off&drive=car');
+  await expect.poll(() => channel(page)).toBe('keys');
+  await button(page, 'trigger', 1);
+  await page.waitForTimeout(300);
+  await button(page, 'trigger', 0);
+  await expect.poll(() => channel(page)).toBe('mouse');
+  await expect.poll(async () => (await car(page)).speed).toBeLessThan(0.05);
+  await button(page, 'trigger', 1);
+  await expect.poll(async () => (await car(page)).speed).toBeGreaterThan(0.15);
+});
+
 test('a list of keys that goes away when the game starts has been read by then', async ({ page }) => {
   await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
     const title = document.createElement('div'), start = document.createElement('button');
