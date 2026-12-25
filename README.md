@@ -6,7 +6,7 @@
 
 ## Supported sites
 
-67 games and sites, by genre. Click a genre to open its list.
+68 games and sites, by genre. Click a genre to open its list.
 
 <details>
 <summary><b>Racing and rally (17)</b></summary>
@@ -99,7 +99,7 @@
 </details>
 
 <details>
-<summary><b>Calm flying (6)</b></summary>
+<summary><b>Calm flying (7)</b></summary>
 
 - [Glider](https://glider.game/): a calm flight on a paper plane over low-poly valleys, canyons and islands. Fly freely, through gates against the clock, or for points close to the ground. Hold the right trigger and let go to launch, then hold it to boost. Left stick: steer, B: pause and back, A: fly, fly again and resume, X in the pause: finish the flight, grips in the main menu: choose a world. Keep the game's loop-the-loop setting off: in VR the view would jump at the top of a loop<br><br><a href="https://glider.game/"><img src="pictures/glider.jpg" width="600" alt="Glider"></a>
 - [Tailfin](https://github.com/felixpy/tailfin): fly over the real Earth, from the Alps to Manhattan, in a small plane, an airliner or on a dragon. It runs on your own PC, see [how to start it](#tailfin). Left stick: climb, dive and turn, right stick: look around, triggers: faster and slower, A: autopilot, B: the game's menu (places, planes, weather), Y: next view, the first one is the cockpit, X: view from outside, left grip: time of day, right grip: what the aircraft can do (drop cargo, launch the shuttle, breathe fire). It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu).<br><br><a href="https://github.com/felixpy/tailfin"><img src="pictures/tailfin.jpg" width="600" alt="Tailfin"></a>
@@ -107,6 +107,7 @@
 - [Tiny Skies](https://tinyskies.vercel.app/) \*: fly a toy plane around a tiny planet. The right stick goes up and down<br><br><a href="https://tinyskies.vercel.app/"><img src="pictures/tiny-skies.jpg" width="600" alt="Tiny Skies"></a>
 - [Birds of Prey](https://birds.vinceroyer.ca/) \*: fly as an eagle over a river valley at sunset, seen from behind the bird. Left stick: steer, left trigger: focus, A: perch, B: sense what is around, X: camera, Y: pause and back<br><br><a href="https://birds.vinceroyer.ca/"><img src="pictures/birds-of-prey.jpg" width="600" alt="Birds of Prey"></a>
 - [Freedom Fly](https://freedom-fly.online/) \*: fly a small plane over endless green mountains, with no goals. Choose **Take off**. Left stick: climb, dive and turn, right trigger: more throttle, left trigger: less, Y: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://freedom-fly.online/"><img src="pictures/freedom-fly.jpg" width="600" alt="Freedom Fly"></a>
+- [Paper Drift](https://playgama.ai/play/oosuzuhfynho3n) \*: fly a paper plane low over the water of a toy city at sunset, under bridges and through golden rings. The game is in a frame, so press **VR on this site and in the frame**, see [Games inside a frame](#games-inside-a-frame). Left stick: fly, either trigger: boost, Y: pause, and in the menus point and pull the trigger<br><br><a href="https://playgama.ai/play/oosuzuhfynho3n"><img src="pictures/paper-drift.jpg" width="600" alt="Paper Drift"></a>
 
 </details>
 
@@ -147,7 +148,7 @@
 
 </details>
 
-24 of them have their own settings built in. The other 43 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 44 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
