@@ -914,11 +914,33 @@ export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean |
   if (covered[0] || n >= 4) return true;
   if (hasPanel(win, width, height)) return true;
   if (hasChoice(win) || hasList(win, width, height)) return true;
+  if (SIDES.some(([x, points]) => points.every((i) => covered[i]) && hasRows(win, x * width, height, width))) return true;
   // The mouse may go through the game's picture too: then it is not among what lies under a point.
   if (!games && ![...win.document.querySelectorAll('canvas')].some((c) => c.clientWidth > width * 0.5 && c.clientHeight > height * 0.5 && c.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return undefined;
   // It lets the mouse through, but nobody could play behind it. A text of several lines comes in words: one shout across the window is no menu.
   const texts = l.items.filter((i) => !i.own && middle(i)), much = (some: TextItem[]) => some.reduce((n, i) => n + (i.backed ? 0.25 : 1), 0) > MANY;
   return much(texts) && much(texts.filter((i) => !isAside(win, l, i)));
+}
+
+const SIDES = [[0.3, [1, 4, 6]], [0.7, [3, 5, 8]]] as const; // of POINTS
+/**
+ * A list of things to press that are no buttons to the browser: rows of words, one below the other, on a panel that covers this side from top to
+ * bottom. They must be large: a HUD may have a list of tasks or players there, but it leaves the game most of the window.
+ */
+function hasRows(win: Window & typeof globalThis, x: number, height: number, width: number): boolean {
+  const rows = new Set<Element>();
+  for (let y = 0.05; y < 1; y += 0.05) {
+    let el = win.document.elementsFromPoint(x, y * height).find((e) => e.localName !== PANEL_TAG) ?? null;
+    if (!el || win.getComputedStyle(el).cursor !== 'pointer') continue;
+    // What is in a row has the row's cursor.
+    while (el.parentElement && win.getComputedStyle(el.parentElement).cursor === 'pointer') el = el.parentElement;
+    if (WORD.test(el.textContent ?? '')) rows.add(el);
+  }
+  const all = [...rows].map((el) => el.getBoundingClientRect());
+  return all.some(({ left }) => {
+    const list = all.filter((r) => Math.abs(r.left - left) < 4);
+    return list.length > 2 && list.reduce((n, r) => n + r.width * r.height, 0) > width * height * BROAD;
+  });
 }
 
 /** Buttons of which one is always pressed in, with their words: a player chooses the side or the difficulty there. Nobody does that in the middle of the game, wherever they stand. */
