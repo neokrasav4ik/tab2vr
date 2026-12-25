@@ -121,6 +121,18 @@ it('needsFilm: only an HDR buffer the page tone-maps itself', () => {
   expect(needsFilm(null, 0), 'straight to the screen').toBe(false);
 });
 
+it('the camera of the picture on the screen is the player, however large the buffer of another one', () => {
+  const player = {}, puddles = {}, cutscene = {}, c = new CameraSelector<object>();
+  c.seen(puddles, 1536, 0);
+  expect(c.seen(player, 640, 1, true)).toBe(true);
+  expect(c.seen(puddles, 1536, 16)).toBe(false);
+  expect(c.seen(cutscene, 640, 32, true), 'another one on the screen: at once').toBe(true);
+  expect(c.seen(puddles, 1536, 2000), 'the page stood still').toBe(false);
+  expect(c.seen(cutscene, 640, 2016, true)).toBe(true);
+  expect(c.seen(player, 640, 3000), 'the page draws in another way now').toBe(false);
+  expect(c.seen(player, 640, 3600)).toBe(true);
+});
+
 describe('reflectsBelow', () => {
   /** A camera at this place that looks down by `pitch`, turned by `yaw`. */
   const at = (x: number, y: number, z: number, yaw: number, pitch: number) => {

@@ -21,6 +21,7 @@
 //   ?hardware                           no tone mapping and no antialiasing, and the canvas itself makes sRGB out of the page's linear colours
 //   ?lights=plain | clustered           red lights along a white wall, sorted by three.js into the parts of the picture they reach, or not
 //   ?wet                                before its pipeline the page draws what a wet street shows: a scene of its own, with the player's camera
+//   ?puddles                            before its pipeline the page draws what puddles show: the world straight above the player, into a large square
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
 import { Fn, float, getViewPosition, ivec2, length, mix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
@@ -236,6 +237,7 @@ const state = mountPage(params);
 // It draws its scene without its pipeline first, to get the shaders ready.
 state.warming = params.has('warm');
 const warm = new THREE.RenderTarget(innerWidth, innerHeight);
+const puddles = params.has('puddles') ? { camera: new THREE.PerspectiveCamera(142, 1, 0.3, 700), target: new THREE.RenderTarget(1536, 1536) } : null;
 const wet = params.has('wet') ? { scene: new THREE.Scene(), target: new THREE.RenderTarget(innerWidth, innerHeight) } : null;
 // About as heavy as the world: what it shows is most of that.
 if (wet) for (let i = 0; i < 5; i++) wet.scene.add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshBasicNodeMaterial({ color: 0x004000 })));
@@ -260,6 +262,11 @@ function frame(time?: number): void {
     renderer.setRenderTarget(portrait.target);
     renderer.render(portrait.scene, portrait.camera);
     renderer.setRenderTarget(null);
+  }
+  if (puddles) {
+    const { camera: up, target } = puddles, { x, y, z } = camera.position;
+    up.up.set(0, 0, -1); up.position.set(x, y + 0.5, z); up.lookAt(x, y + 1.5, z);
+    renderer.setRenderTarget(target); renderer.render(scene, up); renderer.setRenderTarget(null);
   }
   if (wet) { renderer.setRenderTarget(wet.target); renderer.render(wet.scene, camera); renderer.setRenderTarget(null); }
   if (state.warming) { renderer.setRenderTarget(params.get('warm') === 'target' ? warm : null); renderer.render(scene, camera); renderer.setRenderTarget(null); }

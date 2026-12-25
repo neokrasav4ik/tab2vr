@@ -608,6 +608,15 @@ test('a page that draws what a wet street shows, and stands still for a moment: 
   expect(errors).toEqual([]);
 });
 
+test('a page that draws the world above the player for its puddles, larger than its window: the eyes are the player\'s', async ({ page }) => {
+  const errors = await open(page, 'mode=pipeline&puddles');
+  await enterVr(page);
+  await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count) > 100 ? e.left.x - e.right.x : 0; }, 'both eyes have a view of their own').toBeGreaterThan(0.01);
+  const lens = () => page.evaluate(() => (window.__tab2vr as unknown as { active: { camera: { fov: number } } }).active.camera.fov);
+  for (let i = 0; i < 5; i++) { expect(await lens()).not.toBe(142); await page.waitForTimeout(200); }
+  expect(errors).toEqual([]);
+});
+
 test('a page that loads in VR: darkness instead of its half-ready scene, and its preparations go through', async ({ page }, info) => {
   const errors = await open(page, 'mode=closed');
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });

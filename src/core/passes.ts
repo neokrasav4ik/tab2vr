@@ -54,20 +54,34 @@ const TAKEOVER_FRAMES = 30; // a clearly heavier scene takes over after this man
 /**
  * The page may draw the main scene from several cameras: the player's and, into a smaller buffer, a reflection's.
  * The one with the biggest picture is the player's; among equal ones, the last.
+ * Where it is known which picture goes to the screen (`shown`), its camera is the player's, however large the others are: what puddles
+ * reflect may be drawn from a view of its own, straight up, into a buffer larger than a small window.
  */
 export class CameraSelector<C extends object> {
   private main: C | null = null;
   private width = 0;
   private lastSeen = 0;
+  private shown = false;
+  private next: C | null = null;
+  private nextSince = 0;
   /** `width`: of the picture this camera draws. Returns true if it is (now) the player's camera. */
-  seen(camera: C, width: number, now: number): boolean {
-    if (camera !== this.main && width < this.width && now - this.lastSeen <= STALE_MS) return false;
+  seen(camera: C, width: number, now: number, shown = false): boolean {
+    if (camera !== this.main) {
+      const gone = now - this.lastSeen > STALE_MS;
+      if (this.shown && !shown) {
+        if (!gone) return false;
+        if (this.next !== camera) { this.next = camera; this.nextSince = now; }
+        if (now - this.nextSince <= STALE_MS) return false; // a page that stood still for a moment
+      } else if (shown === this.shown && width < this.width && !gone) return false;
+      this.shown = shown;
+    } else this.shown ||= shown;
+    this.next = null;
     this.main = camera;
     this.width = width;
     this.lastSeen = now;
     return true;
   }
-  reset(): void { this.main = null; this.width = 0; }
+  reset(): void { this.main = this.next = null; this.width = 0; this.shown = false; }
 }
 
 interface Standing { matrixWorld: { elements: ArrayLike<number> } }

@@ -639,7 +639,7 @@ export class Tab2VR {
       this.eyePipeline.prepare(this.eyeSize, info.toScreen, () => { v.render.apply(r, args); });
       return;
     }
-    if (candidate && (info.isMainScene = this.noteCandidate(v, scene, camera, width, null)) && !v.gpu && this.picksPicture) v.buffered = target !== null && target !== this.xrTarget;
+    if (candidate && (info.isMainScene = this.noteCandidate(v, scene, camera, width, null, !!v.gpu && v.depth === 1 && info.toScreen)) && !v.gpu && this.picksPicture) v.buffered = target !== null && target !== this.xrTarget;
     if (this.frameSteps?.running) {
       if (info.toScreen && !info.isScene && v.depth === 1 && !v.inside) this.seePipeline(v, scene);
       this.drawingEyes = true;
@@ -801,7 +801,7 @@ export class Tab2VR {
       else if (reflectsBelow(v.camera, camera)) { v.reflections.add(v.camera); v.cameras.reset(); }
     }
     if (v.reflections.has(camera)) return false;
-    if (!v.cameras.seen(camera, width, this.win.performance.now())) return false;
+    if (!v.cameras.seen(camera, width, this.win.performance.now(), shown)) return false;
     v.camera = camera;
     v.drawnAt = this.win.performance.now();
     if (prev !== scene) {
