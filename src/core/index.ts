@@ -72,6 +72,7 @@ import type { Profile } from './profile';
 import { findProfile } from './profile';
 import { Rig } from './rig';
 import { SkippedFrame } from './skipped-frame';
+import { EvenSteps } from './even-steps';
 import { bindSession, EndListeners, Entry, ENTRY_LIMITS, keepSize, sessionOptions, stopLateStart, takeXrLoop, type XrInfo } from './session';
 import { clearSettings, loadSettings, saveSettings, type Settings } from './settings';
 import { ShaderPatches } from './shader-patches';
@@ -192,7 +193,7 @@ export class Tab2VR {
   private drawnBefore = 0;
   /** why the full picture is not used on this page any more */
   private autoTrouble: string | null = null;
-  readonly stats = { main: 0, aux: 0, post: 0, repeated: 0, movedOn: 0 };
+  readonly stats = { main: 0, aux: 0, post: 0, repeated: 0, movedOn: 0, evened: 0 };
   frameStats = new FrameStats();
   session: XRSession | null = null;
   xrInfo: XrInfo | null = null;
@@ -325,6 +326,8 @@ export class Tab2VR {
   private inXrFrame = false;
   private mainDrawn = false;
   private readonly skippedFrame = new SkippedFrame();
+  private readonly evenSteps = new EvenSteps();
+  private frameTime = 0; // what the page gets as the time of this frame
   private idleFrames = 0;
   private holds: HoldButton[];
   private readonly menuPresses = new MenuPresses();
@@ -717,7 +720,9 @@ export class Tab2VR {
       const layers = this.parts.next(camera.layers.mask);
       if (layers === null) return;
       this.pageTarget = target === this.xrTarget ? null : target;
-      this.drawXr(v, scene, camera, layers);
+      const draw = () => { this.drawXr(v, scene, camera, layers); };
+      if (this.mainDrawn || scene !== v.selector.main || this.headCamera?.applied || this.skippedFrame.active) draw();
+      else if (this.evenSteps.draw(scene, camera, this.frameTime, draw)) this.stats.evened++;
     }
     else if (kind === 'aux') {
       if (this.profile?.skipHelpers && !info.nested) return;
@@ -1927,6 +1932,7 @@ export class Tab2VR {
     this.xrTarget = (v.renderer.getRenderTarget() as WebGLRenderTarget | null) ?? this.oldTarget(v);
     const old = this.headsetTarget; // the frame may end the session
     this.inXrFrame = true;
+    this.frameTime = time;
     this.mainDrawn = false;
     this.pipelineLayers = 0;
     const { repeated } = this.stats;

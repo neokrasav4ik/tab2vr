@@ -44,6 +44,7 @@
 //   ?flash=on                           the red box is there in every other frame only, like the flash of a shot
 //   ?asks=eye                           before every second draw it asks the camera it gets where that looks
 //   ?leaves=<n>                         leaves out every n-th frame, as a page does that keeps to less than the screen shows
+//   ?steps=<n>                          with matrices=ahead: goes in steps, n of them in a second, as many as fit into the time gone by
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
 //   ?ui=menu | hud | form | list | column | tools | named | broad | icons | result | map | canvas | eye-hud | picture | dash | beside | closed      HTML interface over the canvas
 //   ?shadows=switch                    any: a lamp with shadows; the events shadows-off and shadows-on switch them as a page does that finds itself slow
@@ -746,7 +747,10 @@ function frame(time = 0): void {
     const t = performance.now() / 1000;
     camera.position.set(4 * Math.sin(t / 2), 1.6 + 0.05 * Math.sin(t * 4 * Math.PI), 4 * Math.cos(t / 2));
   }
-  if (params.get('matrices') === 'ahead') camera.position.x = ((time / 1000) % 20) * 0.05; // slowly past the boxes, by the clock of the frame
+  if (params.get('matrices') === 'ahead') { // slowly past the boxes, by the clock of the frame
+    const n = Number(params.get('steps') ?? 0), t = time / 1000;
+    camera.position.x = ((n ? Math.floor(t * n) / n : t) % 20) * 0.05;
+  }
   if (params.get('matrices') === 'chase') { // it asks where the camera is (what stands in its way), and then moves it a part of the way
     camera.updateMatrixWorld();
     camera.position.lerp(goal, 0.04);
