@@ -399,3 +399,11 @@ it('the keys may stand first, and in small letters what they do', () => {
   const w = read(row('W A S D', 'Move') + row('MOUSE', 'Look') + row('LMB / RMB', 'Fire / aim') + row('R', 'Reload') + row('SHIFT / C', 'Sprint / crouch') + row('SPACE', 'Jump') + row('Q', 'Heal'));
   for (const [act, code] of [['aim', 'Button2'], ['fire', 'Button0'], ['sprint', 'ShiftLeft'], ['crouch', 'KeyC'], ['heal', 'KeyQ']] as const) expect(w.codeOf(act), act).toBe(code);
 });
+
+it('a letter on a button for fingers has nothing to do with what the button beside it says', () => {
+  const touch = '<div><button>FIRE</button><button>AIM</button><button>R</button><button>+</button></div>';
+  expect(read(touch).words).toEqual([]);
+  expect(read(touch + '<div><div><b>LMB / RMB</b> Fire / aim</div><div><b>R</b> Reload</div><div><b>Shift / C</b> Sprint / crouch</div></div>').codeOf('reload')).toBe('KeyR');
+  expect(list('<div><button>R</button> Reload</div>')).toEqual({ R: 'reload' });
+  expect(list('<div><button>R</button><span>Reload</span></div>')).toEqual({ R: 'reload' });
+});

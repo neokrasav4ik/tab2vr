@@ -433,6 +433,8 @@ export class KeyWords {
         if (/^(?:script|style|noscript|template|svg|canvas|textarea|select|iframe|video)$/i.test(child.localName) || child.localName === 'tab2vr-panel') continue;
         if (child.localName === 'br') pieces = [null];
         else pieces = this.last(child, out, pressed);
+        // Buttons for fingers, "FIRE | AIM | R": the letter is all that stands on a button of its own, and what the next one does is not about it.
+        if (child.localName === 'button' && pieces.length === 1 && pieces[0] && 'keys' in pieces[0] && namedButtons(el) > 0) pieces = [null];
       }
       const last = run.at(-1);
       if (!pieces.length && last && 'keys' in last && /^\s*(?:[/,&+]|or|или)\s*$/.test(node.textContent ?? '')) last.or = true;
@@ -590,6 +592,11 @@ function sentences(run: Piece[]): Pair[] {
     i--;
   }
   return out;
+}
+
+/** How many of the buttons right in here say in words what they do. */
+function namedButtons(el: Element): number {
+  return [...el.childNodes].filter((n) => (n as Element).localName === 'button' && /\p{L}{3}/u.test(n.textContent ?? '') && !onlyKeys((n.textContent ?? '').trim())).length;
 }
 
 /** "Interact / First aid" beside "E / H": as many keys as things to do, each its own. "Jump / double jump" is one thing, and "up / down" a pair. */
