@@ -125,6 +125,8 @@ const THROTTLE = new RegExp(`^\\W*(?:throttle|thrust|speed|power)\\W+(?:(up|\\+)
 const QUICKER = /^\W*(?:(?:go|move|swim|walk|fly) )?faster\W*$/i;
 /** Nothing but "hide" beside a key of the body: the player does it, behind something. What hides the page's texts has a letter, or says so. */
 const COVER = /^\W*hide\W*$/i, BODY = /^(?:Space|Control|Shift)/;
+/** The head of a column of a table: what stands below is no key, whatever its letter. */
+const OTHER_DEVICE = /^\W*(?:controller|gamepad|joystick|xbox|playstation|touch(?: ?screen)?|mobile|phone|геймпад|сенсор)\W*$/iu;
 const NEAR = 24; // letters: what stands further on belongs to something else
 
 export function actOf(text: string): Act {
@@ -383,9 +385,26 @@ export class KeyWords {
     }
   }
 
+  /** The columns of the table around that are for another device. */
+  private others: ReadonlySet<number> | null = null;
+
   /** Pairs keys with what stands beside them, in the smallest part of the page that has both. Returns what is still alone. */
   private last(el: Element, out: Array<Pair | Turns>, inside = false): Piece[] {
     if (padStrip(el)) return [null];
+    const around = this.others;
+    if (el.localName === 'table') this.others = null;
+    let skip: ReadonlySet<Node> | null = null;
+    if (el.localName === 'tr') {
+      const cells = [...el.childNodes].filter((n) => n.nodeType === 1), heads = cells.flatMap((c, i) => (OTHER_DEVICE.test(c.textContent ?? '') ? [i] : []));
+      if (heads.length && cells.length > heads.length + 1) this.others = new Set(heads);
+      if (this.others) skip = new Set(cells.filter((_, i) => this.others!.has(i)));
+    }
+    const pieces = this.walk(el, out, inside, skip);
+    if (el.localName === 'table') this.others = around;
+    return pieces;
+  }
+
+  private walk(el: Element, out: Array<Pair | Turns>, inside: boolean, skip: ReadonlySet<Node> | null): Piece[] {
     const pressed = inside || /^(?:button|a)$/.test(el.localName);
     if (el.localName === 'button') { const tip = tipOf(el); if (tip) out.push(tip); }
     let run: Piece[] = [], hold = false;
@@ -397,6 +416,7 @@ export class KeyWords {
       run = [];
     };
     for (const node of el.childNodes) {
+      if (skip?.has(node)) continue;
       let pieces: Piece[] = [];
       const before = run.at(-1), more = node.nodeType === 3 && before && 'keys' in before && before.keys.length ? KEYS_MORE.exec((node as Text).data) : null;
       if (more) { (before as { or?: boolean }).or = true; pieces = [{ keys: codesOf(more[1]!) }, ...(more[2] ? this.text(more[2], out, pressed, el) : [])]; }

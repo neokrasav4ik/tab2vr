@@ -5,13 +5,15 @@ import { codesOf, KeyWords, labelFrom, onlyKeys } from '../../src/core/key-words
 
 /** As much of a document as is read here. */
 function dom(html: string): Element {
-  interface N { nodeType: number; localName: string; data: string; childNodes: N[]; getAttribute?(name: string): string | null; parentElement?: N }
+  interface N { textContent?: string; nodeType: number; localName: string; data: string; childNodes: N[]; getAttribute?(name: string): string | null; parentElement?: N }
   const root: N = { nodeType: 1, localName: 'body', data: '', childNodes: [] }, open = [root];
   for (const [all, close, tag, text] of html.matchAll(/<(\/?)([a-z0-9]+)[^>]*>|([^<]+)/g)) {
     if (text !== undefined) open.at(-1)!.childNodes.push({ nodeType: 3, localName: '', data: text, childNodes: [] });
     else if (close) open.pop();
     else { const el: N = { nodeType: 1, localName: tag!, data: '', childNodes: [], parentElement: open.at(-1), getAttribute: (n) => new RegExp(` ${n}="([^"]*)"`).exec(all)?.[1] ?? null }; open.at(-1)!.childNodes.push(el); if (tag !== 'br') open.push(el); }
   }
+  const all = (n: N): string => (n.textContent = n.data + n.childNodes.map(all).join(''));
+  all(root);
   return root as unknown as Element;
 }
 const read = (html: string) => { const w = new KeyWords(); w.read(dom(html)); return w; };
@@ -37,6 +39,16 @@ describe('what the keys of a page do, in its own words', () => {
     expect(layoutOf('keys', { points: true, words: w })).toMatchObject({ b: 'Space', a: 'KeyE', 'right-trigger': 'Button0', 'right-stick-press-tap': 'KeyQ' });
     expect(list('<p>WASD move · R reload · H hide</p>')).toMatchObject({ H: 'none' });
     expect(read('<p>WASD move · R reload · Space hide HUD</p>').actOf('Space')).toBe('none');
+  });
+  it('a table with a column for each device: the letters of a gamepad are no keys', () => {
+    const row = (...c: string[]) => `<tr><th>${c[0]}</th>${c.slice(1).map((x) => `<td>${x}</td>`).join('')}</tr>`;
+    const w = read('<table><tr><th></th><th>Mouse / keys</th><th>Controller</th><th>Touch</th></tr>' + row('Fire', 'Left click (hold: auto), or F', 'RT / A (hold: auto)', 'Press FIRE') + row('Shove (panic button)', 'E', 'X', 'SHOVE')
+      + row('Swap gun', 'Q, the wheel, or 1-6', 'Y', 'Tap the gun card') + row('Grenade', 'G or middle click', 'RB', 'NADE') + '</table>');
+    expect(w.words.map((x) => x.code).filter((c) => /^Key[XYA]$/.test(c))).toEqual([]);
+    expect(w.actOf('KeyG')).toBe('throw');
+  });
+  it('where the cursor is what is shot at, the trigger is the click, whatever key fires as well', () => {
+    expect(layoutOf('keys', { points: true, words: read('<p>Right mouse aim · E shove · Y fire</p>') })['right-trigger']).toBe('Button0');
   });
   it('up and down, one key each, are on the right stick', () => {
     const w = read('<p>WASD move · Space up / Q down · Shift sprint · R read scroll</p>');

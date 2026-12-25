@@ -89,7 +89,7 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   // First what the page names, then what is usual, as far as the page has nothing else on that key.
   for (const [control, wanted] of slots) {
     const act = wanted.find((a, i) => { const code = words?.codeOf(a); return code && !taken.has(code) && !(code.startsWith('Button') && !clicks(code)) && (!i || sure || words!.told(code)); });
-    if (act === 'fire' && clicks('Button0') && shotAtLeft(words!)) put(control, 'Button0', act);
+    if (act === 'fire' && clicks('Button0') && (points || shotAtLeft(words!))) put(control, 'Button0', act);
     else if (act) put(control, words!.codeOf(act)!, act);
     else if (control === TRIGGER && clicks('Button0') && slots !== ANY) put(control, 'Button0', 'fire'); // whatever else a click may do
   }
