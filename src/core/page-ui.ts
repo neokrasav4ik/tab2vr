@@ -132,10 +132,10 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   };
 
   const editsOf = (raw: string, el: Element): Edit[] => {
-    const listed = hints!.lists(el), cap = listed ? 'yes' : keyCapOf(el);
-    const name = cap !== 'no' && (el.localName === 'kbd' || listed || isLikelyKey(raw, cap)) ? hints!.cap(raw, listed || !!doc.pointerLockElement) : null;
+    const caught = !!doc.pointerLockElement, listed = hints!.lists(el), cap = listed ? 'yes' : keyCapOf(el, caught);
+    const name = cap !== 'no' && (el.localName === 'kbd' || listed || isLikelyKey(raw, cap)) ? hints!.cap(raw, listed || caught) : null;
     if (name) return [{ start: raw.search(/\S/), end: raw.trimEnd().length, text: name }];
-    return el.closest('button,a,[role="button"]') ? [] : hints!.edits(raw);
+    return !caught && el.closest('button,a,[role="button"]') ? [] : hints!.edits(raw);
   };
   /** The last text gets another wording: how much wider is it now? */
   const reword = (before: string, after: string, cs: CSSStyleDeclaration, listed = false) => {
@@ -201,6 +201,37 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     together();
   };
 
+  /** Words that the page hangs on an element with `::before` and `::after`, on the line of its text: often the key that does what the text says. */
+  const readTold = (el: HTMLElement) => {
+    if (el.firstChild && el.firstChild.nodeType !== 3 && el.lastChild!.nodeType !== 3) return;
+    for (const which of ['::before', '::after'] as const) {
+      const cs = win.getComputedStyle(el, which), text = toldBy(cs, el);
+      if (!text) continue;
+      const first = which === '::before', beside = first ? el.firstChild : el.lastChild;
+      if (beside && (beside.nodeType !== 3 || !(beside as Text).data.trim())) continue;
+      const of = win.getComputedStyle(el), { opacity, clip } = inherited(el), seen = opacity * +cs.opacity;
+      if (/flex|grid/.test(of.display) && /column/.test(of.flexDirection)) continue;
+      const zoom = el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : zoomOf(el), px = (v: string) => (parseFloat(v) || 0) * zoom;
+      const edge = [px(cs.paddingLeft) + px(cs.borderLeftWidth), px(cs.paddingRight) + px(cs.borderRightWidth)] as const, tall = px(cs.paddingTop) + px(cs.paddingBottom) + px(cs.borderTopWidth) + px(cs.borderBottomWidth);
+      const own = cs.boxSizing === 'border-box' ? edge[0] + edge[1] : 0, wide = cs.width === 'auto' ? widthOf(doc, text, cs) * zoom : px(cs.width) - own, high = (cs.height === 'auto' ? px(cs.lineHeight) || px(cs.fontSize) * 1.2 : px(cs.height) - (own && tall));
+      let at: DOMRect | undefined = el.getBoundingClientRect(), x = at.left + px(of.borderLeftWidth) + px(of.paddingLeft) + px(cs.marginLeft);
+      if (beside) {
+        range.selectNodeContents(beside);
+        const lines = range.getClientRects(), gap = /flex|grid/.test(of.display) ? px(of.columnGap) : 0;
+        at = first ? lines[0] : lines[lines.length - 1];
+        if (!at) continue;
+        x = first ? at.left - gap - px(cs.marginRight) - edge[0] - edge[1] - wide : at.right + gap + px(cs.marginLeft);
+      }
+      const y = at.top + at.height / 2 - (high + tall) / 2, box = new win.DOMRect(x, y, edge[0] + wide + edge[1], high + tall);
+      if (cs.visibility !== 'visible' || seen < MIN_OPACITY || !shown(box, clip)) continue;
+      const fill = colorOf(cs) ?? undefined, line = edge[0] && px(cs.borderTopWidth) && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 ? cs.borderTopColor : undefined;
+      const caught = !!doc.pointerLockElement, name = hints && isLikelyKey(text, 'yes') && (caught || !el.closest('button,a,[role="button"]')) ? hints.cap(text, caught) : null;
+      if (fill || line) out.boxes.push({ ...rect(box), kind: 'plate', own: false, round: Math.round(Math.min(box.height / 2, px(cs.borderTopLeftRadius))), ...(fill && { color: fill }), ...(line && { edge: line }) });
+      addText(new win.DOMRect(x + edge[0], y + tall / 2, wide, high), text, cs, seen, false, zoom);
+      if (name) reword(text, name, cs);
+    }
+  };
+
   /** An empty element with `::before` and `::after`: a crosshair, the knob of a switch. */
   const readHung = (el: HTMLElement) => {
     const r = el.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
@@ -257,7 +288,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     const full = bars && !own && el.matches(bars) ? el.firstElementChild : null;
     const plate = !!plates && !own && el.matches(plates);
     const selected = own ? el.hasAttribute(LIT) : el.matches(SELECTED) || el === doc.activeElement;
-    if (coloured && !own && !button && !selected && !input && el instanceof win.HTMLElement) { readPlate(el); if (!el.firstChild) readHung(el); return; }
+    if (coloured && !own && !button && !selected && !input && el instanceof win.HTMLElement) { readPlate(el); if (!el.firstChild) readHung(el); readTold(el); return; }
     if (!button && !selected && !plate && !full && !input && tag !== 'select' && tag !== 'textarea') return;
     const r = el.getBoundingClientRect();
     const { opacity, clip } = inherited(el);
@@ -290,6 +321,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     } else if (tag === 'select') {
       addText(r, ((el as HTMLSelectElement).selectedOptions[0]?.text ?? '') + ' ▾', cs, opacity, own, zoomOf(el));
     } else if (tag === 'textarea' && (el as HTMLTextAreaElement).value) addText(r, (el as HTMLTextAreaElement).value, cs, opacity, own, zoomOf(el));
+    if (coloured && !own && !input && el instanceof win.HTMLElement) readTold(el);
   };
 
   const { SHOW_ELEMENT, SHOW_TEXT, FILTER_ACCEPT, FILTER_REJECT } = win.NodeFilter;
@@ -470,6 +502,14 @@ export function fillingOf(el: Element, cs: CSSStyleDeclaration, win: Pick<Window
     if (color && alphaOf(color) > 0.5) return color;
   }
   return null;
+}
+
+/** The words of a `::before` or `::after` that stands in the line. Icons have no letters, and what is placed by itself is an ornament more often than not. */
+function toldBy(cs: CSSStyleDeclaration, el: Element): string | null {
+  const m = /^"((?:[^"\\]|\\.)*)"$|^attr\(([\w-]+)\)$/.exec(cs.content);
+  if (!m || cs.display === 'none' || !/^(?:static|relative)$/.test(cs.position)) return null;
+  const text = tidy((m[2] ? el.getAttribute(m[2]) ?? '' : m[1]!).replace(/\\(.)/g, '$1'));
+  return /[\p{L}\p{N}]/u.test(text) && !/\p{Co}/u.test(text) ? text : null;
 }
 
 /** What a page hangs on an element with `::before` and `::after`: a box of its own, without words. Crosshairs are often nothing else. */

@@ -166,9 +166,9 @@ function nameOf(control: Control): Label {
 const isCapital = (c: string) => c !== c.toLowerCase();
 const capital = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 
-/** Does the page show a key with this element? 'maybe': only a bold letter in front of what it does. */
-export function keyCapOf(el: Element): 'yes' | 'maybe' | 'no' {
-  if (el.closest('button,a,[role="button"]')) return 'no'; // the ray presses these
+/** Does the page show a key with this element? 'maybe': only a bold letter in front of what it does. `caught`: the page has the mouse. */
+export function keyCapOf(el: Element, caught = false): 'yes' | 'maybe' | 'no' {
+  if (!caught && el.closest('button,a,[role="button"]')) return 'no'; // the ray presses these, but there is none while the page has the mouse
   if (el.localName === 'kbd' || /(?:^|[-_\s])(?:key|kbd|keycap)(?:$|[-_\s])/i.test(el.getAttribute('class') ?? '')) return 'yes';
   return /^(?:b|strong|dt)$/.test(el.localName) && /^\s*[a-z]/i.test(textAfter(el)) && !UNIT.test(textAfter(el)) ? 'maybe' : 'no';
 }
