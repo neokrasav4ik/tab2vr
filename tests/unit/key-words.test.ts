@@ -31,6 +31,13 @@ describe('what the keys of a page do, in its own words', () => {
     expect(layoutOf('mouse', { words: w })['right-trigger']).toBe('Button0');
     expect(list('<p>WASD move · R reload · E melee · X select-fire · F fire</p>')).toMatchObject({ X: 'other', F: 'fire' });
   });
+  it('a player who hides behind something ducks, and what hides the texts of the page is of no use', () => {
+    const w = read('<p><b>Right mouse</b> aim &middot; <b>Space</b> hide &middot; <b>A / D</b> hop &middot; <b>E</b> shove &middot; <b>Q</b> or <b>1-7</b> swap guns</p>'.replaceAll('&middot;', '·'));
+    expect(w.actOf('Space')).toBe('crouch');
+    expect(layoutOf('keys', { points: true, words: w })).toMatchObject({ b: 'Space', a: 'KeyE', 'right-trigger': 'Button0', 'right-stick-press-tap': 'KeyQ' });
+    expect(list('<p>WASD move · R reload · H hide</p>')).toMatchObject({ H: 'none' });
+    expect(read('<p>WASD move · R reload · Space hide HUD</p>').actOf('Space')).toBe('none');
+  });
   it('up and down, one key each, are on the right stick', () => {
     const w = read('<p>WASD move · Space up / Q down · Shift sprint · R read scroll</p>');
     expect(w.words.map((x) => [x.code, x.act])).toEqual(expect.arrayContaining([['Space', 'up'], ['KeyQ', 'down']]));

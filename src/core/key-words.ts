@@ -123,6 +123,8 @@ const UP_DOWN = new RegExp(`^\\W*${UP}${AND}${DOWN}\\W*$`, 'iu'), DOWN_UP = new 
 /** "Throttle up / down" beside two keys. */
 const THROTTLE = new RegExp(`^\\W*(?:throttle|thrust|speed|power)\\W+(?:(up|\\+)|down|[-−–])${AND}(?:up|down|[-+−–])\\W*$`, 'iu'), YAW = /(?<!\p{L})(?:yaw|rudder)(?!\p{L})/iu;
 const QUICKER = /^\W*(?:(?:go|move|swim|walk|fly) )?faster\W*$/i;
+/** Nothing but "hide" beside a key of the body: the player does it, behind something. What hides the page's texts has a letter, or says so. */
+const COVER = /^\W*hide\W*$/i, BODY = /^(?:Space|Control|Shift)/;
 const NEAR = 24; // letters: what stands further on belongs to something else
 
 export function actOf(text: string): Act {
@@ -313,7 +315,7 @@ export class KeyWords {
       if (this.sides.name === name) this.sides[at] ??= code;
       return;
     }
-    const does = many ? all : all.replace(ALSO_PAUSES, ''), bare = keys.length === 1 && !pressed && !/^(?:Key[WASD]$|Arrow|Mouse|Button|Wheel|Escape)/.test(keys[0]!) ? BARE_WAY.exec(does) : null, said = bare ? (bare[1] ? 'up' : 'down') : actOf(does), act = said === 'none' && this.photos && PHOTO.test(does) ? 'other' : said;
+    const does = many ? all : all.replace(ALSO_PAUSES, ''), bare = keys.length === 1 && !pressed && !/^(?:Key[WASD]$|Arrow|Mouse|Button|Wheel|Escape)/.test(keys[0]!) ? BARE_WAY.exec(does) : null, said = bare ? (bare[1] ? 'up' : 'down') : actOf(does), act = said !== 'none' ? said : keys.length === 1 && BODY.test(keys[0]!) && COVER.test(does) ? 'crouch' : this.photos && PHOTO.test(does) ? 'other' : said;
     if (act === 'other' && COUNTS.test(all)) return;
     if (!pressed && !unsure && LANDS.test(does)) this.lands = true;
     if (pressed && act === 'none') return; // "Close  E" on a button: in play the key does something else
