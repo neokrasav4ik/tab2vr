@@ -249,7 +249,7 @@ test('a key that hangs on a button is seen, and has the name of what presses it 
   await page.addInitScript(() => {
     addEventListener('DOMContentLoaded', () => { document.body.insertAdjacentHTML('beforeend', `<style>.cap[data-key]::before{content:attr(data-key);display:inline-block;min-width:18px;margin-right:9px;padding:1px 7px;border:1px solid #fff;border-radius:4px;background:#333;font:700 12px/18px sans-serif}
       .icon::before{content:"\\e001"}.far::after{content:"New";position:absolute;right:0}</style><div id="told" style="position:fixed;left:0;right:0;top:300px;text-align:center;color:#fff;font:24px sans-serif">
-      <button class="cap" data-key="Space">Respawn</button><p class="icon">Map</p><p class="far">Shop</p></div>`); });
+      <button class="cap" data-key="Space">Respawn</button><button aria-keyshortcuts="Space Enter"><small>SPACE</small> <span>Skip</span></button><p class="icon">Map</p><p class="far">Shop</p></div>`); });
   });
   await open(page, 'ui=none');
   await page.evaluate(() => {
@@ -263,13 +263,13 @@ test('a key that hangs on a button is seen, and has the name of what presses it 
     return ui.drawn ? (JSON.parse(ui.drawn) as [0, 0, 0, 0, { items: Array<{ text: string; x: number; w: number; own: boolean }>; boxes: Array<{ kind: string; x: number; w: number }> }])[4] : { items: [], boxes: [] };
   });
   const words = async () => (await drawn()).items.filter((i) => !i.own).map((i) => i.text).sort().join(' ');
-  await expect.poll(words, 'the ray presses it').toBe('Map Respawn Shop Space');
+  await expect.poll(words, 'the ray presses it').toBe('Map Respawn SPACE Shop Skip Space');
   const { items, boxes } = await drawn(), key = items.find((i) => i.text === 'Space')!, name = items.find((i) => i.text === 'Respawn')!, button = boxes.find((b) => b.kind === 'button' && b.x <= key.x && b.x + b.w >= name.x + name.w);
   expect(name.x - key.x - key.w, 'in front of the word: its padding, edge and margin').toBeGreaterThan(12);
   expect(name.x - key.x - key.w).toBeLessThan(22);
   expect(button, 'both are on the button').toBeTruthy();
   await page.evaluate(() => { Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => document.body }); document.querySelector('#told p')!.textContent = 'Maps'; });
-  await expect.poll(words, 'nothing but the button of the controller does').toBe('Maps Respawn Shop X');
+  await expect.poll(words, 'nothing but the button of the controller does').toBe('Maps Respawn Shop Skip X X');
   expect(await errors(page)).toEqual([]);
 });
 

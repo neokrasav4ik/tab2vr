@@ -170,6 +170,8 @@ const capital = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 export function keyCapOf(el: Element, caught = false): 'yes' | 'maybe' | 'no' {
   if (!caught && el.closest('button,a,[role="button"]')) return 'no'; // the ray presses these, but there is none while the page has the mouse
   if (el.localName === 'kbd' || /(?:^|[-_\s])(?:key|kbd|keycap)(?:$|[-_\s])/i.test(el.getAttribute('class') ?? '')) return 'yes';
+  const does = el.closest('[aria-keyshortcuts]')?.getAttribute('aria-keyshortcuts')?.toLowerCase().split(/\s+/); // a page says itself which keys do what the button does
+  if (does?.includes((el.textContent ?? '').trim().toLowerCase())) return 'yes';
   return /^(?:b|strong|dt)$/.test(el.localName) && /^\s*[a-z]/i.test(textAfter(el)) && !UNIT.test(textAfter(el)) ? 'maybe' : 'no';
 }
 
