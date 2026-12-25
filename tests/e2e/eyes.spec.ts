@@ -115,7 +115,8 @@ test('what the page shows for one of its frames only, like the flash of a shot, 
   let seen = 0;
   for (let i = 0; i < 30 && seen < 3; i++) {
     const { left, right } = await eyes(page, 'red');
-    if (Math.max(left.count, right.count) < 100) continue;
+    // A slow computer takes just as many frames for each picture, and may meet only those without the flash: another moment is tried.
+    if (Math.max(left.count, right.count) < 100) { await page.waitForTimeout(5 + (i % 7) * 7); continue; }
     seen++;
     expect(Math.min(left.count, right.count), 'the other eye').toBeGreaterThan(Math.max(left.count, right.count) * 0.8);
   }
