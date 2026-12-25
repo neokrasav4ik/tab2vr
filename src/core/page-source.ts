@@ -279,25 +279,36 @@ function settingsIn(text: string): Said['pad'] {
 }
 
 const PAD_BUTTONS: Record<string, number> = { A: 0, B: 1, X: 2, Y: 3, LB: 4, L1: 4, RB: 5, R1: 5, LT: 6, L2: 6, RT: 7, R2: 7 };
-/** "Press A to pedal. Use LT for the front brake, RT for the rear or B for both." */
-const TOLD = /(?:\b(?:press|hold|use|tap|pull|squeeze)\s+(?:the\s+)?|[,;]\s+|\b(?:or|and)\s+)(A|B|X|Y|LB|RB|LT|RT|L1|R1|L2|R2)\s+(?:to|for)\s+(?:the\s+|your\s+)?([a-z][a-z' ]{1,40}?)(?=[.,;!<]|\s+(?:or|and)\s+(?:A|B|X|Y|[LR][BT12])\s|\s*$)/g;
-const SIDE = /^(?:front|rear|left|right)$/;
+/** "Press A to pedal. Use LT for the front brake, RT for the rear or B for both.", "Gamepad: triggers for throttle, bumpers for rudder, A or ✕ to jump" */
+const TOLD = /(?:\b(?:press|hold|use|tap|pull|squeeze)\s+(?:the\s+)?|[,;:]\s+(?:the\s+)?|\b(?:or|and)\s+)(A|B|X|Y|LB|RB|LT|RT|L1|R1|L2|R2|triggers|bumpers)(?:\s*(?:\/|\bor\b)\s*(A|B|X|Y|[LR][BT12]|[✕×○◯□△]))?\s+(?:to|for)\s+(?:the\s+|your\s+)?([a-z][a-z' ]{1,40}?)(?=[.,;!</]|\s+(?:or|and)\s+(?:A|B|X|Y|[LR][BT12]|the\s+(?:triggers|bumpers)|triggers|bumpers)\s|\s*$)/g;
+const SIDE = /^(?:front|rear|left|right)$/, ASKS = /\b(?:[Pp]ress|[Hh]old|[Uu]se|[Tt]ap|[Pp]ull) (?:the )?(?:A|B|X|Y|[LR][BT12]) (?:to|for)\b/, FOR_PADS = /\b(?:gamepad|controller|triggers|bumpers)\b/i;
+/** What the left and the right one of a pair do, where the page has one word for both. */
+function eachSide(does: string): [string, string] {
+  if (/^(?:throttle|speed)$/.test(does)) return ['throttle down', 'throttle up'];
+  if (/^(?:rudder|yaw|roll|turn|steer|lean)$/.test(does)) return [does + ' left', does + ' right'];
+  const two = does.split(/\s+and\s+/), brake = two.findIndex((w) => actOf(w) === 'brake');
+  return two.length === 2 && brake >= 0 ? [two[brake]!, two[1 - brake]!] : [does, does];
+}
 /** What the page says of the buttons in the sentences of its help: the surest of all, if it speaks of several. */
 export function toldIn(source: string): Said['pad'] {
   for (const [text] of source.matchAll(/[^<>`{}\\\n]{60,900}/g)) {
-    if (!/\b(?:[Pp]ress|[Hh]old|[Uu]se|[Tt]ap|[Pp]ull) (?:the )?(?:A|B|X|Y|[LR][BT12]) (?:to|for)\b/.test(text)) continue;
-    const pad: Said['pad'] = {};
+    if (!ASKS.test(text) && !FOR_PADS.test(text)) continue;
+    const pad: Said['pad'] = {}, put = (b: number | undefined, name: string) => { if (b !== undefined && !pad[b]) pad[b] = { name }; };
     let what = '';
-    for (const [, button, does] of text.matchAll(new RegExp(TOLD, 'gi'))) {
+    for (const [, button, other, does] of text.matchAll(new RegExp(TOLD, 'gi'))) {
+      const pair = /^triggers$/i.test(button!) ? 6 : /^bumpers$/i.test(button!) ? 4 : null;
+      if (pair !== null) { const [left, right] = eachSide(does!.toLowerCase()); put(pair, left); put(pair + 1, right); what = does!; continue; }
       const b = PAD_BUTTONS[button!];
       if (b === undefined || pad[b]) continue; // "a" is a word
       // "LT for the front brake, RT for the rear or B for both"
       const noun = what.split(' ').at(-1)!;
       what = SIDE.test(does!) && noun ? `${does} ${noun}` : does === 'both' && noun ? noun : does!;
-      pad[b] = { name: what };
+      put(b, what);
+      if (other) put(PAD_BUTTONS[other], what);
     }
-    const all = Object.values(pad);
-    if (all.length >= 4 && all.filter((p) => !/^(?:other|none)$/.test(actOf(p.name!))).length >= 3) return pad;
+    const all = Object.values(pad), known = all.filter((p) => !/^(?:other|none)$/.test(actOf(p.name!))).length;
+    // Where the text itself says that it is about a gamepad, five of its buttons are enough, whatever a game calls what they do.
+    if (all.length >= 4 && (known >= 3 || (known > 0 && all.length >= 5 && FOR_PADS.test(text)))) return pad;
   }
   return {};
 }

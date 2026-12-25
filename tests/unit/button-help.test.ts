@@ -72,6 +72,10 @@ describe('flight and names of the buttons', () => {
     const rows = rowsOf(state({ channel: 'gamepad', words: new KeyWords(), pad })).map((r) => r.hand + ' ' + r.part + ' ' + r.text);
     expect(rows).toEqual(expect.arrayContaining(['right trigger Rear brake', 'left trigger Front brake', 'right lower Pedal']));
     expect(toldIn('He gave a hand to the man, or a coin for the poor, and used a rope to climb. A long story to tell, a sad one for all of them.')).toEqual({});
+    expect(toldIn('Steer with the left stick. Use the triggers for throttle, bumpers for rudder, A to start, Y for camera, X for autopilot and B to recover.')).toEqual({ 0: { name: 'start' }, 1: { name: 'recover' }, 2: { name: 'autopilot' }, 3: { name: 'camera' }, 4: { name: 'rudder left' }, 5: { name: 'rudder right' }, 6: { name: 'throttle down' }, 7: { name: 'throttle up' } });
+    expect(toldIn('Gamepad: left stick to steer, A or ✕ to jump/chute, LT/LB to close wingsuit, X/B for barrel rolls, Y to flip inverted.')).toEqual({ 0: { name: 'jump' }, 1: { name: 'barrel rolls' }, 2: { name: 'barrel rolls' }, 3: { name: 'flip inverted' }, 4: { name: 'close wingsuit' }, 6: { name: 'close wingsuit' } });
+    expect(toldIn('Controller: triggers to accelerate and brake, A to jump, B for boost, and bumpers to look around at the city.')).toMatchObject({ 6: { name: 'brake' }, 7: { name: 'accelerate' } });
+    expect(toldIn('Press a button on a gamepad to take control, with A at the bottom. Use the D-pad to move, A to select, B to go back and the right stick to scroll.')).toEqual({});
   });
   it('a game that is not packed: what the last of its three hundred scripts says is read too', async () => {
     const origin = 'https://game.test', entries = Array.from({ length: 300 }, (_, i) => ({ name: `${origin}/part${i}.js` }));
