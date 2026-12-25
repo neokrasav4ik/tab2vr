@@ -559,12 +559,12 @@ test('a canvas that moves behind a menu is shown, and is brought over from the g
   expect(errors).toEqual([]);
 });
 
-test('a page that smears its picture by its own movement: while the head turns, each eye is compared with its own last picture', async ({ page }) => {
-  await open(page, 'mode=composer&blur=on');
+for (const trail of ['off', 'on']) test(`a page that smears its picture by its own movement: ${trail === 'on' ? 'it keeps its last picture too, so each eye is compared with its own' : 'the head turns, and nothing smears'}`, async ({ page }) => {
+  await open(page, `mode=composer&blur=on&trail=${trail}`);
   await enterVr(page);
   await page.waitForTimeout(400);
   const smears = await page.evaluate(async () => {
-    const { __smears: smears } = window as unknown as { __smears: Array<{ off: number; moved: number }> };
+    const { __smears: smears } = window as unknown as { __smears: Array<{ off: number; moved: number; smear: number }> };
     for (let i = 0; i < 40; i++) {
       window.__xrDevice.quaternion.set(0, Math.sin(i * 0.02), 0, Math.cos(i * 0.02));
       const { frames } = window.__tab2vr.frameStats;
@@ -575,7 +575,7 @@ test('a page that smears its picture by its own movement: while the head turns, 
   });
   expect(smears.length).toBeGreaterThan(40);
   expect(Math.max(...smears.map((s) => s.moved)), 'the head turns').toBeGreaterThan(0.02);
-  expect(Math.max(...smears.map((s) => s.off))).toBeLessThan(0.001);
+  expect(Math.max(...smears.map((s) => (trail === 'on' ? s.off : s.smear)))).toBeLessThan(0.001);
 });
 
 for (const three of ['three', 'three-r150']) test(`${three}: a page that keeps some of its last picture: neither eye sees what the other one has seen`, async ({ page }) => {

@@ -509,14 +509,16 @@ export class EyeFrames {
   }
 
   /** While `draw` runs, everything the page has made of its camera's matrices is about this eye. `scene`: where its objects are. */
-  withNumbers(scene: Scene | null, draw: () => void, camera?: PerspectiveCamera): void {
+  withNumbers(scene: Scene | null, draw: () => void, camera?: PerspectiveCamera, step?: Object3D): void {
     const { numbers, index, eye } = this;
     if (!numbers || !eye || !this.applied) return draw();
     if (!index) this.saw = true;
     const sides = this.sides.map((s) => ({ world: this.besideEye(s), projection: eye.projectionMatrix }));
     numbers.body = this.rig.world;
     numbers.look(index, eye.matrixWorld, eye.projectionMatrix, sides);
+    numbers.blurs = !!step && !camera!.isPerspectiveCamera && !!this.last?.isBlur(step);
     const back = numbers.toEye(index, scene);
+    numbers.blurs = false;
     // Steps of the picture may be handed the place of a camera itself.
     const moved = sides.length && !camera?.isPerspectiveCamera ? this.sides.filter((s) => !s.camera.parent).map((s) => ({ c: s.camera, own: s.camera.position.clone(), to: sides[this.sides.indexOf(s)]!.world })) : [];
     for (const { c, to } of moved) c.position.setFromMatrixPosition(to);

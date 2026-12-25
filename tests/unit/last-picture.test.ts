@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Color, Fog, FogExp2, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, Plane, PlaneGeometry, ShaderMaterial, Scene, Texture, Vector3, Vector4, WebGLRenderTarget } from 'three';
 import type { WebGLRenderer } from 'three';
-import { lasting, LastPicture, memories, viewIn } from '../../src/core/last-picture';
+import { blurring, lasting, LastPicture, memories, viewIn } from '../../src/core/last-picture';
 
 describe('what a full-screen step has copied from the camera', () => {
   const at = (x: number) => { const c = new PerspectiveCamera(70, 1, 0.1, 100); c.position.set(x, 1.6, 3); c.updateMatrixWorld(); return c; };
@@ -493,5 +493,22 @@ describe('several maps side by side in one buffer', () => {
     places.length = 0;
     last.play((_, draw) => draw());
     expect((places[0] as [string, number[]])[1]).toEqual([4, 0, 4, 4]);
+  });
+});
+
+describe('which steps only blur what moves', () => {
+  const target = (name: string) => ({ name, width: 100, height: 100 });
+  const [world, moves, old, smooth] = ['world', 'moves', 'old', 'smooth'].map(target);
+  const step = (to: unknown, reads: unknown[], knows = false) => ({ target: to, shows: [], uniforms: [...reads.map((value) => ({ value })), ...(knows ? [{ value: null, old: true }] : [])] });
+  const only = (...calls: Array<ReturnType<typeof step>>) => { const found = blurring(calls as never[], (v) => ((v as { width?: number } | null)?.width ? v : undefined) as never); return calls.map((c) => found.has(c as never)); };
+
+  it('one that knows the last view and reads nothing of the last picture', () => {
+    expect(only(step(world, []), step(null, [world], true))).toEqual([false, true]);
+  });
+  it('not one that smooths with the last picture, but one after it still', () => {
+    expect(only(step(world, []), step(smooth, [world, old], true), step(null, [smooth], true))).toEqual([false, false, true]);
+  });
+  it('not one that tells such a step how things have moved', () => {
+    expect(only(step(world, []), step(moves, [world], true), step(smooth, [world, moves, old]))).toEqual([false, false, false]);
   });
 });

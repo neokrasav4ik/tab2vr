@@ -165,7 +165,7 @@ if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
       vertexShader: 'varying vec2 st; void main() { st = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: 'uniform sampler2D map; varying vec2 st; void main() { gl_FragColor = texture2D(map, st); }',
     }));
-    const views: THREE.Matrix4[] = [], smears: Array<{ off: number; moved: number }> = [];
+    const views: THREE.Matrix4[] = [], smears: Array<{ off: number; moved: number; smear: number }> = [];
     Object.assign(window, { __smears: smears });
     quad.frustumCulled = false;
     quad.onBeforeRender = () => {
@@ -173,7 +173,7 @@ if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
       const near = new THREE.Vector3(0.3, 0.2, 0.2), is = near.clone().applyMatrix4(moved.value);
       if (before) {
         const right = near.clone().applyMatrix4(view.clone().invert()).applyMatrix4(before);
-        smears.push({ off: Math.hypot(is.x - right.x, is.y - right.y), moved: Math.hypot(right.x - near.x, right.y - near.y) });
+        smears.push({ off: Math.hypot(is.x - right.x, is.y - right.y), moved: Math.hypot(right.x - near.x, right.y - near.y), smear: Math.hypot(is.x - near.x, is.y - near.y) });
       }
       views.push(view);
       views.splice(0, views.length - 2);

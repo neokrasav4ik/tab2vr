@@ -137,8 +137,8 @@ export class EyeNumbers {
   ahead: (() => Matrix4 | null) | null = null;
   /** Where the player's body is. Null: not known. */
   body: Matrix4 | null = null;
-  /** The page keeps none of its pictures for the next frame, so it only compares two views for the blur of what moves. */
-  blursOnly: () => boolean = () => false;
+  /** The step that is drawn compares two views only for the blur of what moves. */
+  blurs = false;
   /** What the eyes would have seen before with the head as it is now. */
   private readonly heldStill = new WeakMap<Known, { before: Known; view: Known }>();
   /** Near and far of all the page's cameras, in the numbers of their projections: an eye's lens takes them over. */
@@ -342,13 +342,19 @@ export class EyeNumbers {
    * a blur along with the head would smear just that. So only the way the body has gone since then is left in it.
    */
   private withoutHead(now: Known, before: Known): Known {
-    if (now === before || !now.body || !before.body || !this.blursOnly()) return before;
+    if (now === before || !now.body || !before.body || !this.blurs) return before;
     const kept = this.heldStill.get(now);
     if (kept?.before === before) return kept.view;
     const way = before.body.clone().multiply(now.body.clone().invert()), back = (v: EyeView): Matrix4 => way.clone().multiply(v.world);
     const view: Known = { ...before, world: back(now), ...(before.sides && { sides: before.sides.map((v, k) => (now.sides?.[k] ? { ...v, world: back(now.sides[k]!) } : v)) }) };
     this.heldStill.set(now, { before, view });
     return view;
+  }
+
+  /** Is there something of the page's last view in this? */
+  isOld(t: unknown): boolean {
+    const old = (r: Recipe): boolean => (r.op === 'camera' ? r.frame < this.from : old(r.a) || (r.op === 'product' && old(r.b))), r = this.recipeOf(t);
+    return !!r && old(r);
   }
 
   /** What this would be for an eye, if the page has made it of its camera's matrices. */
@@ -486,11 +492,12 @@ export class EyeNumbers {
       const recipe = kind === 'shift' && !reaches ? null : this.sightOf(t, kind);
       if (recipe) made.push([t, { recipe, place: false, value: read(t) }]);
     }
+    const sight = this.sight * 2 + Number(this.blurs);
     const values = made.map(([, n]) => {
       const known = n.eyes?.[i];
-      if (known?.sight === this.sight) return known.value;
+      if (known?.sight === sight) return known.value;
       const value = this.valueFor(n, i);
-      if (n.eyes) n.eyes[i] = { sight: this.sight, value };
+      if (n.eyes) n.eyes[i] = { sight, value };
       return value;
     }); // all of them first: they are made of each other
     made.forEach(([t], k) => write(t, values[k]!));

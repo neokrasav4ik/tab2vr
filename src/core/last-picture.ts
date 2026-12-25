@@ -13,7 +13,8 @@ type WithUniforms = Material & { uniforms?: Record<string, Uniform> };
 interface Copyable { clone(): unknown; copy(o: unknown): unknown }
 type View = (camera: PerspectiveCamera) => Matrix4 | Vector3;
 /** `live`: the page has copied it from its camera, so it has to be the eye's. */
-interface Kept { uniform: Uniform; value: unknown; live: ((camera: PerspectiveCamera, eye: number) => Matrix4 | Vector3) | null }
+/** `old`: it is about the view of the page's last frame. */
+interface Kept { uniform: Uniform; value: unknown; old?: boolean; live: ((camera: PerspectiveCamera, eye: number) => Matrix4 | Vector3) | null }
 /** The numbers of a fog: pages also keep one and give it other numbers. */
 interface Air { fog: Fog; color: [number, number, number]; near?: number; far?: number; density?: number }
 type Fog = { color: { r: number; g: number; b: number } } & Pick<Air, 'near' | 'far' | 'density'>;
@@ -191,6 +192,21 @@ export function memories<T extends Reads>(calls: readonly T[], of: (texture: unk
   return found;
 }
 
+/**
+ * Steps that know the last view and have nothing to do with the last picture: they blur what moves. The others find the place of a point in
+ * that picture, or tell it to a later step that does.
+ */
+export function blurring<T extends Reads>(calls: readonly T[], of: (texture: unknown) => WebGLRenderTarget | undefined): Set<T> {
+  const found = new Set<T>(), drawn = new Set<unknown>();
+  for (const c of calls) {
+    const read = new Set([...c.uniforms, ...c.shows].map(({ value }) => of(value)).filter((t) => !!t));
+    if ([...read].some((t) => !drawn.has(t) && t.width * t.height > FEW)) for (const b of found) { if (read.has(b.target!)) found.delete(b); }
+    else if (c.uniforms.some((u) => (u as Partial<Kept>).old)) found.add(c);
+    drawn.add(c.target);
+  }
+  return found;
+}
+
 /** Which of the camera's numbers this is. `made`: those already calculated, to be handed in again while the camera stays as it is. */
 export function viewIn(value: unknown, camera: PerspectiveCamera, made = new Map<View, ReturnType<View>>()): View | null {
   const of = (v: View): ReturnType<View> => { let m = made.get(v); if (!m) made.set(v, (m = v(camera))); return m; };
@@ -224,8 +240,12 @@ export class LastPicture {
   /** Buffers with the picture of the frame before, and one like that for the second eye: smoothed with what the other eye has seen, edges would tear. */
   private readonly twins = new Map<WebGLRenderTarget, { twin: WebGLRenderTarget; drawn: boolean } | null>();
   private apart = false;
-  /** Does the page use a picture of its last frame in the next one? Null: not known yet. */
-  remembers: boolean | null = null;
+  /** Materials of steps that compare two views only for the blur of what moves. */
+  private readonly blurs = new WeakSet<Material>();
+  /** Is this made of what the page's camera was in the last frame? */
+  old: ((value: unknown) => boolean) | null = null;
+  /** Such a step comes next, or another one. */
+  blurring: ((on: boolean) => void) | null = null;
   /** How the page has left the buffers that are drawn to again. */
   private readonly turned = new Map<WebGLRenderTarget, Part['own']>();
   private readonly poses = new Poses();
@@ -249,6 +269,13 @@ export class LastPicture {
       if (renderer.clear !== mine) return;
       if (own) Object.defineProperty(renderer, 'clear', own); else delete (renderer as Partial<WebGLRenderer>).clear;
     };
+  }
+
+  /** Does the page only blur what moves with this? */
+  isBlur(object: Object3D): boolean {
+    let found = false;
+    object.traverse((o) => { const { material } = o as Mesh; if (material) found ||= [material].flat().some((m) => this.blurs.has(m)); });
+    return found;
   }
 
   get ready(): boolean { return this.calls.length > 0; }
@@ -307,9 +334,10 @@ export class LastPicture {
     try {
       const done = lasting(this.calls);
       if (apart) {
-        const kept = memories(this.calls, (v) => this.owners.get(v as object));
-        for (const t of kept) if (!this.twins.has(t)) this.twins.set(t, null);
-        this.remembers = !!this.remembers || kept.size > 0;
+        const of = (v: unknown): WebGLRenderTarget | undefined => this.owners.get(v as object);
+        for (const t of memories(this.calls, of)) if (!this.twins.has(t)) this.twins.set(t, null);
+        const only = blurring(this.calls, of);
+        for (const c of this.calls) for (const [, m] of c.worn) for (const one of [m].flat()) if (c.args && !(c.args[1] as PerspectiveCamera).isPerspectiveCamera) { if (only.has(c)) this.blurs.add(one); else this.blurs.delete(one); }
       }
       this.apart = apart && this.twins.size > 0;
       for (const c of this.calls) {
@@ -464,7 +492,10 @@ export class LastPicture {
     const values = uniforms.map(({ uniform }) => uniform.value), unshift = shift && shifted(camera, shift);
     const others = shows.map(({ uniform }) => uniform.value);
     for (const { uniform, value } of shows) uniform.value = this.asSeen(value);
+    const blur = !camera.isPerspectiveCamera && worn.some(([, m]) => [m].flat().some((one) => this.blurs.has(one)));
+    if (blur) this.blurring?.(true);
     for (const { uniform, value, live } of uniforms) uniform.value = live ? live(this.camera, this.eye) : this.asSeen(value);
+    if (blur) this.blurring?.(false);
     try { this.renderer.render(...args); } finally {
       uniforms.forEach(({ uniform }, i) => { uniform.value = values[i]; });
       shows.forEach(({ uniform }, i) => { uniform.value = others[i]; });
@@ -555,7 +586,7 @@ export class LastPicture {
         if (!settable(uniform)) continue;
         const { value } = uniform;
         const made = this.live?.(value), live = made ? (_: PerspectiveCamera, eye: number) => made(eye) : viewIn(value, this.camera, views);
-        kept.push({ uniform, live, value: live ? null : isCopyable(value) ? value.clone() : Array.isArray(value) ? value.map((v: unknown) => (isCopyable(v) ? v.clone() : v)) : value });
+        kept.push({ uniform, live, ...(made && this.old?.(value) && { old: true }), value: live ? null : isCopyable(value) ? value.clone() : Array.isArray(value) ? value.map((v: unknown) => (isCopyable(v) ? v.clone() : v)) : value });
       }
     }));
     return kept;

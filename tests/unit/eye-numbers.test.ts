@@ -422,7 +422,7 @@ it('a page that only blurs what moves is not told that the head has turned, just
   const head = (yaw: number, x: number) => ({ ...view(0), world: new Matrix4().makeRotationY(yaw).setPosition(x + 0.03, 1.6, 0) });
   const seen = (blurs: boolean, body: number) => {
     const p = page(), scene = new Scene(), { numbers } = p;
-    numbers.blursOnly = () => blurs;
+    numbers.blurs = blurs;
     let back = () => {};
     for (const [at, yaw] of [[0, 0], [0, 0], [body, 0.2]] as const) {
       back();
