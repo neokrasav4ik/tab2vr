@@ -39,7 +39,9 @@ export const flyKeyIn = (text: string): string | undefined => { const k = FLY_KE
 const PAUSES = /\b(KeyP)["'`]?\s*:\s*(?:(?:\(\w*\)|\w+)\s*=>\s*|function\s*\(\w*\)\s*)?\{?\s*(?!\w*(?:music|audio|sound|video|track|radio|song))(?:[\w$]+\.)*(?:toggle_?)?pause(?:d|Game)?(?:\(|\s*=|\s*[,;}])/i;
 /** `if (k === 'p') { paused = !paused; …`: the name says what it is, whatever Escape does. */
 const PAUSED = /["'`](?:KeyP|p)["'`]\s*\)\s*\{?\s*((?:[\w$]+\.)*(?:is_?|game_?)?paused?)\s*=\s*!\s*([\w$.]+)/gi;
-export const pauseKeyIn = (text: string): string | undefined => PAUSES.exec(text)?.[1] ?? ([...text.matchAll(PAUSED)].some(([, a, b]) => a === b) ? 'KeyP' : undefined);
+/** `e.code === "KeyP" && racing && (stops = !stops, say(stops ? "Paused. Press P to carry on" : "Go"))`: whatever the game calls it, it says what it did. */
+const SAYS_PAUSED = /["'`](Key[A-Z])["'`][^;{}]{0,60}?\b([\w$.]{1,30})\s*=\s*!\s*\2(?![\w$.])[^;{}]{0,60}?["'`](?:game )?paused?\b/i;
+export const pauseKeyIn = (text: string): string | undefined => PAUSES.exec(text)?.[1] ?? ([...text.matchAll(PAUSED)].some(([, a, b]) => a === b) ? 'KeyP' : SAYS_PAUSED.exec(text)?.[1]);
 const MENU = /\bEscape["'`]?\s*:\s*(?:\(\w*\)\s*=>\s*)?\{?\s*(?:[\w$]+\.)*(?:open|show|toggle)_?Menu\b/i;
 const IN_CARS = /["'`](Key[CR])["'`]/g;
 /** The wheel goes through the weapons, and is not only there to zoom. */

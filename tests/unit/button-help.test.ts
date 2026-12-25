@@ -362,6 +362,8 @@ describe('flight and names of the buttons', () => {
     const w = new KeyWords(), keys = "{KeyT: () => toStart(true), Escape: openMenu, KeyP: () => { G.pause = !G.pause; }, KeyH: () => hide()}";
     expect([pauseKeyIn(keys), menuIn(keys), pauseKeyIn('{KeyR:reset,KeyM:()=>{mute()},KeyC:nextCamera}')]).toEqual(['KeyP', true, undefined]);
     expect(pauseKeyIn('{KeyP:()=>{music.pause()}}'), 'the music').toBeUndefined();
+    expect(pauseKeyIn('e.code===`KeyV`&&(s.voice=!s.voice,b.msg(s.voice?`on`:`off`)),e.code===`KeyP`&&C===`race`&&(oe=!oe,b.msg(oe?`Paused. Press P to carry on`:`Go`,oe?1e7:700))'), 'it says so').toBe('KeyP');
+    expect(pauseKeyIn('e.code===`KeyM`&&(m=!m,b.msg(m?`Music paused`:`Music on`))'), 'the music says so').toBeUndefined();
     expect(w.pauseKey).toBeNull();
     w.scripted = { pause: 'KeyP', menu: true };
     expect(w.pauseKey).toBe('KeyP');
