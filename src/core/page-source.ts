@@ -87,11 +87,22 @@ export function keyedIn(text: string): Said['keys'] {
   return near.map(({ keys, does }) => ({ keys, does }));
 }
 
+/** "LS", "RT / LT", "LS press": only a gamepad has those. */
+const ON_PAD = /^(?:[LR](?:[SBT]|[123])(?: ?(?:press|click|[↑↓←→]))?(?: ?[/+] ?|$))+$/i;
+/** A gamepad and a keyboard have these both. */
+const ON_BOTH = /^(?:[ABXY↑↓←→](?: ?[/+] ?|$))+$/;
 export function pairsIn(text: string): Said['keys'] {
-  const out: Array<{ keys: string; does: string; at: number }> = [];
+  let out: Array<{ keys: string; does: string; at: number }> = [];
+  const pads: number[] = [];
   for (const m of text.matchAll(PAIR)) {
     const [a, b] = [m[2]!, m[4]!], last = onlyKeys(b);
+    if (ON_PAD.test(a) || ON_PAD.test(b)) pads.push(m.index);
     if (last !== onlyKeys(a) && (last ? a : b).length > 1) out.push(last ? { does: a, keys: b, at: m.index } : { does: b, keys: a, at: m.index });
+  }
+  // "A: jump" in a list with "LS: move" is the gamepad's A, not the key: what stands closest and has only one meaning tells.
+  if (pads.length) {
+    const keys = out.filter((p) => !ON_BOTH.test(p.keys)).map((p) => p.at), far = (all: number[], at: number) => Math.min(900, ...all.map((x) => Math.abs(x - at)));
+    out = out.filter((p) => !ON_BOTH.test(p.keys) || far(pads, p.at) >= far(keys, p.at));
   }
   // A list of controls has several of them close together, and some that anyone would know.
   const near = out.filter((p) => out.filter((q) => Math.abs(q.at - p.at) < 900).length >= 5);

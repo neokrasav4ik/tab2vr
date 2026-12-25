@@ -425,3 +425,23 @@ it('a key with a name of its own in the list, and a sentence in play that wants 
   }
   expect(read(keys).words.find((w) => w.code === 'KeyQ')).not.toHaveProperty('held');
 });
+
+describe('a city to walk in, where one can fly too', () => {
+  const keys = `b=[["On foot",["W A S D","Move"],["Mouse","Look"],["Shift","Sprint"],["Space","Jump / vault"],["F / Enter","Enter vehicle"],["R","Reload"]],["Flight",["W / S","Throttle"],["A / D","Bank"],["Space / Ctrl","Climb / descend"],["L","Lights"]]]`;
+  const pad = `p.pad?[["On foot",["LS","Move"],["RS","Look"],["LS press","Sprint"],["A","Jump"],["Y","Enter vehicle"],["X","Interact"]],["Flight",["RT / LT","Throttle / brake"],["A","Climb"],["← / →","Hold / lights"]]]:0;`;
+  it('is walked in, and only a list without a jump is an aircraft', () => {
+    const w = new KeyWords();
+    w.readList(pairsIn(keys));
+    expect(w.way).toBe('walk');
+    const plane = new KeyWords();
+    plane.readList(pairsIn(keys.replace('Jump / vault', 'Air brake')));
+    expect(plane.way).toBe('fly');
+  });
+  it('the buttons of its gamepad are not the keys of the same letter', () => {
+    const w = new KeyWords();
+    w.readList(pairsIn(pad + ' '.repeat(1000) + keys));
+    expect(w.codeOf('car')).toBe('KeyF');
+    expect(w.words.map((x) => x.code)).not.toEqual(expect.arrayContaining(['KeyY']));
+    expect(w.words.some((x) => /^(?:KeyA|KeyX|KeyY|Arrow)/.test(x.code))).toBe(false);
+  });
+});

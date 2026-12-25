@@ -176,6 +176,8 @@ export class KeyWords {
   /** A car whose page says what its keys do, and not only how to steer. */
   get car(): boolean { return this.way === 'drive' && this.words.filter((w) => /^(?:handbrake|boost|gear|horn|respawn|camera|car|gas|brake)$/.test(w.act)).length > 1; }
   private onFoot = false;
+  /** Some keys only move, neither drive nor fly. */
+  private moves = false;
   /** The page says outright that one walks here, and tells of no car: "move" alone may be anything. */
   get walks(): boolean { return this.onFoot && this.way === 'walk' && !this.words.some((w) => /^(?:gas|brake|handbrake|gear|horn|car)$/.test(w.act)); }
   /** What has turned out to be the pause, whatever the page says. */
@@ -308,8 +310,13 @@ export class KeyWords {
     return JSON.stringify(this) !== before;
   }
 
-  /** One key to hover and land, and none to jump: it flies, also when the page calls the turns "steer". */
-  private landing(): void { if (this.lands && this.way !== 'walk' && !this.codeOf('jump')) this.way = 'fly'; }
+  /** One key to hover and land, and none to jump: it flies, also when the page calls the turns "steer".
+   *  Keys that move and one to jump, and a list for some aircraft as well: a city to walk in, where one can fly too. */
+  private landing(): void {
+    const jumps = !!this.codeOf('jump');
+    if (this.lands && this.way !== 'walk' && !jumps) this.way = 'fly';
+    else if (this.way === 'fly' && this.moves && jumps) this.way = 'walk';
+  }
 
   /** Keys that a sentence wants held down for something that has no word here. */
   private readonly long = new Set<string>();
@@ -348,6 +355,7 @@ export class KeyWords {
         return;
       }
       const way: Way = FLIES.test(does) || BANKS.test(does) ? 'fly' : DRIVES.test(does) ? 'drive' : 'walk';
+      if (act === 'move' && way === 'walk') this.moves = true;
       if (act !== 'other' && (!this.way || way === 'fly')) this.way = way;
       if (way === 'walk' && WALKS.test(does)) this.onFoot = true;
       if (act !== 'other') this.arrows = arrows.length > 0 && !letters.length;
