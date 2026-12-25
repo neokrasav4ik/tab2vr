@@ -835,6 +835,18 @@ function picksOne(buttons: Element[], usable: (el: Element) => boolean): boolean
 const NEXT = /^\s*(?:next(?!\p{L})|след|[❯›»▶►→>]\s*$)/iu, PREVIOUS = /^\s*(?:prev|пред|[❮‹«◀◄←<]\s*$)/iu;
 const TAKE = /^\s*(?:race|drive|ride|fly|fight|launch|select|choose|confirm|гонка|ехать|выбрать|в бой)(?!\p{L})/iu;
 
+/** A title beside the game's picture: a large part of the window that keeps the mouse from the game, with the button that starts it and another as large, however they stand. */
+function isTitle(win: Window & typeof globalThis, start: Element, others: Array<{ b: Element; r: DOMRect }>, width: number, height: number): boolean {
+  const tall = (r: DOMRect): boolean => r.height >= height * LIST.tall;
+  if (!tall(start.getBoundingClientRect())) return false;
+  let card = start.parentElement;
+  while (card && !/^(?:fixed|absolute)$/.test(win.getComputedStyle(card).position)) card = card.parentElement;
+  if (!card || card === win.document.body || card.querySelector('canvas') || win.getComputedStyle(card).pointerEvents === 'none') return false;
+  const { width: w, height: h } = card.getBoundingClientRect();
+  return w * h > width * height * TITLE && others.some(({ b, r }) => card.contains(b) && tall(r));
+}
+const TITLE = 0.15; // of the window
+
 const ROWS = 0.04; // of the window: a row of small buttons at the edge of a game takes less
 const BROAD = 0.2; // of the window: two buttons as large as this leave nothing to play with, wherever they stand
 /** What lies over all of the game, seen or not, and keeps the mouse from it. */
@@ -882,6 +894,7 @@ function hasPanel(win: Window & typeof globalThis, width: number, height: number
   const large = (some: typeof list) => some.length > (some.some(({ b }) => GO.test(saysOf(b))) ? 1 : 2) && some.reduce((n, { r }) => n + r.width * r.height, 0) > width * height * ROWS;
   // Without a sheet the mouse still reaches the game between them: only what stands one below the other is a list then, and not what a finger plays with.
   if ((sheet && large(list.filter(({ b }) => sheet.contains(b)))) || list.some(({ r: { left } }) => large(list.filter(({ r }) => Math.abs(r.left - left) < 4)))) return true;
+  if (list.some(({ b }) => GO.test(saysOf(b)) && isTitle(win, b, list.filter((x) => x.b !== b), width, height))) return true;
   let settings = 0;
   for (const el of doc.querySelectorAll(SETTING)) if (usable(el) && ++settings > 2) return true;
   if (!settings) return false;

@@ -278,6 +278,26 @@ test('two large buttons at the side are a menu if one of them starts the game', 
   expect(await errors(page)).toEqual([]);
 });
 
+test('a title at the side with two buttons in a row is a menu if one of them starts the game', async ({ page }) => {
+  await page.addInitScript(() => {
+    const button = 'style="width:180px;height:56px"';
+    addEventListener('DOMContentLoaded', () => { document.body.insertAdjacentHTML('beforeend', `
+      <div id="title" style="position:fixed;left:77px;top:250px;width:550px;height:410px;z-index:1000;font-size:24px;color:#fff"><h1>Rally</h1><div style="display:flex;gap:12px"><button id="first" ${button}>Lights</button><button ${button}>Watch a demo</button></div></div>`); });
+  });
+  await open(page, '');
+  await enterVrByKey(page);
+  await expect.poll(() => screen(page), { timeout: 10_000 }).toMatchObject({ state: 'hud' });
+  await page.evaluate(() => { document.querySelector('#first')!.textContent = 'Start the stage'; });
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  // As small as a row of tools, or a part of the HUD that lets the mouse through to the game.
+  await page.evaluate(() => { document.querySelector<HTMLElement>('#title')!.style.height = '120px'; });
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'hud' });
+  await page.evaluate(() => { document.querySelector<HTMLElement>('#title')!.style.cssText += ';height:410px;pointer-events:none'; for (const b of document.querySelectorAll<HTMLElement>('#title button')) b.style.pointerEvents = 'auto'; });
+  await page.waitForTimeout(800);
+  expect(await screen(page)).toMatchObject({ state: 'hud' });
+  expect(await errors(page)).toEqual([]);
+});
+
 test('arrows to choose with and a button that takes the choice are a menu, arrows alone are not', async ({ page }) => {
   await page.addInitScript(() => {
     addEventListener('DOMContentLoaded', () => { document.body.insertAdjacentHTML('beforeend', `
