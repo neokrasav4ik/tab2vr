@@ -75,7 +75,7 @@ describe('pages in which nothing can walk', () => {
     expect(pick.works).toBe(false);
   });
   it('knows pages with keys for moving about from those without', () => {
-    for (const s of ["if(e.code==='KeyW')go()", 'case"w":go();break;case"a":l();break;case"s":b();break;case"d":r()', 'keys={ArrowUp:1}', "e.key==='w'", 'e.keyCode===38', '"ArrowLeft"===e.key', 'switch(c){case 87:up()}']) expect(movesIn(s), s).toBe(true);
+    for (const s of ["if(e.code==='KeyW')go()", 'case"w":go();break;case"a":l();break;case"s":b();break;case"d":r()', 'keys={ArrowUp:1}', "e.key==='w'", 'e.keyCode===38', '"ArrowLeft"===e.key', 'switch(c){case 87:up()}', 'x=+!!held.ArrowRight-!!held.KeyA']) expect(movesIn(s), s).toBe(true);
     for (const s of ['this.keys={LEFT:`ArrowLeft`,UP:`ArrowUp`,RIGHT:`ArrowRight`,BOTTOM:`ArrowDown`},this.x=1', 'gh=[`x`,`y`,`z`,`w`]', 'n!==`w`&&n!==`b`', '["Shift","Control"].includes(e.key)']) expect(movesIn(s), s).toBe(false);
   });
   it('a page that answers to the stick after all walks itself; one that is on its way anyway says nothing', () => {

@@ -44,7 +44,7 @@ const IN_CARS = /["'`](Key[CR])["'`]/g;
 const WHEEL = /["'`]wheel["'`]\s*,(?:(?!addEventListener)[^]){0,400}?weapon/i;
 /** Letters and arrows for moving about, however they are written; not the ones that three.js's own camera controls keep in a table and mostly never listen to. */
 const OWN_TABLE = /\{\s*LEFT\s*:\s*["'`]ArrowLeft["'`][^{}]{0,120}\}/g;
-const MOVES = /["'`](?:Key[WASD]|Arrow(?:Up|Down|Left|Right))["'`]|\b(?:Key[WASD]|Arrow(?:Up|Down|Left|Right))\s*:|\bkey(?:\.toLowerCase\(\))?\s*===?\s*["'`](?:[wW]|Up)["'`]|["'`][wW]["'`]\s*===?\s*[\w$.]+\.key\b|(?:keyCode|which)\s*===?\s*(?:87|38|37)\b|\bcase\s*(?:87|38)\s*:/;
+const MOVES = /["'`](?:Key[WASD]|Arrow(?:Up|Down|Left|Right))["'`]|\b(?:Key[WASD]|Arrow(?:Up|Down|Left|Right))\s*:|\bkey(?:\.toLowerCase\(\))?\s*===?\s*["'`](?:[wW]|Up)["'`]|["'`][wW]["'`]\s*===?\s*[\w$.]+\.key\b|(?:keyCode|which)\s*===?\s*(?:87|38|37)\b|\bcase\s*(?:87|38)\s*:|[\w$\])]\??\.(?:Key[WASD]|Arrow(?:Up|Down|Left|Right))\b/;
 /** A single letter may be anything: the fourth number of a vector, the white side. All four beside each other are for walking. */
 const FOUR = [/["'`]a["'`]/i, /["'`]s["'`]/i, /["'`]d["'`]/i], NEAR = 160; // letters
 /** React and others keep a table of every key's name, for old browsers, in each page made with them. It has the arrows and no letters, beside keys that nobody plays with. */
