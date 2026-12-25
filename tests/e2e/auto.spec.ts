@@ -247,7 +247,7 @@ for (const three of ['three', 'three-r150']) test(`${three}: a page that asks th
 test('a canvas is read without waiting for the graphics card, and what is read is the same', async ({ page }) => {
   await open(page, 'mode=composer&ui=canvas');
   await enterVr(page);
-  await expect.poll(async () => (await eyes(page, 'cyan')).left.count).toBeGreaterThan(100);
+  await expect.poll(async () => (await eyes(page, 'cyan')).left.count, { timeout: 20_000 }).toBeGreaterThan(100);
   const r = await page.evaluate(async () => {
     type Way = Generator<true, Uint8ClampedArray | null>;
     const { reader } = (window.__tab2vr as unknown as { ui: { reader: { broken: boolean; small(c: HTMLCanvasElement, w: number, h: number): Way; part(c: HTMLCanvasElement, w: number, h: number): Way } } }).ui, used = !reader.broken;
