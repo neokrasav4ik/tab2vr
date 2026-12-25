@@ -697,3 +697,19 @@ for (const three of ['three', 'three-r150']) test(`${three}: a HUD that the game
   expect((await report(page)).log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test('a world that shows a copy of the screen, like a wet road, shows each eye what that eye sees', async ({ page }) => {
+  await open(page, '');
+  await enterVr(page);
+  await stereo(page);
+  const bare = await eyes(page, 'red');
+  const errors = await open(page, 'wet');
+  await enterVr(page);
+  await expect.poll(async () => { const e = await eyes(page, 'magenta'); return Math.min(e.left.count, e.right.count); }, 'the box in the copy').toBeGreaterThan(100);
+  const { left, right } = await eyes(page, 'magenta');
+  for (const [name, a, b] of [['left', left, bare.left], ['right', right, bare.right]] as const) {
+    expect(Math.abs(a.x - b.x), name + ' eye: where the box itself is').toBeLessThan(0.02);
+    expect(a.count / b.count, name + ' eye: as large as the box').toBeGreaterThan(0.8);
+  }
+  expect(errors).toEqual([]);
+});

@@ -13,6 +13,9 @@ export interface PictureFacts {
   recolored?: boolean;
   /** WebGL: several worlds, one over the other: what the player holds, a cockpit, a sky */
   apart?: boolean;
+  /** WebGL: in the middle of its world the page copies what the screen shows so far: a wet road, glass, water that show the rest. It takes the
+   *  screen for one picture, but in the simple way both eyes are on it side by side. */
+  copied?: boolean;
 }
 export interface Choice { profile: Profile | null; mode: 'full' | 'simple'; why: string }
 
@@ -29,6 +32,7 @@ export function choosePicture(f: PictureFacts, wanted: boolean, trouble: string 
   if (f.gpu && f.inside) return { profile: PIPELINE, mode: 'full', why: 'the page has a pipeline' };
   if (f.recolored && !f.gpu) return { profile: EYES, mode: 'full', why: 'the page finishes its picture on another canvas' };
   if (f.apart && !f.gpu && !f.buffered) return { profile: EYES, mode: 'full', why: 'the page draws several scenes over each other' };
+  if (f.copied && !f.gpu && !f.buffered) return { profile: EYES, mode: 'full', why: 'the page shows a copy of its own picture in its world' };
   if (!f.buffered) return simple('the page draws its world straight to the screen');
   return { profile: f.gpu ? STEPS : EYES, mode: 'full', why: 'the page finishes its picture itself' };
 }

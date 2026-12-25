@@ -74,6 +74,7 @@ import { clearSettings, loadSettings, saveSettings, type Settings } from './sett
 import { ShaderPatches } from './shader-patches';
 import { SolidGlass } from './solid-glass';
 import { SolidPicture } from './solid-picture';
+import { ScreenCopy, takesScreen } from './screen-copy';
 import { threeRevision, type Mesh, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 import { GRAPHICS_BACK, GRAPHICS_LOST, isOutOfMemory, OUT_OF_MEMORY } from './trouble';
 import { placeEyesInWorld } from './eye-places';
@@ -144,6 +145,8 @@ interface View {
   buffered: boolean;
   /** … or draws it from inside of a full-screen draw */
   inside: boolean;
+  /** WebGL: it copies the screen while it draws a scene there */
+  copied: boolean;
   /** which scenes the player's picture is made of; WebGL without a profile only */
   chain: ViewChain | null;
   /** what the page makes of its picture on another canvas; WebGL only */
@@ -514,7 +517,7 @@ export class Tab2VR {
     const v: View = {
       renderer, gpu, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: (how === 'late' && gpu?.getAnimationLoop?.()) || null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), reflections: new WeakSet(), camera: null,
-      canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, toScreen: false, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
+      canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, copied: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, toScreen: false, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
     this.log.info('renderer #' + ++this.found + ' found (' + how + '), ' + (gpu ? 'WebGPU, ' : '') + 'three r' + threeRevision(this.win));
@@ -545,6 +548,15 @@ export class Tab2VR {
         own.call(renderer);
       };
     }
+
+    const copy = renderer.copyFramebufferToTexture as ((...args: unknown[]) => void) | undefined;
+    if (!gpu && copy && this.picksPicture) (renderer as { copyFramebufferToTexture: typeof copy }).copyFramebufferToTexture = function (this: unknown, ...args) {
+      const t = renderer.getRenderTarget();
+      // A flare copies a few points around itself, and knows where the eye is on the screen: that is right as it is.
+      if (!v.copied && v.scenes) v.copied = (!t || t === self.xrTarget) && takesScreen(args, renderer.domElement.width);
+      if (v.copied && self.active === v && t && t === self.eyeFrames?.target && self.eyeFrames.whole && takesScreen(args, t.viewport.z)) return self.screenCopy.run(renderer, t as WebGLRenderTarget, copy, args);
+      return copy.apply(this, args);
+    };
 
     const self = this;
     renderer.render = function (this: WebGLRenderer, ...args: Parameters<RenderFn>) {
@@ -921,7 +933,7 @@ export class Tab2VR {
     if (!v.gpu) await entry.wait(this.adapt(v), limits.connect, `the graphics card was not ready in ${limits.connect / 1000} s`);
     if (this.picksPicture) {
       this.finish = v.finish?.find() ?? null;
-      this.choose(choosePicture({ gpu: !!v.gpu, buffered: v.buffered, inside: v.inside, recolored: !!this.finish, apart: v.chain?.apart }, this.settings.fullPicture, this.autoTrouble));
+      this.choose(choosePicture({ gpu: !!v.gpu, buffered: v.buffered, inside: v.inside, recolored: !!this.finish, apart: v.chain?.apart, copied: v.copied }, this.settings.fullPicture, this.autoTrouble));
       this.autoWatch = new AutoWatch();
       this.log.info(`picture: ${this.auto!.mode}, ${this.auto!.why}`);
     }
@@ -1277,11 +1289,13 @@ export class Tab2VR {
     try { safeLocalStorage()?.setItem(CONTROLS_KEY, JSON.stringify({ person: controls.person, turn: +controls.turn.toFixed(6), rolls: controls.rolls || !!this.savedControls.rolls })); } catch { /* no room */ }
   }
 
+  private readonly screenCopy = new ScreenCopy();
   private useEyeFrames(v: View, p: Profile): void {
     this.maps?.dispose(); // the last to change the renderer is the first to give it back
     const before = this.eyeFrames, bend = before?.bend;
     before?.dispose();
     this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig!, this.settings, p.marks ?? [], p.drawsEvery, p.redraws, p.eyeLens, p.eyeTurn, p.eyeDensity);
+    this.eyeFrames.whole = v.copied && !v.buffered;
     if (v.selector.main) this.eyeFrames.watchViews(v.selector.main);
     this.eyeFrames.last = new LastPicture(v.renderer, v.camera!, () => v.depth > 0);
     this.eyeFrames.last.screen = () => this.eyeFrames?.target ?? null;
@@ -1353,8 +1367,8 @@ export class Tab2VR {
   private adjustPicture(v: View): void {
     if (this.picksPicture && v.gpu) this.changeToPipeline(v, v.gpu);
     if (!this.picksPicture || v.gpu || !this.auto || !v.camera) return;
-    if (!this.auto.profile && (v.buffered || v.chain?.apart)) {
-      const next = choosePicture({ gpu: false, buffered: v.buffered, inside: v.inside, apart: v.chain?.apart }, this.settings.fullPicture, this.autoTrouble);
+    if (!this.auto.profile && (v.buffered || v.chain?.apart || v.copied)) {
+      const next = choosePicture({ gpu: false, buffered: v.buffered, inside: v.inside, apart: v.chain?.apart, copied: v.copied }, this.settings.fullPicture, this.autoTrouble);
       if (!next.profile) return;
       this.choose(next);
       this.log.info(`picture: ${next.mode}, ${next.why}`);
@@ -1733,6 +1747,7 @@ export class Tab2VR {
     this.attempt('maps', () => maps?.dispose());
     this.attempt('lean world', () => { this.lean?.dispose(); this.lean = null; });
     this.attempt('eye frames', () => eyeFrames?.dispose());
+    this.attempt('screen copy', () => this.screenCopy.dispose());
     this.attempt('drawn HUD', () => this.hud?.dispose());
     this.hud = null;
     this.hudFailed = false;

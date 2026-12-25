@@ -218,6 +218,8 @@ export class EyeFrames {
   height = 0;
   /** The page's picture goes here instead of its canvas. */
   target: WebGLRenderTarget | null = null;
+  /** The page draws its world straight to the screen, and copies it from there: it must know the true size of the eye. */
+  whole = false;
   /** That, while it is the headset's and not one of ours. */
   private screen: WebGLRenderTarget | null = null;
   /** The page has drawn its picture for this eye. */
@@ -982,7 +984,7 @@ export class EyeFrames {
 
   /** Pixels that the page is to draw for an eye. */
   private get told(): [number, number] {
-    const { scale = 1, free = false } = this.detail?.told ?? {}, size = [this.width * scale, this.height * scale] as const;
+    const { scale = 1, free = false } = (this.whole ? null : this.detail?.told) ?? {}, size = [this.width * scale, this.height * scale] as const;
     return size.map(free ? unround : Math.round) as [number, number];
   }
 

@@ -9,6 +9,8 @@ describe('the picture of a page without a profile', () => {
     expect(choosePicture({ gpu: true, buffered: true, inside: true }, true, null).profile).toMatchObject({ eyePipeline: true, headCamera: true });
     expect(choosePicture({ gpu: true, buffered: true, inside: false }, true, null).profile).toMatchObject({ frameSteps: true });
     expect(choosePicture({ ...facts, gpu: true }, true, null).mode).toBe('simple');
+    expect(choosePicture({ ...facts, copied: true }, true, null), 'each eye needs a copy of its own').toMatchObject({ mode: 'full', profile: { eyeFrames: true } });
+    expect(choosePicture({ ...facts, gpu: true, copied: true }, true, null).mode).toBe('simple');
   });
   it('is simple when the player wants that, or after trouble, and says why', () => {
     expect(choosePicture({ ...facts, buffered: true }, false, null)).toEqual({ profile: null, mode: 'simple', why: 'chosen in the settings' });
