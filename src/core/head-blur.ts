@@ -17,7 +17,9 @@ const FLOAT = 1015, HALF = 1016; // three.js: what a texture is made of
 const W = 24, H = 16; // points that are looked at
 const TURNED = 0.012; // of the half width: less tells nothing
 const TRIES = 40; // that many looks at one picture that show no way
-const AGREE = 0.55; // so many of the points have to move with the world: the others are the game's people, or hands
+const AGREE = 0.3; // so many of the points have to move with the world: the others are the game's people, or hands
+const FEW = 24; // points, less are chance: a helmet may leave only a slit to see through
+const NEAR = 1.15; // numbers that are the same but for how they were rounded
 const CLOSE = 0.12;
 
 export const wayAt = (m: Way, x: number, y: number): [number, number] => {
@@ -25,28 +27,44 @@ export const wayAt = (m: Way, x: number, y: number): [number, number] => {
   return [(m[0]! * x + m[1]! * y + m[2]!) / w - x, (m[3]! * x + m[4]! * y + m[5]!) / w - y];
 };
 
-const median = (v: number[]): number => v.sort((a, b) => a - b)[v.length >> 1]!;
+/** Where most of the numbers are close together: what moves on its own gives any others. */
+function common(v: number[]): number {
+  let from = 0, most = 0, best = 0;
+  for (const sign of [1, -1]) {
+    const all = v.filter((n) => n * sign > 0).map(Math.abs).sort((a, b) => a - b);
+    from = 0;
+    all.forEach((n, i) => { while (n > all[from]! * NEAR) from++; if (i - from + 1 > most) { most = i - from + 1; best = all[(from + i) >> 1]! * sign; } });
+  }
+  return best;
+}
+
+/** Is it another turn of the head? */
+export function another(a: Way, b: Way): boolean {
+  const [x, y] = wayAt(a, 0, 0), [u, v] = wayAt(b, 0, 0);
+  return Math.hypot(x - u, y - v) > 0.2 * Math.hypot(x, y);
+}
 
 /** What the page's numbers mean, if they are the way of the points on the screen. `pixels`: `w` times `h` of them, four numbers each. */
 export function scaleOf(pixels: ArrayLike<number>, w: number, h: number, seen: Way): Scale | null {
   const ways = Array.from({ length: w * h }, (_, i) => wayAt(seen, ((i % w) + 0.5) / w * 2 - 1, (Math.floor(i / w) + 0.5) / h * 2 - 1));
-  const most = [0, 1].map((k) => Math.max(...ways.map((v) => Math.abs(v[k]!)))) as [number, number];
-  if (!(Math.max(...most) > TURNED)) return null;
   for (const at of [0, 2] as const) {
+    const drawn = (i: number): boolean => !!pixels[i * 4 + at] || !!pixels[i * 4 + at + 1];
+    const most = [0, 1].map((k) => Math.max(0, ...ways.filter((_, i) => drawn(i)).map((v) => Math.abs(v[k]!)))) as [number, number];
+    if (!(Math.max(...most) > TURNED)) continue;
     const of = (k: 0 | 1): number | null => {
       const from = ways.flatMap((v, i) => { const p = pixels[i * 4 + at + k]!; return Math.abs(v[k]!) > most[k] / 3 && p ? [p / v[k]!] : []; });
-      return from.length > w * h / 12 && most[k] > TURNED / 6 ? median(from) : null;
+      return from.length >= FEW && most[k] > TURNED / 6 ? common(from) : null;
     };
     const x = of(0), y = of(1);
     if (!x || !y || !isFinite(x) || !isFinite(y)) continue;
     let good = 0, there = 0;
     ways.forEach((v, i) => {
       const a = pixels[i * 4 + at]!, b = pixels[i * 4 + at + 1]!;
-      if (!a && !b) return; // nothing was drawn there
+      if (!drawn(i)) return;
       there++;
       if (Math.hypot(a / x - v[0], b / y - v[1]) < CLOSE * Math.hypot(...v) + 0.0005) good++;
     });
-    if (there > w * h / 4 && good > there * AGREE) return { at, x, y };
+    if (good >= FEW && good > there * AGREE) return { at, x, y };
   }
   return null;
 }
@@ -68,7 +86,7 @@ void main() {
 
 interface Pass { program: WebGLProgram; at: Record<string, WebGLUniformLocation | null> }
 interface Kit { look: Pass; clean: Pass; vao: WebGLVertexArrayObject; small: WebGLFramebuffer; pixels: WebGLRenderbuffer; pack: WebGLBuffer }
-interface Known { tries: number; guess: Scale | null; scale: Scale | null }
+interface Known { tries: number; guess: Scale | null; seen: Way | null; scale: Scale | null }
 
 export class HeadBlur {
   private readonly gl: WebGL2RenderingContext;
@@ -137,16 +155,18 @@ export class HeadBlur {
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, kit.pack);
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
-    const known = this.known.get(asked.texture) ?? { tries: 0, guess: null, scale: null }, found = scaleOf(pixels, W, H, asked.seen), { guess } = known;
+    const known = this.known.get(asked.texture) ?? { tries: 0, guess: null, seen: null, scale: null }, found = scaleOf(pixels, W, H, asked.seen), { guess } = known;
     this.known.set(asked.texture, known);
     known.tries++;
     if (!found) return;
-    // Once may be chance.
+    // Once may be chance, and so may twice in the same turn: a color stays as it is when the head turns faster.
+    if (guess && !another(known.seen!, asked.seen)) return;
     if (guess && guess.at === found.at && Math.abs(found.x / guess.x - 1) < CLOSE && Math.abs(found.y / guess.y - 1) < CLOSE) {
       known.scale = found;
       this.say(`picture: the page blurs what moves (x${found.x.toFixed(2)}, ${found.y.toFixed(2)}): not by the turn of the head`);
     }
     known.guess = found;
+    known.seen = asked.seen;
   }
 
   private clean(texture: Texture, now: Texture, of: WebGLRenderTarget, { seen, body }: Ways, { at, x, y }: Scale): Texture | null {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Matrix4, PerspectiveCamera, Vector3 } from 'three';
 import { EyeNumbers } from '../../src/core/eye-numbers';
-import { scaleOf, wayAt, type Way } from '../../src/core/head-blur';
+import { another, scaleOf, wayAt, type Way } from '../../src/core/head-blur';
 
 const W = 24, H = 16;
 /** An eye that has turned, and a body that has turned by `body` meanwhile. */
@@ -50,6 +50,22 @@ describe('what the numbers of a page mean', () => {
     expect(found.at).toBe(at);
     expect(found.x).toBeCloseTo(x, 1);
     expect(found.y).toBeCloseTo(y, 1);
+  });
+  it('seen through the slit of a helmet, where every second one fights', () => {
+    const pixels = page(seen, -0.5, -0.5);
+    for (let i = 0; i < W * H; i++) {
+      const row = Math.floor(i / W);
+      if (row < 6 || row > 10) pixels.fill(0, i * 4, i * 4 + 4);
+      else if ((i * 7) % 11 < 6) { pixels[i * 4]! += 0.02 * Math.sin(i); pixels[i * 4 + 1]! += 0.02 * Math.cos(i * 3); }
+    }
+    const found = scaleOf(pixels, W, H, seen)!;
+    expect(found.x).toBeCloseTo(-0.5, 1);
+    expect(found.y).toBeCloseTo(-0.5, 1);
+  });
+  it('is only believed when the head turns otherwise', () => {
+    expect(another(seen, seen)).toBe(false);
+    expect(another(seen, turned([0.02, 0.004], 0).ways.seen)).toBe(true);
+    expect(another(seen, turned([-0.03, 0.004], 0).ways.seen)).toBe(true);
   });
   it('colors are no ways', () => {
     expect(scaleOf(Float32Array.from({ length: W * H * 4 }, (_, i) => Math.abs(Math.sin(i * 12.9898) * 0.8)), W, H, seen)).toBeNull();
