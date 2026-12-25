@@ -6,10 +6,10 @@
 
 ## Supported sites
 
-57 games and sites, by genre. Click a genre to open its list.
+62 games and sites, by genre. Click a genre to open its list.
 
 <details>
-<summary><b>Racing and rally (14)</b></summary>
+<summary><b>Racing and rally (16)</b></summary>
 
 - [Gravel Rally](https://games.deni.io/games/rally/?grade=off): rally against the clock on stages modelled on real roads, gravel and tarmac, with cars from old classics to WRC. Open it by this link: `?grade=off` turns off the game's darkened corners, which make one eye darker in VR. Press **Enter VR** in the menu or on the stage: while a stage loads, you wait in a dark room, and VR goes on when it is ready. Main menu in the pause takes you back for another stage or car, and VR goes on; All games there ends VR. Triggers: gas and brake, left stick: steer, A: handbrake, right stick: look around, Y: next view (the third one is from inside the car), X: pause, B: put the car back on the road (costs 2 seconds), grips: change gear by hand (to go back to automatic: Options in the pause)<br><br><a href="https://games.deni.io/games/rally/?grade=off"><img src="pictures/gravel-rally.jpg" width="600" alt="Gravel Rally"></a>
 - [Riffshift](https://riffshift.wasd.fly/): combat racing between the planets. Left stick: steer, right trigger: gas, left trigger: brake and reverse, right grip: boost, A: fire, B: drop a mine, left grip: handbrake, X: next camera, Y: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a frame limit in the game, tab2vr turns the limit off; it stays off when you play without a headset<br><br><a href="https://riffshift.wasd.fly/"><img src="pictures/riffshift.jpg" width="600" alt="Riffshift"></a>
@@ -25,6 +25,8 @@
 - [Iron Maw](https://iron-maw.vercel.app/) \*: armed cars race through a desert canyon full of fire and iron. Choose **START RACE**. Left stick: steer, triggers: gas and brake, Y: pause. Nitro, the weapon, the drift and the other views are in the ring: press the right stick and tilt it<br><br><a href="https://iron-maw.vercel.app/"><img src="pictures/iron-maw.jpg" width="600" alt="Iron Maw"></a>
 - [Kitewake GP](https://kitewake-iron-skies.vercel.app/) \*: an arcade race of armed flying karts through a desert. Choose **START RACE**. Right trigger: gas, left trigger: brake, left stick: steer, left grip: boost, X: fire, Y: pause<br><br><a href="https://kitewake-iron-skies.vercel.app/"><img src="pictures/kitewake-gp.jpg" width="600" alt="Kitewake GP"></a>
 - [Rokumon Racing](https://rokumongames.com/games/rokumon-racing/index.html) \*: circuit racing by the sea at sunset. Choose **ENTER GARAGE**, then **START RACE**. Right trigger: gas, left trigger: brake, left stick: steer, B: drift, X: boost, Y: pause<br><br><a href="https://rokumongames.com/games/rokumon-racing/index.html"><img src="pictures/rokumon-racing.jpg" width="600" alt="Rokumon Racing"></a>
+- [Rushline](https://rushline-8zv.pages.dev/) \*: street races through a neon city at sunset, on wet roads and over a red bridge. Choose a car, then **RACE**. Left stick: steer, right trigger: gas, left trigger: brake, right grip: handbrake, left grip: nitro, B: camera, hold X: back on the track, Y: pause<br><br><a href="https://rushline-8zv.pages.dev/"><img src="pictures/rushline.jpg" width="600" alt="Rushline"></a>
+- [Scandinavian Flick](https://chippingaround.itch.io/scandinavian-flick) \*: a realistic rally through snow and forest, with pace notes and a car that breaks. The game is in a frame: press **Run game** first, then see [Games inside a frame](#games-inside-a-frame). Choose **Start**, **Single stage**, **Drive this stage** and, when it is loaded, **Drive to the start**. Right trigger: gas, left trigger: brake and reverse, left stick: steer, B: handbrake, left grip + Y: next view, Y: pause<br><br><a href="https://chippingaround.itch.io/scandinavian-flick"><img src="pictures/scandinavian-flick.jpg" width="600" alt="Scandinavian Flick"></a>
 
 </details>
 
@@ -64,21 +66,23 @@
 </details>
 
 <details>
-<summary><b>Zombies and survival (4)</b></summary>
+<summary><b>Zombies and survival (5)</b></summary>
 
 - [Survive The Night](https://survivethenightgame.com/): zombie survival for one player or a team: search for supplies by day, build and hold out at night. Start a game on the PC screen (first time: **Play tutorial**, you play it alone), and press **Enter VR** when you see the 3D world. Your right hand aims, your head looks around freely. Right trigger: shoot or hit, left trigger: aim, right grip: reload, B: next weapon, hold B: heal, A: use and pick up, X: flashlight, hold X: map, Y: inventory, left stick: walk (forward is where your hand points), left grip: run, right stick: turn, up to jump, down to crouch. Press the right stick: hammer, then the right trigger opens the building wheel; press it again to put the hammer away. Press the left stick: pause. In the inventory, a double click uses or equips a thing. The woods are dark on the flat screen, too: the flashlight helps<br><br><a href="https://survivethenightgame.com/"><img src="pictures/survive-the-night.jpg" width="600" alt="Survive The Night"></a>
 - [Unburied](https://unburied.inkwave.workers.dev/) \*: zombies storm your bunker, board up the windows. Choose **SOLO**<br><br><a href="https://unburied.inkwave.workers.dev/"><img src="pictures/unburied.jpg" width="600" alt="Unburied"></a>
 - [Undead Siege](https://itsababseh.github.io/undead-siege-3d/) \*: waves of zombies, buy and find better guns<br><br><a href="https://itsababseh.github.io/undead-siege-3d/"><img src="pictures/undead-siege.jpg" width="600" alt="Undead Siege"></a>
 - [Till Dark](https://till-dark.vercel.app/) \*: a walk out of a rainy forest before night falls, and you are not alone there. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://till-dark.vercel.app/"><img src="pictures/till-dark.jpg" width="600" alt="Till Dark"></a>
+- [Until She Wakes](https://untilshewakes.vercel.app/) \*: a shooter from behind cover, in a dark suburb full of the dead. Choose **HORDE** or **STORY** before you press **Enter VR**. Aim with the right hand, right trigger: fire, Y: pause<br><br><a href="https://untilshewakes.vercel.app/"><img src="pictures/until-she-wakes.jpg" width="600" alt="Until She Wakes"></a>
 
 </details>
 
 <details>
-<summary><b>Open-world adventures (3)</b></summary>
+<summary><b>Open-world adventures (4)</b></summary>
 
 - [London Rush](https://www.londonrush.online/): drive and walk around Piccadilly Circus: story missions, side jobs, police chases and a car radio. Triggers: gas and brake, left stick: steer and walk, B: handbrake, Y: get in and out of a car, A: talk and start missions, right stick: look around, right grip: next view, X: horn, hold X: phone, left grip: next radio station, hold the left grip: map (the left stick moves it, A drops a pin in the middle), right trigger on foot: punch, press the right stick: try a failed mission again, press the left stick: pause. In a street full of people it is far from smooth, even on an RTX 4090. The line of keys at the top of the game's screen is for the keyboard<br><br><a href="https://www.londonrush.online/"><img src="pictures/london-rush.jpg" width="600" alt="London Rush"></a>
 - [RED SANDS](https://red-sands.vercel.app/?quality=medium): a western in an open desert: ride a horse, hunt with a rifle, visit the town and stay out of trouble with the law. You see your cowboy from behind. Left stick: walk and ride, left grip: run, spur the horse, or hold your breath while you aim, right stick: turn the camera, up and down to raise and lower it, left trigger: aim, right trigger: shoot, right grip: reload, A: get on and off the horse, skin an animal, take the pelt, B: crouch, X: hop, Y: menu. While you aim, a small white cross shows where the shot goes: where you look. If it stutters, open it with `?quality=low` at the end of the address; `high` looks best and is heavy. The quality buttons in the game's menu load the page again, and that ends VR<br><br><a href="https://red-sands.vercel.app/?quality=medium"><img src="pictures/red-sands.jpg" width="600" alt="RED SANDS"></a>
 - [Skybreak](https://skybreak.online/) \*: walk, fly and fight on an alien planet. Push the right stick up to take off, then up and down to climb and sink. Heavy: it does not hold a smooth 72 frames a second everywhere yet<br><br><a href="https://skybreak.online/"><img src="pictures/skybreak.jpg" width="600" alt="Skybreak"></a>
+- [Cinderglass](https://cinderglass-omega.vercel.app/) \*: fly over a city above the clouds as a caped sorcerer and break the anchors that hold it. Click the page once to start, then press **Enter VR**. Left stick: move, right stick: look, A and B: up and down, X: dash, right trigger: magic bolts, left trigger: beam, left grip: shield, right grip: dive kick, press the left stick: fly fast. The game shows its buttons in the pause menu, its Menu is Y<br><br><a href="https://cinderglass-omega.vercel.app/"><img src="pictures/cinderglass.jpg" width="600" alt="Cinderglass"></a>
 
 </details>
 
@@ -113,12 +117,13 @@
 </details>
 
 <details>
-<summary><b>Calm walks and rides (4)</b></summary>
+<summary><b>Calm walks and rides (5)</b></summary>
 
 - [Old London Bridge](https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/): a walk across London Bridge as it was around 1600, with houses and shops on it. Left stick: walk, right stick: turn, trigger: run, A: walk by itself, B: a note about the place, X: view from above, Y: menu<br><br><a href="https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/"><img src="pictures/old-london-bridge.jpg" width="600" alt="Old London Bridge"></a>
 - [The Golden Line](https://starknightt.github.io/golden-line/): an endless steam train ride through the countryside, from golden hour into dusk. Right trigger: faster, left trigger: slower, A: driver's cab and back, B: window seat, X: view of the train, Y: beside the track, left grip: viaduct, right grip: tunnel. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://starknightt.github.io/golden-line/"><img src="pictures/golden-line.jpg" width="600" alt="The Golden Line"></a>
 - [What the water keeps](https://what-the-water-keeps.vercel.app/): a slow boat ride by lantern light. Left stick or triggers: steer and paddle, right stick: look around, B: pause and resume<br><br><a href="https://what-the-water-keeps.vercel.app/"><img src="pictures/what-the-water-keeps.jpg" width="600" alt="What the water keeps"></a>
 - [Alexandria](https://sunfield.dev/alexandria) \*: a walk through the Library of Alexandria, by day or by night. Left stick: walk, right stick: turn, up and down: rise and sink, left grip: faster, Y: menu, right trigger: back to the walk<br><br><a href="https://sunfield.dev/alexandria"><img src="pictures/alexandria.jpg" width="600" alt="Alexandria"></a>
+- [Echoes of Yonghe](https://owenli725.github.io/echoes-of-yonghe/) \*: a stroll through a Beijing temple garden in four seasons, with a cat, bells and small musical games. The buttons on the screen are in Chinese. Left stick: walk, right stick: turn, right trigger: pick what the right hand points at, B: through her eyes or from behind, A: the card of small games<br><br><a href="https://owenli725.github.io/echoes-of-yonghe/"><img src="pictures/echoes-of-yonghe.jpg" width="600" alt="Echoes of Yonghe"></a>
 
 </details>
 
@@ -137,7 +142,7 @@
 
 </details>
 
-24 of them have their own settings built in. The other 32 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 37 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
