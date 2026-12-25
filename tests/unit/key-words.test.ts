@@ -188,6 +188,12 @@ describe('what the keys of a page do, in its own words', () => {
   });
 });
 
+it('a wide gap between two keys with colons ends what the first one does', () => {
+  const w = read('<div><span>W / S: loop \u00a0 A / D: turn</span><span>Shift: boost \u00a0 C: brake for tight turns</span><span>Space / click: fire \u00a0 P: pause</span></div>');
+  expect(w.labelOf('ShiftLeft')).toBe('Boost');
+  expect(w.labelOf('KeyC')).toBe('Brake for tight');
+});
+
 it('a caption with a colon is about the keys after it, what stands before the dot is about the key before', () => {
   // The page has other lists as well, in which the key comes last.
   const others = ['Crouch', 'Reload', 'Jump'].map((t, i) => `<div><span>${t}</span><kbd>${'XRT'[i]}</kbd></div>`).join('');

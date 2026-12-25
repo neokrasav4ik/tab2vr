@@ -380,7 +380,8 @@ export class KeyWords {
   }
 
   private text(raw: string, out: Array<Pair | Turns>, pressed: boolean, el: Element): Piece[] {
-    const plain = raw.replace(/\s+/g, ' ').trim(), text = HAN_ANY.test(plain) ? spaced(plain) : plain;
+    // "Shift: boost &nbsp; C: brake": a wide gap ends what the first key does.
+    const plain = raw.replace(/(?:\s\u00a0|\u00a0\s)\s*(?=[^\s:]{1,10}(?: ?\/ ?[^\s:]{1,10})?: )/g, ' · ').replace(/\s+/g, ' ').trim(), text = HAN_ANY.test(plain) ? spaced(plain) : plain;
     if (!text) return [];
     if (/^(?:or|или)$/i.test(text)) return []; // between two keys
     const only = KEYS_ONLY.exec(text);
