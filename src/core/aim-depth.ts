@@ -1,5 +1,6 @@
 // How far away is what the page aims at? The crosshair has to be there, or each eye sees it over something else. The page has just drawn its
 // world for an eye, so the answer is in that picture's depth: a small part of it is copied, and the card walks along the page's line of fire.
+import { ownDepth } from './reversed-depth';
 import type { PerspectiveCamera, WebGLRenderer, WebGLRenderTarget } from './three';
 import type { V3 } from './orbit';
 
@@ -207,7 +208,7 @@ export class AimDepth {
     gl.uniform2f(at.corner!, ...this.shift);
     gl.uniform4f(at.part!, this.corner[0], this.corner[1], this.corner[0] + SIDE, this.corner[1] + SIDE);
     gl.uniform2f(at.reach!, from, FAR);
-    gl.uniform1f(at.flipped!, (r.capabilities as { reversedDepthBuffer?: boolean; reverseDepthBuffer?: boolean }).reversedDepthBuffer || (r.capabilities as { reverseDepthBuffer?: boolean }).reverseDepthBuffer ? 1 : 0);
+    gl.uniform1f(at.flipped!, (r.capabilities as { reversedDepthBuffer?: boolean; reverseDepthBuffer?: boolean }).reversedDepthBuffer || (r.capabilities as { reverseDepthBuffer?: boolean }).reverseDepthBuffer || ownDepth(r) ? 1 : 0);
     for (const c of [gl.DEPTH_TEST, gl.BLEND, gl.CULL_FACE, gl.SCISSOR_TEST, gl.STENCIL_TEST]) gl.disable(c);
     r.state.buffers.color.setMask(true); // three.js sets it for each material; asking what it was would make the script wait for the card
     gl.bindFramebuffer(gl.FRAMEBUFFER, kit.out);

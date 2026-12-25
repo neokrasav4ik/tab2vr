@@ -1,6 +1,7 @@
 // Pages that draw less often than the headset: some keep to 60 frames a second or fewer, some draw a menu now and then. Asked for the
 // second eye right after the first one, they do nothing, and that eye would stay black. So what the page has drawn last is noted, call
 // by call, and drawn again for an eye that got nothing: the same moment of the game, seen from where that eye is now.
+import { ownDepth, turnDepth, type OwnDepth } from './reversed-depth';
 import type { Matrix4, Texture, Vector3 } from 'three';
 import { Poses } from './poses';
 import type { Material, Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
@@ -57,6 +58,8 @@ interface Call {
   shift: readonly [number, number] | null;
   /** The world from a camera that is not the player's: a reflection, a map, a screen on a wall. */
   apart: boolean;
+  /** The page has turned the depth round for this draw. Its later steps read distances from that. */
+  depth: OwnDepth | null;
 }
 
 /** What pages give their world for one draw only: other air under the water, another sky in a reflection. */
@@ -321,10 +324,13 @@ export class LastPicture {
   }
 
   private redo(c: Call): void {
-    if (c.args) this.draw(c, c.args);
-    else if (c.blit) this.blit(c.blit);
-    else if (c.copy) c.copy();
-    else this.renderer.clear(...c.clear);
+    const back = c.depth && turnDepth(this.renderer, c.depth, c.args?.[1] as PerspectiveCamera | undefined);
+    try {
+      if (c.args) this.draw(c, c.args);
+      else if (c.blit) this.blit(c.blit);
+      else if (c.copy) c.copy();
+      else this.renderer.clear(...c.clear);
+    } finally { back?.(); }
   }
 
   /** Copies into the buffer that the page has just turned to. Those of three.js's own are part of its draws, and ours go elsewhere. */
@@ -482,7 +488,7 @@ export class LastPicture {
     return {
       side, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
       shift: camera === this.camera && this.middle ? shiftFrom(this.middle(), camera!) : null,
-      args, clear, blit: null, copy: null, follows, target, part: target && isFlat(target) && target !== this.screen?.() ? this.partOf(target) : null, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
+      args, clear, blit: null, copy: null, depth: ownDepth(r, camera), follows, target, part: target && isFlat(target) && target !== this.screen?.() ? this.partOf(target) : null, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
       state: some(own, STATE), range: this.range,
       scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,
       hidden: often ? hiddenIn(scene) : null, worn: object && (often || step) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,

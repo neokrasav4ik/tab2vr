@@ -15,6 +15,7 @@
 //   ?mirror=looks                      hdr: its player looks up, and the camera of the reflection down as steeply: it asks the player's where it looks
 //   ?bend=<n>                          cockpit: bends its finished picture like a lens
 //   ?reversed                          any: the depth buffer the other way round, as games with far views ask for
+//   ?reversed=draw                     raf, composer: the same, but the page turns it round itself, for its draws of the world only
 //   ?stops                             raf, composer: the page's own loop stands still while three.js says that a headset is on
 //   ?finish=canvas                     any: three.js draws a dark picture to a canvas that nobody sees, and the page makes it bright on another one
 //   ?copy=canvas | <n>                 cockpit: copies as many pixels from the canvas of three.js as it has asked for, and like WebGPU fails when there are fewer;
@@ -58,7 +59,7 @@ import { mountPage, readPad } from './page';
 
 const params = new URLSearchParams(location.search);
 const mode = params.get('mode') ?? 'raf';
-const renderer = new THREE.WebGLRenderer({ antialias: true, reversedDepthBuffer: params.has('reversed') });
+const renderer = new THREE.WebGLRenderer({ antialias: true, reversedDepthBuffer: params.has('reversed') && params.get('reversed') !== 'draw' });
 renderer.setSize(innerWidth, innerHeight);
 const container = params.get('size') === 'container' ? document.createElement('div') : null;
 if (container) container.style.cssText = 'position:fixed;inset:0';
@@ -114,6 +115,16 @@ const badge = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), new THREE.MeshBa
 badge.position.set(-0.85, -0.85, 0);
 hud.add(badge);
 
+const turns = params.get('reversed') === 'draw';
+/** A finer depth for one draw: the renderer itself was made with the usual one. */
+function turned(draw: () => void): void {
+  const { depth } = renderer.state.buffers as unknown as { depth: { setReversed(on: boolean): void } }, e = camera.projectionMatrix.elements, own = [2, 6, 10, 14].map((i) => e[i]!);
+  const mark = (on: boolean) => { (camera as unknown as { _reversedDepth: boolean })._reversedDepth = on; camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert(); depth.setReversed(on); };
+  for (const i of [2, 6, 10, 14]) e[i] = (e[i + 1]! - e[i]!) / 2;
+  mark(true);
+  try { draw(); } finally { [2, 6, 10, 14].forEach((i, k) => { e[i] = own[k]!; }); mark(false); }
+}
+
 let composer: EffectComposer | null = null;
 const shooter = mode === 'shooter', behind = Number(params.get('behind') ?? 0);
 const handScene = new THREE.Scene(), handCamera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.01, 5);
@@ -123,7 +134,9 @@ const near = params.get('hand') === 'range', over = near || params.get('hand') =
 if (over) held.position.set(0.1, -0.08, -0.6);
 if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
   composer = new EffectComposer(renderer);
-  composer.addPass(new RenderPass(scene, camera));
+  const world = new RenderPass(scene, camera);
+  if (turns) { const { render } = world; world.render = function (...a) { turned(() => render.apply(this, a)); }; }
+  composer.addPass(world);
   if (shooter) {
     const hand = new RenderPass(handScene, handCamera);
     hand.clear = false;
@@ -174,6 +187,23 @@ if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
       r.setRenderTarget(write);
       r.render(quad, flat);
       past.copy(now);
+    };
+    composer.addPass(pass);
+  }
+  if (turns) { // its next step reads the depth of the world. Cyan: that was the usual one, where what is near is far for the page
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2()), pass = new Pass(), flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    for (const t of [composer.renderTarget1, composer.renderTarget2]) t.depthTexture = new THREE.DepthTexture(size.x, size.y, THREE.FloatType);
+    const uniforms: Record<string, THREE.IUniform> = { map: { value: null }, depth: { value: null } };
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      uniforms, depthTest: false, vertexShader: 'varying vec2 st; void main() { st = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'uniform sampler2D map, depth; varying vec2 st; void main() { gl_FragColor = texture2D(depth, st).x > 0.9 ? vec4(0.0, 1.0, 1.0, 1.0) : texture2D(map, st); }',
+    }));
+    quad.frustumCulled = false;
+    pass.render = (r, write, read) => {
+      uniforms['map']!.value = read.texture;
+      uniforms['depth']!.value = read.depthTexture;
+      r.setRenderTarget(write);
+      r.render(quad, flat);
     };
     composer.addPass(pass);
   }
@@ -760,6 +790,7 @@ function frame(time = 0): void {
     renderer.setRenderTarget(null);
     if (hdr.steps) hdr.steps(); else renderer.render(hdr.quad, hudCamera);
   }
+  else if (turns) turned(() => renderer.render(scene, camera));
   else renderer.render(scene, camera);
   wetAfter?.();
   if (over) { // straight to the screen, with no buffer

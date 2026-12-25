@@ -74,6 +74,24 @@ for (const mode of ['raf', 'composer']) test(`${mode}: with a reversed depth buf
   expect(reversed / usual).toBeLessThan(1.05);
 });
 
+for (const mode of ['raf', 'composer']) test(`${mode}: a page that turns its depth round for its own draws only has the near before the far`, async ({ page: first, context }) => {
+  const count = async (query: string, page: Page) => {
+    const errors = await open(page, `mode=${mode}${query}`);
+    await enterVr(page);
+    await page.evaluate(() => (window.__tab2vr as unknown as { ui: { say(text: string, ms: number): void } }).ui.say('', 0)); // the hint about the stick goes after some seconds, and it is over the red box
+    await page.waitForTimeout(400);
+    await stereo(page);
+    expect(errors).toEqual([]);
+    const seen = await eyes(page, 'red');
+    return [seen.left.count, seen.right.count];
+  };
+  const usual = await count('', first), turned = await count('&reversed=draw', await context.newPage());
+  for (const eye of [0, 1]) {
+    expect(turned[eye]! / usual[eye]!).toBeGreaterThan(0.95);
+    expect(turned[eye]! / usual[eye]!).toBeLessThan(1.05);
+  }
+});
+
 for (const mode of ['raf', 'composer']) test(`${mode}: a page that stops for a headset goes on`, async ({ page }) => {
   const errors = await open(page, `mode=${mode}&stops`);
   await enterVr(page);

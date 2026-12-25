@@ -40,6 +40,7 @@ export function forgetState(r: WebGLRenderer): void {
   const depth = r.state?.buffers?.depth as unknown as { getReversed?: () => boolean; setReversed?: (on: boolean) => void; setClear: (depth: number) => void } | undefined;
   const reversed = !!depth?.getReversed?.();
   r.resetState();
-  if (reversed) { depth!.setReversed!(true); depth!.setClear(1); }
+  if (reversed) depth!.setReversed!(true);
+  depth?.setClear(1); // or it doesn't know the value to turn when the page turns its depth round for a draw: nothing would be nearer than what is cleared
   r.setClearAlpha(r.getClearAlpha()); // sets the color too
 }
