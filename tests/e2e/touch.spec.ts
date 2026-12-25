@@ -6,20 +6,39 @@ const channel = (page: Page) => page.evaluate(() => (window.__tab2vr.report() as
 const lists = (page: Page) => page.evaluate(() => ({ points: navigator.maxTouchPoints, coarse: window.__coarse.matches, wide: matchMedia('(min-width: 1px)').matches }));
 declare global { interface Window { __coarse: MediaQueryList } }
 
-test.beforeEach(async ({ page }) => {
+/** A computer with a touch screen; mouse: the mouse comes first, as on a desktop computer with a driver for touch. */
+const computer = async (page: Page, mouse: boolean) => {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
-  // A desktop computer that reports a touch screen beside its mouse.
-  await page.addInitScript(() => {
+  await page.addInitScript((mouse) => {
     Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { configurable: true, get: () => 2 });
     const real = Object.getOwnPropertyDescriptor(MediaQueryList.prototype, 'matches')!.get!;
-    Object.defineProperty(MediaQueryList.prototype, 'matches', { configurable: true, get(this: MediaQueryList) { return /any-pointer: coarse/.test(this.media) || real.call(this); } });
+    Object.defineProperty(MediaQueryList.prototype, 'matches', { configurable: true, get(this: MediaQueryList) { return /any-pointer: coarse/.test(this.media) || (/^\(pointer: fine\)$/.test(this.media) ? mouse : real.call(this)); } });
     window.__coarse = matchMedia('(any-pointer: coarse)');
-  });
+    for (const name of ['ontouchstart', 'ontouchmove']) for (const owner of [window, Document.prototype, HTMLElement.prototype]) Object.defineProperty(owner, name, { configurable: true, writable: true, value: null });
+  }, mouse);
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+};
+
+test('where the mouse comes first a page never takes the computer for a phone', async ({ page }) => {
+  await computer(page, true);
+  await page.addInitScript(() => { Object.assign(window, { __asked: [navigator.maxTouchPoints, matchMedia('(any-pointer: coarse)').matches, 'ontouchstart' in window, 'ontouchmove' in document.createElement('canvas')] }); });
+  await page.goto('/?mode=shooter&pad=off&touch=load');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  expect(await page.evaluate(() => (window as unknown as { __asked: unknown[] }).__asked), 'while it loads').toEqual([0, false, false, false]);
+  await enterVr(page);
+  await expect.poll(() => channel(page)).toBe('keys');
+  await button(page, 'trigger', 1);
+  await page.waitForTimeout(100);
+  await button(page, 'trigger', 0);
+  await expect.poll(() => channel(page)).toBe('mouse');
+  await page.evaluate(() => window.__tab2vr.exit('test'));
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => [navigator.maxTouchPoints, matchMedia('(any-pointer: coarse)').matches]), 'and after VR').toEqual([0, false]);
 });
 
 for (const way of ['live', 'load']) {
   test(`a page that takes the computer for a phone is played with the hand (${way})`, async ({ page }) => {
+    await computer(page, false);
     await page.goto(`/?mode=shooter&pad=off&touch=${way}`);
     await expect.poll(() => frames(page)).toBeGreaterThan(5);
     await enterVr(page);
@@ -47,6 +66,7 @@ for (const way of ['live', 'load']) {
 }
 
 test('a page that never asks for the mouse is not given it: a slow press on its board is a click, not a drag', async ({ page }) => {
+  await computer(page, false);
   await page.goto('/?mode=game&pad=off&drive=board');
   await expect.poll(() => frames(page)).toBeGreaterThan(5);
   await page.evaluate(() => {

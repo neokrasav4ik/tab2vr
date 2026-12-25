@@ -1,7 +1,9 @@
 // A computer with a touch screen, or only with a driver for one, says so to every page, and many pages then wait for fingers: they show
-// the buttons for a phone and take no notice of the mouse or the keys. In a headset there are no fingers: during a session the page is told
-// that there is a mouse only. Outside of it nothing changes, and the page's own buttons are there again.
+// the buttons for a phone, take no notice of the mouse or the keys and draw a poorer picture. Most of them ask once, while they load. So where
+// the mouse comes first (a desktop computer or a laptop), the page never hears of the touch screen: a finger is still a click there. Where
+// fingers come first, the page is told that there is a mouse only during a session: in a headset there are no fingers.
 
+const HANDLERS = ['ontouchstart', 'ontouchmove', 'ontouchend', 'ontouchcancel'];
 const NEVER = '(max-width: 0px)', ALWAYS = '(min-width: 0px)';
 
 /** The same question for a computer with a mouse and no touch screen. Null: it does not ask about that. */
@@ -14,11 +16,19 @@ export function withMouse(media: string): string | null {
 
 export class TouchScreen {
   private restore: (() => void) | null = null;
-  constructor(private readonly win: Window & typeof globalThis) {}
+  /** Before the page's own scripts: it finds a mouse only, for as long as it is open. */
+  constructor(private readonly win: Window & typeof globalThis) {
+    if (!this.there || !win.matchMedia('(pointer: fine)').matches) return;
+    this.hide();
+    this.always = true;
+    // Many pages look only whether these are there.
+    for (const owner of [win, win.Document.prototype, win.HTMLElement.prototype, win.SVGElement.prototype]) for (const name of HANDLERS) Reflect.deleteProperty(owner, name);
+  }
 
   /** The computer has said to the page that it can be touched. */
-  get there(): boolean { return this.hidden || this.win.navigator.maxTouchPoints > 0; }
+  get there(): boolean { return !this.always && (this.hidden || this.win.navigator.maxTouchPoints > 0); }
   private hidden = false;
+  private always = false;
 
   /** From here on the page finds a mouse only. */
   hide(): void {
@@ -41,6 +51,7 @@ export class TouchScreen {
   }
 
   show(): void {
+    if (this.always) return;
     this.restore?.();
     this.restore = null;
   }
