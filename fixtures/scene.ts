@@ -48,7 +48,7 @@
 //   ?pace=<m/s>                         with matrices=ahead: how fast it goes
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
 //   ?ui=menu | hud | form | list | column | tools | named | broad | icons | result | map | canvas | eye-hud | picture | dash | beside | closed      HTML interface over the canvas
-//   ?shadows=switch                    any: a lamp with shadows; the events shadows-off and shadows-on switch them as a page does that finds itself slow
+//   ?shadows=switch                    any: a lamp with shadows; the events shadows-off and shadows-on switch them as a page does that finds itself slow, shadows-rest leaves their maps
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { AfterimagePass } from 'three/examples/jsm/postprocessing/AfterimagePass.js';
@@ -712,6 +712,7 @@ if (params.has('shadows')) {
   map.type = THREE.PCFShadowMap;
   scene.add(sun);
   scene.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true; });
+  addEventListener('shadows-rest', () => { map.enabled = false; });
   for (const [name, on] of [['shadows-off', false], ['shadows-on', true]] as const) addEventListener(name, () => {
     map.enabled = on; // and tells no material
     sun.shadow.map?.dispose();

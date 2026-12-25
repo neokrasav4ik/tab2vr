@@ -12,6 +12,9 @@ export class Graphics {
   private readonly scenes = new Set<Scene>();
   /** Whether the materials have been built with shadows, as far as is known. */
   private built = true;
+  /** The lights whose shadow maps are still read although the page has switched its shadows off. */
+  private casters: Light[] | null = null;
+  private readonly disposed = new WeakSet<object>();
 
   /** WebGPURenderer rebuilds materials and shadow maps itself, and keeps the update flags on the lights. */
   private readonly gpu: boolean;
@@ -72,12 +75,28 @@ export class Graphics {
   /**
    * A page may switch its shadows off (or back on) while it runs, mostly because it finds itself slow, and drop the shadow map.
    * three.js keeps the old shaders until the materials are told, and WebGL skips everything they draw: a shadow is looked up in no map.
+   * While the maps are there the old shaders draw as they do on the flat screen, and stay: new ones for a whole world hold up its first frame in VR, by a minute or more.
    */
   private follow(): void {
     const { enabled } = this.renderer.shadowMap;
+    if (enabled) this.casters = null;
     if (this.gpu || enabled === this.built) return;
+    if (!enabled && this.mapsStay()) return;
+    this.casters = null;
     this.built = enabled;
     this.rebuild(false);
+  }
+
+  private mapsStay(): boolean {
+    if (!this.casters) {
+      this.casters = [];
+      for (const scene of this.scenes) scene.traverse((o) => {
+        const light = o as Light, map = light.isLight && light.castShadow ? light.shadow?.map : null;
+        if (light.isLight && light.castShadow && light.shadow) this.casters!.push(light);
+        map?.addEventListener?.('dispose', () => { this.disposed.add(map); });
+      });
+    }
+    return this.casters.every(({ shadow }) => !!shadow?.map && !this.disposed.has(shadow.map));
   }
 
   private set(enabled: boolean, type: ShadowType): void {

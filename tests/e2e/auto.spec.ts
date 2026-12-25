@@ -528,6 +528,22 @@ test('a page that switches its shadows off and on again while it runs keeps its 
   expect(errors).toEqual([]);
 });
 
+test('a page that switched its shadows off before VR gets no new shaders for its world', async ({ page }) => {
+  const errors = await open(page, 'mode=raf&shadows=switch');
+  await page.waitForTimeout(500);
+  const versions = () => page.evaluate(() => {
+    const t = (window as unknown as { __tab2vr: { views: { selector: { main: { traverse(f: (o: { material?: { version: number } }) => void): void } } }[] } }).__tab2vr, all: number[] = [];
+    t.views[0].selector.main.traverse((o) => { if (o.material) all.push(o.material.version); });
+    return all;
+  });
+  const before = await versions();
+  await page.evaluate(() => dispatchEvent(new Event('shadows-rest')));
+  await enterVr(page);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'red'); return Math.min(left.count, right.count); }, 'the world is there').toBeGreaterThan(100);
+  expect((await versions()).slice(0, before.length)).toEqual(before);
+  expect(errors).toEqual([]);
+});
+
 test('the picture behind a menu is behind it in VR too', async ({ page }) => {
   const errors = await open(page, 'mode=composer&ui=picture');
   await enterVr(page);
