@@ -45,7 +45,7 @@ describe('flight and names of the buttons', () => {
     const texts = (does: string) => { const w = new KeyWords(); (w as unknown as { add(p: object, list: boolean): void }).add({ keys: ['KeyW', 'KeyA', 'KeyS', 'KeyD'], does }, false); return rowsOf(state({ words: w, channel: 'keys', aims: false, looks: true, keys: layoutOf('keys', { words: w }) })).map((r) => r.text); };
     expect(texts('walk')).toEqual(expect.arrayContaining(['Move', 'Look', 'Pick', 'Pause']));
     expect(texts('walk').filter((t) => /Gas|Brake|Shoot|Reload|Crouch/.test(t))).toEqual([]);
-    expect(texts('move')).toContain('Gas');
+    expect(texts('move')).toContain('Forward'); // no word of a car: forward, not gas
   });
   it('a board that knows no pause is not said to have one, until Y brings a menu', () => {
     const texts = (w: KeyWords) => rowsOf(state({ channel: 'keys', words: w, strolls: true, keys: {} })).map((r) => r.text);
