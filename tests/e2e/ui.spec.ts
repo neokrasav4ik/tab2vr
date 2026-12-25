@@ -247,6 +247,21 @@ test('a result right on the picture is a menu when the page puts the keys on "Ri
   expect(await errors(page)).toEqual([]);
 });
 
+test('a button that starts the game is known behind the key that is drawn on it', async ({ page }) => {
+  await open(page, 'ui=none');
+  await enterVrByKey(page);
+  const show = (first: string) => page.evaluate((first) => {
+    document.getElementById('row')?.remove();
+    document.body.insertAdjacentHTML('beforeend', `<div id="row" style="position:fixed;left:40px;bottom:60px;z-index:1000">${[first, 'Taipei', 'Hong Kong'].map((n) => `<button style="height:30px">${n}</button>`).join('')}</div>`);
+  }, first);
+  await show('<kbd>A</kbd>Horn');
+  await page.waitForTimeout(600);
+  expect(await screen(page)).toMatchObject({ state: 'hud' });
+  await show('<kbd><i>A</i></kbd>Start from here');
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  expect(await errors(page)).toEqual([]);
+});
+
 test('two large buttons at the side are a menu if one of them starts the game', async ({ page }) => {
   await page.addInitScript(() => {
     const button = 'style="display:block;width:410px;height:70px"';

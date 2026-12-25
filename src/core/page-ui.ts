@@ -804,6 +804,18 @@ const BACK = /^\s*(?:[×✕✖⨯]|(?:close|back|done|return|cancel|apply|save|o
 
 const GO = /^\s*(?:start|play|resume|continue|new game|begin|enter|deploy|старт|начать|играть|продолжить|новая игра|в игру|spielen|starten|weiter|fortsetzen|jouer|commencer|continuer|reprendre|jugar|empezar|comenzar|continuar|iniciar|jogar)(?![\p{L}])/iu;
 const WORD = /\p{L}{2}/u;
+/** What a button says, without the key of a pad or a keyboard that the page has drawn in front of it in a piece of its own: "A" and "Start from here". */
+function saysOf(b: Element): string {
+  const all = b.textContent ?? '';
+  let first: Node = b;
+  while (first.nodeType === 1) {
+    const next = [...first.childNodes].find((n) => (n.nodeType === 1 || n.nodeType === 3) && n.textContent?.trim());
+    if (!next) return all;
+    first = next;
+  }
+  const key = first.parentNode === b ? '' : first.textContent!.trim();
+  return key && key.length < 3 && WORD.test(all.trim().slice(key.length)) ? all.trim().slice(key.length) : all;
+}
 const AGAIN = /(?<!\p{L})(?:again|re-?start|retry|rematch|next (?:level|race|round|stage|track|mission|lap)|new (?:game|run|race)|ещ[её] раз|заново|nochmal|rejouer|otra vez|de novo)(?!\p{L})/iu;
 /** The result, somewhere at the side: a panel with something to read, and a button to go on with. */
 function isResult(win: Window & typeof globalThis, button: Element, width: number, height: number): boolean {
@@ -817,8 +829,8 @@ function isResult(win: Window & typeof globalThis, button: Element, width: numbe
 
 /** One back, one on, and a button that takes what is shown: the player chooses the car or the hero, who stands in the game's own picture. Nobody does that while playing. */
 function picksOne(buttons: Element[], usable: (el: Element) => boolean): boolean {
-  const has = (is: RegExp): boolean => buttons.some((b) => (is.test(b.textContent ?? '') || is.test(b.getAttribute('aria-label') ?? '')) && usable(b));
-  return has(NEXT) && has(PREVIOUS) && buttons.some((b) => (GO.test(b.textContent ?? '') || TAKE.test(b.textContent ?? '')) && usable(b));
+  const has = (is: RegExp): boolean => buttons.some((b) => (is.test(saysOf(b)) || is.test(b.getAttribute('aria-label') ?? '')) && usable(b));
+  return has(NEXT) && has(PREVIOUS) && buttons.some((b) => (GO.test(saysOf(b)) || TAKE.test(saysOf(b))) && usable(b));
 }
 const NEXT = /^\s*(?:next(?!\p{L})|след|[❯›»▶►→>]\s*$)/iu, PREVIOUS = /^\s*(?:prev|пред|[❮‹«◀◄←<]\s*$)/iu;
 const TAKE = /^\s*(?:race|drive|ride|fly|fight|launch|select|choose|confirm|гонка|ехать|выбрать|в бой)(?!\p{L})/iu;
@@ -852,28 +864,28 @@ function hasPanel(win: Window & typeof globalThis, width: number, height: number
   // The game asks who is playing and waits, however small the field is: nobody types a name while playing.
   for (const el of doc.querySelectorAll('input')) if (asksName(el) && usable(el)) return true;
   const buttons = [...doc.querySelectorAll('button,a[href],[role="button"]')], texts = buttons.filter((b) => WORD.test(b.textContent ?? ''));
-  if (texts.some((b) => GO.test(b.textContent!) && usable(b))) {
+  if (texts.some((b) => GO.test(saysOf(b)) && usable(b))) {
     let n = 0;
     for (const b of texts) if (usable(b) && ++n > 2) return true;
   }
-  if (texts.some((b) => AGAIN.test(b.textContent!) && usable(b) && isResult(win, b, width, height))) return true;
+  if (texts.some((b) => AGAIN.test(saysOf(b)) && usable(b) && isResult(win, b, width, height))) return true;
   // Words right on the game's picture, with no panel behind them: the page has put the keys on "Ride again", beside other words to choose from. A click alone,
   // on "Restart" in a row of tools, leaves no such mark.
   const on = doc.activeElement;
-  if (on && texts.includes(on) && AGAIN.test(on.textContent!) && on.matches(':focus-visible') && usable(on) && texts.filter((b) => b !== on && usable(b)).length > 1) return true;
+  if (on && texts.includes(on) && AGAIN.test(saysOf(on)) && on.matches(':focus-visible') && usable(on) && texts.filter((b) => b !== on && usable(b)).length > 1) return true;
   if (picksOne(buttons, usable)) return true;
   // What is written on a button may be a picture, or a part of the game's own: then only its label says what it is.
   const named = buttons.filter((b) => WORD.test(b.textContent ?? '') || WORD.test(b.getAttribute('aria-label') ?? ''));
   const sheet = sheetOf(win, width, height), list = named.filter(usable).map((b) => ({ b, r: b.getBoundingClientRect() }));
   if (list.length > 1 && list.reduce((n, { r }) => n + r.width * r.height, 0) > width * height * BROAD) return true;
   // Two are a list if one of them starts the game: "Play", "Watch a demo".
-  const large = (some: typeof list) => some.length > (some.some(({ b }) => GO.test(b.textContent!)) ? 1 : 2) && some.reduce((n, { r }) => n + r.width * r.height, 0) > width * height * ROWS;
+  const large = (some: typeof list) => some.length > (some.some(({ b }) => GO.test(saysOf(b))) ? 1 : 2) && some.reduce((n, { r }) => n + r.width * r.height, 0) > width * height * ROWS;
   // Without a sheet the mouse still reaches the game between them: only what stands one below the other is a list then, and not what a finger plays with.
   if ((sheet && large(list.filter(({ b }) => sheet.contains(b)))) || list.some(({ r: { left } }) => large(list.filter(({ r }) => Math.abs(r.left - left) < 4)))) return true;
   let settings = 0;
   for (const el of doc.querySelectorAll(SETTING)) if (usable(el) && ++settings > 2) return true;
   if (!settings) return false;
-  return buttons.some((b) => (BACK.test(b.textContent ?? '') || BACK.test(b.getAttribute('aria-label') ?? '')) && usable(b));
+  return buttons.some((b) => (BACK.test(saysOf(b)) || BACK.test(b.getAttribute('aria-label') ?? '')) && usable(b));
 }
 
 /**
