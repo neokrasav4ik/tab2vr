@@ -7,12 +7,15 @@ import type { PerspectiveCamera, Scene } from './three';
 const SOURCES = ['matrixWorld', 'matrixWorldInverse', 'projectionMatrix', 'projectionMatrixInverse'] as const;
 type Source = (typeof SOURCES)[number];
 type View = Record<Source, Matrix4>;
-/** What the page calculated: one of the camera's matrices, a product of two, or the camera's place. */
-type Recipe = readonly [Source] | readonly [Source, Source] | 'position';
+/** What the page calculated: one of the camera's matrices in some frame, or something made of those. */
+type Recipe = { key: Source; frame: number } | { a: Recipe; b: Recipe; size: number } | { inverse: Recipe; size: number };
 type Target = Matrix4 | Vector3;
-interface Copy { recipe: Recipe; frame: number; value: number[]; lasting: boolean }
+/** `place`: only where the matrix puts things. */
+interface Copy { recipe: Recipe; place: boolean; frame: number; value: number[]; lasting: boolean }
 
 const KEEP = 2; // frames: the page makes its copies again and again, anything older was a passing calculation
+const LONGEST = 12; // steps of a recipe: a page that adds to the same matrix for ever is doing something else
+const sizeOf = (r: Recipe): number => ('key' in r ? 1 : r.size);
 
 const isMatrix = (t: Target): t is Matrix4 => 'elements' in t;
 const read = (t: Target): number[] => (isMatrix(t) ? [...t.elements] : [t.x, t.y, t.z]);
@@ -37,24 +40,31 @@ export class CameraCopies {
   constructor(camera: PerspectiveCamera) {
     const self = this;
     const matrix = Object.getPrototypeOf(camera.matrixWorld) as Matrix4, vector = Object.getPrototypeOf(camera.position) as Vector3;
-    const { copy, multiplyMatrices } = matrix, { setFromMatrixPosition } = vector;
+    const { copy, multiplyMatrices, invert } = matrix, { setFromMatrixPosition } = vector;
     matrix.copy = function (this: Matrix4, m) {
+      const from = self.watching ? self.recipeOf(m) : null;
       copy.call(this, m);
-      if (self.watching) self.copied(this, m);
+      if (from) self.note(this, from);
       return this;
     };
     matrix.multiplyMatrices = function (this: Matrix4, a, b) {
-      const from = self.watching ? self.source(a) : null, by = from && self.source(b);
+      const from = self.watching ? self.recipeOf(a) : null, by = from && self.recipeOf(b);
       multiplyMatrices.call(this, a, b);
-      if (from && by) self.note(this, [from, by], self.frame);
+      if (from && by) self.note(this, { a: from, b: by, size: sizeOf(from) + sizeOf(by) });
+      return this;
+    };
+    matrix.invert = function (this: Matrix4) {
+      const from = self.watching ? self.recipeOf(this) : null;
+      invert.call(this);
+      if (from) self.note(this, { inverse: from, size: sizeOf(from) + 1 });
       return this;
     };
     vector.setFromMatrixPosition = function (this: Vector3, m) {
       setFromMatrixPosition.call(this, m);
-      if (self.watching && m === self.camera!.matrixWorld) self.note(this, 'position', self.frame);
+      if (self.watching && m === self.camera!.matrixWorld) self.note(this, { key: 'matrixWorld', frame: self.frame }, true);
       return this;
     };
-    this.restore.push(() => { Object.assign(matrix, { copy, multiplyMatrices }); vector.setFromMatrixPosition = setFromMatrixPosition; });
+    this.restore.push(() => { Object.assign(matrix, { copy, multiplyMatrices, invert }); vector.setFromMatrixPosition = setFromMatrixPosition; });
   }
 
   /** The page starts its frame. */
@@ -66,6 +76,9 @@ export class CameraCopies {
   }
 
   pause(): void { this.watching = false; }
+
+  /** The page has not drawn in this frame, its last picture is drawn once more: what it calculated for that is still what is now. */
+  skipped(): void { this.frame--; }
 
   /**
    * The camera already looks through an eye. A copy made in an earlier frame is the page's previous view, for effects that
@@ -83,10 +96,8 @@ export class CameraCopies {
     for (const [t, c] of this.copies) {
       if (this.ofObjects.get(t) !== false || !same(t, c.value)) continue;
       changed.push([t, c.value]);
-      const view = c.frame === this.frame ? now : before;
-      if (c.recipe === 'position') (t as Vector3).setFromMatrixPosition(view.matrixWorld);
-      else if (c.recipe.length === 2) (t as Matrix4).multiplyMatrices(view[c.recipe[0]], view[c.recipe[1]]);
-      else (t as Matrix4).copy(view[c.recipe[0]]);
+      const m = this.made(c.recipe, now, before);
+      if (c.place) (t as Vector3).setFromMatrixPosition(m); else (t as Matrix4).copy(m);
     }
     return () => {
       for (const [t, v] of changed) write(t, v);
@@ -101,21 +112,30 @@ export class CameraCopies {
     this.copies.clear();
   }
 
+  /** The same of what an eye sees now and what it saw before. */
+  private made(r: Recipe, now: View, before: View): Matrix4 {
+    if ('key' in r) return (r.frame >= this.frame ? now : before)[r.key].clone();
+    if ('inverse' in r) return this.made(r.inverse, now, before).invert();
+    const a = this.made(r.a, now, before);
+    return a.multiplyMatrices(a, this.made(r.b, now, before));
+  }
+
   private source(m: Matrix4): Source | null {
     const c = this.camera!;
     return SOURCES.find((k) => c[k] === m) ?? null;
   }
 
-  private copied(target: Matrix4, from: Matrix4): void {
-    const source = this.source(from);
-    if (source) return this.note(target, [source], this.frame);
-    const c = this.copies.get(from);
-    if (c && same(from, c.value)) this.note(target, c.recipe, c.frame);
+  /** How the page made what is in there now. Null: without its camera. */
+  private recipeOf(m: Matrix4): Recipe | null {
+    const key = this.source(m);
+    if (key) return { key, frame: this.frame };
+    const c = this.copies.get(m);
+    return c && !c.place && same(m, c.value) ? c.recipe : null;
   }
 
-  private note(target: Target, recipe: Recipe, frame: number): void {
-    if (isMatrix(target) && this.source(target)) return; // the camera's own
-    this.copies.set(target, { recipe, frame, value: read(target), lasting: this.copies.has(target) });
+  private note(target: Target, recipe: Recipe, place = false): void {
+    if (sizeOf(recipe) > LONGEST || (isMatrix(target) && this.source(target))) return; // or the camera's own
+    this.copies.set(target, { recipe, place, frame: this.frame, value: read(target), lasting: this.copies.has(target) });
   }
 
   private findObjects(scene: Scene): void {

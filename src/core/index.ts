@@ -1807,7 +1807,7 @@ export class Tab2VR {
       if (this.idleFrames === 120) this.log.info('the page has stopped drawing frames: it is loading, or it started before tab2vr');
       this.headCamera?.endFrame();
       // The page skipped this frame (e.g. a menu drawn now and then): repeat the view, or the headset goes black.
-      if (!this.mainDrawn && this.eyePipeline) this.drawEyes(v, (p, cam, eyes, to) => { this.stats.repeated++; return p.repeat(cam, eyes, to); });
+      if (!this.mainDrawn && this.eyePipeline) this.copies?.skipped(), this.drawEyes(v, (p, cam, eyes, to) => { this.stats.repeated++; return p.repeat(cam, eyes, to); });
       else if (!this.mainDrawn && this.frameSteps) {
         const target = v.gpu?.getOutputRenderTarget();
         if (target && this.frameSteps.repeat(target, () => { v.renderer.clear(); })) { this.stats.repeated++; this.mainDrawn = true; }

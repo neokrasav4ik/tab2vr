@@ -3,7 +3,7 @@ import { Matrix4, Object3D, PerspectiveCamera, Scene, Vector3 } from 'three';
 import { CameraCopies } from '../../src/core/camera-copies';
 import { lookThrough } from '../../src/core/eye-pipeline';
 
-const originals = [Matrix4.prototype.copy, Matrix4.prototype.multiplyMatrices, Vector3.prototype.setFromMatrixPosition];
+const originals = [Matrix4.prototype.copy, Matrix4.prototype.multiplyMatrices, Matrix4.prototype.invert, Vector3.prototype.setFromMatrixPosition];
 let camera: PerspectiveCamera, scene: Scene, copies: CameraCopies;
 const eye = (x: number) => ({ matrixWorld: new Matrix4().makeTranslation(x, 0, 0), projectionMatrix: new Matrix4().makeScale(2, 2, 1) });
 
@@ -57,6 +57,35 @@ it('the previous view is the one that this eye saw last', () => {
   expect(frame(page, look)).toEqual([2, -2]);
 });
 
+it('a view turned round in place, and what the page multiplies with it, are the eye\'s too', () => {
+  const back = new Matrix4(), last = new Matrix4(), previous = new Matrix4(), kept = new Matrix4();
+  const page = () => {
+    back.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    previous.copy(last);
+    last.copy(back);
+    back.invert();
+    kept.multiplyMatrices(camera.matrixWorldInverse, back);
+  };
+  const look = () => {
+    const same = new Matrix4().multiplyMatrices(previous, back).elements; // the head rests: nothing has moved on the picture
+    return [back.elements[12], back.elements[0], ...[0, 5, 10, 12, 15].map((i) => +same[i]!.toFixed(9)), kept.elements[0]];
+  };
+  frame(page, look); frame(page, look);
+  const own = new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).invert();
+  expect(frame(page, look)).toEqual([[-1, 0.5, 1, 1, 1, 0, 1, 0.5], [1, 0.5, 1, 1, 1, 0, 1, 0.5]]);
+  expect(back.toArray()).toEqual(own.toArray());
+});
+
+it('a frame that the page skips is drawn from where the head is now', () => {
+  const m = new Matrix4();
+  const page = () => { m.copy(camera.matrixWorld); };
+  frame(page, () => 0); frame(page, () => 0);
+  copies.watch(camera); copies.pause(); copies.skipped();
+  const back = lookThrough(camera, eye(7)), copiesBack = copies.toEye(camera, scene, 0);
+  expect(m.elements[12]).toBe(7);
+  copiesBack(); back();
+});
+
 it('a matrix the page has gone on calculating with stays as it is', () => {
   const m = new Matrix4();
   const page = () => { m.copy(camera.matrixWorld); m.elements[12]! += 5; };
@@ -75,5 +104,5 @@ it('objects that follow the camera stay with the head', () => {
 it('three.js gets its own methods back', () => {
   expect(Matrix4.prototype.copy).not.toBe(originals[0]);
   copies.dispose();
-  expect([Matrix4.prototype.copy, Matrix4.prototype.multiplyMatrices, Vector3.prototype.setFromMatrixPosition]).toEqual(originals);
+  expect([Matrix4.prototype.copy, Matrix4.prototype.multiplyMatrices, Matrix4.prototype.invert, Vector3.prototype.setFromMatrixPosition]).toEqual(originals);
 });
