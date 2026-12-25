@@ -87,7 +87,7 @@ export class HeadCamera {
     if (!this.applied) saved.zoom = c.zoom;
     rig.follow(c, this.settings);
     this.applied = true;
-    rig.headInWorld(c.position, c.quaternion);
+    rig.headInPage(c.position, c.quaternion);
     if (c.parent) {
       this.local.compose(c.position, c.quaternion, c.scale).premultiply(this.viewProjection.copy(c.parent.matrixWorld).invert());
       this.local.decompose(c.position, c.quaternion, saved.scale);

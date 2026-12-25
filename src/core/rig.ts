@@ -151,6 +151,12 @@ export class Rig {
     quaternion.setFromEuler(this.eul);
   }
 
+  /** The same for the page's own camera: in the page's world, as that is. */
+  headInPage(position: Vector3, quaternion: Quaternion): void {
+    this.headInWorld(position, quaternion);
+    if (this.zUp) { position.set(position.x, -position.z, position.y); quaternion.premultiply(this.lying); }
+  }
+
   /** From where the head is to where the hand points: a camera there sees in its middle what the player sees in that direction. `ray`: in the headset's space. */
   pointing(ray: { dir: readonly [number, number, number] }, to: Matrix4): Matrix4 {
     const [x, y, z] = ray.dir;

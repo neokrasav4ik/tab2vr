@@ -56,6 +56,14 @@ describe('a world with z up', () => {
     expect(axis(3).distanceTo(new Vector3(3, 6, 6))).toBeLessThan(1e-6);
     rig.goBack();
   });
+  it("puts the page's own camera where the head is, standing straight", () => {
+    rig.follow(camera as never, SETTINGS as never);
+    const c = looks([0, 0, 1], [0, 0, 0], [1, 0, 0]);
+    rig.headInPage(c.position as never, c.quaternion as never);
+    expect(c.position.distanceTo(new Vector3(3, 4, 6))).toBeLessThan(1e-6);
+    expect(new Vector3(0, 0, -1).applyQuaternion(c.quaternion).distanceTo(new Vector3(1, 0, 0))).toBeLessThan(1e-6);
+    expect(new Vector3(0, 1, 0).applyQuaternion(c.quaternion).distanceTo(new Vector3(0, 0, 1))).toBeLessThan(1e-6);
+  });
   it('the place of the camera is told with y up, also inside a group', () => {
     const group = new Group(); group.position.set(1, 1, 1); group.add(camera); group.updateMatrixWorld(true);
     const { pos, dir, roll } = placeOf(camera as never, true);

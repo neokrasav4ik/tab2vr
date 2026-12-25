@@ -9,7 +9,7 @@ function setUp() {
   let follows = 0;
   const rig = {
     follow: (c: PerspectiveCamera) => { follows++; base.copy(c.position); },
-    headInWorld: (p: Vector3, q: Quaternion) => { p.copy(base).add(new Vector3(0, 0.1, 0)); q.copy(TURNED); },
+    headInPage: (p: Vector3, q: Quaternion) => { p.copy(base).add(new Vector3(0, 0.1, 0)); q.copy(TURNED); },
   };
   const head = new HeadCamera(camera as never, rig as never, {} as never, () => [new Matrix4().makePerspective(-1, 1, 1, -1, 0.1, 100)] as never);
   return { camera, base, head, follows: () => follows };
