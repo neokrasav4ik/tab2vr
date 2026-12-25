@@ -425,7 +425,7 @@ export class Tab2VR {
       this.ui.solid = (c) => { const v = by(c); return !!v && (!seesThrough(v) || v.renderer.getContext?.()?.getContextAttributes?.()?.alpha === false); };
       this.ui.game = (c) => { const v = by(c); return !!v && (!this.active || v === this.active); };
     }
-    this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => { if (this.ui.state === 'menu') this.ui.hurry(); else this.ui.refreshSoon(); }, barShift: () => this.ui.barShift, onBar: (x, y) => this.ui.onBar(x, y), sheet: (el) => this.ui.isSheet(el) });
+    this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => { if (this.ui.state === 'menu') this.ui.hurry(); else this.ui.refreshSoon(); }, barShift: () => this.ui.barShift, onBar: (x, y) => this.ui.onBar(x, y), sheet: (el) => this.ui.isSheet(el), shown: (x, y) => this.ui.shows(x, y) });
     this.log.onLine((line) => {
       if (!line.startsWith(ADVICE) && isOutOfMemory(line)) this.setTrouble(OUT_OF_MEMORY);
       this.panel.refresh();
@@ -1225,6 +1225,7 @@ export class Tab2VR {
     const { controls, cursor: sender, gamepad: { gate } } = this, pad = pads.right;
     if (!controls || !sender) return;
     if (!controls.hasCursor || gate.all) { this.endDrag(); return this.leaveCursor(); }
+    if (this.laser && this.pointer.mode === 'hud') { this.ui.pointed = false; return this.endDrag(); } // on a button of the page, not on its game
     if (controls.strolls && v.camera && this.rig && this.aimRay) {
       const dir = this.pick.steady(this.aimRay.dir, this.settings.steadyAim, this.win.performance.now());
       const held = this.keys.holds('Button0'), news = !held && this.pick.aim(this.rig.pointing({ dir }, v.camera.matrixWorld.clone())); // a hand shakes as it pulls the trigger: until the button is up it points where it did
@@ -1700,7 +1701,8 @@ export class Tab2VR {
   private laserMode(): LaserMode {
     if (this.panel.settingsOpen) return 'settings';
     if (this.ui.pointing) return 'page';
-    return this.ui.state === 'menu' ? 'menu' : 'off';
+    if (this.ui.state === 'menu') return 'menu';
+    return this.ui.state === 'hud' && this.controls?.hasCursor && !this.lock?.element ? 'hud' : 'off';
   }
 
   private pollLaser(space: XRReferenceSpace | null, frame: XRFrame): void {
@@ -1714,7 +1716,8 @@ export class Tab2VR {
     }
     this.aimRay = rays.right ?? null;
     this.rays = rays;
-    this.laser = this.pointer.poll(this.laserMode(), this.ui.visible, rays, pads, this.win.performance.now());
+    const mode = this.laserMode();
+    this.laser = this.pointer.poll(mode, this.ui.visible, mode === 'hud' ? { right: rays.right } : rays, pads, this.win.performance.now());
   }
 
   /** The page's view turns to where the right controller points; the player's own view doesn't. Third person: the stick turns both. */

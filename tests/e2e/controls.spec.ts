@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { button, enterVr, eyes, frames } from './helpers';
+import { aim, aimAt, button, enterVr, eyes, frames } from './helpers';
 
 // Pages without a profile: what plays them is found out from what they listen to and how their camera moves.
 interface Game { look: { yaw: number; pitch: number; shots: number }; keys: Set<string>; car: { speed: number; yaw: number; turns: number }; camera: { position: { toArray(): number[] } } }
@@ -656,4 +656,38 @@ test('a page that knows no key for its menu gets a press of its own menu button 
   await expect.poll(isOpen, 'right away').toBe(false);
   await y();
   await expect.poll(isOpen, { timeout: 700 }).toBe(true);
+});
+
+test('a button that the game shows while it goes on is pressed with the ray; a hand that sweeps over it or is firing does not press it', async ({ page }) => {
+  await open(page, 'mode=game&pad=off&drive=car');
+  await page.evaluate(() => {
+    const w = window as unknown as { __got: string[] }, got: string[] = w.__got = [];
+    const add = (id: string, css: string) => { const b = document.body.appendChild(document.createElement('button')); b.id = id; b.textContent = id; b.style.cssText = 'position:fixed;z-index:2147483000;width:180px;height:60px;font:24px sans-serif;' + css; b.onclick = () => got.push(id); };
+    add('Overhead', 'left:200px;top:60px');
+    addEventListener('mousedown', (e) => { if ((e.target as Element).localName === 'canvas') got.push('game'); });
+  });
+  const mode = () => page.evaluate(() => (window.__tab2vr.report() as { pointer: { mode: string } }).pointer.mode), got = () => page.evaluate(() => (window as unknown as { __got: string[] }).__got.filter((g) => g !== 'game'));
+  await expect.poll(() => channel(page)).toBe('keys');
+  await expect.poll(mode).toBe('hud');
+  const overhead = page.locator('#Overhead'), wait = (ms: number) => page.waitForTimeout(ms);
+  await aimAt(page, overhead);
+  await wait(400);
+  await button(page, 'trigger', 1);
+  await wait(150);
+  expect(await keys(page), 'the game does not see it').toEqual([]);
+  await button(page, 'trigger', 0);
+  await expect.poll(got).toEqual(['Overhead']);
+  // The trigger was pulled for the game, and the hand comes to the button after that.
+  await aim(page, 700, 420);
+  await wait(200);
+  await button(page, 'trigger', 1);
+  await wait(150);
+  await aimAt(page, overhead);
+  await wait(300);
+  await button(page, 'trigger', 0);
+  await button(page, 'trigger', 1);
+  await wait(150);
+  await button(page, 'trigger', 0);
+  await wait(200);
+  expect(await got()).toEqual(['Overhead']);
 });

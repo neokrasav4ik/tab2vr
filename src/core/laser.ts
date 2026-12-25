@@ -8,7 +8,10 @@ import type { FlatScreen, Ray, ScreenHit } from './flat-screen';
  * buttons, a stick over a slider or over a list that is longer than its window;
  * page: the ray is a mouse for the whole page; settings: only our own settings can be pressed.
  */
-export type LaserMode = 'off' | 'menu' | 'page' | 'settings';
+const HUD_PART = 0.2; // of the window
+const DWELL_MS = 150, FIRED_MS = 500;
+/** hud: the game goes on, its mouse is free, and what it shows over its picture can be clicked. */
+export type LaserMode = 'off' | 'hud' | 'menu' | 'page' | 'settings';
 export interface Laser { hit: ScreenHit; pressed: boolean }
 
 const LOOK_MS = 50; // how often to check what is under the ray
@@ -55,8 +58,10 @@ export class LaserPointer {
   private polledAt = 0;
   private readonly steps = new Repeater();
   private nudgedAt = -Infinity;
+  private controlAt = 0;
+  private firedAt = -Infinity;
 
-  constructor(private readonly win: Window & typeof globalThis, private readonly gate: InputGate, private readonly on: { close(): void; changed(): void; barShift(): number; onBar(x: number, y: number): boolean; sheet?(el: Element): boolean }) {
+  constructor(private readonly win: Window & typeof globalThis, private readonly gate: InputGate, private readonly on: { close(): void; changed(): void; barShift(): number; onBar(x: number, y: number): boolean; sheet?(el: Element): boolean; shown?(x: number, y: number): boolean }) {
     this.page = new PagePointer(win, (el) => !!on.sheet?.(el));
   }
 
@@ -106,8 +111,9 @@ export class LaserPointer {
       }
     }
     const { hand } = this;
+    if (mode === 'hud' && !this.page.pressed && down[hand] && !edges[hand]) { this.firedAt = now; this.leave(); return null; } // the game has the trigger
     const hit = hits[hand];
-    if (!hit) { if (this.page.pressed) this.page.cancel(); this.at = null; return null; }
+    if (!hit) { if (this.page.pressed) this.page.cancel(); else if (mode === 'hud') this.leave(); this.at = null; return null; }
     this.smooth(hit, screen);
     // Above the page's top edge is our row of buttons, which really lies on the page.
     const x = hit.x * this.win.innerWidth;
@@ -129,16 +135,17 @@ export class LaserPointer {
         if (this.control && this.control !== before) this.pulse(pads[hand], 0.15);
         const lights = this.control !== before && (mode === 'settings' || hit.y < 0); // ours show at once what the ray is on
         // In a menu, moves over the scene itself would turn the game's camera.
-        this.page.move(mode === 'menu' && !this.control ? null : this.under, x, y);
+        this.page.move((mode === 'menu' || mode === 'hud') && !this.control ? null : this.under, x, y);
         if (lights) this.on.changed();
       }
       // A trigger pulled before the ray came to a button belongs to the game.
-      if (edges[hand] && this.under && (this.control || mode === 'page')) {
+      if (edges[hand] && this.under && (this.control || mode === 'page') && (mode !== 'hud' || this.meant(now))) {
         this.gate.capture(hand, TRIGGER);
         this.page.down(this.under, x, y);
         this.on.changed();
       }
     }
+    if (mode === 'hud') return this.control || this.page.pressed ? { hit, pressed: this.page.pressed } : null;
     if (full || mode === 'menu') this.stick(pads, x, y, now, dt, full);
     return { hit, pressed: this.page.pressed };
   }
@@ -146,8 +153,22 @@ export class LaserPointer {
   private look(hit: ScreenHit, x: number, y: number, now: number): void {
     this.lookedAt = now;
     this.under = hit.inside ? this.page.pick(x, y, this.mode === 'settings' || hit.y < 0 || this.on.onBar(x, y)) : null;
+    const before = this.control;
     this.control = this.page.clickable(this.under);
+    if (this.mode === 'hud' && this.control && !this.page.pressed && !this.onHud(this.control, x, y)) this.control = null;
+    if (this.control !== before) this.controlAt = now;
   }
+
+  /** A button that the player sees, not the game's picture or a sheet over all of it that listens for clicks. */
+  private onHud(control: Element, x: number, y: number): boolean {
+    const { width, height } = control.getBoundingClientRect();
+    return control.localName !== 'canvas' && width * height < this.win.innerWidth * this.win.innerHeight * HUD_PART && this.on.shown?.(x, y) !== false;
+  }
+
+  /** The hand has come to the button to press it: it does not sweep over it, and is not firing. */
+  private meant(now: number): boolean { return now - this.controlAt >= DWELL_MS && now - this.firedAt >= FIRED_MS; }
+
+  private leave(): void { this.control = null; this.page.move(null, 0, 0); }
 
   private stick(pads: Pads, x: number, y: number, now: number, dt: number, full: boolean): void {
     let sx = 0, sy = 0, by: Hand = 'right';

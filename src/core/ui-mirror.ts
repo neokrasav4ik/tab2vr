@@ -110,6 +110,11 @@ export class UiMirror {
   readonly aim = new OwnAim();
   /** What was on the screen at the last update. */
   last: Content | null = null;
+  /** Something of the page's is on the screen there. */
+  shows(x: number, y: number): boolean {
+    const l = this.last, on = (r: Rect) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+    return !!l && (l.items.some(on) || l.boxes.some(on) || !!l.pictures?.some(on) || !!l.drawings?.some(on));
+  }
   /** The page shows a menu, and not only because the mouse on the desk has moved. */
   menu = false;
   /** The page's canvases in a menu, as they were brought over last. */
