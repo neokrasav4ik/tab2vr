@@ -420,6 +420,7 @@ export class KeyWords {
   /** Pairs keys with what stands beside them, in the smallest part of the page that has both. Returns what is still alone. */
   private last(el: Element, out: Array<Pair | Turns>, inside = false): Piece[] {
     if (padStrip(el)) return [null];
+    if (el.localName !== 'body' && PAD_ONLY.test(piecesOf(el))) return []; // "Hold View / Create" beside the key that does the same: no name for that key
     const code = el.localName === 'button' ? codeOn(el) : null;
     if (code) {
       const does = (el.getAttribute('aria-label') || el.textContent || '').trim();
@@ -532,6 +533,22 @@ export function padStrip(el: Element): Array<{ sign: string; what: string; own: 
     sign = signs.length === 1 && signs[0]!.textContent?.trim() ? signs[0]! : null;
   }
   return shoulder && any > 2 && out.length > 2 ? out : null;
+}
+
+/** The buttons of a gamepad that are nothing else: "X" is a key as well. */
+const PAD_NAME = '(?:[LR][BT123]|view|select|back|create|share|d-?pad (?:up|down|left|right))';
+const PAD_ONLY = new RegExp(`^(?:press|hold|tap)\\s+${PAD_NAME}(?:\\s*(?:/|\\bor\\b)\\s*${PAD_NAME})*$`, 'i');
+/** The text of a small part of the page with a space between its pieces; "" for more than a hint. `now`: only what can be seen. */
+export function piecesOf(el: Element, now = false): string {
+  if ((el.textContent ?? '').length > SPOT) return '';
+  const out: string[] = [], walk = (e: Element): void => {
+    for (const n of e.childNodes) {
+      if (n.nodeType === 3) out.push((n as Text).data);
+      else if (n.nodeType === 1 && !/^(?:script|style|svg)$/i.test((n as Element).localName) && (!now || seen(n as Element))) walk(n as Element);
+    }
+  };
+  walk(el);
+  return out.join(' ').replace(/\s+/g, ' ').trim();
 }
 
 /** Between two keys: "[Esc] menu · manual gearbox: [Q]". The first is about the key before it, and the colon hands the other to the next one.

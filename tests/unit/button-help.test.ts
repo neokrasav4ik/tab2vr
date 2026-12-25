@@ -547,3 +547,48 @@ describe('a page that names no keys, and whose scripts have all been read', () =
     expect(read(walks + ';"Paper Mammoth";handle("shoot")').arms).toBe(false);
   });
 });
+
+describe('a hint for a button that a headset lacks', () => {
+  type N = { nodeType: number; localName: string; data?: string; off?: boolean; isConnected: boolean; childNodes: N[]; parentElement?: N; children: N[]; childElementCount: number; textContent: string; checkVisibility(): boolean };
+  const el = (localName: string, ...inside: Array<N | string>): N => {
+    const childNodes = inside.map((i): N => (typeof i === 'string' ? { nodeType: 3, localName: '', data: i, textContent: i, childNodes: [], children: [], childElementCount: 0, isConnected: true, checkVisibility: () => true } : i)), children = childNodes.filter((n) => n.nodeType === 1);
+    const me: N = { nodeType: 1, localName, childNodes, children, childElementCount: children.length, isConnected: true, textContent: childNodes.map((n) => n.textContent).join(''), checkVisibility(): boolean { return !me.off && (me.parentElement?.checkVisibility() ?? true); } };
+    for (const c of children) c.parentElement = me;
+    return me;
+  };
+  const rally = () => {
+    const key = el('span', el('kbd', 'R')), ban = el('div', key, el('span', 'Hold ', el('kbd', el('svg')), ' View / Create'), 'Back to the road ', el('b', '+10 s'));
+    return { key, ban, body: el('body', el('div', ban, el('div', 'Front left wheel gone'))) as unknown as Element };
+  };
+  const pad = () => { const p = new PadNames(); p.take({ 3: { name: 'camera' }, 12: { name: 'lights' }, 13: { name: 'hide' }, 14: { name: 'photo' } }); return p; };
+  it('is first on the ring, held down, and only while the page shows it', () => {
+    const { ban, key, body } = rally(), p = pad(), ring = () => choicesOf(state({ channel: 'gamepad', words: new KeyWords(), pad: p }));
+    ban.off = key.off = true;
+    p.read(body); p.readNow();
+    expect(ring().map((c) => c.button)).toEqual([12, 13, 14]);
+    ban.off = false;
+    expect(p.readNow()).toBe(true);
+    expect(p.readNow()).toBe(false);
+    expect(ring()[0]).toEqual({ button: 8, icon: '↩️', text: 'Back to the road', held: true });
+    ban.off = true;
+    p.readNow();
+    expect(ring().map((c) => c.button)).toEqual([12, 13, 14]);
+  });
+  it('is no name for the key beside it', () => {
+    const w = new KeyWords(); w.read(rally().body);
+    expect(w.labelOf('KeyR')).toBe('Back to the road');
+    expect(w.actOf('KeyR')).toBe('respawn');
+  });
+  it('one sentence is enough; a key, an arrow and a menu are none', () => {
+    const asked = (text: string) => { const p = pad(); p.read(el('body', el('div', el('p', text))) as unknown as Element); p.readNow(); return [...p.asked]; };
+    expect(asked('Press D-pad up to call the crew')).toEqual([[12, { what: 'Call the crew', held: false }]]);
+    expect(asked('Hold SELECT: recenter')).toEqual([[8, { what: 'Recenter', held: true }]]);
+    for (const text of ['Hold R to reset', 'Press ↑ to jump', 'Hold View', 'View replay', 'Hold X to eject', 'Press on, view the map']) expect(asked(text), text).toEqual([]);
+  });
+  it('a key that the page wants held down is held from the ring, too', () => {
+    const w = new KeyWords(); w.readList([{ keys: 'G', does: 'Grenade' }]);
+    (w as unknown as { add(p: object, list: boolean): void }).add({ keys: ['KeyT'], does: 'reset the car', held: true }, false);
+    const ring = choicesOf(state({ channel: 'keys', words: w }));
+    expect(ring.map((c) => [c.code, !!c.held])).toEqual(expect.arrayContaining([['KeyT', true], ['KeyG', false]]));
+  });
+});
