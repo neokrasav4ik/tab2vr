@@ -14,6 +14,7 @@
 //   ?reversed                           a depth buffer the other way round: 1 is near, 0 is far
 //   ?behind                             a dark wall behind the red box
 //   ?sheet                              with steps: one quad for all of them, which gets another material each time
+//   ?tunes                              with steps: the page works its size out from its window, and does it again in the frame after `__tune = <pixels to a px>`
 //   ?pixels                             the last step of the pipeline, or of the steps, takes its picture pixel by pixel, as sharpening does
 //   ?blurred                            with a pipeline: a narrow lens, and the whole picture is blurred, as pages do with what is far
 //   ?hardware                           no tone mapping and no antialiasing, and the canvas itself makes sRGB out of the page's linear colours
@@ -161,8 +162,11 @@ if (mode === 'steps') {
   const finish = quad(Fn(() => vec4((params.has('pixels') ? picture.load(ivec2(screenCoordinate.xy)) : picture.sample(uv())).rgb.mul(light.sample(vec2(0.5)).r), 1))());
   let turn = 0;
   const limit = Number(params.get('limit') ?? Infinity);
+  let sharp = 1;
   const size = () => {
-    const { x, y } = renderer.getDrawingBufferSize(new THREE.Vector2()), share = Math.min(1, Math.max(0.5, Math.sqrt(limit / (x * y))));
+    const { x, y } = params.has('tunes') ? { x: Math.round(innerWidth * sharp), y: Math.round(innerHeight * sharp) } : renderer.getDrawingBufferSize(new THREE.Vector2());
+    if (params.has('tunes')) { renderer.setPixelRatio(1); renderer.setSize(x, y, false); }
+    const share = Math.min(1, Math.max(0.5, Math.sqrt(limit / (x * y))));
     world.setSize(Math.round(x * share), Math.round(y * share));
     for (const t of pictures) t.setSize(x, y);
   };
@@ -174,6 +178,8 @@ if (mode === 'steps') {
   const pairs = params.has('pairs');
   let drawn = false;
   steps = () => {
+    const w = window as unknown as { __tune?: number };
+    if (w.__tune) { sharp = w.__tune; w.__tune = 0; size(); }
     if (pairs) {
       const { toneMapping } = renderer;
       renderer.toneMapping = THREE.NoToneMapping;

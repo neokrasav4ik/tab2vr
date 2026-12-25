@@ -440,6 +440,34 @@ for (const mode of ['pipeline', 'steps']) test(`${mode}: a last step that takes 
   expect(errors).toEqual([]);
 });
 
+test('steps: a page that works out its size again in the middle of a frame, from its window, fills the eye all the same', async ({ page }) => {
+  const errors = await open(page, 'mode=steps&pixels&tunes');
+  await enterVr(page);
+  const made = () => page.evaluate(() => (window as unknown as { __world(): number[] }).__world());
+  const own = await eyes(page, 'red'), [width, height] = await made();
+  expect(Math.min(own.left.count, own.right.count)).toBeGreaterThan(100);
+  const same = (red: typeof own, when: string) => {
+    for (const e of ['left', 'right'] as const) {
+      expect(Math.abs(red[e].x - own[e].x), `${e} ${when}: x`).toBeLessThan(0.02);
+      expect(Math.abs(red[e].y - own[e].y), `${e} ${when}: y`).toBeLessThan(0.02);
+      expect(red[e].count / own[e].count, `${e} ${when}: as large`).toBeGreaterThan(0.6);
+    }
+  };
+  for (const sharp of [0.6, 0.8]) {
+    await page.waitForTimeout(1100); // it is told again once a second at most
+    await page.evaluate((n) => { (window as unknown as { __tune: number }).__tune = n; }, sharp);
+    // The page keeps its own sharpness, and takes it from the eye again.
+    await expect.poll(async () => { const [w, h] = await made(); return Math.abs(w! / (width! * sharp) - 1) < 0.02 && Math.abs(h! / (height! * sharp) - 1) < 0.02; }, { timeout: 20_000 }).toBe(true);
+    same(await eyes(page, 'red'), `at ${sharp}`);
+  }
+  // Right after one of those, it keeps the size of its window for a while: that picture is whole too.
+  await page.evaluate(() => { const w = window as unknown as { __tune: number }, again = () => { w.__tune = 0.7; requestAnimationFrame(again); }; again(); });
+  const before = await xrFrames(page);
+  await expect.poll(() => xrFrames(page), { timeout: 20_000 }).toBeGreaterThan(before + 5);
+  same(await eyes(page, 'red'), 'in every frame');
+  expect(errors).toEqual([]);
+});
+
 for (const mode of ['pipeline', 'steps']) test(`${mode}: lights that three.js sorts by parts of the picture reach as far as others, with the lenses of a headset`, async ({ page: plain, context }) => {
   const seen: Array<Awaited<ReturnType<typeof eyes>>> = [];
   for (const lights of ['plain', 'clustered']) {

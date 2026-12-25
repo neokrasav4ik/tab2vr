@@ -133,6 +133,15 @@ export class FrameSteps {
   private retold = -Infinity;
   /** The page has to be told again. */
   private stale = false;
+  /**
+   * How large the page has made its canvas since it was told, in pixels. Null: it hasn't said. Pages that look for a size their card can keep up
+   * with work it out again in the middle of a frame, from the window on the monitor: that picture has to fill the eye all the same.
+   */
+  private asked: readonly [number, number] | null = null;
+  private telling = false;
+  /** What it made of the size of an eye, and when it was last told because it had made something else of its window. */
+  private answer: readonly [number, number] | null = null;
+  private corrected = -Infinity;
   /** The page draws its world smaller than the rest by a limit in pixels. */
   private hasShare = false;
   /** drawn frames since the last skipped one */
@@ -157,7 +166,45 @@ export class FrameSteps {
     const canvas = renderer.domElement;
     this.boxes = canvas.parentElement ? [canvas, canvas.parentElement] : [canvas];
     this.watchBackend();
+    this.watchSize();
     this.restore.unshift(this.blurs.listen(gpu.backend as unknown as Drawing)); // the last to listen is the first to stop
+  }
+
+  private watchSize(): void {
+    const r = this.renderer as unknown as Record<string, unknown>;
+    let ratio = 1, depth = 0; // of before the session: there it is told one pixel to a px
+    const watch = (name: string, note: (...args: number[]) => void) => {
+      const own = Object.getOwnPropertyDescriptor(r, name), run = r[name] as ((...args: unknown[]) => unknown) | undefined;
+      if (!run) return;
+      const mine = r[name] = function (this: unknown, ...args: unknown[]) {
+        if (!depth) note(...(args as number[]));
+        depth++; // it calls the others itself
+        try { return run.apply(this, args); } finally { depth--; }
+      };
+      this.restore.push(() => { if (r[name] !== mine) return; if (own) Object.defineProperty(r, name, own); else delete r[name]; });
+    };
+    const size = (w: number, h: number) => {
+      const [x, y] = [Math.floor(w * ratio), Math.floor(h * ratio)];
+      if (!this.telling && !this.running) return;
+      this.asked = x > 1 && y > 1 ? [x, y] : null;
+      if (this.telling) { this.answer = this.asked; return; }
+      const now = this.win.performance.now(), { asked, answer } = this;
+      // Some set it in every frame: they are not told every time, or they would make their buffers anew all the time.
+      if (!asked || (answer && asked[0] === answer[0] && asked[1] === answer[1]) || now - this.corrected < RETELL) return;
+      this.corrected = now;
+      this.stale = true;
+    };
+    watch('setPixelRatio', (n) => { if (n) ratio = n; });
+    watch('setSize', size);
+    watch('setDrawingBufferSize', (w, h, n) => { if (n) ratio = n; size(w!, h!); });
+  }
+
+  /** How large the page believes its canvas to be: as large as it has made it, when its pictures in this frame are of that size and none is of the size it was told. */
+  private get canvasSize(): readonly [number, number] {
+    const { asked, width, height } = this, told = [width, height] as const;
+    if (!asked) return told;
+    const made = (w: number, h: number) => this.steps.some(({ state: { target: t } }) => t && Math.abs(t.width - w) < 3 && Math.abs(t.height - h) < 3);
+    return made(...asked) && !made(...told) ? asked : told;
   }
 
   /** Runs the page's frame. Returns what `page` returns. */
@@ -306,15 +353,18 @@ export class FrameSteps {
     this.steps = []; // the buffers they were for are gone
     if (anew) this.showing = [];
     const { Math: math } = this.win as Window & typeof globalThis, tell = () => this.leave();
-    withBox(this.boxes, width, height, () => withWindow(this.win, width, height, 1, () => withSize(this.renderer as never, width, height, () => {
+    this.asked = this.answer = null;
+    this.telling = true;
+    try { withBox(this.boxes, width, height, () => withWindow(this.win, width, height, 1, () => withSize(this.renderer as never, width, height, () => {
       if (free) withoutLimits(math, [width, height], tell, this.share, this.shares); else this.hasShare = withAreaLimit(math, width * height, null, tell) || (this.hasShare && !anew);
-    })));
+    }))); } finally { this.telling = false; }
   }
 
   /** After a frame: the page may have to draw larger or smaller from the next one on. */
   tune(period: number, now: number): void {
     const { shown, eye: [width, height] } = this;
     this.shown = null;
+    if (this.stale) return; // a picture for the monitor's window tells nothing about the eye's
     if (shown) this.seen = shown;
     const { detail, seen: [w, h] } = this, sharp = Math.sqrt((w * h) / (width * height));
     if (!detail) return;
@@ -433,7 +483,7 @@ export class FrameSteps {
     Object.assign(target, { samples: 0, depthBuffer: false }); // no samples until the end of the frame, as in EyePipeline
     r.setRenderTarget(target, i);
     // Only the first one: what follows lies over the picture that is in the eye by then.
-    const { width, height, canvas } = this, object = step?.object, first = object && (this.steps.find((s) => s.toScreen) ?? step) === step;
+    const { canvas } = this, [width, height] = this.canvasSize, object = step?.object, first = object && (this.steps.find((s) => s.toScreen) ?? step) === step;
     const paint = () => { this.apart(object ? () => canvas.watch(object, draw) : draw); };
     try {
       if (first && (width !== target.width || height !== target.height) && canvas.wanted(object)) canvas.draw(target, i, width, height, paint); else paint();
