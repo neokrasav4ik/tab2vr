@@ -81,7 +81,7 @@ const ACTS: Array<[Act, RegExp]> = ([
   ['throw', 'grenades?|throw|гранат\\p{L}*'],
   ['melee', 'melee|knife|punch|kick|strike|claw|удар\\p{L}*'],
   ['swap', '(?:next |switch |swap |change |cycle |other )?weapons?|swap|switch gun|оружие'],
-  ['heal', 'heal|med ?kit|bandage|лечи\\p{L}*'],
+  ['heal', 'heal|(?:(?:use|take|apply) (?:the |a )?)?(?:first[ -]?aid(?: kit)?|med ?kit|bandage)|лечи\\p{L}*'],
   ['light', '(?:flash|head) ?lights?|lights?|(?:head ?)?lamp|torch|night.?vision|фонар\\p{L}*|фары'],
   ['map', '(?:world )?(?:map|atlas)|карта'],
   ['items', 'inventory|backpack|bag|craft|build|инвентарь'],
@@ -392,6 +392,12 @@ export class KeyWords {
   /** Pairs keys with what stands beside them, in the smallest part of the page that has both. Returns what is still alone. */
   private last(el: Element, out: Array<Pair | Turns>, inside = false): Piece[] {
     if (padStrip(el)) return [null];
+    const code = el.localName === 'button' ? codeOn(el) : null;
+    if (code) {
+      const does = (el.getAttribute('aria-label') || el.textContent || '').trim();
+      if (/\p{L}{3}/u.test(does) && !onlyKeys(does)) out.push({ keys: [code], does, el, told: true, named: true });
+      return [null];
+    }
     const around = this.others;
     if (el.localName === 'table') this.others = null;
     let skip: ReadonlySet<Node> | null = null;
@@ -463,7 +469,8 @@ export class KeyWords {
       if (!pair?.keys.length) continue;
       if (first && /^\W*[←→](?!\s*[/,+&]?\s*[←→↑↓])/u.test(part) && (pressed || BACK.test(actOf(pair.does)))) continue; // "← Menu", "→ Map", "← Leave the pond" on a button: it leads there
       // "A new game": a capital letter in a sentence is hardly a key.
-      const bare = !told && /^[A-Z] [^—–:=-]/.test(part) && !/^[A-Z] (?:to|for) /.test(part);
+      // "H   Use first aid": a gap that the page made on purpose sets the key apart.
+      const bare = !told && !/^\s*[A-Z][ \u00a0]{2,}\p{Lu}/u.test(raw) && /^[A-Z] [^—–:=-]/.test(part) && !/^[A-Z] (?:to|for) /.test(part);
       if (bare && (parts.length < 3 || /^[AI] \p{Ll}/u.test(part))) continue; // "I haven't …"
       if (!told && actOf(pair.does) === 'other' && parts.length < 3) continue;
       out.push({ ...pair, pressed, el, ...(told && { told: true }), held: HELD.test(part.slice(0, part.search(EACH_ONE))) });
@@ -517,6 +524,13 @@ function tipOf(el: Element): Pair | null {
   if (/^(?:radio|tab|option|menuitem\w*)$/.test(el.getAttribute?.('role') ?? '')) return null; // a choice in a menu
   const m = TIP.exec(el.getAttribute?.('title') || el.getAttribute?.('aria-label') || '');
   return m && onlyKeys(m[2]!) ? { keys: codesOf(m[2]!), does: m[1]!, el, told: true, named: true } : null;
+}
+
+const CODE = /^(?:Key[A-Z]|Digit\d|Space|Enter|Tab|Escape|(?:Shift|Control|Alt)(?:Left|Right)|Arrow(?:Up|Down|Left|Right))$/;
+/** A button for a finger that stands for a key says which in an attribute: `<button data-key="KeyM">Map</button>`. What is on it is no text of its own, "R" and "F" next to it are no table. */
+function codeOn(el: Element): string | null {
+  for (const { name, value } of el.attributes ?? []) if (name.startsWith('data-') && CODE.test(value)) return value;
+  return null;
 }
 
 /** Buttons with a key on them that the game shows at this moment: "[1] Pockets  [2] Jacket". By key, what stands beside it. */

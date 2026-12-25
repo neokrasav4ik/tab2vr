@@ -5,12 +5,12 @@ import { codesOf, KeyWords, labelFrom, onlyKeys } from '../../src/core/key-words
 
 /** As much of a document as is read here. */
 function dom(html: string): Element {
-  interface N { textContent?: string; nodeType: number; localName: string; data: string; childNodes: N[]; getAttribute?(name: string): string | null; parentElement?: N }
+  interface N { textContent?: string; nodeType: number; localName: string; data: string; childNodes: N[]; getAttribute?(name: string): string | null; attributes?: Array<{ name: string; value: string }>; parentElement?: N }
   const root: N = { nodeType: 1, localName: 'body', data: '', childNodes: [] }, open = [root];
   for (const [all, close, tag, text] of html.matchAll(/<(\/?)([a-z0-9]+)[^>]*>|([^<]+)/g)) {
     if (text !== undefined) open.at(-1)!.childNodes.push({ nodeType: 3, localName: '', data: text, childNodes: [] });
     else if (close) open.pop();
-    else { const el: N = { nodeType: 1, localName: tag!, data: '', childNodes: [], parentElement: open.at(-1), getAttribute: (n) => new RegExp(` ${n}="([^"]*)"`).exec(all)?.[1] ?? null }; open.at(-1)!.childNodes.push(el); if (tag !== 'br') open.push(el); }
+    else { const el: N = { nodeType: 1, localName: tag!, data: '', childNodes: [], parentElement: open.at(-1), attributes: [...all.matchAll(/ ([\w-]+)="([^"]*)"/g)].map(([, name, value]) => ({ name: name!, value: value! })), getAttribute: (n) => new RegExp(` ${n}="([^"]*)"`).exec(all)?.[1] ?? null }; open.at(-1)!.childNodes.push(el); if (tag !== 'br') open.push(el); }
   }
   const all = (n: N): string => (n.textContent = n.data + n.childNodes.map(all).join(''));
   all(root);
@@ -54,6 +54,16 @@ describe('what the keys of a page do, in its own words', () => {
     const game = (mouse: string) => read(`<div><b>W A S D</b> walk, <b>Shift</b> run, <b>Space</b> jump, <b>C</b> slide, <b>mouse</b> ${mouse}<br><b>right mouse</b> or <b>F</b> aim, <b>R</b> reload, <b>Q</b> shoot the sky, <b>Esc</b> pause</div>`);
     const map = layoutOf('mouse', { words: game('look and shoot') });
     expect(map).toMatchObject({ 'right-trigger': 'Button0', 'left-trigger': 'Button2', 'right-grip': 'KeyR' });
+  });
+  it('buttons for a finger that stand for keys say so in an attribute, not in the letters on them', () => {
+    const w = read('<div><button data-k="Space">Fire</button><button data-k="KeyE">Use</button><button data-k="KeyR">R</button><button data-k="KeyH">+</button><button data-k="Escape" aria-label="Pause"></button><button data-k="KeyF">F</button><button data-k="KeyM">Map</button></div>');
+    expect(Object.fromEntries(w.words.map((x) => [x.code, x.act]))).toMatchObject({ Space: 'fire', KeyE: 'use', KeyM: 'map' });
+    expect(w.words.some((x) => /^Key[RFH]$/.test(x.code))).toBe(false);
+  });
+  it('first aid heals, and is not just something to use', () => {
+    expect(list('<p>WASD move · R reload · H Use first aid</p>')).toMatchObject({ H: 'heal' });
+    expect(list('<div>H   Use first aid</div>')).toMatchObject({ H: 'heal' });
+    expect(list('<div>H Use first aid</div>')).toEqual({});
   });
   it('up and down, one key each, are on the right stick', () => {
     const w = read('<p>WASD move · Space up / Q down · Shift sprint · R read scroll</p>');
