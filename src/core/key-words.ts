@@ -273,10 +273,13 @@ export class KeyWords {
     }
     const known = pairs.filter((p) => !/^(?:other|none)$/.test(actOf(p.does))).length;
     for (const p of pairs) this.add(p, (known >= 3 && !p.pressed) || !!p.named);
-    for (const { el, pressed, does } of pairs) {
+    // "Shift: hover and land" in the air, "Shift: sprint" on the ground: only one of the two is shown, and which one changes.
+    const twice = new Set<string>(), said = new Map<string, string>();
+    for (const { keys, does, pressed } of pairs) if (keys.length === 1 && !pressed) { const was = said.get(keys[0]!), label = labelFrom(does); if (was === undefined) said.set(keys[0]!, label); else if (was !== label) twice.add(keys[0]!); }
+    for (const { el, keys, pressed, does } of pairs) {
       // The element around it: pages put new elements in the place of the old ones.
       const all = el?.parentElement, spot = all && all !== root && all.childElementCount < 12 && (all.textContent ?? '').length < SPOT ? all : el;
-      if (spot && !pressed && does.length < 40 && this.spots.size < 24 && !this.spots.has(spot) && seen(spot)) this.spots.set(spot, '');
+      if (spot && !pressed && does.length < 40 && this.spots.size < 24 && !this.spots.has(spot) && (seen(spot) || twice.has(keys[0]!))) this.spots.set(spot, '');
     }
     this.landing();
     return JSON.stringify(this) !== before;

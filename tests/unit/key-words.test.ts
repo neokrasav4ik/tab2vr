@@ -203,6 +203,12 @@ it('one key to hover and land: it flies, and both triggers boost; who also jumps
   expect(read(help.replace('hover and land', 'land mines')).way).not.toBe('fly');
 });
 
+it('a page that flies and walks: a click for the map leaves the trigger to the boost', () => {
+  const w = read('<div><div><span><b>Space</b> boost</span><span><b>Shift</b> hover and land</span><span><b>Tab</b> map</span><span><b>C</b> film camera</span></div><div><span><b>Shift</b> land</span><span><b>Mouse or arrows</b> run</span><span><b>Shift</b> sprint</span><span><b>Space</b> take off</span></div><ul><li><span>Your pin. <span>Click</span> the map to move it</span></li></ul></div>');
+  expect(layoutOf('keys', { words: w, flies: true, cursor: true })).toMatchObject({ 'left-trigger': 'Space', 'right-trigger': 'Space+Button0' });
+  expect(layoutOf('keys', { words: w, flies: true, cursor: true, menu: true })['right-trigger']).toBe('Button0');
+});
+
 it('a letter together with Shift is a key of its own', () => {
   expect(codesOf('⇧T')).toEqual(['Shift:KeyT']);
   expect(codesOf('Shift+T')).toEqual(['Shift:KeyT']);
