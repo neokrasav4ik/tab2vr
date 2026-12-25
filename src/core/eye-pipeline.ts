@@ -3,7 +3,6 @@
 // the shaders are built anew, and some of the page's do not survive that.
 import { OwnPlace, type Drawing } from './own-place';
 import { GpuCanvas } from './gpu-canvas';
-import { Resting } from './resting';
 import type { Color, Matrix4, Vector2 } from 'three';
 import type { CameraCopies } from './camera-copies';
 import { baseCtor, type Material, type Mesh, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
@@ -95,7 +94,6 @@ export class EyePipeline {
   private last: { quad: Object3D; camera: QuadCamera } | null = null;
   /** frames in a row that the page has not drawn */
   private skipped = 0;
-  private readonly resting = new Resting();
   private readonly restore: Array<() => void> = [];
   private readonly homes = new OwnPlace();
   /** three.js wipes the picture before anything that is not in a scene. */
@@ -123,7 +121,6 @@ export class EyePipeline {
 
   draw(quad: Object3D, quadCamera: QuadCamera, camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): void {
     this.last = { quad, camera: quadCamera };
-    if (this.skipped >= MAX_REPEATS) this.resting.forget();
     this.skipped = 0;
     this.drawQuad(quad, quadCamera, camera, eyes, target);
   }
@@ -198,15 +195,13 @@ export class EyePipeline {
 
   /**
    * The page has skipped a frame. False: there is nothing to repeat yet.
-   * A page that skips many rests, or it is loading: its scene may already hold the next level, whose shaders are not ready.
-   * Drawing that would compile them all at once, so there is only darkness (and the menu screen) until the page draws again.
+   * A page that skips many is loading: its scene may already hold the next level, whose shaders are not ready.
+   * Drawing it would compile them all at once, so there is only darkness (and the menu screen) until the page draws again.
    */
   repeat(camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): boolean {
     if (!this.last) return false;
-    const { quad, camera: quadCamera } = this.last, world = this.world();
-    // All there is by then has been drawn: by the page, or by the repeats before this one.
-    if (++this.skipped === MAX_REPEATS && world) this.resting.note(world);
-    if (this.skipped > MAX_REPEATS && !(world && this.resting.same(world))) this.toEyes(eyes, target, () => this.clear(null));
+    const { quad, camera: quadCamera } = this.last;
+    if (++this.skipped > MAX_REPEATS) this.toEyes(eyes, target, () => this.clear(null));
     else this.drawQuad(quad, quadCamera, camera, eyes, target);
     return true;
   }
@@ -216,7 +211,6 @@ export class EyePipeline {
     this.homes.dispose();
     this.canvas.dispose();
     this.last = this.frame = null;
-    this.resting.forget();
   }
 
   /** Gets hold of three.js's frame as soon as any node is asked, and lets go of the class at once. */

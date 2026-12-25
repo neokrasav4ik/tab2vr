@@ -442,9 +442,6 @@ test('a page that loads in VR: darkness instead of its half-ready scene, and its
   await enterVr(page);
   await expect.poll(async () => (await eyes(page, 'red')).right.count).toBeGreaterThan(100);
   await page.evaluate(() => { window.__fixture!.loading = true; });
-  await page.waitForTimeout(1500);
-  expect((await eyes(page, 'red')).right.count, 'a page that only rests is still seen').toBeGreaterThan(100);
-  await page.evaluate(() => { const { active } = window.__tab2vr as unknown as { active: { selector: { main: { children: Array<{ clone(): unknown }>; add(o: unknown): void } } } }, { main } = active.selector; main.add(main.children.find((c) => 'geometry' in c)!.clone()); });
   await expect.poll(async () => (await eyes(page, 'red')).right.count, 'the old scene is gone').toBe(0);
   await info.attach('loading', { body: await page.screenshot(), contentType: 'image/png' });
   const worlds = () => page.evaluate(() => window.__fixture!.worlds!);
