@@ -46,11 +46,13 @@ describe('what the keys of a page do, in its own words', () => {
     expect(read('<p>第A章 开始</p>').words).toEqual([]);
   });
   it('an arrow in front of the name of a place is a button that leads there, not a key', () => {
-    for (const text of ['← 福慧 0 闲游 地图 游记', '← Menu', '→ Map']) {
+    for (const text of ['← 福慧 0 闲游 地图 游记', '← Menu', '→ Map', '← 离池漫步', '← К пруду']) {
       const w = read(`<p>WASD to walk</p><button>${text}</button>`);
       expect(w.words, text).toEqual([]);
       expect(layoutOf('keys', { words: w })['right-stick-left'], text).toBeUndefined();
     }
+    const all = read('<div><p>用 WASD 漫步 · F 切换视角 · L 打开游帖</p><span>福慧 0</span><button>闲游</button><button>地图</button><button> ← 离池漫步 </button></div>');
+    expect(all.words.map((x) => x.code)).toEqual(['KeyF', 'KeyL']);
     expect(list('<p>WASD move · ↑ climb · ← roll left</p>')).toMatchObject({ ArrowUp: expect.any(String), ArrowLeft: 'roll' });
   });
   it('a tooltip about the page is no control of the game', () => {

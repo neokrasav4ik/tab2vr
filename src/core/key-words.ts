@@ -28,10 +28,11 @@ const ONE = `(?:(?:${LONG}|arrow keys|arrows|стрелки)(?![\\p{L}\\d])|(?:[
 const KEY = `(?:\\[\\s*${ONE}\\s*\\]|${ONE})`;
 const KEYS = `${KEY}(?:\\s*(?:[/,+&]|\\bor\\b|\\band\\b|\\bили\\b)?\\s*(?:(?:the|tap|hold|press)\\s+)?${KEY})*`;
 const flags = (s: string) => s.replace(new RegExp(LONG, 'g'), (n) => [...n].map((c) => (/\p{L}/u.test(c) ? `[${c}${c.toUpperCase()}]` : c)).join('')); // letters alone must be capitals, words need not
-const LEAD = '(?:(?![↑↓←→])\\W)*'; // an arrow is a key, too
+const LEAD = '(?:(?![↑↓←→\\p{L}])\\W)*'; // an arrow is a key, too, and the letters of other scripts are no marks of a sentence
+const REST = '(?:(?!\\p{L})\\W)*$';
 const [KEYS_FIRST, KEYS_LAST, KEYS_ONLY, KEYS_TOLD] = [
   `^${LEAD}(?:(?:press|hold|tap|hit|use|нажми(?:те)?)\\s+(?:the\\s+)?)?(${KEYS})(?:\\s+keys?)?\\s*(?:[—–:=-]+>?|\\bto\\b|\\bfor(?: the| a)?\\b)?\\s+(.+)$`,
-  `^(.+?)\\s*(?:[—–:=-]+|\\bwith\\b)\\s*(${KEYS})\\W*$`, `^${LEAD}(?:(?:press|hold|tap)\\s+)?(${KEYS})\\W*$`,
+  `^(.+?)\\s*(?:[—–:=-]+|\\bwith\\b)\\s*(${KEYS})${REST}`, `^${LEAD}(?:(?:press|hold|tap)\\s+)?(${KEYS})${REST}`,
   `\\b(?:[Pp]ress|[Hh]old|[Tt]ap|[Hh]it|PRESS|HOLD|[Нн]ажми(?:те)?)\\s+(?:the\\s+)?(${KEYS})(?:\\s+key)?\\s+(?:to|for|чтобы)\\s+(.+)$`,
 ].map((s) => new RegExp(flags(s), 'u')) as [RegExp, RegExp, RegExp, RegExp];
 const EACH_ONE = new RegExp(flags(ONE), 'u');
@@ -384,7 +385,7 @@ export class KeyWords {
       const told = KEYS_TOLD.exec(part), first = told ?? KEYS_FIRST.exec(part), last = first ? null : KEYS_LAST.exec(part);
       const pair = first ? { keys: codesOf(first[1]!), does: first[2]! } : last ? { keys: codesOf(last[2]!), does: last[1]! } : null;
       if (!pair?.keys.length) continue;
-      if (first && /^\W*[←→](?!\s*[/,+&]?\s*[←→↑↓])/u.test(part) && BACK.test(actOf(pair.does))) continue; // "← Menu", "→ Map": a button that leads there
+      if (first && /^\W*[←→](?!\s*[/,+&]?\s*[←→↑↓])/u.test(part) && (pressed || BACK.test(actOf(pair.does)))) continue; // "← Menu", "→ Map", "← Leave the pond" on a button: it leads there
       // "A new game": a capital letter in a sentence is hardly a key.
       const bare = !told && /^[A-Z] [^—–:=-]/.test(part) && !/^[A-Z] (?:to|for) /.test(part);
       if (bare && (parts.length < 3 || /^[AI] \p{Ll}/u.test(part))) continue; // "I haven't …"
