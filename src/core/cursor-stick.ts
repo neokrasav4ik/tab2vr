@@ -104,7 +104,7 @@ export class CursorStick {
   private mute = false;
   /** A drag turns the page's camera, as round a model: with the hand it would throw the player's whole world about. */
   swings = false;
-  private press: { hand: Point; since: number; drags: boolean; view: Angles } | null = null;
+  private press: { hand: Point; from: Point; since: number; drags: boolean; view: Angles } | null = null;
   private votes = 0;
   private rests = 0;
   /** how it looked with the cursor in the middle */
@@ -174,7 +174,8 @@ export class CursorStick {
     if (this.stays && this.at && (long < DEADZONE || now - this.sprung < SPRUNG)) return null;
     const far = long < DEADZONE ? 0 : ((Math.min(1, long) - DEADZONE) / (1 - DEADZONE)) ** CURVE / long;
     const to = { x: area.x + (area.w / 2) * (1 + stick.x * far * REACH), y: area.y + (area.h / 2) * (1 + stick.y * far * REACH) };
-    if (this.clicks(to, view, alone, now, held)) return null;
+    const swings = this.swings;
+    if (this.clicks(to, view, alone, now, held)) return this.swings === swings ? null : this.at = this.press!.from; // the camera goes back as well: the player has nothing else to bring it up again with
     if (this.at && Math.hypot(to.x - this.at.x, to.y - this.at.y) < LEAST) return null;
     if (this.at || long >= DEADZONE) this.sent++; // the first one only takes it to the middle
     return this.at = to;
@@ -183,7 +184,7 @@ export class CursorStick {
   /** The button is down, and the cursor stays where it was pressed. */
   private clicks(to: Point, view: Angles, alone: boolean, now: number, held: boolean): boolean {
     if (!held || !this.at || this.steers) { this.press = null; return false; }
-    const p = this.press ??= { hand: to, since: now, drags: false, view };
+    const p = this.press ??= { hand: to, from: this.at, since: now, drags: false, view };
     if (!p.drags) { p.view = view; p.drags = !this.swings && now - p.since > TAP && Math.hypot(to.x - p.hand.x, to.y - p.hand.y) > SLOP; }
     else if (alone && Math.hypot(wrap(view.yaw - p.view.yaw), view.pitch - p.view.pitch) > SWINGS) { this.swings = true; p.drags = false; p.hand = to; }
     return !p.drags;

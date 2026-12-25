@@ -100,6 +100,14 @@ describe('a press where the cursor is', () => {
     expect(Math.abs(yaw)).toBeLessThan(0.05);
     expect(drag()).toBe(0);
   });
+  it('… and the camera is put back where the drag took it from', () => {
+    const { c, step } = begin(), at = c.point!;
+    let low = 0;
+    for (let i = 0; i < 120; i++) { const to = c.poll({ x: 0.5, y: Math.min(0.8, i * 0.01) }, AREA, { yaw: 0, pitch: low * 0.002 }, true, 1000 + i * 14, true); if (to) low = to.y - at.y; }
+    expect(c.swings).toBe(true);
+    expect(low).toBe(0);
+    expect(step(0.5, true)).toBe(null);
+  });
   it('a rudder is still led while the trigger is held', () => {
     const p = page(rudder);
     p.run(1000, 1); p.run(200, 0); p.run(1000, -1);
