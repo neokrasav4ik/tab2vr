@@ -24,6 +24,8 @@ const LEANS = 0.02; // radians
 const WINDOW = Math.PI / 2; // radians: as wide as a window looks to a hand that drags in it
 const SLOP = 40, TAP = 250; // px, ms: a hand shakes as it pulls the trigger. Less than this is a click where the cursor was, more is a drag
 const SWINGS = 0.02; // radians
+const ASIDE = 1.4; // radians
+const UNHEARD = 300; // moves of a hand that points at something: a game that listens has begun by then
 export interface Point { x: number; y: number }
 export interface Area { x: number; y: number; w: number; h: number }
 
@@ -69,6 +71,27 @@ export class CursorHand {
   }
 }
 
+/**
+ * A page that shoots where the cursor is, and whose view the player does not turn: the cursor is where the ray of the hand goes through its picture.
+ * `ray`: in the world; `inverse`, `lens`: the page's camera, world → camera → picture.
+ */
+export class CursorRay {
+  private readonly steady = new SteadyHand();
+  private time = 0;
+
+  begin(): void { this.steady.reset(); }
+
+  poll(ray: ArrayLike<number>, inverse: ArrayLike<number>, lens: ArrayLike<number>, area: Area, amount: number, now: number): Point {
+    const turned = (i: number) => inverse[i]! * ray[0]! + inverse[i + 4]! * ray[1]! + inverse[i + 8]! * ray[2]!, x = turned(0), y = turned(1), z = turned(2);
+    const dt = (now - this.time) / 1000, at = this.steady.poll({ yaw: Math.atan2(-x, -z), pitch: Math.atan2(y, Math.hypot(x, z)) }, dt, amount);
+    this.time = now;
+    // Beside or behind the player there is no picture: the cursor waits at the edge he went over.
+    const yaw = Math.max(-ASIDE, Math.min(ASIDE, at.yaw)), side = -Math.tan(yaw), up = Math.tan(Math.max(-ASIDE, Math.min(ASIDE, at.pitch))) / Math.cos(yaw);
+    const cut = (v: number) => Math.max(-REACH, Math.min(REACH, v));
+    return { x: area.x + (area.w / 2) * (1 + cut(lens[0]! * side - lens[8]!)), y: area.y + (area.h / 2) * (1 - cut(lens[5]! * up - lens[9]!)) };
+  }
+}
+
 /** Decides where the cursor is, from the hand, the stick and from what the page does with it. */
 export class CursorStick {
   /** The page's view goes on turning while the cursor is away from the middle: that is a rudder, and a click belongs to it. */
@@ -104,6 +127,14 @@ export class CursorStick {
   /** Where the cursor is, if it is ours. */
   get point(): Point | null { return this.heard ? this.at : null; }
   read(): void { this.reads++; }
+  /** The hand has pointed about for long, and nobody has looked. */
+  get unheard(): boolean { return !this.heard && this.sent >= UNHEARD; }
+  /** The hand says itself where the cursor is. Returns that, if it moves. */
+  put(to: Point): Point | null {
+    if (this.at && Math.hypot(to.x - this.at.x, to.y - this.at.y) < LEAST) return null;
+    if (this.at) this.sent++;
+    return this.at = to;
+  }
 
   /** The game goes on after a menu, or begins: it may listen now, and the cursor is where the menu was pressed last. */
   begin(): void {

@@ -100,6 +100,22 @@ describe('what a page is played with', () => {
     for (const g of [board, armed]) { g.c.learn(); g.run(120, { padReads: 1 }); g.run(10, { locked: true }); }
     expect([board.c.channel, board.c.keys, armed.c.channel]).toEqual(['gamepad', {}, 'mouse']);
   });
+  it('a page that shoots where the cursor is gets the hand, also when it reads a gamepad, unless it can be walked in or nobody looks at the cursor', () => {
+    const shot = { keys: 'Left click', does: 'Fire' }, sight = { keys: 'Right click', does: 'Aim' };
+    const range = game(), walks = game(), catches = game(), plain = game();
+    range.c.words.readList([shot, sight]);
+    walks.c.words.readList([shot, sight, { keys: 'WASD', does: 'Move' }]);
+    catches.c.words.readList([shot, sight]);
+    for (const g of [range, walks, catches, plain]) { g.c.learn(); g.run(120, { padReads: 1, cares: g === catches }); }
+    expect([range, walks, catches, plain].map((g) => g.c.channel)).toEqual(['keys', 'gamepad', 'gamepad', 'gamepad']);
+    expect(range.c.points).toBe(true);
+    expect(range.c.keys).toMatchObject({ 'right-trigger': 'Button0', 'left-trigger': 'Button2', 'left-stick-left': 'KeyA' });
+    for (let i = 0; i < 5; i++) { catches.run(5, { fires: true }); catches.run(5, { fires: false }); }
+    expect(catches.c.points, 'it had its chance to catch the mouse').toBe(true);
+    for (let i = 0; i < 400; i++) range.c.cursor.put({ x: 100 + i * 2, y: 300 });
+    range.run(200);
+    expect([range.c.channel, range.c.points]).toEqual(['gamepad', false]);
+  });
   it('a gamepad that moves nothing gives way to the keys, one that has moved something stays', () => {
     const deaf = game(), fine = game();
     deaf.run(120, { padReads: 1 });

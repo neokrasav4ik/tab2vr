@@ -32,7 +32,7 @@ import { Orbit } from './orbit';
 import { CullPlanes } from './cull-planes';
 import { HandPick } from './hand-pick';
 import { Stroll } from './stroll';
-import { CursorHand, CursorSender, type Area } from './cursor-stick';
+import { CursorHand, CursorRay, CursorSender, type Area } from './cursor-stick';
 import { DragSender } from './drag-turn';
 import { isWheel, KeySender } from './keys';
 import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
@@ -207,6 +207,7 @@ export class Tab2VR {
   /** … and the right controller as the cursor, for those that go where it is */
   private cursor: CursorSender | null = null;
   private readonly cursorHand = new CursorHand();
+  private readonly cursorRay = new CursorRay();
   /** … and the right stick as a drag of the picture, for those that turn with that */
   private dragger: DragSender | null = null;
   private readonly stroll = new Stroll();
@@ -1122,6 +1123,15 @@ export class Tab2VR {
         return;
       }
     } else this.pick.stop();
+    if (controls.points && v.camera && this.rig && this.aimRay) {
+      const now = this.win.performance.now(), { cursor } = controls, m = this.rig.pointing(this.aimRay, v.camera.matrixWorld.clone()).elements;
+      if (!this.cursorArea || now > this.cursorArea.until) this.cursorArea = { area: this.areaOf(v), until: now + 1000 };
+      this.endDrag();
+      const at = cursor.put(this.cursorRay.poll([-m[8]!, -m[9]!, -m[10]!], v.camera.matrixWorld.clone().invert().elements, v.camera.projectionMatrix.elements, this.cursorArea.area, this.settings.steadyAim, now));
+      this.ui.pointed = !!cursor.point && sender.seen;
+      if (at) sender.move(at, +this.keys.holds('Button0') + 2 * +this.keys.holds('Button2'), now, cursor.asks ? () => cursor.read() : null);
+      return;
+    }
     if (this.pollDrag(v, dir, pads)) return;
     const now = this.win.performance.now(), { cursor } = controls, known = cursor.steers;
     if (!this.cursorArea || now > this.cursorArea.until) this.cursorArea = { area: this.areaOf(v), until: now + 1000 };
@@ -1164,7 +1174,7 @@ export class Tab2VR {
 
   /** The player holds the button of the mouse to drag with the hand. */
   private gripped = false;
-  private leaveCursor(): void { this.pick.stop(); this.ui.pointed = false; if (this.gripped) { this.gripped = false; this.controls?.cursor.drag(false); } if (this.cursorArea) { this.cursorArea = null; this.controls?.cursor.begin(); this.cursorHand.begin(); } }
+  private leaveCursor(): void { this.pick.stop(); this.ui.pointed = false; if (this.gripped) { this.gripped = false; this.controls?.cursor.drag(false); } if (this.cursorArea) { this.cursorArea = null; this.controls?.cursor.begin(); this.cursorHand.begin(); this.cursorRay.begin(); } }
 
   /** Where nothing can walk the sticks take the player himself about. */
   private pollStroll(camera: PerspectiveCamera, pads: ReturnType<typeof readHands>): void {

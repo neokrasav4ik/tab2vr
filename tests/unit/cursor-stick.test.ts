@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CursorHand, CursorStick, type Point } from '../../src/core/cursor-stick';
+import { CursorHand, CursorRay, CursorStick, type Point } from '../../src/core/cursor-stick';
 import { ControlChoice, layoutOf } from '../../src/core/controls';
 
 const AREA = { x: 0, y: 0, w: 1280, h: 720 }, MIDDLE = { x: 640, y: 360 };
@@ -196,5 +196,20 @@ describe('a page that fires with a key', () => {
     expect(at(-0.3, 600).x).toBeGreaterThan(0.5);
     h.center();
     expect(Math.abs(at(-0.3, 100).x)).toBeLessThan(0.05);
+  });
+});
+
+describe('the cursor where the hand points', () => {
+  const lens = new Array(16).fill(0), id = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  lens[0] = 1; lens[5] = 16 / 9; lens[10] = lens[11] = -1; // 90 degrees wide
+  const at = (ray: number[], inverse = id) => { const p = new CursorRay().poll(ray, inverse, lens, AREA, 1, 1000); return { x: Math.round(p.x), y: Math.round(p.y) }; };
+  it('is on the line of the ray, whichever way the camera looks', () => {
+    expect(at([0, 0, -1])).toEqual(MIDDLE);
+    expect(at([0.5, 0, -1])).toEqual({ x: 960, y: 360 });
+    expect(at([0.5, 0.28125, -1])).toEqual({ x: 960, y: 180 });
+    expect(at([1, 0, 0], [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1])).toEqual(MIDDLE);
+  });
+  it('waits at the edge when the hand points beside the picture or behind the player', () => {
+    for (const ray of [[2, 0, -1], [1, 0, 1]]) expect(at(ray)).toEqual({ x: 1248, y: 360 });
   });
 });

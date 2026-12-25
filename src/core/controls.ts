@@ -54,6 +54,8 @@ export interface Style {
   words?: KeyWords;
   /** nothing in the page can walk: the sticks move the player himself, and the keys that others have mean nothing here */
   strolls?: boolean;
+  /** the hand points at what is shot, and the page has the clicks */
+  points?: boolean;
 }
 
 /** A page that has caught the mouse shoots with it, unless it clearly names another key. */
@@ -67,13 +69,13 @@ function firesOnly(words: KeyWords): boolean {
   return !words.way && words.words.some((w) => w.act === 'fire' && w.told && !w.code.startsWith('Button')) && !words.words.some((w) => /^(?:gas|brake|handbrake|gear|horn|car)$/.test(w.act));
 }
 
-export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, clicks: shoots, cursor, words, strolls }: Style = {}): KeyMap {
+export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, clicks: shoots, cursor, points, words, strolls }: Style = {}): KeyMap {
   if (channel === 'gamepad' && shoots) return { [TRIGGER]: 'Button0' };
   if (!channel || channel === 'gamepad') return {};
   const mouse = channel === 'mouse', map: KeyMap = { ...WALK }, taken = new Set<string>(), acts = new Map<Control, Act>();
   // Where the cursor leads, a click is only needed if no key does the same: buttons do not change places once that is found out.
-  const clicks = (button: string) => mouse || (!!cursor && !words?.either[button]);
-  const slots = flies ? FLYING : (mouse && !wheel) || (words && !wheel && firesOnly(words)) ? ON_FOOT : ANY;
+  const clicks = (button: string) => mouse || !!points || (!!cursor && !words?.either[button]);
+  const slots = flies ? FLYING : points || (mouse && !wheel) || (words && !wheel && firesOnly(words)) ? ON_FOOT : ANY;
   // Two or three words that nobody can place are no list of controls: they do not push out what is usual.
   const sure = !words || !!words.way || words.words.filter((w) => !/^(?:other|none|pause|again|map|items)$/.test(w.act)).length >= 3;
   const put = (control: Control, code: string, act: Act) => { map[control] = code; acts.set(control, act); taken.add(code); };
@@ -452,6 +454,10 @@ export class ControlChoice {
   private readonly noWalk = new DeafWatch(1500);
   private readonly noPad = new DeafWatch(6000);
   private padDeaf = false;
+  /** The page reads a gamepad, and shoots where the mouse is as well: the hand points better than a stick. */
+  private aimed = false;
+  /** It was tried, and nobody looked at the cursor. */
+  private inVain = false;
   /** It was played with a gamepad before it caught the mouse. */
   private hadPad = false;
   private freeFor = 0;
@@ -465,6 +471,7 @@ export class ControlChoice {
   private reads = 0;
   private listened = 0;
   private readsPad = false;
+  private hadLock = false;
   /** Enough frames were seen to say so. */
   private counted = false;
 
@@ -518,7 +525,9 @@ export class ControlChoice {
   private readonly own = new OwnWay();
   /** The page does not answer to the left stick: the player may go. */
   get goes(): boolean { return this.strolls && this.own.free; }
-  get strolls(): boolean { return this.canStroll && !this.own.walks && this.channel === 'keys' && !this.flies && !this.cursor.steers && this.words.still; }
+  /** The cursor is where the right hand points. */
+  get points(): boolean { return this.aimed && this.channel === 'keys' && !this.flies && !this.cursor.steers; }
+  get strolls(): boolean { return !this.points && this.canStroll && !this.own.walks && this.channel === 'keys' && !this.flies && !this.cursor.steers && this.words.still; }
   /** Nobody walks there: the page has no way to move about, or it has one thing for each hand, as a pinball table does. */
   get table(): boolean { return this.strolls || (this.channel === 'keys' && !this.flies && !this.words.way && !!this.words.sides?.left && !!this.words.sides.right); }
   /** The right stick has something else to do: then it does not move the cursor. */
@@ -527,7 +536,7 @@ export class ControlChoice {
   get wheel(): boolean { return !this.flies && this.wheels.wheel && (this.channel === 'keys' || (this.channel === 'mouse' && this.person === 'third')); }
   /** Which ways of the left stick may be pressed for a part of the time: half of its way is half of a turn. */
   get smooth(): Smooth { return this.flies && this.keysFly ? 'both' : this.wheel ? 'sides' : 'none'; }
-  get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, clicks: this.cares && !this.menu && !this.locked && !this.deafMouse && this.tries < TRIES, cursor: this.channel === 'keys' && this.cursor.steers, words: this.words, strolls: this.strolls }); }
+  get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, clicks: this.cares && !this.menu && !this.locked && !this.deafMouse && this.tries < TRIES, cursor: this.channel === 'keys' && this.cursor.steers, points: this.points, words: this.words, strolls: this.strolls }); }
 
   /** Does this key use what stands before the player, a door or a car? */
   uses(code: string): boolean { const act = this.words.actOf(code); return act && act !== 'other' ? act === 'use' || act === 'car' : code === 'KeyE'; }
@@ -571,7 +580,7 @@ export class ControlChoice {
     const dt = Math.min(100, f.now - this.last);
     this.last = f.now;
     this.began ??= f.now;
-    const state = () => [this.channel, this.person, this.arrows, this.menu, this.wheel, this.flies, this.rolls, this.keysFly, this.locked, this.cares, this.deafMouse, this.tries < TRIES, this.cursor.steers, this.strolls].join(), before = state(), news = this.news;
+    const state = () => [this.channel, this.person, this.arrows, this.menu, this.wheel, this.flies, this.rolls, this.keysFly, this.locked, this.cares, this.deafMouse, this.tries < TRIES, this.cursor.steers, this.points, this.strolls].join(), before = state(), news = this.news;
     this.news = false;
     this.menu = f.menu;
     this.locked = f.locked;
@@ -595,7 +604,7 @@ export class ControlChoice {
     } else this.yaw = null;
     // The mouse turns the view too: then nobody knows what else has.
     const drives = this.channel === 'keys' || (f.locked && this.person === 'third' && f.now - this.lookedAt > STILL);
-    if (this.channel !== 'gamepad' && !f.menu && !this.flies) this.wheels.poll(drives ? f.side : 0, f.pos, f.yaw, f.now);
+    if (this.channel !== 'gamepad' && !f.menu && !this.flies && !this.points) this.wheels.poll(drives ? f.side : 0, f.pos, f.yaw, f.now);
     const plays = !f.menu && (this.channel === 'keys' || (this.channel === 'mouse' && f.locked));
     if (this.noWalk.poll(plays && !this.flies && f.forward, f.pos, dt)) this.arrows = !this.arrows;
     const changed = news || before !== state();
@@ -605,6 +614,16 @@ export class ControlChoice {
 
   /** A board, a car: by its own words it is steered, and nobody shoots. The mouse only looks around there. */
   private get rides(): boolean { return this.words.way === 'drive' && !this.words.words.some((w) => /^(?:fire|aim|missile|reload|melee)$/.test(w.act)); }
+
+  /**
+   * It names a button of the mouse for a weapon and no way to walk, drive or fly, and it does not catch the mouse: it shoots where the cursor is.
+   * Whether a page that knows how to catch it does so is only known after a few pulls of the trigger.
+   */
+  private aims(f: InputFacts): boolean {
+    const { way, words } = this.words;
+    return this.person === 'first' && !this.flies && !this.hadLock && !f.locked && !f.wanted && (!f.cares || this.tries >= TRIES) && !way
+      && words.some((w) => /^Button/.test(w.code) && /^(?:fire|aim|missile)$/.test(w.act)) && !words.some((w) => w.act !== 'none' && /^(?:Key[WASD]|Arrow.*)$/.test(w.code));
+  }
 
   /** Some pages ask once, or only on some screen: that is not being played with one. */
   private countReads(reads: number): void {
@@ -629,6 +648,9 @@ export class ControlChoice {
       return set(f.locked ? 'mouse' : 'keys', 'the page has stopped reading the gamepad');
     }
     const pad = this.readsPad && !this.padDeaf;
+    this.hadLock ||= f.locked;
+    if (this.points && this.cursor.unheard) { this.aimed = false; this.inVain = true; }
+    if (pad && this.counted && !this.inVain && (this.channel === 'gamepad' || this.aimed) && this.aims(f)) { this.aimed = true; return set('keys', 'the page reads a gamepad, and shoots where the cursor is'); }
     // In the first person the hand has to aim, also on pages that could be played with a gamepad. From behind a hero a gamepad is better.
     if (pad && (this.person === 'third' || this.flies) && (f.locked || this.channel === 'mouse')) return set('gamepad', 'the page reads a gamepad and shows its hero');
     if (pad && this.rides && (f.locked || this.channel === 'mouse')) return set('gamepad', 'the page reads a gamepad, and there is nothing to aim at');
