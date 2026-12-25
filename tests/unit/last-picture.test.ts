@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Color, Fog, FogExp2, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, Plane, PlaneGeometry, ShaderMaterial, Scene, Texture, Vector3, WebGLRenderTarget } from 'three';
+import { Color, Fog, FogExp2, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, Plane, PlaneGeometry, ShaderMaterial, Scene, Texture, Vector3, Vector4, WebGLRenderTarget } from 'three';
 import type { WebGLRenderer } from 'three';
 import { lasting, LastPicture, memories, viewIn } from '../../src/core/last-picture';
 
@@ -386,4 +386,61 @@ it('a copy from one buffer to another, past three.js, is made for the other eye 
   expect(gl.bound).toEqual([null, 'a', 'b']);
   last.dispose();
   expect(gl.blitFramebuffer).toBe(blit);
+});
+
+describe('several maps side by side in one buffer', () => {
+  const rect = ({ x, y, z, w }: { x: number; y: number; z: number; w: number }) => [x, y, z, w];
+  /** A renderer that takes the place from the buffer when it turns to it, like three.js, and can be told another one after that. */
+  function sideBySide(tell: boolean) {
+    const buffer = new WebGLRenderTarget(8, 4), whole = new WebGLRenderTarget(8, 4), places: unknown[] = [], scene = new Scene(), sun = new OrthographicCamera();
+    const now = { view: new Vector4(), cut: new Vector4(), test: false }, canvas = { cut: new Vector4(), test: false };
+    const { last, renderer } = noting(() => { places.push([renderer.getRenderTarget() === buffer ? 'maps' : 'whole', rect(now.view), now.test ? rect(now.cut) : null]); });
+    const turn = renderer.setRenderTarget.bind(renderer);
+    Object.assign(renderer, {
+      setRenderTarget(t: WebGLRenderTarget | null) { turn(t); if (t) { now.view.copy(t.viewport); now.cut.copy(t.scissor); now.test = t.scissorTest; } },
+      getCurrentViewport: (v: Vector4) => v.copy(now.view), getScissor: (v: Vector4) => v.copy(canvas.cut), getScissorTest: () => canvas.test, getPixelRatio: () => 1,
+    });
+    const step = (x: number) => {
+      if (tell) {
+        renderer.setRenderTarget(buffer);
+        now.view.set(x, 0, 4, 4); now.cut.copy(canvas.cut.set(x, 0, 4, 4)); now.test = canvas.test = true;
+      } else { buffer.viewport.set(x, 0, 4, 4); buffer.scissor.set(x, 0, 4, 4); buffer.scissorTest = true; renderer.setRenderTarget(buffer); }
+      last.note([scene, sun] as never, false);
+      renderer.render(scene, sun);
+    };
+    return { buffer, whole, places, last, renderer, step, scene, sun };
+  }
+  it.each([['the buffer', false], ['the renderer', true]])('each goes to its own place again when the page has told %s where', (_, tell) => {
+    const { buffer, whole, places, last, renderer, step, scene, sun } = sideBySide(tell);
+    last.begin(0);
+    step(0); step(4);
+    renderer.setRenderTarget(whole);
+    last.note([scene, sun] as never, false);
+    renderer.render(scene, sun);
+    last.end(true);
+    buffer.viewport.set(1, 2, 3, 4); // the page's own business after its last draw
+    const first = places.splice(0);
+    last.play((_, draw) => draw(), 1, true);
+    expect(places).toEqual(first);
+    expect(first.map((p) => (p as [string, number[]])[1][0])).toEqual([0, 4, 0]);
+    expect(rect(buffer.viewport)).toEqual([1, 2, 3, 4]);
+  });
+  it('a buffer with another size since is drawn to as it is now', () => {
+    const { buffer, places, last, step } = sideBySide(false);
+    last.begin(0); step(4); last.end(true);
+    buffer.setSize(16, 16);
+    last.end(true);
+    places.length = 0;
+    last.play((_, draw) => draw());
+    for (const p of places) expect((p as [string, number[]])[1]).toEqual([0, 0, 16, 16]);
+  });
+  it('the headset\'s own buffer keeps the place of the eye that is drawn', () => {
+    const { buffer, places, last, step } = sideBySide(false);
+    last.screen = () => buffer;
+    last.begin(0); step(0); last.end(true);
+    buffer.viewport.set(4, 0, 4, 4);
+    places.length = 0;
+    last.play((_, draw) => draw());
+    expect((places[0] as [string, number[]])[1]).toEqual([4, 0, 4, 4]);
+  });
 });

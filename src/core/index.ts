@@ -1225,6 +1225,7 @@ export class Tab2VR {
     this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig!, this.settings, p.marks ?? [], p.drawsEvery, p.redraws, p.eyeLens, p.eyeTurn, p.eyeDensity);
     if (v.selector.main) this.eyeFrames.watchViews(v.selector.main);
     this.eyeFrames.last = new LastPicture(v.renderer, v.camera!, () => v.depth > 0);
+    this.eyeFrames.last.screen = () => this.eyeFrames?.target ?? null;
     // A page that runs again for the other eye has moved on: a flash that it shows for one frame is out by then. But only such a page puts its marks where each eye needs them.
     this.eyeFrames.once = p.eyeOnce ?? !(p.eyeClock || p.marks?.length);
     this.eyeFrames.holding = !!p.handCamera;

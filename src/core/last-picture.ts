@@ -16,6 +16,10 @@ interface Kept { uniform: Uniform; value: unknown; live: ((camera: PerspectiveCa
 /** The numbers of a fog: pages also keep one and give it other numbers. */
 interface Air { fog: Fog; color: [number, number, number]; near?: number; far?: number; density?: number }
 type Fog = { color: { r: number; g: number; b: number } } & Pick<Air, 'near' | 'far' | 'density'>;
+interface Four { x: number; y: number; z: number; w: number }
+/** Which part of a buffer a step draws to: pages put several maps of shadows side by side into one. `view`, `cut`: as the renderer had them,
+ * `own`: as the buffer did. */
+interface Part { width: number; height: number; view: Four; cut: Four; test: boolean; own: { view: Four; cut: Four; test: boolean } }
 interface Blit { from: WebGLFramebuffer; args: Parameters<WebGL2RenderingContext['blitFramebuffer']> }
 interface Call {
   args: RenderArgs | null;
@@ -25,6 +29,8 @@ interface Call {
   blit: Blit | null;
   state: Record<string, unknown>;
   target: WebGLRenderTarget | null;
+  /** Null: the headset's own buffer, where each eye has its place. */
+  part: Part | null;
   face: number;
   level: number;
   color: Color;
@@ -136,6 +142,10 @@ function wornIn(object: Object3D): Call['worn'] {
   return worn;
 }
 
+const four = ({ x, y, z, w }: Four): Four => ({ x, y, z, w });
+const turn = (to: WebGLRenderTarget, { view, cut, test }: Part['own']): void => { Object.assign(to.viewport, view); Object.assign(to.scissor, cut); to.scissorTest = test; };
+const isSame = (a: Four, b: Four): boolean => a.x === b.x && a.y === b.y && a.z === b.z && a.w === b.w;
+
 type Step = Pick<Call, 'target' | 'apart' | 'args'>;
 /** These need not be drawn again: they don't depend on the eye, and what they have drawn is still there. */
 export function lasting<T extends Step>(calls: readonly T[]): Set<T> {
@@ -182,6 +192,8 @@ export class LastPicture {
   aside: (f: () => void) => void = (f) => f();
   /** What a value would be for each eye, if it can be told how the page has made it. */
   live: ((value: unknown) => ((eye: number) => Matrix4 | Vector3) | null) | null = null;
+  /** The headset's own buffer. */
+  screen: (() => WebGLRenderTarget | null) | null = null;
   /** The middle of the lens that the page's camera has got for this eye. */
   middle: (() => readonly [number, number] | null) | null = null;
   /** Noting takes time in every frame, and most pages never skip one: until when it is worth it. Null: before the first frame. */
@@ -195,6 +207,8 @@ export class LastPicture {
   /** Buffers with the picture of the frame before, and one like that for the second eye: smoothed with what the other eye has seen, edges would tear. */
   private readonly twins = new Map<WebGLRenderTarget, { twin: WebGLRenderTarget; drawn: boolean } | null>();
   private apart = false;
+  /** How the page has left the buffers that are drawn to again. */
+  private readonly turned = new Map<WebGLRenderTarget, Part['own']>();
   private readonly poses = new Poses();
   private readonly windows = new WeakMap<object, { left: number; uniforms: Uniform[] }>();
   private readonly restore: () => void;
@@ -278,7 +292,9 @@ export class LastPicture {
       this.playing = this.apart = false;
       this.now = null;
       this.poses.rest();
+      this.turnBack();
       this.set(now);
+      this.turned.clear();
     }
   }
 
@@ -366,7 +382,9 @@ export class LastPicture {
       }
     } finally {
       this.playing = false;
+      this.turnBack();
       this.set(now);
+      this.turned.clear();
     }
   }
 
@@ -422,7 +440,7 @@ export class LastPicture {
     return {
       side, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
       shift: camera === this.camera && this.middle ? shiftFrom(this.middle(), camera!) : null,
-      args, clear, blit: null, follows, target, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
+      args, clear, blit: null, follows, target, part: target && isFlat(target) && target !== this.screen?.() ? this.partOf(target) : null, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
       state: some(own, STATE),
       scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,
       hidden: often ? hiddenIn(scene) : null, worn: object && (often || !camera!.isPerspectiveCamera) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,
@@ -449,10 +467,26 @@ export class LastPicture {
     return known.uniforms.map((uniform) => ({ uniform, value: uniform.value }));
   }
 
-  private set({ state, target, face, level, color: { alpha, ...color } }: Call): void {
+  private turnBack(): void { for (const [to, own] of this.turned) turn(to, own); }
+
+  /** A page may also tell the renderer, once it has turned to the buffer: then the buffer itself says nothing of it. */
+  private partOf({ width, height, viewport, scissor, scissorTest: test }: WebGLRenderTarget): Part {
+    const r = this.renderer, own = { view: four(viewport), cut: four(scissor), test }, view = r.getCurrentViewport?.(viewport.clone());
+    if (!view || r.getActiveMipmapLevel() || isSame(view, viewport)) return { width, height, ...own, own };
+    const cut = r.getScissor(scissor.clone()).multiplyScalar(r.getPixelRatio()).round();
+    return { width, height, view: four(view), cut: four(cut), test: r.getScissorTest(), own };
+  }
+
+  private set({ state, target, part, face, level, color: { alpha, ...color } }: Call): void {
     Object.assign(this.renderer, state);
     this.renderer.setClearColor({ isColor: true, ...color } as never, alpha);
-    this.renderer.setRenderTarget(this.twinOf(target), face, level);
+    const to = this.twinOf(target);
+    // The page may have given it another size since.
+    if (!to || !part || part.width !== to.width || part.height !== to.height) return this.renderer.setRenderTarget(to, face, level);
+    if (!this.turned.has(to)) this.turned.set(to, { view: four(to.viewport), cut: four(to.scissor), test: to.scissorTest });
+    turn(to, part);
+    this.renderer.setRenderTarget(to, face, level);
+    turn(to, part.own); // three.js turns back to it by itself in the middle of a draw
   }
 
   /** Pages use one shader for several steps, with other numbers for each. */
