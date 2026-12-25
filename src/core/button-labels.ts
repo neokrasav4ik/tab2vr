@@ -159,6 +159,7 @@ export function choicesOf(s: State): Choice[] {
     }
     for (const c of pad.codes) there.add(c);
   }
+  const drives = s.channel === 'gamepad' && (s.drives || drivesPad(s));
   const names = new Set([...out.map((c) => c.text), ...rowsOf(s).map((r) => r.text)]);
   for (const [code, label] of words.offered) {
     if (there.has(code) || names.has(label)) continue;
@@ -167,6 +168,7 @@ export function choicesOf(s: State): Choice[] {
     out.push({ code, icon: named(actIn(label), label)[0], text: label });
   }
   for (const { code, act, held } of [...words.words].sort((a, b) => +(a.act === 'other') - +(b.act === 'other'))) {
+    if (drives && (/^Arrow/.test(code) || act === 'gas' || act === 'brake')) continue; // on the stick and the triggers: they took the place of what is on no button
     if (there.has(code) || words.ofMenu(code) || /^(?:none|pause)$/.test(act) || /^(?:Button|Wheel)/.test(code)) continue;
     const { icon, text } = nameOf(words, code, act, words.labelOf(code) ?? (act === 'other' ? code.replace(/^Shift:Key/, '⇧').replace(/^Key|^Digit/, '') : undefined));
     if (names.has(text)) continue;

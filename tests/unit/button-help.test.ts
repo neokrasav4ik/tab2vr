@@ -585,6 +585,12 @@ describe('a hint for a button that a headset lacks', () => {
     expect(asked('Hold SELECT: recenter')).toEqual([[8, { what: 'Recenter', held: true }]]);
     for (const text of ['Hold R to reset', 'Press ↑ to jump', 'Hold View', 'View replay', 'Hold X to eject', 'Press on, view the map']) expect(asked(text), text).toEqual([]);
   });
+  it('a car on a gamepad steers with the stick: the arrows leave the ring to what is on no button', () => {
+    const w = new KeyWords(); w.readList([['U', 'Customise car'], ['ArrowRight', 'Steer right'], ['ArrowLeft', 'Steer left'], ['Space', 'Drift'], ['ArrowDown', 'Brake'], ['ArrowUp', 'Gas'], ['Shift', 'Nitro'], ['C', 'Camera'], ['V', 'Chase'], ['R', 'Recover'], ['F', 'Photo']].map(([keys, does]) => ({ keys: keys!, does: does! })));
+    const codes = choicesOf(state({ channel: 'gamepad', words: w, drives: true })).map((c) => c.code).filter(Boolean);
+    expect(codes).toContain('KeyR');
+    expect(codes.join()).not.toMatch(/Arrow/);
+  });
   it('a key that the page wants held down is held from the ring, too', () => {
     const w = new KeyWords(); w.readList([{ keys: 'G', does: 'Grenade' }]);
     (w as unknown as { add(p: object, list: boolean): void }).add({ keys: ['KeyT'], does: 'reset the car', held: true }, false);
