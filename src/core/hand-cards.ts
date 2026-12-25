@@ -164,11 +164,14 @@ export class HandCards {
   /** Something lies below, before the player's eyes: the cards stay over it. */
   high = false;
 
+  /** The player has opened our settings: there he can always look up what each button does. */
+  asked = false;
+
   /** Once per headset frame, after the picture is finished. Null: there is nothing to show, and nothing to draw. */
   place(head: Head, playing: boolean, rays: Partial<Record<Hand, Ray>>, now: number): 'front' | 'hands' | 'ring' | null {
     const { matrix: e, meter } = head;
     const pos: Vec = [e[12]! / meter, e[13]! / meter, e[14]! / meter], dir: Vec = [-e[8]!, -e[9]!, -e[10]!];
-    const where = this.ring.open ? 'ring' : this.watch.poll(playing && this.rows.length > 0, { pos, dir }, rays, now);
+    const where = this.ring.open ? 'ring' : this.asked && this.rows.length > 0 && (rays.left || rays.right) ? 'hands' : this.watch.poll(playing && this.rows.length > 0, { pos, dir }, rays, now);
     if (!where) { this.yaw = null; return null; }
     const heading = Math.atan2(-dir[0], -dir[2]), off = this.yaw === null ? 0 : Math.atan2(Math.sin(heading - this.yaw), Math.cos(heading - this.yaw));
     this.yaw = this.yaw === null ? heading : this.yaw + (Math.abs(off) > 0.35 ? off * 0.1 : 0);

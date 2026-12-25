@@ -214,7 +214,7 @@ tab2vr works out by itself how such a game is played: with a gamepad, or with ke
 - In games that follow the mouse cursor, the right controller leads the cursor and the right trigger clicks.
 - If nothing in a game can walk, as on a chess board, the left stick moves you where you look, and the right stick turns you and lifts you up or down. Hold the left stick to go back to the start.
 - There is no keyboard in VR. In a field that asks for your name the trigger types "Player", and the next pull is Enter.
-- To see what each button does, switch on **Button hints** in the settings (hold the right stick). Then pictures of the two controllers come briefly when the game begins or a button changes, and whenever you look at a controller. They are off by default. In some games not every button has its name there yet.
+- To see what each button does, hold the right stick: while the settings are open, a picture above each controller names its buttons and sticks, and it goes when you close them (B). To see the pictures during play, too, switch on **Button hints** there: they come briefly when the game begins or a button changes, and whenever you look at a controller. They are off by default. In some games not every button has its name there yet.
 - What has no button of its own is on a ring: press the right stick, tilt it to choose, and let go.
 - If the game says somewhere on its page what its keys do, the buttons follow that, and its hints in VR name the buttons of the controller. Then a button may do something else than in the table.
 - The first seconds of play tell tab2vr more: whether you walk, drive or fly. The controls may change once while it finds out.

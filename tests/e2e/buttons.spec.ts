@@ -177,6 +177,11 @@ test('the pictures of the controllers are there only for who has switched them o
   await expect.poll(async () => (await buttons(page)).shown).toBe('ring');
   await page.evaluate(() => window.__xrDevice.controllers.right!.updateAxes('thumbstick', 0, 0));
   await button(page, 'thumbstick', 0);
+  const settings = () => page.evaluate(() => (window.__tab2vr as unknown as { panel: { toggleSettings(): void } }).panel.toggleSettings());
+  await settings();
+  await expect.poll(async () => (await buttons(page)).shown, 'while our settings are open he can look it up').toBe('hands');
+  await settings();
+  await expect.poll(async () => (await buttons(page)).shown, 'and then it is gone').toBeNull();
   await page.evaluate(() => (window.__tab2vr as unknown as { change(s: object): void }).change({ buttonHelp: true }));
   await expect.poll(async () => (await buttons(page)).shown).toBe('hands');
 });

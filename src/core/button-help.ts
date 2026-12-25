@@ -25,6 +25,8 @@ export interface HelpHost {
   controls: ControlChoice;
   gamepad: VirtualGamepad;
   keys: KeySender;
+  /** Our settings are open: the pictures are there, whatever is switched on. */
+  asked?(): boolean;
   /** The player wants to see the pictures of the controllers. */
   shows(): boolean;
   note(text: string): void;
@@ -218,6 +220,7 @@ export class ButtonHelp {
   private place(head: Head, plays: boolean, rays: Partial<Record<Hand, Ray>>, now: number): boolean {
     const cards = this.cards!;
     cards.watch.off = !this.on.shows();
+    cards.asked = !!this.on.asked?.();
     cards.rows = this.rows;
     cards.choices = this.choices;
     this.shown = cards.place(head, plays, rays, now);
