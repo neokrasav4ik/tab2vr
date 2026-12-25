@@ -246,6 +246,10 @@ describe('flight and names of the buttons', () => {
     expect(pad.startIsOther(w)).toBe(true);
     expect([0, 5, 3, 9].map((b) => pad.of(b, false, w)?.text)).toEqual(['Handbrake', 'Handbrake', 'Restart', 'Restart']);
     expect(padIn('P={handbrake:[0,5],restart:[3,9],width:6,height:7}')).toEqual({});
+    // One button for two things, where every action has its list; where not, those are no buttons.
+    const brush = padIn('ul={jump:[`Space`],attack:[`Mouse0`]},dl={jump:[0],sprint:[1],attack:[2],drop:[2],interact:[3],ride:[10],aim:[4],colorNext:[5],lockOn:[6],paint:[7],pause:[9],color1:[12]}');
+    expect([brush[2], brush[7], brush[9]]).toEqual([{ name: 'attack' }, { name: 'paint' }, { name: 'pause' }]);
+    expect(padIn('P={attack:2,drop:2,aim:4,jump:0,sprint:1,pause:9}')).toEqual({});
   });
   it('a kart has its gas on A and drifts with the triggers: the gas and the brake come to the triggers, and what was there goes to A and B', () => {
     const kart = 'pads = navigator.getGamepads(); this.pad = { steer, throttle: b(0) ? 1 : 0, brake: b(1) ? 1 : 0, drift: b(5) || b(7), item: b(4) || b(6) || b(3), back: b(2), pause: b(9), confirm: b(0) };';

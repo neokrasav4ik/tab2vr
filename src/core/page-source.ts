@@ -229,11 +229,13 @@ function settingsIn(text: string): Said['pad'] {
       if (!/[{,]\s*(?:gas|throttle|accelerate|accel)\s*:\s*7\s*[,}]/i.test(table) || !/[{,]\s*brakes?\s*:\s*6\s*[,}]/i.test(table)) continue;
       table = table.replace(/([A-Za-z_]\w{1,24})(["']?\s*:\s*)\[\s*(\d{1,2}(?:\s*,\s*\d{1,2}){1,3})\s*\]/g, (_, name: string, _is: string, all: string) => all.split(',').map((n) => `${name}:${n.trim()}`).join(','));
     }
+    // {attack:[2],drop:[2],aim:[4]}: a list for every action. One button may do several things there, each at its time, the main one first.
+    const lists = !/:\s*(?!\[)[^\s,}]/.test(found);
     const pad: Said['pad'] = {};
     let twice = false;
     for (const [, name, n] of table.matchAll(/[{,]\s*["']?([A-Za-z_]\w{1,24})["']?\s*:\s*(\d+)\s*(?=[,}])/g)) {
       const said = spoken(name!), button = Number(n);
-      if (NO_BUTTON.test(said)) continue;
+      if (NO_BUTTON.test(said) || (lists && pad[button])) continue;
       if (button > 17 || pad[button]) { twice = true; break; }
       pad[button] = { name: SHORT[said] ?? said };
     }
