@@ -101,3 +101,21 @@ test('a player walks: the camera goes where the stick is pushed', () => {
   expect(steps(1, (i) => [i * 0.05, 0]), 'along a row of heroes').toBe(false);
   expect(steps(1, (i) => [0, -i * 0.05], (i) => [0, -i * 0.05]), 'the picture behind a menu goes on by itself').toBe(false);
 });
+
+test('a talk that waits for one button below needs the mouse, also after a menu of the same talk', () => {
+  const f = new FreedMouse(), exit = {}, choose = {};
+  f.plays({ over: [null], texts: 1, button: exit });
+  expect(f.menu({ over: [null], texts: 1, button: exit }, false, 0, true), 'it was there during the game').toBe(false);
+  expect(f.menu({ over: [menu, menu, menu, menu], texts: 9 }, true, 100, true), 'the weapons').toBe(true);
+  expect(f.menu({ over: [null], texts: 1, button: choose }, false, 200, true), 'and what comes after them').toBe(true);
+  expect(f.menu({ over: [null], texts: 1, button: choose }, false, 5000, true), 'for as long as it stands there').toBe(true);
+  f.menu({ over: [null], texts: 1 }, false, 5100, true);
+  expect(f.menu({ over: [null], texts: 1 }, false, 5600, true), 'it has been pressed').toBe(false);
+});
+
+test('a button that comes as the player walks without the mouse is no menu', () => {
+  const f = played();
+  f.menu({ over: [hud], texts: 1 }, false, 0);
+  expect(f.walked({ over: [hud], texts: 1 })).toBe(true);
+  expect(f.menu({ over: [hud], texts: 1, button: {} }, false, 1000)).toBe(false);
+});

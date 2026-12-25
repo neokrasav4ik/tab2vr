@@ -882,7 +882,19 @@ export function sightOf(win: Window & typeof globalThis, l: Layout): Sight {
     return el && el.localName !== 'canvas' && el !== win.document.body && el !== win.document.documentElement && !el.querySelector('canvas') ? el : null;
   });
   const texts = l.items.filter((i) => { const x = i.x + i.w / 2, y = i.y + i.h / 2; return !i.own && x > width * 0.25 && x < width * 0.75 && y > height * 0.25 && y < height * 0.75; }).length;
-  return { over, texts };
+  return { over, texts, button: askingButton(win, width, height) };
+}
+
+const ASKS = { wide: 0.08, tall: 0.03, above: 0.25, aside: 0.12 }; // of the window; what is at its edges belongs to the HUD
+/** A button of the page with words on it, about the middle from side to side, that a click would reach. */
+function askingButton(win: Window & typeof globalThis, width: number, height: number): Element | null {
+  for (const b of win.document.querySelectorAll<HTMLElement>('button:enabled,[role="button"]:not([aria-disabled="true"])')) {
+    const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    if (r.width < width * ASKS.wide || r.height < height * ASKS.tall || Math.abs(x / width - 0.5) > ASKS.aside || y < height * ASKS.above || y > height) continue;
+    if (!/\p{L}{2}/u.test(b.textContent ?? '') || !b.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    if (b.contains(win.document.elementsFromPoint(x, y).find((e) => e.localName !== PANEL_TAG) ?? null)) return b;
+  }
+  return null;
 }
 
 /** Is the page showing a menu, or is it the HUD during play? `menu`: the site's profile knows, no need to guess. `pictures`: the HUD has some, even if there is no text. */

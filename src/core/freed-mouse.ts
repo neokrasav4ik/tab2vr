@@ -1,8 +1,8 @@
 // Pages without a profile that have caught the mouse. When they let go of it, they show a menu. Some never ask for it again after "Resume":
 // they are played on with the gamepad. So the menu is over when all that came with it is gone, whatever it says and whoever closed it.
 
-/** What is to be seen of the page. `over`: what lies over the game, where a menu would; the first is what lies over its middle. `texts`: how many there are in the middle. */
-export interface Sight { over: ReadonlyArray<object | null>; texts: number }
+/** What is to be seen of the page. `over`: what lies over the game, where a menu would; the first is what lies over its middle. `texts`: how many there are in the middle. `button`: a real one with words, where a question to the player stands. */
+export interface Sight { over: ReadonlyArray<object | null>; texts: number; button?: object | null }
 
 const FEW = 2; // texts: a message may come and go
 const STAYS = 400; // ms: one menu fades out before the next one comes
@@ -71,8 +71,10 @@ export class FreedMouse {
   asked(): void { if (this.walks) this.on = this.walks = false; }
 
   /** It had the mouse, and has let go of it. `looks`: the page looks like a menu by itself. `used`: it did so because the player used something, a car for instance: that brings no menu, unless one is to be seen. He sits at the wheel at once, so nothing is waited for. */
-  menu({ over, texts }: Sight, looks: boolean, now: number, used = false): boolean {
+  menu({ over, texts, button = null }: Sight, looks: boolean, now: number, used = false): boolean {
     if (used && !this.came) this.on = true;
+    // Somebody was spoken to, and the talk waits for one button below: without the mouse nobody gets past it.
+    if (button && button !== this.play?.button && !this.walks) looks = true;
     const fresh = over.map((el) => !!el && !this.play?.over.includes(el)), n = fresh.filter(Boolean).length;
     if (this.walks && !n && texts <= (this.play?.texts ?? 0) + FEW) looks = false;
     if (used && looks && !this.came && !fresh[0] && n < MANY) {
