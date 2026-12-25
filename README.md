@@ -57,12 +57,12 @@ They need no browser flag:
 Click a line to open it: first the list, then a genre.
 
 <details>
-<summary><b>Games and sites (45)</b></summary>
+<summary><b>Games and sites (51)</b></summary>
 
-24 of them have their own settings built in. The other 21 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 27 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 <details>
-<summary><b>Racing and rally (9)</b></summary>
+<summary><b>Racing and rally (11)</b></summary>
 
 - [Gravel Rally](https://games.deni.io/games/rally/?grade=off): rally against the clock on stages modelled on real roads, gravel and tarmac, with cars from old classics to WRC. Open it by this link: `?grade=off` turns off the game's darkened corners, which make one eye darker in VR. Press **Enter VR** in the menu or on the stage: while a stage loads, you wait in a dark room, and VR goes on when it is ready. Main menu in the pause takes you back for another stage or car, and VR goes on; All games there ends VR. Triggers: gas and brake, left stick: steer, A: handbrake, right stick: look around, Y: next view (the third one is from inside the car), X: pause, B: put the car back on the road (costs 2 seconds), grips: change gear by hand (to go back to automatic: Options in the pause)<br><br><a href="https://games.deni.io/games/rally/?grade=off"><img src="pictures/gravel-rally.jpg" width="600" alt="Gravel Rally"></a>
 - [Riffshift](https://riffshift.wasd.fly/): combat racing between the planets. Left stick: steer, right trigger: gas, left trigger: brake and reverse, right grip: boost, A: fire, B: drop a mine, left grip: handbrake, X: next camera, Y: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a frame limit in the game, tab2vr turns the limit off; it stays off when you play without a headset<br><br><a href="https://riffshift.wasd.fly/"><img src="pictures/riffshift.jpg" width="600" alt="Riffshift"></a>
@@ -73,6 +73,8 @@ Click a line to open it: first the list, then a genre.
 - [Apex Aeterna](https://tesana.com/game/apex-aeterna/play) \*: wild buggies race across alien deserts, with nitro, weapons and wrecks. The game is in a frame, so press **VR on this site and in the frame**, see [Games inside a frame](#games-inside-a-frame). Choose **START RACE** and wait until the race is there, then press **Enter VR**. Triggers: gas and brake, left stick: steer, A: handbrake, B: nitro, left grip: use an item, right grip: look back, Y: pause<br><br><a href="https://tesana.com/game/apex-aeterna/play"><img src="pictures/apex-aeterna.jpg" width="600" alt="Apex Aeterna"></a>
 - [SHUTO](https://shuto-edenfall.tokengremlin.chatgpt.site/) \*: fast cars in a rainy neon Tokyo, with a map and a speedometer<br><br><a href="https://shuto-edenfall.tokengremlin.chatgpt.site/"><img src="pictures/shuto.jpg" width="600" alt="SHUTO"></a>
 - [Kart Chaos](https://kartchaos.com/) \*: kart races with items to pick up and use, for one player against the computer or online. **Learn to Drive** starts a first race. Right trigger: gas, left trigger: brake, left stick: steer, Y: pause<br><br><a href="https://kartchaos.com/"><img src="pictures/kart-chaos.jpg" width="600" alt="Kart Chaos"></a>
+- [Afterglow 86](https://afterglow86.com/) \*: a neon race through a night out of the eighties, on a road of light by the sea. Left stick: steer, triggers: gas and brake, left grip: boost, right grip: handbrake, Y: pause and back. During the race the pictures of the controllers also show a few words of the game's menu, such as START and FREE RUN: do not mind them<br><br><a href="https://afterglow86.com/"><img src="pictures/afterglow-86.jpg" width="600" alt="Afterglow 86"></a>
+- [Iron Maw](https://iron-maw.vercel.app/) \*: armed cars race through a desert canyon full of fire and iron. Choose **START RACE**. Left stick: steer, triggers: gas and brake, Y: pause. Nitro, the weapon, the drift and the other views are in the ring: press the right stick and tilt it<br><br><a href="https://iron-maw.vercel.app/"><img src="pictures/iron-maw.jpg" width="600" alt="Iron Maw"></a>
 
 </details>
 
@@ -88,7 +90,7 @@ Click a line to open it: first the list, then a genre.
 </details>
 
 <details>
-<summary><b>Bikes, skateboards and skis (6)</b></summary>
+<summary><b>Bikes, boards, skis and snowmobiles (7)</b></summary>
 
 - [Ridgeline](https://ridgeline-mtb.vercel.app/): mountain bike runs down rocky trails, against the clock. Tricks, several trails and an online leaderboard<br><br><a href="https://ridgeline-mtb.vercel.app/"><img src="pictures/ridgeline.jpg" width="600" alt="Ridgeline"></a>
 - [Bike NYC](https://bikenyc.netlify.app/): ride a bike through a big New York: streets, parks, tricks and things to find. Pick a place on the map with the left stick and land with A. Then left stick: steer, right trigger: pedal, left trigger: brake, A: jump, B: use (dock or change the bike, go inside), X: wheelie, Y: view over the bars or from behind, right stick: look around, press it: bell, left grip: skid, right grip: stand on the pedals, press the left stick: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). The game is heavy and draws only about 30 new pictures of the street a second, on a flat screen too, so the street moves less smoothly than your head. A lower **Resolution** hardly helps<br><br><a href="https://bikenyc.netlify.app/"><img src="pictures/bike-nyc.jpg" width="600" alt="Bike NYC"></a>
@@ -96,6 +98,7 @@ Click a line to open it: first the list, then a genre.
 - [Shopify BFCM](https://bfcm.shopify.com/): skateboarding through a bright city by the sea, seen from behind the skater. The page opens on a live globe of Black Friday sales: point at **Play the BFCM game** and pull the trigger. Left stick: push and steer, A, B, X or a trigger: jump, right stick: camera, Y: back to the globe. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://bfcm.shopify.com/"><img src="pictures/shopify-bfcm.jpg" width="600" alt="Shopify BFCM"></a>
 - [Ski the Alps](https://ski.freeappycontent.com/) \*: ski down real runs in Zermatt, Ischgl, Laax and Hoch-Ybrig, in sun, fog, storm or moonlight. First pick a picture and wait until you stand on the snow, the first load takes a minute; then press **Enter VR**. Left stick: turn and brake, right trigger: faster, right grip: hold and let go to jump, left grip: a trick, B: look back, X held: back on the run, Y: pause. "Main menu" in the game leads to a page without 3D, so VR ends there: pick a run and enter VR again. The link opens the game itself; on [its page at AppBrain](https://games.appbrain.com/game/ski) it is in a frame that allows no VR<br><br><a href="https://ski.freeappycontent.com/"><img src="pictures/ski-the-alps.jpg" width="600" alt="Ski the Alps"></a>
 - [Snowline Rivals](https://snowline.freesoul.games/) \*: snowboard runs down a mountain against the clock. Choose **CLICK TO RIDE**<br><br><a href="https://snowline.freesoul.games/"><img src="pictures/snowline-rivals.jpg" width="600" alt="Snowline Rivals"></a>
+- [Whitefall](https://snowmobile.pplx.app/) \*: a snowmobile in deep snow among firs and high peaks. Choose **START RIDE**. Left stick: steer, triggers: gas and brake, A: jump off the snow, in the air B: front flip, X: backflip, press the left stick: a trick without feet, Y: pause and back<br><br><a href="https://snowmobile.pplx.app/"><img src="pictures/whitefall.jpg" width="600" alt="Whitefall"></a>
 
 </details>
 
@@ -138,12 +141,13 @@ Click a line to open it: first the list, then a genre.
 </details>
 
 <details>
-<summary><b>Calm flying (4)</b></summary>
+<summary><b>Calm flying (5)</b></summary>
 
 - [Glider](https://glider.game/): a calm flight on a paper plane over low-poly valleys, canyons and islands. Fly freely, through gates against the clock, or for points close to the ground. Hold the right trigger and let go to launch, then hold it to boost. Left stick: steer, B: pause and back, A: fly, fly again and resume, X in the pause: finish the flight, grips in the main menu: choose a world. Keep the game's loop-the-loop setting off: in VR the view would jump at the top of a loop<br><br><a href="https://glider.game/"><img src="pictures/glider.jpg" width="600" alt="Glider"></a>
 - [Tailfin](https://github.com/felixpy/tailfin): fly over the real Earth, from the Alps to Manhattan, in a small plane, an airliner or on a dragon. It runs on your own PC, see [how to start it](#tailfin). Left stick: climb, dive and turn, right stick: look around, triggers: faster and slower, A: autopilot, B: the game's menu (places, planes, weather), Y: next view, the first one is the cockpit, X: view from outside, left grip: time of day, right grip: what the aircraft can do (drop cargo, launch the shuttle, breathe fire). It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu).<br><br><a href="https://github.com/felixpy/tailfin"><img src="pictures/tailfin.jpg" width="600" alt="Tailfin"></a>
 - [LightCone](https://edge2.uk/lc): a forest lake with birds that lives by itself, day and night: watch it or fly over it. Left stick: fly, right stick: turn and change height, trigger: faster, A: fly by itself, B: follow a bird, X: view from the hill, Y: the site's panel<br><br><a href="https://edge2.uk/lc"><img src="pictures/lightcone.jpg" width="600" alt="LightCone"></a>
 - [Tiny Skies](https://tinyskies.vercel.app/) \*: fly a toy plane around a tiny planet. The right stick goes up and down<br><br><a href="https://tinyskies.vercel.app/"><img src="pictures/tiny-skies.jpg" width="600" alt="Tiny Skies"></a>
+- [Birds of Prey](https://birds.vinceroyer.ca/) \*: fly as an eagle over a river valley at sunset, seen from behind the bird. Left stick: steer, left trigger: focus, A: perch, B: sense what is around, X: camera, Y: pause and back<br><br><a href="https://birds.vinceroyer.ca/"><img src="pictures/birds-of-prey.jpg" width="600" alt="Birds of Prey"></a>
 
 </details>
 
@@ -157,18 +161,20 @@ Click a line to open it: first the list, then a genre.
 </details>
 
 <details>
-<summary><b>Calm walks and rides (3)</b></summary>
+<summary><b>Calm walks and rides (4)</b></summary>
 
 - [Old London Bridge](https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/): a walk across London Bridge as it was around 1600, with houses and shops on it. Left stick: walk, right stick: turn, trigger: run, A: walk by itself, B: a note about the place, X: view from above, Y: menu<br><br><a href="https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/"><img src="pictures/old-london-bridge.jpg" width="600" alt="Old London Bridge"></a>
 - [The Golden Line](https://starknightt.github.io/golden-line/): an endless steam train ride through the countryside, from golden hour into dusk. Right trigger: faster, left trigger: slower, A: driver's cab and back, B: window seat, X: view of the train, Y: beside the track, left grip: viaduct, right grip: tunnel. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://starknightt.github.io/golden-line/"><img src="pictures/golden-line.jpg" width="600" alt="The Golden Line"></a>
 - [What the water keeps](https://what-the-water-keeps.vercel.app/): a slow boat ride by lantern light. Left stick or triggers: steer and paddle, right stick: look around, B: pause and resume<br><br><a href="https://what-the-water-keeps.vercel.app/"><img src="pictures/what-the-water-keeps.jpg" width="600" alt="What the water keeps"></a>
+- [Alexandria](https://sunfield.dev/alexandria) \*: a walk through the Library of Alexandria, by day or by night. Left stick: walk, right stick: turn, up and down: rise and sink, left grip: faster, Y: menu, right trigger: back to the walk<br><br><a href="https://sunfield.dev/alexandria"><img src="pictures/alexandria.jpg" width="600" alt="Alexandria"></a>
 
 </details>
 
 <details>
-<summary><b>Horror (1)</b></summary>
+<summary><b>Horror (2)</b></summary>
 
 - [Still Here](https://scare-test.vercel.app/) \*: a ghost story in a dark house, about ten minutes<br><br><a href="https://scare-test.vercel.app/"><img src="pictures/still-here.jpg" width="600" alt="Still Here"></a>
+- [Shadewick](https://play.shadewick.com/) \*: alone in a dark forest at night. Start the game first, then press **Enter VR**. Left stick: walk, right stick: turn, Y: pause; point at **Resume** and pull the trigger to go on. It is very dark, the game makes it so<br><br><a href="https://play.shadewick.com/"><img src="pictures/shadewick.jpg" width="600" alt="Shadewick"></a>
 
 </details>
 
