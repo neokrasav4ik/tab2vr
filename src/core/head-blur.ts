@@ -17,6 +17,7 @@ const FLOAT = 1015, HALF = 1016; // three.js: what a texture is made of
 const W = 24, H = 16; // points that are looked at
 const TURNED = 0.012; // of the half width: less tells nothing
 const TRIES = 40; // that many looks at one picture that show no way
+const LONG = 200; // frames without a picture: the page has thrown it away
 const LOOKS = 12; // that many at what a step has made, without a hint of a way: it is a picture
 const RED = 1028, RED_INT = 1029;
 const AGREE = 0.3; // so many of the points have to move with the world: the others are the game's people, or hands
@@ -99,6 +100,12 @@ export class HeadBlur {
   private asked: { texture: Texture; seen: Way; sync: WebGLSync } | null = null;
 
   private next: Texture | null = null;
+  /** What steps have asked for since the last choice of `next`: nobody can look at what no step reads. */
+  private readonly wanted = new Set<Texture>();
+  /** The pictures of this frame, and what each place in a shader has read last. */
+  private present = new Set<Texture>();
+  private readonly slots = new WeakMap<object, Texture>();
+  private readonly gone = new Map<Texture, number>();
 
   constructor(private readonly renderer: WebGLRenderer, private readonly say: (text: string) => void = () => {}) { this.gl = renderer.getContext() as WebGL2RenderingContext; }
 
@@ -120,11 +127,31 @@ export class HeadBlur {
     if (!ways || this.broken) return;
     try { this.poll(); this.ask(texture, now, ways.seen); } catch { this.broken = true; }
   }
+  meetAll(textures: Iterable<Texture>): void {
+    this.present = new Set(textures);
+    for (const [t, to] of this.made) {
+      const n = this.present.has(t) ? 0 : (this.gone.get(t) ?? 0) + 1;
+      if (n < LONG) { this.gone.set(t, n); continue; }
+      to.dispose();
+      this.made.delete(t);
+      this.gone.delete(t);
+    }
+  }
+  /** A page that changes the size of its picture makes all of them anew. What a shader now reads in the same place is the same thing. */
+  meet(texture: Texture, slot: object): void {
+    const last = this.slots.get(slot);
+    if (last === texture) return;
+    this.slots.set(slot, texture);
+    const known = last && !this.present.has(last) && last.type === texture.type && last.format === texture.format && this.known.get(last);
+    if (known && !this.known.has(texture)) this.known.set(texture, known);
+  }
   /** One is looked at after another. */
   among(textures: Iterable<Texture>): void {
     let least = Infinity;
     this.next = null;
-    for (const t of textures) { const { tries = 0, scale } = this.known.get(t) ?? {}; if (!scale && tries < least) { least = tries; this.next = t; } }
+    const wanted = new Set(this.wanted);
+    this.wanted.clear();
+    for (const t of textures) if (wanted.has(t)) { const { tries = 0, scale } = this.known.get(t) ?? {}; if (!scale && tries < least) { least = tries; this.next = t; } }
   }
 
   /** The same without the head's part. `now`: where the picture is for this eye. Null: it is not such a picture, or that is not known yet. */
@@ -145,6 +172,7 @@ export class HeadBlur {
   }
 
   private ask(texture: Texture, now: Texture, seen: Way): void {
+    this.wanted.add(texture);
     if (!this.asked && texture === this.next && Math.max(...[-0.8, 0, 0.8].map((x) => Math.hypot(...wayAt(seen, x, 0)))) > TURNED) this.look(texture, now, seen);
   }
   private look(texture: Texture, now: Texture, seen: Way): void {

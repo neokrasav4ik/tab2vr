@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { Matrix4, PerspectiveCamera, Vector3 } from 'three';
+import { FloatType, HalfFloatType, Matrix4, PerspectiveCamera, RedFormat, RGFormat, Texture, UnsignedByteType, Vector3 } from 'three';
 import { EyeNumbers } from '../../src/core/eye-numbers';
-import { another, scaleOf, wayAt, type Way } from '../../src/core/head-blur';
+import { another, HeadBlur, scaleOf, wayAt, type Way } from '../../src/core/head-blur';
 
 const W = 24, H = 16;
 /** An eye that has turned, and a body that has turned by `body` meanwhile. */
@@ -75,5 +75,29 @@ describe('what the numbers of a page mean', () => {
   it('a head that rests tells nothing', () => {
     const { seen: rests } = turned([0.0005, 0], 0).ways;
     expect(scaleOf(page(rests, 0.5, 0.5), W, H, rests)).toBeNull();
+  });
+});
+
+describe('what is known about a picture', () => {
+  const picture = (type: number = HalfFloatType, format?: number) => Object.assign(new Texture(), { type, ...(format ? { format } : {}) });
+  const blur = () => new HeadBlur({ getContext: () => ({}) } as never), known = (b: HeadBlur) => (b as unknown as { known: WeakMap<Texture, object> }).known;
+  it('one a step has made may be ways until it has been looked at, if it can be at all', () => {
+    const b = blur(), t = picture(FloatType, RGFormat);
+    expect(b.tells(t)).toBe(true);
+    expect(b.tells(picture(UnsignedByteType))).toBe(false);
+    expect(b.tells(picture(HalfFloatType, RedFormat))).toBe(false);
+    known(b).set(t, { tries: 12, guess: null, seen: null, scale: null });
+    expect(b.tells(t)).toBe(false);
+  });
+  it('the page makes its pictures anew: what is read in the same place is the same, but not a second one that is there too', () => {
+    const b = blur(), [old, anew, other] = [picture(), picture(), picture()] as const, slot = {};
+    known(b).set(old, { tries: 12, guess: null, seen: null, scale: null });
+    b.meetAll([old, other]);
+    b.meet(old, slot); b.meet(other, slot);
+    expect(b.tells(other), 'one shader copies both').toBe(true);
+    b.meet(old, slot);
+    b.meetAll([anew]);
+    b.meet(anew, slot);
+    expect(b.tells(anew)).toBe(false);
   });
 });

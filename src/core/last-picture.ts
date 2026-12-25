@@ -199,12 +199,12 @@ export function memories<T extends Reads>(calls: readonly T[], of: (texture: unk
  * `moves`: this may be a picture of how things have moved. `tells`: so may this be, which such a step has made and a later one reads: a
  * picture that is blurred before its edges are smoothed tells nothing.
  */
-export function blurring<T extends Reads>(calls: readonly T[], of: (texture: unknown) => WebGLRenderTarget | undefined, moves: (texture: unknown) => boolean = () => false, tells: (texture: unknown) => boolean = () => true): Set<T> {
-  const found = new Set<T>(), drawn = new Set<unknown>();
+export function blurring<T extends Reads>(calls: readonly T[], of: (texture: unknown) => WebGLRenderTarget | undefined, moves: (texture: unknown, by: object) => boolean = () => false, tells: (texture: unknown, by: object) => boolean = () => true): Set<T> {
+  const found = new Set<T>(), drawn = new Set<unknown>(), slot = (u: object): object => (u as Partial<Kept>).uniform ?? u;
   for (const c of calls) {
-    const all = [...c.uniforms, ...c.shows].map(({ value }) => value), read = new Set(all.map(of).filter((t) => !!t));
-    if ([...read].some((t) => !drawn.has(t) && t.width * t.height > FEW)) for (const b of found) { if (all.some((v) => of(v) === b.target && !!b.target && tells(v))) found.delete(b); }
-    else if (c.uniforms.some((u) => (u as Partial<Kept>).old || moves(u.value))) found.add(c);
+    const all = [...c.uniforms, ...c.shows], read = new Set(all.map(({ value }) => of(value)).filter((t) => !!t));
+    if ([...read].some((t) => !drawn.has(t) && t.width * t.height > FEW)) for (const b of found) { if (all.some((u) => of(u.value) === b.target && !!b.target && tells(u.value, slot(u)))) found.delete(b); }
+    else if (c.uniforms.some((u) => (u as Partial<Kept>).old || moves(u.value, slot(u)))) found.add(c);
     drawn.add(c.target);
   }
   return found;
@@ -374,8 +374,10 @@ export class LastPicture {
           }
         }
         this.told.clear();
-        const only = blurring(this.calls, of, (t) => this.moves.has(t as Texture), (t) => {
+        this.heads?.blur.meetAll(this.calls.flatMap(({ target }) => (target ? texturesOf(target) : [])));
+        const only = blurring(this.calls, of, (t, by) => this.moves.has(t as Texture) && (this.heads?.blur.meet(t as Texture, by), true), (t, by) => {
           if (!this.heads) return true;
+          this.heads.blur.meet(t as Texture, by);
           const tells = this.heads.blur.tells(t as Texture);
           if (tells) this.told.add(t as Texture);
           return tells;
