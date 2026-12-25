@@ -6,7 +6,7 @@ import type { Vec } from '../../src/core/flat-screen';
 import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
 import { KeyWords } from '../../src/core/key-words';
-import { codedIn, dottedIn, flipsIn, flyKeyIn, hintedIn, hintsIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readsIn, spelledIn, toldIn, unpackedIn, wheelIn } from '../../src/core/page-source';
+import { codedIn, dottedIn, flipsIn, flyKeyIn, hintedIn, hintsIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readsIn, spelledIn, toldIn, unpackedIn, wheelIn, colonsIn } from '../../src/core/page-source';
 
 const LIST = "x=[['Move','W A S D'],['Sprint','SHIFT'],['Aim / discharge','RMB / LMB'],['Evade','SPACE'],['Recharge','R'],['Interact','E'],['Pulse','Q'],['Seal suit','H'],['Headlamp','F'],['Locate target','TAB'],['Free look','ALT'],['Hide HUD','V'],['Pause','ESC / P']]";
 const PAD = 'a={gamepad:{Space:0,evade:1,reloadOrSwap:2,KeyV:3,KeyQ:4,KeyE:5,aim:6,fire:7,ShiftLeft:10,KeyC:11,KeyG:13}}';
@@ -443,4 +443,27 @@ it('a table with the hints for a gamepad', () => {
   expect(hintedIn(`const L = ${hints};`)).toEqual({ 0: { name: 'rise' }, 1: { name: 'sink' }, 2: { name: 'dash' }, 6: { name: 'tech beam' }, 10: { name: 'run / fly fast' }, 12: { name: 'tear the sky' } });
   expect(hintedIn('[["A","Jump"],["B","Roll"],["X","Reload"],["RT","Fire"],["LT","Aim"]]')).toMatchObject({ 0: { name: 'jump' }, 7: { name: 'fire' } });
   expect(hintedIn('[["a","b"],["c","d"],["e","f"],["g","h"],["i","j"]]')).toEqual({});
+});
+
+describe('help with colons, shown only before the game', () => {
+  const help = "show('<b>THE GAME</b><br>Fly out: destroy the drones.<br><br>W / S: loop &nbsp; A / D: turn &nbsp; Q / E: roll<br>Shift: boost &nbsp; C: brake for tight turns<br>Space / click: fire &nbsp; P: pause')";
+  it('is read from the script', () => {
+    expect(colonsIn(help).map((k) => `${k.keys}=${k.does}`)).toEqual(['W / S=loop', 'A / D=turn', 'Q / E=roll', 'Shift=boost', 'C=brake for tight turns', 'Space / click=fire', 'P=pause']);
+  });
+  it('who has two keys only to roll flies: the trigger fires, the other one boosts', () => {
+    const w = new KeyWords(); w.readList(colonsIn(help));
+    expect(w.way).toBe('fly');
+    expect(layoutOf('keys', { words: w, flies: true })).toMatchObject({ 'right-trigger': 'Space', 'left-trigger': 'ShiftLeft', 'left-grip': 'KeyC', 'right-stick-left': 'KeyQ', 'right-stick-right': 'KeyE' });
+    const walker = new KeyWords(); walker.readList([{ keys: 'A / D', does: 'turn' }, { keys: 'Q / E', does: 'roll' }, { keys: 'Space', does: 'jump' }]);
+    expect(walker.way).not.toBe('fly');
+  });
+  it('is no style and no sentence', () => {
+    expect(colonsIn('"color: red;  left: 0;  top: none;  right: auto;  position: fixed;  content: block"')).toEqual([]);
+    expect(colonsIn('"Time: late  Place: here  Mood: good  Score: high  Wind: low  Sea: calm"')).toEqual([]);
+  });
+  it('a letter that turns "paused" over is the key for a pause', () => {
+    expect(pauseKeyIn("if (k === 'p') { paused = !paused; show(''); }")).toBe('KeyP');
+    expect(pauseKeyIn("if (k === 'p') { audioPaused = !audioPaused; }")).toBeUndefined();
+    expect(pauseKeyIn("if (k === 'p') { paused = !stopped; }")).toBeUndefined();
+  });
 });

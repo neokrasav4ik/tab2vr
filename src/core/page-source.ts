@@ -37,7 +37,9 @@ const FLY_KEY = /\[\s*(["'`])([^"'`]{1,16})\1\s*,\s*(["'`])(?:Fly|Take ?off|Star
 export const flyKeyIn = (text: string): string | undefined => { const k = FLY_KEY.exec(text)?.[2]; return k && onlyKeys(k) ? codesOf(k)[0] : undefined; };
 /** `KeyP: () => { G.pause = !G.pause; }` or `case "KeyP": togglePause()` */
 const PAUSES = /\b(KeyP)["'`]?\s*:\s*(?:(?:\(\w*\)|\w+)\s*=>\s*|function\s*\(\w*\)\s*)?\{?\s*(?!\w*(?:music|audio|sound|video|track|radio|song))(?:[\w$]+\.)*(?:toggle_?)?pause(?:d|Game)?(?:\(|\s*=|\s*[,;}])/i;
-export const pauseKeyIn = (text: string): string | undefined => PAUSES.exec(text)?.[1];
+/** `if (k === 'p') { paused = !paused; …`: the name says what it is, whatever Escape does. */
+const PAUSED = /["'`](?:KeyP|p)["'`]\s*\)\s*\{?\s*((?:[\w$]+\.)*(?:is_?|game_?)?paused?)\s*=\s*!\s*([\w$.]+)/gi;
+export const pauseKeyIn = (text: string): string | undefined => PAUSES.exec(text)?.[1] ?? ([...text.matchAll(PAUSED)].some(([, a, b]) => a === b) ? 'KeyP' : undefined);
 const MENU = /\bEscape["'`]?\s*:\s*(?:\(\w*\)\s*=>\s*)?\{?\s*(?:[\w$]+\.)*(?:open|show|toggle)_?Menu\b/i;
 const IN_CARS = /["'`](Key[CR])["'`]/g;
 /** The wheel goes through the weapons, and is not only there to zoom. */
@@ -110,6 +112,21 @@ export function dottedIn(text: string): Said['keys'] {
     // A, B, X and Y alone are the buttons of a gamepad.
     const sure = out.filter((p) => !/^(?:other|none)$/.test(actOf(p.does))).length;
     if (out.some((p) => !/^[ABXY]$/.test(p.keys)) && (sure >= 3 ? out.length >= 4 : sure === 2 && out.length >= 6)) return out;
+  }
+  return [];
+}
+
+/** "W / S: loop &nbsp; Q / E: roll<br>Shift: boost &nbsp; Space / click: fire": the help that a page shows only before the game. */
+export function colonsIn(text: string): Said['keys'] {
+  for (const [, , raw] of text.matchAll(/(["'`])((?:(?!\1)[^\\\n]|\\.){40,1500})\1/g)) {
+    if (raw!.split(':').length < 5) continue;
+    const out = new Map<string, string>();
+    for (const part of raw!.replace(/&nbsp;|\\n|\\xa0|\\u00a0|<[^>]*>/gi, '  ').replace(/\\xb7|\\u00b7/gi, '·').split(/ {2,}|\s+[·•|]\s+/)) {
+      const [, keys, does] = /^\s*([^:]{1,20}?)\s*:\s*(\p{L}[\p{L} -]{2,30}?)\s*$/u.exec(part) ?? [];
+      if (keys && does && onlyKeys(keys) && !out.has(keys)) out.set(keys, does);
+    }
+    const all = [...out].map(([keys, does]) => ({ keys, does }));
+    if (all.length >= 4 && all.filter((p) => !/^(?:other|none)$/.test(actOf(p.does))).length >= 3) return all;
   }
   return [];
 }
@@ -426,7 +443,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   }
   let reads: Said['pad'] = {}, told: Said['pad'] | null = null;
   const found = (p: Said['pad']) => (Object.keys(p).length ? p : null);
-  let coded: Said['keys'] = [], dotted: Said['keys'] = [], flips = false, escapes = false;
+  let coded: Said['keys'] = [], dotted: Said['keys'] = [], colons: Said['keys'] = [], flips = false, escapes = false;
   const lines: string[] = [], translated = /^en/i.test(doc.documentElement.lang);
   const read = (text: string, at: number) => {
     if (text.length > LARGEST) whole = false;
@@ -439,6 +456,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
     escapes ||= /["'`]Escape["'`]/.test(piece);
     if (!coded.length) coded = codedIn(piece);
     if (!dotted.length) dotted = dottedIn(piece);
+    if (!colons.length) colons = colonsIn(piece);
     said.menu ||= menuIn(piece);
     said.moves ||= movesIn(endsOff(piece, at === 0, at + piece.length >= text.length));
     for (const [, code] of piece.matchAll(IN_CARS)) if (!said.uses?.includes(code!)) (said.uses ??= []).push(code!);
@@ -452,7 +470,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   };
   const next = async (): Promise<void> => {
     const from = waits.shift();
-    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (waits.length || !whole) said.moves ||= undefined; else said.moves ??= false; if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!said.keys.length) said.keys = dotted.length ? dotted : coded; if (flips && !escapes) said.pause ??= 'KeyP'; if (!Object.keys(said.pad).length) said.pad = found(reads) ?? spelledIn(wordsOf(doc.body)); return done(said); }
+    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (waits.length || !whole) said.moves ||= undefined; else said.moves ??= false; if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!said.keys.length) said.keys = dotted.length ? dotted : colons.length ? colons : coded; if (flips && !escapes) said.pause ??= 'KeyP'; if (!Object.keys(said.pad).length) said.pad = found(reads) ?? spelledIn(wordsOf(doc.body)); return done(said); }
     if (typeof from === 'string') return read(from, 0);
     let text = '';
     try { const r = await win.fetch(from, { cache: 'force-cache' }); if (r.ok) text = await r.text(); else whole = false; } catch { whole = false; /* the page forbids it */ }

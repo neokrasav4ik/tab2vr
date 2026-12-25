@@ -242,6 +242,8 @@ export class KeyWords {
     const shown = new Set(this.words.map((w) => w.code));
     for (const { keys, does } of list) if (onlyKeys(keys)) this.add({ keys: codesOf(keys).filter((k) => !shown.has(k)), does }, true);
     for (const w of this.words) if (!shown.has(w.code)) this.unseen.add(w.code);
+    // Two keys of their own only to roll, and none to jump: nobody walks here, whatever the word for the turns is.
+    if (this.way !== 'drive' && this.roll && !this.codeOf('jump') && list.some((p) => /^\W*roll(?: left\W+(?:and |or )?(?:roll )?right)?\W*$/i.test(p.does) && codesOf(p.keys).join() === this.roll!.join())) this.way = 'fly';
     return JSON.stringify(this) !== before;
   }
 
