@@ -376,6 +376,26 @@ test('a page that does not turn while its picture is dragged gets one press of e
   expect(await dragged(page)).toMatchObject({ presses: 2, held: false, yaw: 0 });
 });
 
+test('a shooting range that reads a gamepad as well: the shot goes where the right hand points', async ({ page }) => {
+  await open(page, 'mode=game&drive=range');
+  const range = () => page.evaluate(() => ({ ...(window.__fixture as unknown as { range: { x: number; y: number; shots: { x: number; y: number }[] } }).range }));
+  await expect.poll(() => channel(page)).toBe('keys');
+  for (const [yaw, pitch] of [[0, 0], [-0.3, 0.1], [0.25, -0.15]] as const) {
+    const at = await page.evaluate(([yaw, pitch]) => {
+      const [a, b] = [yaw / 2, pitch / 2], { camera } = window.__fixture as unknown as { camera: { projectionMatrix: { elements: number[] } } }, m = camera.projectionMatrix.elements;
+      window.__xrDevice.controllers.right!.quaternion.set(Math.cos(a) * Math.sin(b), Math.sin(a) * Math.cos(b), -Math.sin(a) * Math.sin(b), Math.cos(a) * Math.cos(b));
+      return { x: -m[0]! * Math.tan(yaw), y: (m[5]! * Math.tan(pitch)) / Math.cos(yaw) };
+    }, [yaw, pitch] as const);
+    await expect.poll(async () => { const { x, y } = await range(); return Math.hypot(x - at.x, y - at.y); }, `${yaw} ${pitch}`).toBeLessThan(0.02);
+    const n = (await range()).shots.length;
+    await button(page, 'trigger', 1);
+    await expect.poll(async () => (await range()).shots.length).toBe(n + 1);
+    await button(page, 'trigger', 0);
+    const shot = (await range()).shots.at(-1)!;
+    expect(Math.hypot(shot.x - at.x, shot.y - at.y)).toBeLessThan(0.02);
+  }
+  expect((await report(page)).log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
+});
 for (const by of ['hand', 'stick'] as const) test(`a bird that flies to the cursor, by the ${by}: it leads both ways, back in the middle it flies straight on, and the trigger clicks there`, async ({ page }) => {
   await open(page, 'mode=game&pad=off&drive=bird');
   const cursor = () => page.evaluate(() => ({ ...(window.__fixture as unknown as { cursor: { x: number; y: number; dives: number } }).cursor }));
