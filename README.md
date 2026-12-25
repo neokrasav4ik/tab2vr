@@ -57,9 +57,9 @@ They need no browser flag:
 Click a line to open it: first the list, then a genre.
 
 <details>
-<summary><b>Games and sites (52)</b></summary>
+<summary><b>Games and sites (53)</b></summary>
 
-24 of them have their own settings built in. The other 28 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 29 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 <details>
 <summary><b>Racing and rally (11)</b></summary>
@@ -168,6 +168,13 @@ Click a line to open it: first the list, then a genre.
 - [The Golden Line](https://starknightt.github.io/golden-line/): an endless steam train ride through the countryside, from golden hour into dusk. Right trigger: faster, left trigger: slower, A: driver's cab and back, B: window seat, X: view of the train, Y: beside the track, left grip: viaduct, right grip: tunnel. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://starknightt.github.io/golden-line/"><img src="pictures/golden-line.jpg" width="600" alt="The Golden Line"></a>
 - [What the water keeps](https://what-the-water-keeps.vercel.app/): a slow boat ride by lantern light. Left stick or triggers: steer and paddle, right stick: look around, B: pause and resume<br><br><a href="https://what-the-water-keeps.vercel.app/"><img src="pictures/what-the-water-keeps.jpg" width="600" alt="What the water keeps"></a>
 - [Alexandria](https://sunfield.dev/alexandria) \*: a walk through the Library of Alexandria, by day or by night. Left stick: walk, right stick: turn, up and down: rise and sink, left grip: faster, Y: menu, right trigger: back to the walk<br><br><a href="https://sunfield.dev/alexandria"><img src="pictures/alexandria.jpg" width="600" alt="Alexandria"></a>
+
+</details>
+
+<details>
+<summary><b>Board games (1)</b></summary>
+
+- [King's Gambit](https://medieval-3d-chess.rork.app/) \*: chess with medieval armies in a great hall, against the computer or for two. Choose **TAKE THE FIELD**. Point at a piece and pull the right trigger, then do the same with a square. Left stick: walk around the board, right stick: turn, up and down: rise and sink<br><br><a href="https://medieval-3d-chess.rork.app/"><img src="pictures/kings-gambit.jpg" width="600" alt="King's Gambit"></a>
 
 </details>
 
