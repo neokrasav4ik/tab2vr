@@ -378,6 +378,9 @@ test('a page that does not turn while its picture is dragged gets one press of e
 
 test('a shooting range that reads a gamepad as well: the shot goes where the right hand points', async ({ page }) => {
   await open(page, 'mode=game&drive=range');
+  // The page listens for a caught mouse, as three's own controls do: only a few pulls of the trigger show that it catches none.
+  await expect.poll(() => channel(page)).toBe('gamepad');
+  for (let i = 0; i < 4; i++) { await button(page, 'trigger', 1); await page.waitForTimeout(150); await button(page, 'trigger', 0); await page.waitForTimeout(150); }
   const range = () => page.evaluate(() => ({ ...(window.__fixture as unknown as { range: { x: number; y: number; shots: { x: number; y: number }[] } }).range }));
   await expect.poll(() => channel(page)).toBe('keys');
   for (const [yaw, pitch] of [[0, 0], [-0.3, 0.1], [0.25, -0.15]] as const) {
