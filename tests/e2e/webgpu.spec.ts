@@ -533,6 +533,7 @@ test('a portrait drawn beside the world does not take its place: what is new in 
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
   await enterVr(page);
   await expect.poll(async () => (await eyes(page, 'red')).right.count).toBeGreaterThan(100);
+  await page.evaluate(() => { window.__fixture!.portrait = true; });
   await page.waitForTimeout(1500);
   const main = () => page.evaluate(() => { type Node = { children: Node[]; constructor: new () => Node; add(o: Node): void }; return (window.__tab2vr as unknown as { active: { selector: { main: Node } } }).active.selector.main.children.length; });
   expect(await main(), 'the world, and not the portrait').toBeGreaterThan(1);

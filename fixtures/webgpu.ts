@@ -207,7 +207,7 @@ if (mode === 'closed') {
 
 const director = params.get('camera') === 'copied' ? camera.clone() : null;
 
-// A hero for the menu, in a scene and a picture of its own.
+// A hero for the menu, in a scene and a picture of its own. The page begins to draw it later than its world.
 const portrait = params.has('portrait') ? { scene: new THREE.Scene().add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial())), camera: new THREE.PerspectiveCamera(), target: new THREE.RenderTarget(1280, 720) } : null;
 
 const state = mountPage(params);
@@ -234,7 +234,7 @@ function frame(time?: number): void {
   copied.projectionInverse.value.copy(camera.projectionMatrixInverse);
   copied.world.value.copy(camera.matrixWorld);
   camera.getWorldPosition(copied.position.value);
-  if (portrait) {
+  if (portrait && state.portrait) {
     renderer.setRenderTarget(portrait.target);
     renderer.render(portrait.scene, portrait.camera);
     renderer.setRenderTarget(null);
