@@ -143,7 +143,7 @@ test('a page that composes its matrices itself and has no menu: the eyes differ,
   await expect.poll(() => page.evaluate(() => document.pointerLockElement)).toBeNull();
 });
 
-test('what the page holds is in a scene of its own, and a pause draws nothing: both eyes see it all', async ({ page }) => {
+for (const [where, hang] of [['', ''], [' and hangs on the camera there', '&hang=on']] as const) test(`what the page holds is in a scene of its own${where}, and a pause draws nothing: both eyes see it all`, async ({ page }) => {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await page.addInitScript(() => {
     const find = Array.prototype.find;
@@ -154,7 +154,7 @@ test('what the page holds is in a scene of its own, and a pause draws nothing: b
     } as typeof find;
   });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
-  await page.goto('/?three=three&mode=shooter&hand=apart&pause=still');
+  await page.goto('/?three=three&mode=shooter&hand=apart&pause=still' + hang);
   await page.locator('canvas').first().waitFor();
   await page.evaluate(() => { dispatchEvent(new Event('resize')); });
   await expect.poll(() => frames(page)).toBeGreaterThan(2);

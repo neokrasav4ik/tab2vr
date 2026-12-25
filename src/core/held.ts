@@ -37,17 +37,20 @@ function sizeOf(object: Object3D, back: Matrix4, wide: number, high: number): Si
   return any ? { reach, covers, left, right, behind } : null;
 }
 
-/** What the player holds, of all that hangs on `camera`. `fov`, `aspect`: the page's own. Matrices have to be up to date. */
-export function heldBy(camera: PerspectiveCamera, fov: number, aspect: number, meter = 1): Held[] {
+/**
+ * What the player holds, of all that hangs on `camera`. `fov`, `aspect`: the page's own. Matrices have to be up to date.
+ * `apart`: where the page has a camera that is there for just that, and nothing it draws is too far away.
+ */
+export function heldBy(camera: PerspectiveCamera, fov: number, aspect: number, meter = 1, apart: Matrix4 | null = null): Held[] {
   const found: Held[] = [];
   if (!camera.children.length) return found;
-  const back = camera.matrixWorld.clone().invert(), high = Math.tan((fov * Math.PI) / 360), wide = high * aspect;
+  const back = (apart ?? camera.matrixWorld).clone().invert(), far = apart ? Infinity : REACH * meter, high = Math.tan((fov * Math.PI) / 360), wide = high * aspect;
   const look = (list: readonly Object3D[]): void => {
     for (const object of list) {
       const size = object.visible ? sizeOf(object, back, wide, high) : null;
       if (!size) continue;
-      const around = size.reach <= REACH * meter && -size.left > SIDE * meter && size.right > SIDE * meter && size.right - size.left > WIDE * meter && size.behind > BEHIND * meter;
-      if (around || (size.reach <= REACH * meter && !size.covers)) found.push({ object, around });
+      const around = size.reach <= far && -size.left > SIDE * meter && size.right > SIDE * meter && size.right - size.left > WIDE * meter && size.behind > BEHIND * meter;
+      if (around || (size.reach <= far && !size.covers)) found.push({ object, around });
       else if (!(object as Mesh).isMesh) look(object.children); // a group of all that hangs there
     }
   };

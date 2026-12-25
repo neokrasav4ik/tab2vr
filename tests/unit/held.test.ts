@@ -30,6 +30,13 @@ describe('what hangs on the camera of the page', () => {
     const hidden = gun(); hidden.visible = false;
     expect(held(new Mesh(new SphereGeometry(500), new MeshBasicMaterial({ side: BackSide })), box(1, 1, 1, 0, 0, -80), hidden, new Object3D())).toEqual([]);
   });
+  it('on a camera that is there for just that, a long spear is held, and a shade is not', () => {
+    const spear = box(0.04, 0.04, 4, 0.3, -0.2, -1), shade = new Mesh(new PlaneGeometry(2, 2)), c = camera(spear, shade), still = c.matrixWorld.clone();
+    shade.position.z = -0.5; c.updateMatrixWorld(true);
+    expect(heldBy(c, 75, 1.8)).toEqual([]);
+    c.matrixWorld.identity(); // an eye is drawn with it
+    expect(heldBy(c, 75, 1.8, 1, still).map((h) => h.object)).toEqual([spear]);
+  });
   it('is moved from where it hangs, however often', () => {
     const g = gun(), c = camera(g), [h] = heldBy(c, 75, 1.8), at = () => new Vector3().setFromMatrixPosition(g.children[0]!.matrixWorld), before = at(), own = c.matrixWorld.clone();
     const move = new Matrix4().makeTranslation(1, 2, 3);

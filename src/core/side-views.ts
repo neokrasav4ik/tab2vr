@@ -1,7 +1,7 @@
 // The picture of a game may be put together from several worlds, each with a camera of its own: the landscape, a cockpit whose driver
 // sits near its zero point, what the player holds. The eyes stand around each of these cameras as they stand around the first one.
 import type { Matrix4 } from 'three';
-import type { Mesh, PerspectiveCamera, Scene } from './three';
+import type { Mesh, Object3D, PerspectiveCamera, Scene } from './three';
 
 /** Two numbers of a projection: where something is in the picture is `scale` times its tangent, minus `middle`. */
 interface Axis { scale: number; middle: number }
@@ -48,8 +48,17 @@ export function surrounds(scene: Scene, camera: PerspectiveCamera, place: Matrix
   const back = place.clone().invert(), { mask } = camera.layers;
   let left = 0, right = 0, behind = 0;
   scene.traverseVisible((o) => {
-    const { geometry, isMesh } = o as Mesh;
+    const { geometry, isMesh, skeleton } = o as Mesh & { skeleton?: { bones: Object3D[] } };
     if (!isMesh || !geometry?.attributes['position'] || !(o.layers.mask & mask)) return;
+    if (skeleton) { // its own shape is that of a model at rest, which may be anywhere
+      const at = o.position.clone();
+      for (const b of skeleton.bones) if (b) {
+        const { x, z } = at.setFromMatrixPosition(b.matrixWorld).applyMatrix4(back);
+        if (!Number.isFinite(x + z)) continue;
+        left = Math.min(left, x); right = Math.max(right, x); behind = Math.max(behind, z);
+      }
+      return;
+    }
     if (!geometry.boundingBox) geometry.computeBoundingBox();
     const box = geometry.boundingBox!.clone().applyMatrix4(o.matrixWorld).applyMatrix4(back);
     if (!Number.isFinite(box.min.x + box.max.x + box.max.z)) return;

@@ -408,7 +408,7 @@ export class EyeFrames {
     this.edges.turn(!!this.detail?.smooth);
     this.target = this.screen = target;
     this.placed = false;
-    this.held = null;
+    this.held = new Map();
     this.raise();
     this.numbers?.watch(this.saw);
     this.saw = false;
@@ -504,7 +504,7 @@ export class EyeFrames {
     shadowMap.autoUpdate = false;
     this.withNumbers(null, () => { last.play((camera, draw) => {
       const world = camera.matrixWorld.clone();
-      this.from(camera, c.matrixWorld.clone(), () => { this.left = { camera, world }; try { draw(); } finally { this.left = null; } });
+      this.from(camera, world, c.matrixWorld.clone(), () => { this.left = { camera, world }; try { draw(); } finally { this.left = null; } });
     }, this.index, this.once && this.index > 0); });
   }
 
@@ -614,7 +614,7 @@ export class EyeFrames {
     v.around ||= this.sides.some((o) => o.around && o.standsWith(v)); // a part of the same cockpit, like the hood of the car
     const own = c.projectionMatrix.clone(), base = v.found.clone();
     // What is drawn before the world and has little in it is a sky: no head gets any nearer to it.
-    v.quiet(() => this.from(c, this.besideEye(v, before && v.light), () => {
+    v.quiet(() => this.from(c, v.page, this.besideEye(v, before && v.light), () => {
       lensFor(c.projectionMatrix, own, [this.firstLens!, this.eye!.projectionMatrix, v.lens], this.eye!.projectionMatrix, base);
       c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
       draw();
@@ -634,8 +634,8 @@ export class EyeFrames {
     if (apart ? !this.eye || !this.applied : !this.holds(camera)) return draw();
     const { pageWorld } = this, still = !apart ? pageWorld : this.left?.camera === camera ? this.left.world : camera.matrixWorld;
     const place = this.byHand(still, !!scene && this.inside(scene, camera));
-    if (apart || place) return this.from(camera, place ?? this.eyeAt(still), () => this.widen(camera, draw));
-    if (!standsWith(camera, this.camera)) return this.from(camera, this.mat.copy(this.eye!.matrixWorld), () => this.widen(camera, draw));
+    if (apart || place) return this.from(camera, still, place ?? this.eyeAt(still), () => this.widen(camera, draw));
+    if (!standsWith(camera, this.camera)) return this.from(camera, still, this.mat.copy(this.eye!.matrixWorld), () => this.widen(camera, draw));
     this.widen(camera, draw);
   }
 
@@ -657,8 +657,9 @@ export class EyeFrames {
     const { camera: c } = this;
     this.update.call(c, force);
     if (!this.holding || !this.eye || !c.children.length) return;
-    this.held ??= heldBy(c, this.lenses?.own.fov ?? c.fov, this.lenses?.own.aspect ?? c.aspect, this.rig.meter);
-    for (const h of this.held) {
+    const held = this.held.get(c) ?? heldBy(c, this.lenses?.own.fov ?? c.fov, this.lenses?.own.aspect ?? c.aspect, this.rig.meter);
+    this.held.set(c, held);
+    for (const h of held) {
       const place = this.byHand(this.pageWorld, h.around) ?? this.mat.copy(this.eye.matrixWorld);
       moveHeld(h, place.clone().invert().premultiply(this.eye.matrixWorld).multiply(this.pageWorld).multiply(this.outOf.copy(c.matrixWorld).invert()));
     }
@@ -666,8 +667,8 @@ export class EyeFrames {
 
   /** What the player holds may hang on the page's camera itself. */
   holding = false;
-  /** What does, in this frame. */
-  private held: Held[] | null = null;
+  /** What does, in this frame, and what hangs on the other cameras of the page. */
+  private held = new Map<PerspectiveCamera, readonly Held[]>();
 
   /**
    * The page turns a camera of its own to what the water shows to its player, and asks its camera where that one looks. The player looks
@@ -720,7 +721,11 @@ export class EyeFrames {
   }
 
   /** `place`: in the world. */
-  private from(c: PerspectiveCamera, place: Matrix4, draw: () => void): void {
+  /** `still`: where the page has this camera. What hangs on it stays there: moved with the eye it would look the same to both, and so flat. */
+  private from(c: PerspectiveCamera, still: Matrix4, place: Matrix4, draw: () => void): void {
+    const { held } = this, holds = c.children.length ? held.get(c) ?? heldBy(c, c.fov, c.aspect, this.rig.meter, still) : [];
+    held.set(c, holds);
+    const stay = holds.length ? this.staying(c, still.clone(), holds) : null;
     const own = { position: c.position.clone(), quaternion: c.quaternion.clone(), matrix: c.matrix.clone() }, { matrixWorldAutoUpdate } = c, world = c.matrixWorld.clone();
     c.matrixWorldAutoUpdate = true;
     if (c.parent) place.premultiply(c.parent.matrixWorld.clone().invert());
@@ -728,6 +733,7 @@ export class EyeFrames {
     c.updateMatrix();
     c.updateMatrixWorld(true);
     try { draw(); } finally {
+      stay?.();
       c.position.copy(own.position);
       c.quaternion.copy(own.quaternion);
       c.matrix.copy(own.matrix);
@@ -735,6 +741,18 @@ export class EyeFrames {
       c.matrixWorldAutoUpdate = matrixWorldAutoUpdate;
       if (!matrixWorldAutoUpdate) { c.matrixWorld.copy(world); c.matrixWorldInverse.copy(world).invert(); }
     }
+  }
+
+  /** three.js puts what hangs on a camera around it again before each draw. Gives back what ends this. */
+  private staying(c: PerspectiveCamera, still: Matrix4, holds: readonly Held[]): () => void {
+    const own = Object.getOwnPropertyDescriptor(c, 'updateMatrixWorld'), update = c.updateMatrixWorld;
+    c.updateMatrixWorld = function (this: PerspectiveCamera, force?: boolean) {
+      update.call(this, force);
+      if (this !== c) return;
+      const move = still.clone().multiply(c.matrixWorld.clone().invert());
+      for (const h of holds) moveHeld(h, move);
+    };
+    return () => { if (own) Object.defineProperty(c, 'updateMatrixWorld', own); else delete (c as Partial<PerspectiveCamera>).updateMatrixWorld; };
   }
 
   /** The page's line of fire, while the world is drawn for the first eye. */

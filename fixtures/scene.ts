@@ -30,6 +30,7 @@
 //   ?hand=apart                       shooter: the held box is in a scene of its own, around a camera that never moves
 //   ?hand=over                        raf: the held box is a second scene that is drawn over the world, both straight to the screen
 //   ?hand=range                       the same, but it keeps the depth of the world and has the nearest part of the depth for itself (gl.depthRange)
+//   ?hand=apart&hang=on                shooter: the held box hangs on that camera, too
 //   ?hand=hung                        shooter: the held box is light blue and hangs on the camera itself
 //   ?behind=2                         shooter: seen from behind its hero, so many units away
 //   ?pause=still                      shooter: without the mouse it draws nothing until its window changes
@@ -471,6 +472,7 @@ if (mode === 'game' || shooter) {
 }
 const own = params.get('matrices') === 'own', apart = params.get('hand') === 'apart', carried = params.get('hand') === 'carried';
 if (own) camera.matrixAutoUpdate = handCamera.matrixAutoUpdate = false;
+if (params.get('hang') === 'on') handScene.add(handCamera.add(held));
 if (params.get('hand') === 'hung') { scene.add(camera.add(held)); held.position.set(0, 0, -0.6); held.material.color.set(0x00ffff); }
 if (params.has('zup')) { // the same place in a world with z up
   for (const [world, eye] of [[scene, camera], [handScene, handCamera]] as const) { world.rotation.x = Math.PI / 2; world.up.set(0, 0, 1); world.add(eye); eye.up.set(0, 0, 1); }
