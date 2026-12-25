@@ -467,3 +467,26 @@ describe('help with colons, shown only before the game', () => {
     expect(pauseKeyIn("if (k === 'p') { paused = !stopped; }")).toBeUndefined();
   });
 });
+
+describe('a line of signs for a gamepad, each with its text after it', () => {
+  type N = { nodeType: number; localName: string; data?: string; childNodes: N[]; parentElement?: N; children: N[]; childElementCount: number; textContent: string };
+  const el = (localName: string, ...inside: Array<N | string>): N => {
+    const childNodes = inside.map((i): N => (typeof i === 'string' ? { nodeType: 3, localName: '', data: i, childNodes: [], children: [], childElementCount: 0, textContent: i } : i)), children = childNodes.filter((n) => n.nodeType === 1);
+    const me: N = { nodeType: 1, localName, childNodes, children, childElementCount: children.length, textContent: childNodes.map((n) => n.textContent).join('') };
+    for (const c of children) c.parentElement = me;
+    return me;
+  };
+  const line = (...pairs: Array<[string, string]>) => el('body', el('div', ...pairs.flatMap(([k, does]) => [el('kbd', k), el('em', does)]), el('span', el('kbd', el('svg')), el('kbd', el('svg'))), el('em', 'Steer'))) as unknown as Element;
+  const surf = line(['RT', 'Paddle'], ['LT', 'Turn around'], ['A', 'Duck dive'], ['\u2193', 'Next wave'], ['X', 'Same wave'], ['B', 'Behind']);
+  it('names the buttons', () => {
+    const pad = new PadNames();
+    expect(pad.read(surf)).toBe(true);
+    expect([0, 1, 2, 6, 7, 13].map((b) => pad.of(b, false, new KeyWords())?.text)).toEqual(['Duck dive', 'Behind', 'Same wave', 'Turn around', 'Paddle', 'Next wave']);
+  });
+  it('its letters are no keys', () => {
+    const w = new KeyWords(); w.read(surf);
+    expect(w.words).toEqual([]);
+    const keys = new KeyWords(); keys.read(line(['Space', 'Jump'], ['R', 'Reload'], ['F', 'Use'], ['C', 'Crouch']));
+    expect(keys.words.map((x) => x.code)).toEqual(['Space', 'KeyR', 'KeyF', 'KeyC']);
+  });
+});

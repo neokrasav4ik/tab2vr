@@ -341,6 +341,7 @@ export class KeyWords {
 
   /** Pairs keys with what stands beside them, in the smallest part of the page that has both. Returns what is still alone. */
   private last(el: Element, out: Array<Pair | Turns>, inside = false): Piece[] {
+    if (padStrip(el)) return [null];
     const pressed = inside || /^(?:button|a)$/.test(el.localName);
     if (el.localName === 'button') { const tip = tipOf(el); if (tip) out.push(tip); }
     let run: Piece[] = [], hold = false;
@@ -411,6 +412,22 @@ export class KeyWords {
 function bySlash(part: string): string[] {
   const sides = part.split(/\s+\/\s+/);
   return sides.length === 2 && sides.every((t) => KEYS_FIRST.test(t) && !KEYS_ONLY.test(t) && /\p{L}{2,}$/u.test(t)) ? sides : [part];
+}
+
+/** The signs of a gamepad: "RT", "A", "↓", or a picture of the stick. */
+const PAD_SIGN = /^(?:[LR][BTS]|[LR][1-3]|[ABXY]|[↑↓←→]|)$/;
+/** <kbd>RT</kbd><em>Paddle</em> … <kbd>A</kbd><em>Dive</em>: one line of signs, each with its text after it. They are buttons of a gamepad, and "A" is no key. */
+export function padStrip(el: Element): Array<{ sign: string; what: string; own: Element }> | null {
+  if ((el.childElementCount ?? 0) < 6) return null;
+  const out: Array<{ sign: string; what: string; own: Element }> = [];
+  let sign: Element | null = null, shoulder = false, any = 0;
+  for (const c of el.children) {
+    const signs = c.localName === 'kbd' ? [c] : c.childElementCount && [...c.children].every((k) => k.localName === 'kbd') ? [...c.children] : [];
+    if (!signs.length) { const what = (c.textContent ?? '').replace(/\s+/g, ' ').trim(); if (sign && what.length > 2 && what.length <= 40) out.push({ sign: sign.textContent!.trim(), what, own: sign }); sign = null; continue; }
+    for (const k of signs) { const t = (k.textContent ?? '').trim(); if (!PAD_SIGN.test(t)) return null; any++; shoulder ||= /^[LR][BT12]$/.test(t); }
+    sign = signs.length === 1 && signs[0]!.textContent?.trim() ? signs[0]! : null;
+  }
+  return shoulder && any > 2 && out.length > 2 ? out : null;
 }
 
 /** Between two keys: "[Esc] menu · manual gearbox: [Q]". The first is about the key before it, and the colon hands the other to the next one. */

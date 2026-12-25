@@ -2,7 +2,7 @@
 import type { AirKeys, Press } from './aloft';
 import type { Channel } from './controls';
 import type { Hand } from './input';
-import { actOf, labelFrom, seen, type Act, type KeyWords } from './key-words';
+import { actOf, padStrip, labelFrom, seen, type Act, type KeyWords } from './key-words';
 import type { KeyMap, Control } from './keys';
 import type { Said } from './page-source';
 
@@ -277,6 +277,8 @@ export class PadNames {
     const found: Array<{ id: string; what: string; sure: boolean; own: Element }> = [];
     const walk = (el: Element): void => {
       if (/^(?:script|style|template|svg|canvas|textarea|select|iframe)$/i.test(el.localName) || el.localName === 'tab2vr-panel') return;
+      const strip = padStrip(el);
+      if (strip) { for (const { sign, what, own } of strip) { const b = BUTTON[sign.toLowerCase()]; if (b !== undefined) found.push({ id: String(b), what: labelFrom(what), own, sure: true }); } return; }
       for (const n of el.childNodes) {
         if (n.nodeType === 1) { walk(n as Element); continue; }
         if (n.nodeType !== 3) continue;
