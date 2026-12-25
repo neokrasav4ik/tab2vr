@@ -10,11 +10,20 @@ const TURN = 1.8, LIFT = 0.6; // radians a second; of the pace
 const ROUND = 0.9; // radians a second, round what lies before him: the whole world goes by
 const AHEAD = 0.7; // radians to either side: he looks at it
 const EYES = 1.5, CLOSE = 3; // meters: over it, and so near he is there and walks
+const LEAST = 10; // meters: so far from the middle he may always go
 const LEVEL = 0.3; // radians: who looks a little down is walking, and does not sink into the ground
 
 const pushed = (v: number): number => (Math.abs(v) < DEAD ? 0 : (v - Math.sign(v) * DEAD) / (1 - DEAD));
 
 export interface Going { /** in the page's world, meters */ move: Vec; /** to the left, radians */ turn: number; /** he goes round what the page shows, and does not turn on the spot */ round?: boolean }
+
+/** Beyond his reach there is nothing, and he would be lost in the dark: at its end he goes along it, and not further out. */
+function within(move: Vec, to: Vec, reach: number): Vec {
+  const next = Math.hypot(to[0] - move[0], to[1] - move[1], to[2] - move[2]), most = Math.max(reach, Math.hypot(...to));
+  if (next <= most) return move;
+  const k = most / next;
+  return [to[0] - (to[0] - move[0]) * k, to[1] - (to[1] - move[1]) * k, to[2] - (to[2] - move[2]) * k];
+}
 
 export class Stroll {
   private held = 0;
@@ -27,8 +36,8 @@ export class Stroll {
   stop(): void { this.held = 0; this.last = null; this.round = null; this.toward = false; }
 
   /** Once per headset frame. `yaw`, `pitch`: where the head looks in the page's world. `middle`: from his head to what the
-   *  page shows from above, meters. Null: he stands. */
-  poll(left: { x: number; y: number }, right: { x: number; y: number }, yaw: number, pitch: number, now: number, middle: Vec | null = null): Going | null {
+   *  page shows from above, meters. `reach`: how far from it the page itself looks at it. Null: he stands. */
+  poll(left: { x: number; y: number }, right: { x: number; y: number }, yaw: number, pitch: number, now: number, middle: Vec | null = null, reach = 0): Going | null {
     const s = Math.min(100, now - (this.last ?? now)) / 1000;
     this.last = now;
     const x = pushed(left.x), ahead = -pushed(left.y), sideways = Math.abs(right.x) > Math.abs(right.y), up = sideways ? 0 : -pushed(right.y), side = sideways ? -pushed(right.x) : 0;
@@ -45,6 +54,7 @@ export class Stroll {
     const slow = Math.max(SLOW, way * 0.12), fast = to === null ? FAST : Math.max(SLOW, way * 0.5);
     const pace = (slow + (fast - slow) * Math.max(0, Math.min(1, (this.held - EVEN) / GROWS)) ** 2) * s;
     const p = to === null && Math.abs(pitch) < LEVEL ? 0 : pitch, flat = Math.cos(p);
-    return { move: [(-Math.sin(yaw) * flat * ahead + Math.cos(yaw) * x) * pace, (Math.sin(p) * ahead + up * LIFT) * pace, (-Math.cos(yaw) * flat * ahead - Math.sin(yaw) * x) * pace], turn, ...round };
+    const move: Vec = [(-Math.sin(yaw) * flat * ahead + Math.cos(yaw) * x) * pace, (Math.sin(p) * ahead + up * LIFT) * pace, (-Math.cos(yaw) * flat * ahead - Math.sin(yaw) * x) * pace];
+    return { move: middle ? within(move, middle, Math.max(LEAST, reach)) : move, turn, ...round };
   }
 }

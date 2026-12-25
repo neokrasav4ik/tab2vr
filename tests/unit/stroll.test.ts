@@ -148,6 +148,20 @@ describe('pages in which nothing can walk', () => {
     expect(layoutOf('keys')['left-stick-up']).toBe('KeyW');
   });
 
+  it('does not go further from a board than the page has put him: there is only the dark', () => {
+    const s = new Stroll(), at: [number, number, number] = [0, 20, 15], to = () => at.map((v) => -v) as [number, number, number], far = () => Math.hypot(...at);
+    let t = 0;
+    const push = (ms: number, x: number, y: number, yaw = 0) => { for (const end = t + ms; t < end; t += 14) s.poll({ x, y }, NONE, yaw, 0, t, to(), 25)?.move.forEach((v, i) => { at[i]! += v; }); };
+    push(100, 0, 0);
+    push(24000, 1, 0);
+    expect(far(), 'to the side').toBeCloseTo(25, 1);
+    push(100, 0, 0);
+    push(24000, 0, 1);
+    expect(far(), 'and back').toBeCloseTo(25, 1);
+    push(100, 0, 0);
+    push(1500, 0, -1, Math.atan2(at[0], at[2]));
+    expect(far(), 'but to it').toBeLessThan(22);
+  });
   it('points at a small thing far away although the hand trembles, and is there when it has moved on', () => {
     const pick = new HandPick(), off: number[] = [], at = (yaw: number, t: number) => {
       const y = yaw + 0.5 * Math.sin(t * 0.05), p = -40 + 0.5 * Math.sin(t * 0.043), r = Math.PI / 180;

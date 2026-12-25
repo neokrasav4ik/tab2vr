@@ -1290,6 +1290,7 @@ export class Tab2VR {
   private gripped = false;
   private leaveCursor(): void { this.pick.stop(); this.ui.pointed = false; if (this.gripped) { this.gripped = false; this.controls?.cursor.drag(false); } if (this.cursorArea) { this.cursorArea = null; this.controls?.cursor.begin(); this.cursorHand.begin(); this.cursorRay.begin(); } }
 
+  private hadMiddle = false;
   /** Where nothing can walk the sticks take the player himself about. */
   private pollStroll(camera: PerspectiveCamera, pads: ReturnType<typeof readHands>): void {
     const { controls, rig, gamepad: { gate } } = this;
@@ -1301,8 +1302,12 @@ export class Tab2VR {
     const pos = camera.position.clone(), look = camera.quaternion.clone();
     rig.headInWorld(pos, look);
     const middle = this.above?.middle ?? null, to = middle && ([middle[0] - pos.x, middle[1] - pos.y, middle[2] - pos.z].map((v) => v / rig.meter) as [number, number, number]);
+    const reach = (this.above?.far ?? 0) / rig.meter;
+    // He was carried away before it was known what the page shows, on a flight of its camera for one: he stands before it now.
+    if (to && !this.hadMiddle && Math.hypot(...to) > Math.max(reach * 1.1, 10)) { rig.goBack(); this.hadMiddle = true; return; }
+    this.hadMiddle = !!to;
     if (this.help) this.help.board = !!middle;
-    const e = pos.set(0, 0, -1).applyQuaternion(look), way = this.stroll.poll(at('left'), at('right'), Math.atan2(-e.x, -e.z), Math.asin(Math.max(-1, Math.min(1, e.y))), this.win.performance.now(), to);
+    const e = pos.set(0, 0, -1).applyQuaternion(look), way = this.stroll.poll(at('left'), at('right'), Math.atan2(-e.x, -e.z), Math.asin(Math.max(-1, Math.min(1, e.y))), this.win.performance.now(), to, reach);
     if (way) rig.go(controls.goes ? way.move : [0, 0, 0], way.turn, way.round ? middle : null); // the first time it is waited for whether the page does it
   }
 
