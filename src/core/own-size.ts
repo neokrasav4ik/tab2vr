@@ -73,12 +73,39 @@ export class AskedSize {
     watch('setSize', (w, h) => { this.size = [w!, h!]; });
     watch('setPixelRatio', (n) => { if (n) this.ratio = n; });
     watch('setDrawingBufferSize', (w, h, n) => { this.size = [w!, h!]; if (n) this.ratio = n; });
+    this.answer(renderer.getContext());
+  }
+
+  /** What the page has asked for, in pixels. */
+  private get asked(): readonly [number, number] | null {
+    const size = this.size?.map((n) => Math.floor(n * this.ratio)) as [number, number] | undefined;
+    return size && size[0] > 1 && size[1] > 1 ? size : null;
+  }
+
+  /**
+   * Many pages ask WebGL itself how large their canvas has become, make their pictures as large and divide the place of a pixel by it. The canvas
+   * has stayed as it was before the session, so each eye would get some other part of the picture: they hear the size that they have asked for.
+   */
+  private answer(gl: WebGLRenderingContext | WebGL2RenderingContext | null): void {
+    if (!gl) return;
+    (['drawingBufferWidth', 'drawingBufferHeight'] as const).forEach((name, i) => {
+      const own = Object.getOwnPropertyDescriptor(gl, name);
+      let from: object | null = gl, real: PropertyDescriptor | undefined;
+      while (from && !(real = Object.getOwnPropertyDescriptor(from, name))) from = Object.getPrototypeOf(from) as object | null;
+      if (!real || (own && !own.configurable)) return;
+      const get = () => this.asked?.[i] ?? (real.get ? real.get.call(gl) as number : real.value as number);
+      Object.defineProperty(gl, name, { get, configurable: true });
+      this.restore.push(() => {
+        if (Object.getOwnPropertyDescriptor(gl, name)?.get !== get) return;
+        if (own) Object.defineProperty(gl, name, own); else delete (gl as unknown as Record<string, unknown>)[name];
+      });
+    });
   }
 
   /** How large the page believes its canvas to be. `told`: the size of its window. `step`: what it draws there. */
   canvas(told: readonly [number, number], step: Object3D): readonly [number, number] {
-    const { size, ratio } = this, asked = size?.map((n) => Math.floor(n * ratio)) as [number, number] | undefined;
-    if (!asked || !(asked[0] > 1 && asked[1] > 1) || Math.abs((asked[0] / asked[1]) * (told[1] / told[0]) - 1) > 0.02) return told; // of before the session
+    const { asked, ratio } = this;
+    if (!asked || Math.abs((asked[0] / asked[1]) * (told[1] / told[0]) - 1) > 0.02) return told; // of before the session
     // Where the page asks how many pixels there are to a px, it is told one. So its canvas may still be as large as its window.
     if (ratio !== 1 && ![...read(step)].some(({ width, height }) => Math.abs(width - asked[0]) < 3 && Math.abs(height - asked[1]) < 3)) return told;
     return asked;

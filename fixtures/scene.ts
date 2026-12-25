@@ -335,11 +335,14 @@ const cabin = mode === 'cockpit' ? (() => {
   const outside = target(innerWidth, innerHeight), inside = target(innerWidth, innerHeight), light = target(2560, 1280), flow = target(640, 360);
   const hands = new THREE.Scene().add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.1, 0.1), pale));
   hands.children[0]!.position.set(-0.3, 0.8, -0.3);
+  // `exact=ray`: the page asks the visible part of the window and WebGL for its sizes, and its last step finds out from the lens which way a pixel looks.
+  const ray = params.get('exact') === 'ray', resolution = new THREE.Vector2(innerWidth, innerHeight);
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-    uniforms: { far: { value: outside.texture }, near: { value: inside.texture }, flow: { value: flow.texture }, bend: { value: Number(params.get('bend') ?? 0) } }, depthTest: false,
-    vertexShader: 'varying vec2 st; void main() { st = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: `uniform sampler2D far, near, flow; uniform float bend; varying vec2 st;
+    uniforms: { resolution: { value: resolution }, far: { value: outside.texture }, near: { value: inside.texture }, flow: { value: flow.texture }, bend: { value: Number(params.get('bend') ?? 0) } }, depthTest: false,
+    vertexShader: `varying vec2 st; varying vec3 way; void main() { st = uv; ${ray ? 'way = vec3((position.xy + projectionMatrix[2].xy) / vec2(projectionMatrix[0][0], projectionMatrix[1][1]), -1.0);' : ''} gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+    fragmentShader: `uniform sampler2D far, near, flow; uniform vec2 resolution; uniform float bend; varying vec2 st; varying vec3 way;
       void main() {
+        ${ray ? 'vec2 off = abs(gl_FragCoord.xy / resolution - st); gl_FragColor = max(off.x, off.y) > 0.01 ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 1.0, 1.0) + 1e-6 * way.xyzz; return;' : ''}
         ${params.has('exact') ? 'vec2 many = vec2(textureSize(far, 0)); if (max(abs(dFdx(st.x) * many.x - 1.0), abs(st.y * many.y - gl_FragCoord.y)) > 0.02) { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); return; } gl_FragColor = vec4(0.0, 1.0, 1.0, 1.0); return;' : ''}
         vec2 p = st - 0.5;
         p = 0.5 + p * (1.0 - bend + bend * 4.0 * dot(p, p));
@@ -378,9 +381,19 @@ const cabin = mode === 'cockpit' ? (() => {
   // `limit`: as many pixels at most along the longer side, made for a monitor.
   // `same=skip`: a window that is as large as before is no reason to do anything.
   let fitted = '';
+  if (ray) resolution.copy(renderer.getDrawingBufferSize(resolution));
   const limit = Number(params.get('limit') ?? 0), fit = () => {
     if (params.get('same') === 'skip' && fitted === `${innerWidth} ${innerHeight}`) return;
     fitted = `${innerWidth} ${innerHeight}`;
+    if (ray) {
+      const { width, height } = visualViewport!, gl = renderer.getContext();
+      if (renderer.domElement.width !== width || renderer.domElement.height !== height) renderer.setSize(width, height, false);
+      resolution.set(gl.drawingBufferWidth, gl.drawingBufferHeight);
+      for (const t of [outside, inside]) t.setSize(resolution.x, resolution.y);
+      for (const c of [camera, driver]) { c.aspect = width / height; c.updateProjectionMatrix(); }
+      asked = height;
+      return;
+    }
     const long = Math.max(innerWidth, innerHeight), k = (limit ? Math.min(limit, long) : long) / long;
     // `exact`: that limits the canvas, too, and the last step wants to meet each pixel once.
     if (params.has('exact')) renderer.setSize(Math.round(innerWidth * k), Math.round(innerHeight * k), false); else renderer.setSize(innerWidth, innerHeight);

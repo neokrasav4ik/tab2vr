@@ -165,6 +165,15 @@ test('the last step of a page draws a pixel for each one of its picture, however
   expect(await wrong(), 'larger').toEqual([0, 0, 1]);
 });
 
+test('each eye gets the whole picture of a page whose last step divides the place of a pixel by the size that WebGL tells', async ({ page }) => {
+  await open(page, 'exact=ray');
+  await expect.poll(async () => { const { x, y } = await sharp(page); return Math.abs(x / y - 1); }, { message: 'the page has taken the shape of the eye' }).toBeLessThan(0.02);
+  await page.waitForTimeout(500);
+  const [red, cyan] = [await eyes(page, 'red'), await eyes(page, 'cyan')];
+  expect([red.left.count, red.right.count], 'pixels from another place').toEqual([0, 0]);
+  expect(Math.min(cyan.left.count, cyan.right.count)).toBeGreaterThan(10_000);
+});
+
 test('the last step of a page keeps the size of its picture when the main scene is switched, though the page does not ask for it again', async ({ page }) => {
   await open(page, 'limit=500&exact=1&same=skip');
   await expect.poll(async () => { const { x, y } = await sharp(page); return Math.abs(x / y - 1); }, { message: 'the page has taken the shape of the eye' }).toBeLessThan(0.02);

@@ -18,13 +18,20 @@ export function coversPicture(object: Object3D, camera: PerspectiveCamera | Orth
 
 export type FlatCamera = PerspectiveCamera | OrthographicCamera;
 
+/** The camera has a say in where the corners are. A shader may also read its lens only to find out which way each pixel looks. */
+function projects(shader: string): boolean {
+  if (!/projectionMatrix/.test(shader)) return false;
+  const places = [...shader.replace(/\/\*[^]*?\*\/|\/\/.*/g, '').matchAll(/\bgl_Position\s*=([^;]*);/g)].map((m) => m[1]!);
+  return !places.length || places.some((p) => !/^\s*vec4\s*\(\s*position\b/.test(p) || /[a-zA-Z_]\w*/.test(p.replace(/\b(vec[234]|position)\b|\.[xyzw]+\b/g, '')));
+}
+
 export function covers(mesh: Mesh, camera: FlatCamera): boolean {
   const { geometry } = mesh, material = [mesh.material].flat()[0] as Shaded | undefined;
   if (!geometry?.attributes['position']) return true; // corners made by the shader itself
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   const box = (geometry.boundingBox as Box3).clone();
   // Shaders of full-screen steps often take the corners as places on the screen.
-  if (!material?.isShaderMaterial || /projectionMatrix/.test(material.vertexShader ?? '')) {
+  if (!material?.isShaderMaterial || projects(material.vertexShader ?? '')) {
     mesh.updateWorldMatrix(true, false);
     camera.updateMatrixWorld();
     box.applyMatrix4(mesh.matrixWorld).applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix);

@@ -18,6 +18,15 @@ describe('what a page draws over its finished picture', () => {
     expect(coversPicture(new Mesh(new PlaneGeometry(2, 2), shader), pixels())).toBe(true);
     expect(coversPicture(new Mesh(new PlaneGeometry(0.2, 0.2), shader), pixels())).toBe(false);
   });
+  it('a shader that takes the corners as they are, and reads the lens for something else', () => {
+    const look = 'vec3 way = vec3(position.xy / vec2(projectionMatrix[0][0], projectionMatrix[1][1]), -1.0);';
+    const covers = (end: string) => coversPicture(new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({ vertexShader: `void main() { ${look} ${end} }` })), pixels());
+    expect(covers('gl_Position = vec4(position.xy, 0., 1.);')).toBe(true);
+    expect(covers('/* gl_Position = projectionMatrix * p; */ gl_Position=vec4( position, 1.0 );')).toBe(true);
+    expect(covers('gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);')).toBe(false);
+    expect(covers('gl_Position = vec4(position.xy * size, 0.0, 1.0);')).toBe(false);
+    expect(covers('vec4 p = projectionMatrix * vec4(position, 1.0); gl_Position = p;')).toBe(false);
+  });
   it('gauges, a map, a sight: only parts of it', () => {
     expect(coversPicture(scene(at(new Mesh(new PlaneGeometry(200, 200)), 1100, 120)), pixels())).toBe(false);
     expect(coversPicture(scene(...Array.from({ length: 9 }, (_, i) => at(new Mesh(new PlaneGeometry(60, 60)), 80 * i, 40))), pixels())).toBe(false);

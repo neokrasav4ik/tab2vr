@@ -169,12 +169,22 @@ export function withBox(elements: readonly HTMLElement[], width: number, height:
   } finally { for (const back of undo.reverse()) back(); }
 }
 
-/** `run` sees a window of this size, with this many pixels to a px. */
+/** `run` sees a window of this size, with this many pixels to a px. Some pages ask for the part of it that is not zoomed or under a keyboard. */
 export function withWindow(win: Window, width: number, height: number, ratio: number, run: () => void): void {
-  const fake = { innerWidth: width, innerHeight: height, devicePixelRatio: ratio };
-  const own = Object.keys(fake).map((k) => [k, Object.getOwnPropertyDescriptor(win, k)] as const);
-  for (const [k, value] of Object.entries(fake)) Object.defineProperty(win, k, { value, configurable: true, writable: true });
-  try { run(); } finally { for (const [k, d] of own) if (d) Object.defineProperty(win, k, d); }
+  const undo: Array<() => void> = [];
+  const fake = (o: object, values: Record<string, number>) => {
+    for (const [k, value] of Object.entries(values)) {
+      const own = Object.getOwnPropertyDescriptor(o, k);
+      if (own && !own.configurable) continue;
+      Object.defineProperty(o, k, { value, configurable: true, writable: true });
+      undo.push(() => { if (own) Object.defineProperty(o, k, own); else delete (o as Record<string, unknown>)[k]; });
+    }
+  };
+  try {
+    fake(win, { innerWidth: width, innerHeight: height, devicePixelRatio: ratio });
+    if (win.visualViewport) fake(win.visualViewport, { width, height, scale: 1, offsetLeft: 0, offsetTop: 0 });
+    run();
+  } finally { for (const back of undo.reverse()) back(); }
 }
 
 /** A lens that sees what each of these sees. Pages leave out what is not in view, and that picture is drawn for the other eye too. */
