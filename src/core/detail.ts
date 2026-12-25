@@ -22,6 +22,7 @@ const TRY = 1.15; // times the size, when the ms alone don't promise that there 
 const LEAP = 1.35; // the same on a card that has just sped up for more: few large changes are over sooner than many small ones
 const EAGER = 6; // samples, as long as nothing has been too much yet: the player has just come in, and looks at a picture that is not sharp
 const SOON = 300; // frames after a change
+const IN_VAIN = 10_000; // ms after a smaller picture: frames that still come late have another reason
 const LATE_FRAME = 1.4; // times a frame
 const MORE = 1.05, AS_MUCH = 1.15; // ms against a frame, and against before: see `inTime`
 const MEMORY = 0.03; // of a frame in the share of late ones: that is about the last half second
@@ -97,6 +98,8 @@ export class Detail {
    */
   private heavy = { ms: 0, until: -Infinity, pause: KNOWN };
   private rose = -Infinity;
+  /** When frames came late, and the picture got smaller for it. */
+  private fellLate = -Infinity;
   /** The ms of the card are to be believed: frames were missing just as they said. */
   private telling = false;
   /** A large step has been too much. */
@@ -175,7 +178,12 @@ export class Detail {
       this.inTime = null; // whatever has been in time with so many ms, this is not
       return this.fall(now, Math.max(rise?.size ?? 0, size * Math.sqrt(FITS * room)), ms);
     }
-    if (this.late > LATE_SHARE) return room * LATE < 1 && this.fall(now, Math.max(rise?.size ?? 0, size * Math.sqrt(AIM * room)), ms);
+    if (this.late > LATE_SHARE) {
+      if (room * LATE >= 1 || (room >= 1 && now - this.fellLate < IN_VAIN)) return false; // the card is done in time, and less work for it has just been no help
+      const fell = this.fall(now, Math.max(rise?.size ?? 0, size * Math.sqrt(AIM * room)), ms);
+      if (fell) this.fellLate = now;
+      return fell;
+    }
     if (!this.calm) return false;
     if (ms > period * MORE && this.pace(period, now) < BEHIND && size >= (this.inTime?.size ?? 0) * SHARP) this.inTime = { size: Math.max(size, this.inTime?.size ?? 0), ms: Math.max(ms, this.inTime?.ms ?? 0) };
     if (rise) { // it went well

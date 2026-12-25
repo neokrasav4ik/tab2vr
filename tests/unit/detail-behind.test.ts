@@ -49,6 +49,17 @@ describe('a card that is behind while most frames begin in time', () => {
   it('gets a sharp picture again where a pixel takes less', () => {
     expect(queue((t) => (t < 30_000 ? 19 : 8), 120).at(119)).toBeGreaterThanOrEqual(1);
   });
+  it('gets smaller once, not twice, when frames are late for another reason', () => {
+    const d = new Detail(() => {}), sizes: number[] = [];
+    let told = { ...d.told };
+    for (let i = 0, t = 0; t < 40_000; i++) {
+      const s = told.scale, rough = t > 15_000 && t < 24_000, took = rough && i % 5 === 0 ? 2 * PERIOD : PERIOD;
+      if (i % (d.eager ? 3 : 8) === 0) { (d as { script?: number }).script = 8; d.card(rough ? 13.4 : 13.4 * s * s); }
+      t += took;
+      if (d.frame(s, 1, PERIOD, t)) { told = { ...d.told }; sizes.push(told.scale); }
+    }
+    expect(sizes.filter((s, i) => s < (sizes[i - 1] ?? 1)).length).toBe(1);
+  });
   it('keeps its picture when the script is what takes so long', () => {
     expect(queue(() => 12, 60, { size: 1, script: 20 }).at(59)).toBe(1);
   });
