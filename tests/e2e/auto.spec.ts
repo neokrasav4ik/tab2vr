@@ -289,6 +289,15 @@ for (const three of ['three', 'three-r150']) {
   });
 }
 
+test('what the player holds has a part of the depth for itself: the world does not hide it in either eye', async ({ page }) => {
+  await open(page, 'mode=raf&hand=range&hud=off');
+  await enterVr(page);
+  await expect.poll(async () => { const e = await eyes(page, 'magenta'); return Math.max(e.left.count, e.right.count); }, 'what it holds').toBeGreaterThan(100);
+  await stereo(page);
+  const { left, right } = await eyes(page, 'magenta');
+  expect(Math.min(left.count, right.count), 'the same in both').toBeGreaterThan(Math.max(left.count, right.count) * 0.8);
+});
+
 test('the same while the page walks: a step that ends near an eye does not take the turn of the head away', async ({ page }) => {
   await open(page, 'mode=composer&matrices=walk');
   await enterVr(page);
