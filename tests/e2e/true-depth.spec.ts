@@ -54,6 +54,19 @@ for (const three of ['three', 'three-r150']) for (const [name, address] of [['on
   });
 }
 
+for (const steps of [100, 0]) test(`each eye sees everything where it is at speed, too: ${steps ? 'in steps of a hundredth of a second' : 'with the clock'}`, async ({ page }) => {
+  const errors = await open(page, `/?mode=composer&matrices=ahead&pace=10&steps=${steps}`);
+  await enterVr(page);
+  await page.waitForTimeout(2500);
+  for (let k = 0; k < 2; k++) {
+    const depth = await measure(page), main = depth.worlds.find((w) => w.main)!;
+    expect(depth.worlds.filter((w) => !w.ok), JSON.stringify(main.dots)).toEqual([]);
+    expect(main.dots.length).toBeGreaterThan(5);
+    expect(main.dots.filter((d) => Math.abs(d.across) > 0.2 || d.off > 0.5).length, JSON.stringify(main.dots)).toBeLessThan(2);
+  }
+  expect(errors).toEqual([]);
+});
+
 for (const [name, address] of [['a cockpit', 'mode=cockpit&hands=move'], ['a cockpit, bent like a lens', 'mode=cockpit&bend=0.17&hands=move'], ['steps on the picture', 'mode=composer']] as const) {
   test(`seen right in every frame while the head moves: ${name}`, async ({ page }) => {
     const errors = await open(page, `/?${address}`);

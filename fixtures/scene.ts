@@ -45,6 +45,7 @@
 //   ?asks=eye                           before every second draw it asks the camera it gets where that looks
 //   ?leaves=<n>                         leaves out every n-th frame, as a page does that keeps to less than the screen shows
 //   ?steps=<n>                          with matrices=ahead: goes in steps, n of them in a second, as many as fit into the time gone by
+//   ?pace=<m/s>                         with matrices=ahead: how fast it goes
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
 //   ?ui=menu | hud | form | list | column | tools | named | broad | icons | result | map | canvas | eye-hud | picture | dash | beside | closed      HTML interface over the canvas
 //   ?shadows=switch                    any: a lamp with shadows; the events shadows-off and shadows-on switch them as a page does that finds itself slow
@@ -749,7 +750,7 @@ function frame(time = 0): void {
   }
   if (params.get('matrices') === 'ahead') { // slowly past the boxes, by the clock of the frame
     const n = Number(params.get('steps') ?? 0), t = time / 1000;
-    camera.position.x = ((n ? Math.floor(t * n) / n : t) % 20) * 0.05;
+    camera.position.x = ((n ? Math.floor(t * n) / n : t) % 20) * Number(params.get('pace') ?? 0.05);
   }
   if (params.get('matrices') === 'chase') { // it asks where the camera is (what stands in its way), and then moves it a part of the way
     camera.updateMatrixWorld();
