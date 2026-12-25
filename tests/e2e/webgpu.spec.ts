@@ -223,6 +223,58 @@ test("a pipeline for each eye: a light's map of its shadows is drawn once for bo
   expect(errors).toEqual([]);
 });
 
+test('a pipeline for each eye: the world is gone through once, and the second eye sees the same as if it were gone through again', async ({ page }, info) => {
+  const errors = await open(page, 'mode=pipeline&lights');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  await keepSize(page);
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => { // a crowd of the same things, one of them turns
+    interface Thing { isMesh?: boolean; material: { type: string }; clone(): Thing; position: { set(x: number, y: number, z: number): void }; scale: { setScalar(s: number): void }; rotation: { y: number } }
+    const { main } = (window.__tab2vr as unknown as { active: { selector: { main: { traverse(f: (o: Thing) => void): void; add(o: Thing): void } } } }).active.selector;
+    let one: Thing | null = null;
+    main.traverse((o) => { if (o.isMesh && !one) one = o; });
+    for (let i = 0; i < 20; i++) {
+      const o = one!.clone();
+      o.position.set((i % 5) * 0.3 - 0.6, 1.2 + Math.floor(i / 5) * 0.25, 0.4);
+      o.scale.setScalar(0.1);
+      o.rotation.y = i;
+      main.add(o);
+    }
+  });
+  await page.waitForFunction(() => (window.__tab2vr as unknown as { eyePipeline: { second: { tapes: Array<{ items: object[] }> } } }).eyePipeline.second.tapes[0]?.items.some((i) => 'bundle' in i));
+  const look = async (name: string) => {
+    const things = await page.evaluate(async () => {
+      interface Draws { renderObject(o: object, scene: object, ...rest: unknown[]): void }
+      const t = window.__tab2vr as unknown as { active: { renderer: Draws; selector: { main: object } }; frameStats: { frames: number } };
+      const { renderer: r, selector: { main } } = t.active, own = r.renderObject, from = t.frameStats.frames;
+      let n = 0;
+      r.renderObject = function (o, scene, ...rest) { if (scene === main) n++; own.call(this, o, scene, ...rest); };
+      while (t.frameStats.frames < from + 20) await new Promise((ok) => setTimeout(ok, 5));
+      const each = n / (t.frameStats.frames - from);
+      delete (r as Partial<Draws>).renderObject;
+      return each;
+    });
+    await info.attach(name, { body: await page.screenshot(), contentType: 'image/png' });
+    return { things, red: await eyes(page, 'red') };
+  };
+  const once = await look('once');
+  await page.evaluate(() => { (window.__tab2vr as unknown as { eyePipeline: { second: { able: boolean } } }).eyePipeline.second.able = false; });
+  await page.waitForTimeout(500);
+  const twice = await look('twice');
+  info.annotations.push({ type: 'numbers', description: JSON.stringify({ once, twice }) });
+  expect(once.things).toBeLessThan(twice.things * 0.8);
+  for (const side of ['left', 'right'] as const) {
+    expect(twice.red[side].count).toBeGreaterThan(100);
+    expect(Math.abs(once.red[side].count - twice.red[side].count)).toBeLessThan(twice.red[side].count * 0.03);
+    expect(Math.abs(once.red[side].x - twice.red[side].x)).toBeLessThan(1);
+  }
+  await page.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test('a pipeline knows what has moved: the head is still, and so is a near thing, for each eye', async ({ page }, info) => {
   const errors = await open(page, 'mode=motion');
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });

@@ -7,6 +7,7 @@ import { BlurWidth, type Drawing as Blurred } from './blur-width';
 import { GpuCanvas } from './gpu-canvas';
 import { LightMaps } from './light-maps';
 import { Resting } from './resting';
+import { SecondEye } from './second-eye';
 import type { Color, Matrix4, Vector2 } from 'three';
 import type { CameraCopies } from './camera-copies';
 import { baseCtor, type Material, type Mesh, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
@@ -116,6 +117,7 @@ export class EyePipeline {
   private readonly history: EyeHistory;
   readonly blurs: BlurWidth;
   private readonly blursBack: () => void;
+  private readonly second: SecondEye;
   /** three.js wipes the picture before anything that is not in a scene. */
   private readonly stage: Scene;
   private readonly canvas: GpuCanvas;
@@ -130,6 +132,7 @@ export class EyePipeline {
     this.canvas = new GpuCanvas(renderer, gpu);
     this.blurs = new BlurWidth(renderer.domElement.height);
     this.blursBack = this.blurs.listen(gpu.backend as unknown as Blurred);
+    this.second = new SecondEye(gpu, (drawn) => this.history.remembers(drawn));
   }
 
   /** Can this full-screen quad be drawn for each eye? */
@@ -164,6 +167,7 @@ export class EyePipeline {
       if (shadows) this.history.share(shadows.maps);
       const back = lookThrough(camera, eye), copiesBack = this.copies.toEye(camera, this.world(), i);
       const still = i ? standStill(this.world(), camera) : null;
+      this.second.begin(i, eyes, camera);
       const paint = () => {
         this.clear(background);
         r.autoClear = false;
@@ -172,8 +176,13 @@ export class EyePipeline {
       };
       try {
         if (other && this.canvas.wanted(quad)) this.canvas.draw(target, i, width, height, paint); else paint();
-      } finally { r.autoClear = autoClear; still?.(); shadows?.back(); copiesBack(); back(); this.history.end(); }
+      } finally { r.autoClear = autoClear; still?.(); shadows?.back(); copiesBack(); back(); this.history.end(); this.second.end(); }
     });
+  }
+
+  /** The page draws something while its pipeline runs for an eye. */
+  inside(scene: Object3D, camera: QuadCamera, page: QuadCamera | null, draw: () => void): void {
+    if (scene === this.world() && camera === page) this.second.world(scene as Scene, camera as PerspectiveCamera, draw); else draw();
   }
 
   /** The page's own buffers may be smaller than the headset's, which always has its full size; the last step stretches the picture. */
@@ -242,6 +251,7 @@ export class EyePipeline {
 
   dispose(): void {
     for (const f of this.restore.splice(0)) f();
+    this.second.dispose(); // first: it lies over what the history has put there
     this.blursBack();
     this.history.dispose();
     this.homes.dispose();
