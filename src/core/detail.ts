@@ -173,7 +173,7 @@ export class Detail {
     const hopeless = last.length >= FEW && last[0]! > period * HOPELESS;
     if ((last.length < (this.eager ? EAGER : SAMPLES) && !hopeless) || !ms || !period) return false;
     const { rise } = this, room = period / ms, rate = ms / size ** 2, awake = now >= this.restUntil;
-    if (this.behind(ms, period, now)) {
+    if (last[Math.floor(last.length / 2)]! > period && this.behind(ms, period, now)) { // a card that is done in time with most frames never gets behind
       this.telling = true;
       this.inTime = null; // whatever has been in time with so many ms, this is not
       return this.fall(now, Math.max(rise?.size ?? 0, size * Math.sqrt(FITS * room)), ms);
