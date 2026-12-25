@@ -384,6 +384,20 @@ test('a pause menu over most of the window hides the HUD behind it, filled or of
   await expect.poll(texts, 'two of them').toEqual(['Resume']);
 });
 
+test('a menu lies on its own panel in VR, however large: filled, thin or of frosted glass; what is under the canvas of the game and a clear middle stay out of it', async ({ page }) => {
+  await open(page, 'mode=composer');
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;inset:0;z-index:-1;background:#a00"></div>
+    <div id="over" style="position:fixed;left:100px;top:60px;width:1080px;height:600px;z-index:1000"><h1>Paused</h1><button>Resume</button><button>Settings</button><button>Quit</button></div>`));
+  await enterVr(page); // the emulator lifts the canvas to 999
+  const wide = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { wide?: Array<{ x: number; y: number; w: number; h: number; thick: number }> } | null } }).ui.last?.wide?.map(({ x, y, w, h, thick }) => [x, y, w, h, thick]) ?? []);
+  const at = [100, 60, 1080, 600];
+  for (const [css, seen] of [['background:rgba(14,22,34,.9)', [[...at, 0.9]]], ['background:rgba(14,22,34,.5)', [[...at, 0.5]]], ['background:rgba(255,255,255,.2);backdrop-filter:blur(12px)', [[...at, 0.85], [...at, 0.2]]],
+    ['background:radial-gradient(transparent 40%, #000 41%)', []], ['background:#123;z-index:-2', []]] as const) {
+    await page.evaluate((css) => { const s = document.getElementById('over')!.style; s.background = s.backdropFilter = ''; s.zIndex = '1000'; s.cssText += css; }, css);
+    await expect.poll(wide, css).toEqual(seen);
+  }
+});
+
 test('a shadow that fades away in a corner and a corner that is turned over are no filled rectangles', async ({ page }) => {
   await open(page, 'mode=composer');
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;left:0;bottom:0;width:600px;height:280px;background:radial-gradient(at 0 100%, rgba(0,0,0,.55), rgba(0,0,0,0) 65%)"></div>'

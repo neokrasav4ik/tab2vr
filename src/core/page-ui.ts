@@ -46,7 +46,11 @@ export interface Box extends Rect {
   /** checkbox: 0 / 1; slider and bar: 0…1 */
   value?: number;
 }
+/** `thick`: how much of what is behind it it takes, 0–1. */
+export interface Wide extends Box { thick: number }
 export interface Layout { width: number; height: number; items: TextItem[]; boxes: Box[]; dialog: boolean; panels?: Panels;
+  /** panels over a large part of the window: a menu needs them, a HUD would only darken the game */
+  wide?: Wide[];
   /** whose the texts are */
   from?: ReadonlyMap<TextItem | Box, Element> }
 
@@ -67,7 +71,7 @@ export function readPageUi(win: Window & typeof globalThis, cover?: string, hint
 
 // `coloured`: every element with a colour behind it is shown with that: a bar, the panel under a number.
 /** The same in small steps: big pages take longer than there is between two frames of the headset. */
-export function* readingPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints, pinned?: string, bars?: string, plates?: string, coloured = false, without: readonly Element[] = [], art?: PageArt): Generator<void, Layout> {
+export function* readingPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints, pinned?: string, bars?: string, plates?: string, coloured = false, without: readonly Element[] = [], art?: PageArt, game?: Element | null): Generator<void, Layout> {
   const doc = win.document;
   const width = win.innerWidth, height = win.innerHeight;
   const out: Layout = { width, height, items: [], boxes: [], dialog: false };
@@ -112,7 +116,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     return p;
   };
 
-  const from = new Map<TextItem | Box, Element>(), panels: Panels = [];
+  const from = new Map<TextItem | Box, Element>(), panels: Panels = [], wide: Array<[Element, Wide, Box]> = [];
   out.from = from;
   const isUnder = (it: TextItem): boolean => { const el = from.get(it); return !!el && isHidden(win, panels, el, it); };
 
@@ -213,7 +217,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     }
   };
 
-  /** What it has of its own: a colour, an edge. Over most of the window it would only darken the game, but it hides what is under it all the same. */
+  /** What it has of its own: a colour, an edge. Over most of the window it would only darken the game, but it hides what is under it all the same, and a menu is read on it. */
   const readPlate = (el: HTMLElement) => {
     const cs = win.getComputedStyle(el), filling = fillingOf(el, cs, win), color = filling ?? colorOf(cs) ?? (cs.position !== 'static' && el.firstChild && el.offsetWidth * el.offsetHeight <= width * height * 0.35 ? backOf(el, win) : null);
     const edge = filling ? colorOf(cs) ?? undefined : parseFloat(cs.borderTopWidth) && parseFloat(cs.borderBottomWidth) && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 ? cs.borderTopColor : undefined;
@@ -232,7 +236,13 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     const dark = smears && opacity >= 0.95 ? 1 : color ? alphaOf(color) * opacity : 0;
     const hides = dark >= FAINT && (r - l) * (d - t) > width * height * PANEL && (dark >= 0.85 && b.width * b.height <= width * height * 0.35 || isWhole(cs, smears));
     if (b.width * b.height > width * height * 0.35 || (!color && !edge)) {
-      if (hides) panels.push({ el, box: { x: l, y: t, w: r - l, h: d - t }, dark });
+      const box: Box = { x: Math.round(l), y: Math.round(t), w: Math.round(r - l), h: Math.round(d - t), kind: 'plate', own: false, round: roundOf(cs, el, b) };
+      if (hides) panels.push({ el, box, dark });
+      // Behind the game's canvas it can only be seen where the game leaves that free.
+      if (!game || el.contains(game) || !isWhole(cs, smears) || !isAbove(win, el, game)) return;
+      const lay = (more: Partial<Box>, thick: number) => wide.push([el, { ...box, ...more, thick: thick * opacity }, box]);
+      if (smears) lay({ color: withAlpha(GLASS, FROST * opacity) }, FROST);
+      if (color || edge) lay({ ...(color && { color: withAlpha(color, opacity) }), ...(edge && { edge: withAlpha(edge, opacity) }) }, color ? alphaOf(color) : 0);
       return;
     }
     const seen = (c: string) => (opacity < 0.95 ? withAlpha(c, Math.round(opacity * 10) / 10) : c);
@@ -319,6 +329,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       if (over.length) b.without = over;
     }
   }
+  if (wide.length) out.wide = wide.filter(([el, , at]) => !isGone(win, panels, el, at)).map(([, box]) => box);
   if (hints) out.items = joinSticks(out.items, hints);
   makeRoom(out.items, width);
   for (const { items, wrapped } of paragraphs.values()) if (wrapped) backTogether(items.filter((i) => out.items.includes(i)), out.boxes);
@@ -374,6 +385,9 @@ export function alphaOf(color: string): number {
 
 /** How much an element blurs what is behind it, px. */
 export function blurOf(cs: Pick<CSSStyleDeclaration, 'backdropFilter'>): number { return parseFloat(/blur\(([\d.]+)px\)/.exec(cs.backdropFilter ?? '')?.[1] ?? '0'); }
+/** Frosted glass: the game can't be blurred behind it, so this lets little of it through instead. Its own tint comes over it. */
+const GLASS = 'rgb(16,19,26)', FROST = 0.85;
+
 /** The same all over: the sight of a rifle, dark around a clear middle, takes the whole window too. */
 export function isWhole(cs: Pick<CSSStyleDeclaration, 'backgroundColor' | 'backgroundImage' | 'maskImage'>, smears = false): boolean {
   if (cs.maskImage && cs.maskImage !== 'none') return false;
@@ -509,7 +523,7 @@ export type ScreenState = 'menu' | 'hud' | 'empty';
 /** `clip`: the part of it that shows, when it doesn't fit its scrolling container. `src`: of an image, which looks the same until that changes.
  * `hole`: a square in the middle of a canvas that is left out, a fraction of its height. */
 export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number; /** a canvas that is the face of a button (a map to press, a card with a car): the colour of the button goes behind it */ face?: true; /** parts of the page where it is not shown */ without?: Rect[]; /** the part of the image that shows, its own pixels */ from?: Rect; /** its corners, px */ round?: number; /** a canvas that has been looked at: another number, another picture */ version?: number; /** a colour over it */ shade?: string; /** a background: under everything else */ behind?: boolean; /** the only colour of an icon */ ink?: string; /** the page's colour behind it */ back?: string; /** how much of it the page lets show, if not all */ opacity?: number }
-export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[]; pictures?: Picture[]; drawings?: Drawing[] }
+export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[]; pictures?: Picture[]; drawings?: Drawing[]; /** under everything else */ wide?: Wide[] }
 
 const VIEW_PAD = 12;
 const BAR_GAP = 8;
@@ -877,7 +891,7 @@ export function chooseContent(l: Layout, o: { hud: boolean; settingsOpen: boolea
   const items = l.items.filter((i) => !i.own);
   const menu = o.menu ?? (items.length > 10 || l.boxes.some((b) => b.kind === 'selected'));
   if (o.mouseActive || l.dialog || menu) {
-    return { state: 'menu', items: l.items, boxes: l.boxes };
+    return { state: 'menu', items: l.items, boxes: l.boxes, ...(l.wide?.length && { wide: l.wide }) };
   }
   if (!o.hud || !(items.length || o.pictures)) return { state: 'empty', items: [], boxes: [] };
   return { state: 'hud', items, boxes: withoutFilmBars(l.boxes.filter((b) => !b.own), items, l) };
@@ -906,6 +920,8 @@ export function contentIn(content: Content, part: Rect): Content {
   const out: Content = { state: content.state, items: content.items.filter(near), boxes: content.boxes.filter(near) };
   const pictures = content.pictures?.filter(near);
   if (pictures?.length) out.pictures = pictures;
+  const wide = content.wide?.filter(near);
+  if (wide?.length) out.wide = wide;
   const drawings = content.drawings?.filter((d) => near(d.open ?? d));
   if (drawings?.length) out.drawings = drawings;
   return out;
@@ -985,16 +1001,18 @@ export function drawPageUi(
       shape(2, 2, width - 4, height - 4, 20); ctx.fill(); ctx.stroke();
     }
     toView();
-    paint(content.pictures?.filter((p) => p.behind));
-    for (const b of plates) uncovered(b, () => {
+    const lay = (b: Box) => uncovered(b, () => {
       shape(b.x * s, b.y * s, b.w * s, b.h * s, Math.min(b.round ?? 0, b.h / 2) * s);
       if (b.color) { ctx.fillStyle = b.color; ctx.fill(); }
       if (b.edge) { ctx.strokeStyle = b.edge; ctx.lineWidth = 2 * s; ctx.stroke(); }
     });
+    content.wide?.forEach(lay);
+    paint(content.pictures?.filter((p) => p.behind));
+    plates.forEach(lay);
     for (const b of content.boxes) if (b.cut && b.color) paintCut(ctx, b, b.cut, b.color, s);
     paint(front?.filter((p) => !p.src && !p.face));
     if (content.drawings) paintDrawings(ctx, content.drawings.filter((d) => !onButton(d)), s);
-    const onPlate = (i: Rect) => content.drawings?.some((d) => d.solid?.some((b) => inside(i, b))) || plates.some((b) => alphaOf(b.color ?? 'transparent') > 0.6 && inside(i, b));
+    const onPlate = (i: Rect) => content.drawings?.some((d) => d.solid?.some((b) => inside(i, b))) || plates.some((b) => alphaOf(b.color ?? 'transparent') > 0.6 && inside(i, b)) || content.wide?.some((b) => b.thick > 0.6 && inside(i, b));
     for (const p of content.pictures ?? []) { // a dark icon of a light tab can't be seen against a night
       if (!p.ink || p.clip || !isDark(p.ink) || onPlate(p)) continue;
       ctx.fillStyle = LIGHT;
