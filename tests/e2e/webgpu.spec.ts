@@ -371,7 +371,8 @@ test('a pipeline that keeps its last picture has one for each eye', async ({ pag
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
   await enterVr(page);
   await keepSize(page);
-  await page.waitForTimeout(1500);
+  const before = await xrFrames(page); // what the page showed before VR fades frame by frame, however slow the computer is
+  await expect.poll(() => xrFrames(page), { timeout: 40_000 }).toBeGreaterThan(before + 200);
   await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
   const kept = await eyes(page, 'red');
   await page.evaluate(() => { window.__fixture!.trail!(0); });
