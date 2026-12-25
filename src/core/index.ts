@@ -64,7 +64,7 @@ import { LensMiddle } from './lens-middle';
 import { HeadsetLayer, onlyCovers } from './headset-layer';
 import { Panel } from './panel';
 import { CameraSelector, classifyPass, isViewSized, isViewSizedIn, reflectsBelow, SceneSelector, type PassKind } from './passes';
-import { LoopWatch } from './aloft';
+import { LoopWatch, SteepRise } from './aloft';
 import { AutoWatch, choosePicture, type Choice } from './auto-mode';
 import { FinishPass, PageFinish, type Finish } from './page-finish';
 import { MenuButton } from './menu-button';
@@ -1388,7 +1388,7 @@ export class Tab2VR {
     if (this.savedControls.rolls || !this.settings.levelHorizon) return;
     this.change({ levelHorizon: false });
     try { safeLocalStorage()?.setItem(CONTROLS_KEY, JSON.stringify({ ...this.savedControls, rolls: true })); } catch { /* no room */ }
-    this.log.note('controls: it rolls over, the horizon goes along');
+    this.log.note('controls: it flies over or steeply up, the horizon goes along');
   }
 
   /** The page says somewhere what its keys do, often on a screen that is not shown now. */
@@ -1401,6 +1401,7 @@ export class Tab2VR {
   }
 
   private readonly loops = new LoopWatch();
+  private readonly rise = new SteepRise();
   /** Many pages list their keys only beside the button that starts the game, and take the list away with it: it is read before that press does anything. */
   private readBeforeStart(): void {
     const now = this.win.performance.now();
@@ -1971,6 +1972,8 @@ export class Tab2VR {
       try { this.pollLaser(v.renderer.xr.getReferenceSpace(), frame); } catch (e) { this.log.error('controller pointer', e); }
       const place = v.camera && placeOf(v.camera, this.worldUp.see(v.camera, v.selector.main));
       if (place && this.settings.levelHorizon && !this.ui.menu && this.loops.poll(place.dir, place.roll)) this.goAlong();
+      // Where the hand or the head turns the page's view, a look up is the player's own.
+      if (place && this.settings.levelHorizon && !this.ui.menu && this.controls?.channel && !this.controls.mouse && !this.help?.climbs && this.rise.poll(place.pos, place.dir, now())) this.goAlong();
       if (this.controls && place) {
         this.watchControls(place, hands);
         this.pollCursor(v, place.dir, hands);
