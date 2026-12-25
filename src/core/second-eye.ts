@@ -7,7 +7,7 @@ import type { Eye } from './eye-pipeline';
 import type { GpuRenderer } from './webgpu';
 
 /** `values`: what three.js compares new numbers with. */
-interface Binding { buffer?: ArrayBufferView | null; values?: number[]; groupNode?: { shared?: boolean } }
+interface Binding { buffer?: ArrayBufferView | null; values?: number[]; groupNode?: { shared?: boolean }; textureNode?: { value?: unknown } }
 interface Group { bindings: readonly Binding[] }
 /** One draw as three.js prepares it. */
 interface Drawn { pipeline?: object | null; context?: object; getBindings(): readonly Group[] }
@@ -22,7 +22,7 @@ interface Backend {
   finishBundle(context: object, bundle: object): void;
   updateBinding(binding: Binding): void;
   compute(...args: unknown[]): void;
-  copyFramebufferToTexture(...args: unknown[]): void;
+  copyFramebufferToTexture(to: object, ...args: unknown[]): void;
 }
 type Args = [object: Object3D, scene: Scene, camera: PerspectiveCamera, geometry: object, material: Material, ...rest: unknown[]];
 type DrawObject = (...args: Args) => void;
@@ -92,6 +92,10 @@ export class SecondEye {
   private turn = 0;
   private now: Now | null = null;
   private muted = false;
+  /** what three.js calls for each thing while the world is drawn */
+  private ours: DrawObject | null = null;
+  /** pictures of what is drawn so far, taken on the way */
+  private readonly taken = new WeakSet<object>();
   /** what goes into the bundle at the moment */
   private leader: Args | null = null;
   private readonly known = new WeakMap<object, WeakMap<Material, Known>>();
@@ -129,14 +133,8 @@ export class SecondEye {
 
   /** The page draws its world with its camera, for the eye that is on. */
   world(scene: Scene, camera: PerspectiveCamera, draw: () => void): void {
-    const r = this.renderer, outer = this.now, own = this.able ? r.getRenderObjectFunction!() : null;
-    if (outer) { // a mirror, or a light: not ours
-      outer.busy = true;
-      this.now = null;
-      r.setRenderObjectFunction!(null);
-      try { draw(); } finally { this.now = outer; r.setRenderObjectFunction!(own); }
-      return;
-    }
+    if (this.now) return this.apart(draw);
+    const r = this.renderer, own = this.able ? r.getRenderObjectFunction!() : null;
     if (this.eye < 0 || own || scene.overrideMaterial || !camera.isPerspectiveCamera) return draw();
     const target = r.getRenderTarget(), mrt = r.getMRT?.() ?? null, k = this.turn++;
     let tape = this.tapes[k];
@@ -146,7 +144,8 @@ export class SecondEye {
     const lens = camera.projectionMatrix.clone();
     now.lens = () => { camera.projectionMatrix.copy(lens); now.lens = null; };
     wideLens(camera.projectionMatrix, this.eyes, this.eye, camera.near);
-    r.setRenderObjectFunction!(now.eye ? () => {} : (...args) => { this.first(now, args); });
+    this.ours = now.eye ? () => {} : (...args) => { this.first(now, args); };
+    r.setRenderObjectFunction!(this.ours);
     let done = false;
     try { draw(); done = true; } finally {
       now.lens?.();
@@ -155,6 +154,17 @@ export class SecondEye {
       this.muted = false;
       r.setRenderObjectFunction!(null);
     }
+  }
+
+  /** A mirror, or the map of a light, is drawn on the way: a world of its own for each eye. */
+  apart(draw: () => void): void {
+    const { now, ours } = this, r = this.renderer;
+    if (!now) return draw();
+    const own = r.getRenderObjectFunction!();
+    now.busy = true;
+    this.now = null;
+    if (own === ours) r.setRenderObjectFunction!(null); // else it is three.js's own, for shadows
+    try { draw(); } finally { this.now = now; r.setRenderObjectFunction!(own); }
   }
 
   dispose(): void {
@@ -169,7 +179,13 @@ export class SecondEye {
     const looks: Look[] = [];
     if (!sure && known && known.other < GIVE_UP) now.look = looks;
     this.leader = sure ? args : null;
+    now.busy = false;
     try { this.renderer.renderObject(...args); } finally { now.look = null; this.leader = null; }
+    if (sure && now.busy) { // a mirror that another thing has asked for until now
+      known.same = 0;
+      known.other = GIVE_UP;
+      if (now.open && now.tape.leaders.at(-1) !== args) now.tape.leaders.push(args);
+    }
     if (!now.open) now.tape.items.push({ args, known: sure ? null : known, looks });
   }
 
@@ -237,6 +253,11 @@ export class SecondEye {
     return drawn.getBindings().flatMap((g) => g.bindings.flatMap((b) => (b.groupNode && !b.groupNode.shared && ArrayBuffer.isView(b.buffer) ? [b.buffer] : [])));
   }
 
+  /** three.js takes such a picture for the first thing that needs it: which one that is may change. */
+  private readsTaken(drawn: Drawn): boolean {
+    return drawn.getBindings().some((g) => g.bindings.some((b) => { const t = b.textureNode?.value; return typeof t === 'object' && !!t && this.taken.has(t); }));
+  }
+
   private lookAt(drawn: Drawn): Look {
     return { pipeline: drawn.pipeline, groups: drawn.getBindings().map((g) => this.backend.get(g).group), numbers: this.ownOf(drawn).map((v) => bytes(v).slice()) };
   }
@@ -251,7 +272,7 @@ export class SecondEye {
         was.draw.call(this, drawn, info);
         if (!now || drawn.context !== now.context) return;
         if (now.look) {
-          if (self.remembers(drawn)) now.busy = true;
+          if (self.remembers(drawn) || self.readsTaken(drawn)) now.busy = true;
           now.look.push(self.lookAt(drawn));
         }
         const { led, leaders } = now.tape, args = self.leader;
@@ -287,10 +308,11 @@ export class SecondEye {
         if (self.now) self.now.busy = true;
         was.compute.apply(this, args);
       },
-      copyFramebufferToTexture(...args) {
+      copyFramebufferToTexture(to, ...args) {
         const { now } = self;
+        self.taken.add(to);
         if (now) { now.busy = true; self.close(now); }
-        was.copyFramebufferToTexture.apply(this, args);
+        was.copyFramebufferToTexture.call(this, to, ...args);
       },
     };
     Object.assign(backend, mine);

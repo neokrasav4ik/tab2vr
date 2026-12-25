@@ -275,6 +275,25 @@ test('a pipeline for each eye: the world is gone through once, and the second ey
   expect(errors).toEqual([]);
 });
 
+test('a pipeline for each eye: a mirror in the world has the same in it for the second eye, whether that is gone through again or not', async ({ page }, info) => {
+  const errors = await open(page, 'mode=pipeline');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  await keepSize(page);
+  await page.waitForTimeout(1500);
+  const once = await eyes(page, 'yellow'); // it stands behind the player: only its reflection is seen
+  await info.attach('once', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.evaluate(() => { (window.__tab2vr as unknown as { eyePipeline: { second: { able: boolean } } }).eyePipeline.second.able = false; });
+  await page.waitForTimeout(500);
+  const twice = await eyes(page, 'yellow');
+  info.annotations.push({ type: 'numbers', description: JSON.stringify({ once, twice }) });
+  for (const side of ['left', 'right'] as const) {
+    expect(twice[side].count).toBeGreaterThan(10);
+    expect(Math.abs(once[side].count - twice[side].count)).toBeLessThanOrEqual(Math.max(3, twice[side].count * 0.05));
+  }
+  expect(errors).toEqual([]);
+});
+
 test('a pipeline knows what has moved: the head is still, and so is a near thing, for each eye', async ({ page }, info) => {
   const errors = await open(page, 'mode=motion');
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });

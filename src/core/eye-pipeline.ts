@@ -182,7 +182,7 @@ export class EyePipeline {
 
   /** The page draws something while its pipeline runs for an eye. */
   inside(scene: Object3D, camera: QuadCamera, page: QuadCamera | null, draw: () => void): void {
-    if (scene === this.world() && camera === page) this.second.world(scene as Scene, camera as PerspectiveCamera, draw); else draw();
+    if (scene === this.world() && camera === page) this.second.world(scene as Scene, camera as PerspectiveCamera, draw); else this.second.apart(draw);
   }
 
   /** The page's own buffers may be smaller than the headset's, which always has its full size; the last step stretches the picture. */
