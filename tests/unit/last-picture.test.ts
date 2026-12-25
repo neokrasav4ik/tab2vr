@@ -537,3 +537,26 @@ describe('which steps only blur what moves', () => {
     expect(calls.map((c) => found.has(c as never))).toEqual([false, true, false]);
   });
 });
+
+describe('the colour setting of the renderer', () => {
+  /** Notes a step, lets the page change `key` after it, plays it again: what the step saw. */
+  const seenIn = (renderer: WebGLRenderer, last: LastPicture, key: string, seen: unknown[]) => {
+    const { camera } = last as unknown as { camera: PerspectiveCamera }, r = renderer as unknown as Record<string, unknown>, scene = new Scene();
+    last.begin(0); last.note([scene, camera] as never, false); last.end(true);
+    r[key] = 'later'; seen.length = 0;
+    last.play((_, draw) => draw());
+    return seen;
+  };
+  it('never by its old name where three has the new one: r152–r161 write a warning to the console each time', () => {
+    const seen: unknown[] = []; let touched = 0;
+    const { last, renderer } = noting((r) => { seen.push(r.outputColorSpace); }, { outputColorSpace: 'srgb' });
+    Object.defineProperty(renderer, 'outputEncoding', { enumerable: true, get() { touched++; return 3001; }, set() { touched++; } });
+    expect(seenIn(renderer, last, 'outputColorSpace', seen)).toEqual(['srgb']);
+    expect(touched).toBe(0);
+  });
+  it('by its old name before r152', () => {
+    const seen: unknown[] = [];
+    const { last, renderer } = noting((r) => { seen.push((r as unknown as { outputEncoding: unknown }).outputEncoding); }, { outputEncoding: 3001 });
+    expect(seenIn(renderer, last, 'outputEncoding', seen)).toEqual([3001]);
+  });
+});

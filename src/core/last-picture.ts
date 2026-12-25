@@ -67,6 +67,8 @@ interface Call {
 /** What pages give their world for one draw only: other air under the water, another sky in a reflection. */
 const WORLD = ['overrideMaterial', 'background', 'backgroundBlurriness', 'backgroundIntensity', 'environment', 'environmentIntensity', 'fog'] as const;
 const STATE = ['autoClear', 'autoClearColor', 'autoClearDepth', 'autoClearStencil', 'toneMapping', 'toneMappingExposure', 'outputColorSpace', 'outputEncoding', 'sortObjects', 'clippingPlanes', 'localClippingEnabled'] as const; // planes: reflections leave out what is under the water
+/** Three r152–r161 still answers to the old name, with a console warning on every read and write: thousands a second. */
+const NEW_STATE = STATE.filter((k) => k !== 'outputEncoding');
 /** What pages hand to the shaders of their full-screen steps. */
 const VIEWS: readonly View[] = [
   (c) => c.projectionMatrixInverse, (c) => c.matrixWorld, (c) => c.projectionMatrix, (c) => c.matrixWorldInverse,
@@ -603,7 +605,7 @@ export class LastPicture {
       side, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
       shift: camera === this.camera && this.middle ? shiftFrom(this.middle(), camera!) : null,
       args, clear, blit: null, copy: null, depth: ownDepth(r, camera), follows, target, part: target && isFlat(target) && target !== this.screen?.() ? this.partOf(target) : null, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
-      state: some(own, STATE), range: this.range,
+      state: some(own, 'outputColorSpace' in own ? NEW_STATE : STATE), range: this.range,
       scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,
       hidden: often ? hiddenIn(scene) : null, worn: object && (often || step) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,
       uniforms: step ? this.uniformsOf(object!) : [],
