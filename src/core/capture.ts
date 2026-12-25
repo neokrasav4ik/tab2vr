@@ -3,6 +3,7 @@
 import { noteCanvas } from './page-canvases';
 import { noteGl } from './start-advice';
 import { noteTextures } from './slanted';
+import { keepGlowClear } from './clear-glow';
 import { keepVertexShadows } from './vertex-shadows';
 import type { Scene, WebGLRenderer } from './three';
 
@@ -40,6 +41,7 @@ export function installCapture({ win, antialias, onRenderer, onScene }: CaptureO
     const gl = origGetContext.call(this, type, { ...attrs, xrCompatible: true, ...(antialias ? { antialias: true } : {}) });
     noteTextures(gl);
     keepVertexShadows(gl);
+    keepGlowClear(gl);
     if (gl) noteGl(this);
     noteCanvas(this, type, gl);
     return gl;

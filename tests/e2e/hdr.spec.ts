@@ -81,3 +81,35 @@ for (const three of ['three', 'three-r150']) {
     expect(errors).toEqual([]);
   });
 }
+
+test('a glow does not take in a point that is not a number, and the points beside it stay as they are', async ({ page }) => {
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?three=three&mode=raf');
+  const out = await page.evaluate(() => {
+    const gl = document.createElement('canvas').getContext('webgl2')!, program = gl.createProgram()!;
+    gl.getExtension('EXT_color_buffer_float');
+    const add = (type: number, text: string) => { const s = gl.createShader(type)!; gl.shaderSource(s, '#version 300 es\nprecision highp float;\n' + text); gl.compileShader(s); gl.attachShader(program, s); };
+    add(gl.VERTEX_SHADER, 'out vec2 vUv; void main() { vUv = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0; gl_Position = vec4(vUv * 2.0 - 1.0, 0.0, 1.0); }');
+    add(gl.FRAGMENT_SHADER, `#define texture2D texture
+      in vec2 vUv; out vec4 color; uniform sampler2D inputBuffer; uniform float threshold; uniform float smoothing;
+      float luminance(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+      void main() { vec4 texel=texture2D(inputBuffer,vUv);float l=luminance(texel.rgb); float mask=smoothstep(threshold,threshold+smoothing,l); color=texel*mask; }`);
+    gl.linkProgram(program);
+    gl.useProgram(program);
+    gl.uniform1f(gl.getUniformLocation(program, 'smoothing'), 0.01);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 2, 1, 0, gl.RGBA, gl.FLOAT, new Float32Array([NaN, 0.5, 0.5, 1, 0.25, 3, 0.5, 1]));
+    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
+    const small = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, small);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA32F, 2, 1);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, small);
+    gl.viewport(0, 0, 2, 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const is = new Float32Array(8);
+    gl.readPixels(0, 0, 2, 1, gl.RGBA, gl.FLOAT, is);
+    return [...is].map(String);
+  });
+  expect(out).toEqual(['0', '0', '0', '0', '0.25', '3', '0.5', '1']);
+});
