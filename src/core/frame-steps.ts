@@ -2,6 +2,7 @@
 // edges, glow and colours, one full-screen step after another. The page's frame runs once, and its steps are noted. They are drawn for
 // the first eye as the page asks for them, and for the other one after the page's frame, each with the numbers it had.
 import type { Matrix4 } from 'three';
+import { BlurWidth, type Drawing } from './blur-width';
 import { shared, unround, withAreaLimit, withoutLimits, type Detail } from './detail';
 import type { Eye } from './eye-pipeline';
 import { holdMatrices, withSize } from './eye-pipeline';
@@ -93,6 +94,7 @@ export class FrameSteps {
   private readonly numbers: EyeNumbers;
   private readonly memory: EyeMemory;
   private readonly homes = new OwnPlace();
+  readonly blurs: BlurWidth;
   private steps: Step[] = [];
   private eyes: readonly Eye[] = [];
   private target: WebGLRenderTarget | null = null;
@@ -138,6 +140,8 @@ export class FrameSteps {
   private readonly boxes: HTMLElement[];
   private readonly restore: Array<() => void> = [];
   private readonly canvas: GpuCanvas;
+  /** The page's own lens in this frame. */
+  private readonly lens: { elements: ArrayLike<number> } = { elements: [] };
 
   /** `place`: puts the rig where the page's camera is, and tells what the eyes see from there. */
   constructor(
@@ -147,9 +151,11 @@ export class FrameSteps {
     this.numbers = new EyeNumbers(camera);
     this.memory = new EyeMemory(gpu);
     this.canvas = new GpuCanvas(renderer, gpu);
+    this.blurs = new BlurWidth(renderer.domElement.height);
     const canvas = renderer.domElement;
     this.boxes = canvas.parentElement ? [canvas, canvas.parentElement] : [canvas];
     this.watchBackend();
+    this.restore.unshift(this.blurs.listen(gpu.backend as unknown as Drawing)); // the last to listen is the first to stop
   }
 
   /** Runs the page's frame. Returns what `page` returns. */
@@ -158,6 +164,7 @@ export class FrameSteps {
     this.fit(target);
     this.numbers.watch(this.saw);
     this.begun = this.drew = this.saw = false;
+    this.lens.elements = this.camera.projectionMatrix.elements.slice();
     this.memory.frame();
     const last = this.steps;
     this.steps = [];
@@ -333,7 +340,9 @@ export class FrameSteps {
     const outer = this.noting;
     this.noting = { step, draws: 0 };
     const back = this.numbers.toEye(0, this.world());
-    try { this.drawFor(0, step); } finally {
+    this.blurs.look(this.height, this.eyes[0]!.projectionMatrix, this.lens);
+    // For the other eye the width of a blur is among the numbers that the step had.
+    try { this.blurs.during(step.object, () => { this.drawFor(0, step); }); } finally {
       back();
       if (step.readings && this.noting.draws > FEW_DRAWS) step.readings = null;
       this.noting = outer;

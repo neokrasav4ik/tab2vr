@@ -3,6 +3,7 @@
 // the shaders are built anew, and some of the page's do not survive that.
 import { EyeHistory } from './eye-history';
 import { OwnPlace, type Drawing } from './own-place';
+import { BlurWidth, type Drawing as Blurred } from './blur-width';
 import { GpuCanvas } from './gpu-canvas';
 import { Resting } from './resting';
 import type { Color, Matrix4, Vector2 } from 'three';
@@ -100,6 +101,8 @@ export class EyePipeline {
   private readonly restore: Array<() => void> = [];
   private readonly homes = new OwnPlace();
   private readonly history: EyeHistory;
+  readonly blurs: BlurWidth;
+  private readonly blursBack: () => void;
   /** three.js wipes the picture before anything that is not in a scene. */
   private readonly stage: Scene;
   private readonly canvas: GpuCanvas;
@@ -110,6 +113,8 @@ export class EyePipeline {
     this.homes.listen(gpu.backend as unknown as Drawing);
     this.history = new EyeHistory(gpu);
     this.canvas = new GpuCanvas(renderer, gpu);
+    this.blurs = new BlurWidth(renderer.domElement.height);
+    this.blursBack = this.blurs.listen(gpu.backend as unknown as Blurred);
   }
 
   /** Can this full-screen quad be drawn for each eye? */
@@ -136,6 +141,7 @@ export class EyePipeline {
     const background = this.background();
     const home = camera.matrixWorld.elements.slice();
     const [width, height] = this.size(target), other = width !== target.width || height !== target.height;
+    if (eyes[0]) this.blurs.look(height, eyes[0].projectionMatrix, camera.projectionMatrix);
     this.toEyes(eyes, target, (eye, i) => {
       if (this.frame) this.frame.frameId++; // what the page draws once a frame is drawn for every eye
       this.history.begin(i, this.frame?.frameId ?? 0);
@@ -218,6 +224,7 @@ export class EyePipeline {
 
   dispose(): void {
     for (const f of this.restore.splice(0)) f();
+    this.blursBack();
     this.history.dispose();
     this.homes.dispose();
     this.canvas.dispose();

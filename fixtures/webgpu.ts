@@ -15,6 +15,7 @@
 //   ?behind                             a dark wall behind the red box
 //   ?sheet                              with steps: one quad for all of them, which gets another material each time
 //   ?pixels                             the last step of the pipeline, or of the steps, takes its picture pixel by pixel, as sharpening does
+//   ?blurred                            with a pipeline: a narrow lens, and the whole picture is blurred, as pages do with what is far
 //   ?hardware                           no tone mapping and no antialiasing, and the canvas itself makes sRGB out of the page's linear colours
 //   ?lights=plain | clustered           red lights along a white wall, sorted by three.js into the parts of the picture they reach, or not
 //   ?wet                                before its pipeline the page draws what a wet street shows: a scene of its own, with the player's camera
@@ -23,6 +24,7 @@ import * as THREE from 'three/webgpu';
 import { Fn, float, getViewPosition, ivec2, length, mix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
 import { afterImage } from 'three/examples/jsm/tsl/display/AfterImageNode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
+import { gaussianBlur } from 'three/examples/jsm/tsl/display/GaussianBlurNode.js';
 import { ClusteredLighting } from 'three/examples/jsm/lighting/ClusteredLighting.js';
 import { mountPage, readPad } from './page';
 
@@ -46,7 +48,7 @@ document.body.append(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x4060a0);
-const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 100);
+const camera = new THREE.PerspectiveCamera(params.has('blurred') ? 25 : 70, innerWidth / innerHeight, 0.1, 100);
 camera.position.set(0, 1.6, 3);
 
 const box = (color: number, x: number, y: number, z: number) => {
@@ -122,7 +124,7 @@ let pipeline: THREE.RenderPipeline | null = null;
 if (mode === 'pipeline' || mode === 'closed') {
   const world = pass(scene, camera).getTextureNode();
   // Without the glow: in a smaller picture it is wider, and tints the red.
-  const picture = params.has('pixels') ? rtt(world).load(ivec2(screenCoordinate.xy)) : world.add(bloom(world, 0.3));
+  const picture = params.has('pixels') ? rtt(world).load(ivec2(screenCoordinate.xy)) : params.has('blurred') ? gaussianBlur(world, vec2(1.7), 4, { resolutionScale: 0.25 }) : world.add(bloom(world, 0.3));
   pipeline = new THREE.RenderPipeline(renderer, mode === 'closed' ? Fn(() => vec4(picture.rgb, world.a))() : picture);
 }
 const trail = uniform(0.98);

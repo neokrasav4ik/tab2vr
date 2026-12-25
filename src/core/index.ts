@@ -585,7 +585,12 @@ export class Tab2VR {
   }
 
   private onRender(v: View, args: Parameters<RenderFn>): void {
-    if (this.drawingEyes) { if (this.eyePipeline) this.noteInside(v, args); v.render.apply(v.renderer, args); return; }
+    if (this.drawingEyes) {
+      if (this.eyePipeline) this.noteInside(v, args);
+      const draw = () => { v.render.apply(v.renderer, args); }, blurs = (this.eyePipeline ?? this.frameSteps)?.blurs;
+      if (blurs) blurs.during(args[0], draw); else draw();
+      return;
+    }
     const [scene, camera] = args as [Scene, PerspectiveCamera];
     const r = v.renderer;
     const target = r.getRenderTarget() as WebGLRenderTarget | null;

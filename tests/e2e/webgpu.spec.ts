@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { aimAt, button, enterVr, expectReadyMenu, eyes, frames, noteShaders, pull, xrFrames } from './helpers';
+import { aimAt, button, enterVr, expectReadyMenu, eyes, frames, noteShaders, pull, putCardsAway, xrFrames } from './helpers';
 
 // WebGPU on the processor: works on any machine, slowly.
 test.use({ launchOptions: { args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } });
@@ -286,6 +286,44 @@ for (const [mode, how] of [['steps', { frameSteps: true }], ['pipeline', { eyePi
   expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
   await page.evaluate(() => window.__tab2vr.exit());
   await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test('what a page blurs is as wide against the things in its world as on the flat screen', async ({ page }, info) => {
+  const errors = await open(page, 'mode=pipeline&blurred');
+  /** Along a line through the red box: from where it begins to be red to where it is, as a part of its width. */
+  const soft = async (part: number) => {
+    const shot = await page.screenshot();
+    return page.evaluate(async ([data, part]) => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + data;
+      await image.decode();
+      const c = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }), ctx = c.getContext('2d')!;
+      ctx.drawImage(image, 0, 0);
+      const w = Math.round(image.width * (part as number)), px = ctx.getImageData(0, 0, w, image.height).data;
+      const red = (x: number, y: number) => px[(y * w + x) * 4]! - px[(y * w + x) * 4 + 1]!;
+      let best = { x: 0, y: 0, v: 0 };
+      for (let y = 0; y < image.height; y += 4) for (let x = 0; x < w; x += 4) if (red(x, y) > best.v) best = { x, y, v: red(x, y) };
+      let at = best.x, low = 0, high = 0, end = best.x;
+      while (at > 0 && red(at, best.y) > best.v * 0.1) { if (red(at, best.y) > best.v * 0.9) high = at; at--; }
+      low = at;
+      while (end < w - 1 && red(end, best.y) > best.v * 0.5) end++;
+      return (high - low) / (end - (high + low) / 2);
+    }, [shot.toString('base64'), part] as const);
+  };
+  const flat = await soft(1);
+  await info.attach('flat', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  await keepSize(page);
+  await putCardsAway(page);
+  await page.waitForTimeout(1500);
+  await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
+  const vr = await soft(0.5);
+  info.annotations.push({ type: 'soft', description: `${flat} ${vr}` });
+  expect(flat).toBeGreaterThan(0.03);
+  expect(vr / flat).toBeGreaterThan(0.6);
+  expect(vr / flat).toBeLessThan(1.6);
   expect(errors).toEqual([]);
 });
 
