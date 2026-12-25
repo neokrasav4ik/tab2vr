@@ -91,3 +91,35 @@ for (const three of ['three', 'three-r150']) for (const every of [0, 250]) test(
   const red = await eyes(page, 'red');
   expect(Math.min(red.left.count, red.right.count), 'the page looks up, the head looks straight ahead').toBeGreaterThan(100);
 });
+
+for (const three of ['three', 'three-r150', 'three-r128']) test(`${three}: a frame that the page leaves out is drawn where the world would be by then`, async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto(`/?three=${three}&leaves=6&matrices=ahead`);
+  await expect.poll(() => frames(page)).toBeGreaterThan(3);
+  await enterVr(page);
+  const drive = () => page.evaluate(() => new Promise<{ stood: number; repeated: number; movedOn: number }>((ok) => {
+    const T = window.__tab2vr as unknown as { stats: { repeated: number; movedOn: number }; rig: { stood: { x: number } }; active: { renderer: { xr: { getSession(): XRSession } } } };
+    const session = T.active.renderer.xr.getSession(), { repeated, movedOn } = T.stats;
+    let n = 0, last = NaN, stood = 0;
+    const look = () => {
+      const { x } = T.rig.stood;
+      if (x === last) stood++;
+      last = x;
+      if (++n < 90) session.requestAnimationFrame(look);
+      else ok({ stood, repeated: T.stats.repeated - repeated, movedOn: T.stats.movedOn - movedOn });
+    };
+    session.requestAnimationFrame(look);
+  }));
+  await expect.poll(() => xrFrames(page)).toBeGreaterThan(40);
+  const r = await drive();
+  expect(r.repeated, 'the page leaves frames out').toBeGreaterThan(10);
+  expect(r.movedOn, 'most of them are moved on').toBeGreaterThan(r.repeated / 2);
+  expect(r.stood, 'the world goes on in those').toBeLessThanOrEqual(r.repeated - r.movedOn + 1);
+
+  await page.evaluate(() => { (window.__fixture as unknown as { loading: boolean }).loading = true; });
+  await page.waitForTimeout(300);
+  const paused = await drive();
+  expect(paused.movedOn, 'in a pause it stands still').toBe(0);
+  expect(paused.stood).toBeGreaterThan(80);
+});

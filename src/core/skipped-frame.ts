@@ -1,6 +1,6 @@
 // A page that draws at most 60 times a second leaves out every sixth frame of a headset with 72. The world would stand still in that one,
 // and at speed that is seen as a stutter. The page's frames before it tell how everything moves: in the left out one it is drawn that much further.
-import type { Matrix4, Object3D, PerspectiveCamera, Scene } from 'three';
+import type { Matrix4, Object3D, PerspectiveCamera, Scene, SkinnedMesh } from 'three';
 
 const KNOWN = 3; // frames in a row that the page has drawn, before one is left out: two tell the step, the third that it is steady
 const FAR = 2.5; // one step this many times the step before is a jump: a cut to another camera, a new place
@@ -23,6 +23,21 @@ export function moveOn(now: ArrayLike<number>, before: ArrayLike<number>, k: num
   }
   for (let i = 0; i < 16; i++) out[i] = i >= 12 || turned ? now[i]! + (now[i]! - before[i]!) * k : now[i]!;
   return true;
+}
+
+interface Moved { o: Object3D; own: Matrix4['elements']; to: Matrix4['elements'] }
+
+/** The bones of a body are placed in the world: its own place goes with them, or it would be moved on twice. */
+function bind(o: Object3D): void {
+  const body = o as SkinnedMesh;
+  if (body.isSkinnedMesh && body.bindMode === 'attached') body.bindMatrixInverse.copy(body.matrixWorld).invert();
+}
+
+/** Another function on this one object. Returns what gives the old one back. */
+function instead<T extends object, K extends keyof T>(o: T, name: K, make: (theirs: T[K]) => T[K]): () => void {
+  const own = Object.getOwnPropertyDescriptor(o, name);
+  Object.defineProperty(o, name, { value: make(o[name]), configurable: true, writable: true });
+  return () => { if (own) Object.defineProperty(o, name, own); else delete o[name]; };
 }
 
 export class SkippedFrame {
@@ -61,24 +76,27 @@ export class SkippedFrame {
     this.row = 0;
     if (row) this.skips.push(this.frame); else this.skips.length = 0;
     const k = (time - last) / (last - before);
-    if (!was || row < KNOWN || !(k > 0 && k < 1.6) || !('matrixWorldAutoUpdate' in camera) || !this.steady(camera)) { draw(); return false; }
-    const held: [Object3D, boolean, Matrix4['elements']][] = [];
+    if (!was || row < KNOWN || !(k > 0 && k < 1.6) || !this.steady(camera)) { draw(); return false; }
+    const moved: Moved[] = [], known = new Set<Object3D>();
     const move = (o: Object3D) => {
       const s = this.seen.get(o);
-      if (!s || s.frame !== this.frame || s.count < 2) return;
-      const own = [...o.matrixWorld.elements] as Matrix4['elements'];
-      if (!moveOn(s.at, s.before, k, o.matrixWorld.elements)) return;
-      held.push([o, o.matrixWorldAutoUpdate, own]);
-      o.matrixWorldAutoUpdate = false;
+      if (!s || s.frame !== this.frame || s.count < 2 || known.has(o)) return;
+      const to = [...o.matrixWorld.elements] as Matrix4['elements'], own = [...to] as Matrix4['elements'];
+      if (moveOn(s.at, s.before, k, to)) { known.add(o); moved.push({ o, own, to }); }
     };
-    try {
-      scene.traverseVisible(move);
-      if (!held.some(([o]) => o === camera)) move(camera);
-      draw();
-    } finally {
-      for (const [o, auto, own] of held) { o.matrixWorld.fromArray(own); o.matrixWorldAutoUpdate = auto; o.matrixWorldNeedsUpdate = true; }
+    scene.traverseVisible(move);
+    move(camera);
+    // three.js places everything anew before it draws (before r152 whatever `matrixWorldAutoUpdate` says): moved on right after that
+    const place = () => { for (const { o, to } of moved) { o.matrixWorld.fromArray(to); bind(o); } };
+    const undo = [
+      instead(scene, 'updateMatrixWorld', (theirs) => (force?: boolean) => { theirs.call(scene, force); place(); }),
+      instead(camera, 'updateWorldMatrix', () => () => { /* it is where it has to be */ }),
+    ];
+    try { place(); draw(); } finally {
+      for (const back of undo) back();
+      for (const { o, own } of moved) { o.matrixWorld.fromArray(own); bind(o); o.matrixWorldNeedsUpdate = true; }
     }
-    return held.length > 0;
+    return moved.length > 0;
   }
 
   private lastStep = 0;

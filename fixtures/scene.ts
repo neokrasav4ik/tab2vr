@@ -44,6 +44,7 @@
 //   ?cull=own                           looks up, and leaves out the red box itself when that is not in view
 //   ?flash=on                           the red box is there in every other frame only, like the flash of a shot
 //   ?asks=eye                           before every second draw it asks the camera it gets where that looks
+//   ?leaves=<n>                         leaves out every n-th frame, as a page does that keeps to less than the screen shows
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
 //   ?ui=menu | hud | form | list | column | tools | named | broad | icons | result | map | canvas | eye-hud | picture | dash | beside | closed      HTML interface over the canvas
 //   ?shadows=switch                    any: a lamp with shadows; the events shadows-off and shadows-on switch them as a page does that finds itself slow
@@ -694,7 +695,8 @@ const shadows = params.has('shadows') ? (() => {
 
 const rest = Number(params.get('every') ?? 0), copy = params.get('copy');
 const flash = params.get('flash') === 'on';
-let drawnAt = -Infinity;
+let drawnAt = -Infinity, asked = 0;
+const leaves = Number(params.get('leaves') ?? 0);
 const goal = new THREE.Vector3(0, 1.6, 3);
 Object.assign(state, { goal });
 const frustum = params.get('cull') === 'own' ? new THREE.Frustum() : null, inView = new THREE.Matrix4();
@@ -719,7 +721,7 @@ if (params.has('loads')) {
   addEventListener('fixture:loaded', () => { scene.add(...all); }, { once: true });
 }
 function frame(time = 0): void {
-  if (state.loading || time - drawnAt < rest) return;
+  if (state.loading || time - drawnAt < rest || (leaves && ++asked % leaves === 0)) return;
   drawnAt = time;
   if (shooter && !document.pointerLockElement && (still ? --redraws < 0 : ++look.skipped % 3)) return;
   if (mode === 'game' || shooter) play(time);
@@ -745,6 +747,7 @@ function frame(time = 0): void {
     const t = performance.now() / 1000;
     camera.position.set(4 * Math.sin(t / 2), 1.6 + 0.05 * Math.sin(t * 4 * Math.PI), 4 * Math.cos(t / 2));
   }
+  if (params.get('matrices') === 'ahead') camera.position.x = ((time / 1000) % 20) * 0.05; // slowly past the boxes, by the clock of the frame
   if (params.get('matrices') === 'chase') { // it asks where the camera is (what stands in its way), and then moves it a part of the way
     camera.updateMatrixWorld();
     camera.position.lerp(goal, 0.04);
