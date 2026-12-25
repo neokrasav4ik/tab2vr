@@ -511,4 +511,9 @@ describe('which steps only blur what moves', () => {
   it('not one that tells such a step how things have moved', () => {
     expect(only(step(world, []), step(moves, [world], true), step(smooth, [world, moves, old]))).toEqual([false, false, false]);
   });
+  it('one whose picture is smoothed afterwards does, once that has turned out to be only a picture', () => {
+    const calls = [step(world, []), step(moves, [world], true), step(smooth, [world, moves, old])];
+    const found = blurring(calls as never[], ((v: unknown) => v ?? undefined) as never, () => false, (v) => v !== moves);
+    expect(calls.map((c) => found.has(c as never))).toEqual([false, true, false]);
+  });
 });

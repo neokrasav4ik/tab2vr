@@ -196,13 +196,14 @@ export function memories<T extends Reads>(calls: readonly T[], of: (texture: unk
 /**
  * Steps that know the last view and have nothing to do with the last picture: they blur what moves. The others find the place of a point in
  * that picture, or tell it to a later step that does.
- * `moves`: this may be a picture of how things have moved.
+ * `moves`: this may be a picture of how things have moved. `tells`: so may this be, which such a step has made and a later one reads: a
+ * picture that is blurred before its edges are smoothed tells nothing.
  */
-export function blurring<T extends Reads>(calls: readonly T[], of: (texture: unknown) => WebGLRenderTarget | undefined, moves: (texture: unknown) => boolean = () => false): Set<T> {
+export function blurring<T extends Reads>(calls: readonly T[], of: (texture: unknown) => WebGLRenderTarget | undefined, moves: (texture: unknown) => boolean = () => false, tells: (texture: unknown) => boolean = () => true): Set<T> {
   const found = new Set<T>(), drawn = new Set<unknown>();
   for (const c of calls) {
-    const read = new Set([...c.uniforms, ...c.shows].map(({ value }) => of(value)).filter((t) => !!t));
-    if ([...read].some((t) => !drawn.has(t) && t.width * t.height > FEW)) for (const b of found) { if (read.has(b.target!)) found.delete(b); }
+    const all = [...c.uniforms, ...c.shows].map(({ value }) => value), read = new Set(all.map(of).filter((t) => !!t));
+    if ([...read].some((t) => !drawn.has(t) && t.width * t.height > FEW)) for (const b of found) { if (all.some((v) => of(v) === b.target && !!b.target && tells(v))) found.delete(b); }
     else if (c.uniforms.some((u) => (u as Partial<Kept>).old || moves(u.value))) found.add(c);
     drawn.add(c.target);
   }
@@ -277,6 +278,8 @@ export class LastPicture {
   heads: { blur: HeadBlur; ways: (eye: number) => Ways | null } | null = null;
   /** Pictures that may say how things have moved: the page's world is drawn to them, or a step as large as that. */
   private moves = new Set<Texture>();
+  /** What a step that knows how things have moved has made for one that smooths: that again, or a picture? They are looked at. */
+  private readonly told = new Set<Texture>();
 
   /** What a step that blurs gets instead of the page's picture of how things have moved. */
   private steady(uniforms: Iterable<Pick<Kept, 'uniform' | 'value'>>, eye: number): Array<readonly [Uniform, Texture]> {
@@ -369,9 +372,15 @@ export class LastPicture {
             if ((args[1] as PerspectiveCamera).isPerspectiveCamera) size = target.width * 1e5 + target.height;
             if (size === target.width * 1e5 + target.height) for (const t of texturesOf(target)) if (this.heads.blur.mayBe(t)) this.moves.add(t);
           }
-          this.heads.blur.among(this.moves);
         }
-        const only = blurring(this.calls, of, (t) => this.moves.has(t as Texture));
+        this.told.clear();
+        const only = blurring(this.calls, of, (t) => this.moves.has(t as Texture), (t) => {
+          if (!this.heads) return true;
+          const tells = this.heads.blur.tells(t as Texture);
+          if (tells) this.told.add(t as Texture);
+          return tells;
+        });
+        this.heads?.blur.among([...this.moves, ...this.told]);
         for (const c of this.calls) for (const [, m] of c.worn) for (const one of [m].flat()) if (c.args && !(c.args[1] as PerspectiveCamera).isPerspectiveCamera) { if (only.has(c)) this.blurs.add(one); else this.blurs.delete(one); }
       }
       this.apart = apart && this.twins.size > 0;
@@ -532,6 +541,7 @@ export class LastPicture {
     if (blur) this.blurring?.(true);
     for (const { uniform, value, live } of uniforms) uniform.value = live ? live(this.camera, this.eye) : this.asSeen(value);
     if (blur) this.blurring?.(false);
+    if (this.told.size && this.heads) for (const { value } of [...uniforms, ...shows]) if (this.told.has(value as Texture)) this.heads.blur.notice(value as Texture, this.heads.ways(this.eye), this.asSeen(value) as Texture);
     if (blur) for (const [uniform, texture] of this.steady(uniforms, this.eye)) uniform.value = texture;
     try { this.renderer.render(...args); } finally {
       uniforms.forEach(({ uniform }, i) => { uniform.value = values[i]; });

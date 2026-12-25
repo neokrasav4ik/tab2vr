@@ -17,6 +17,8 @@ const FLOAT = 1015, HALF = 1016; // three.js: what a texture is made of
 const W = 24, H = 16; // points that are looked at
 const TURNED = 0.012; // of the half width: less tells nothing
 const TRIES = 40; // that many looks at one picture that show no way
+const LOOKS = 12; // that many at what a step has made, without a hint of a way: it is a picture
+const RED = 1028, RED_INT = 1029;
 const AGREE = 0.3; // so many of the points have to move with the world: the others are the game's people, or hands
 const FEW = 24; // points, less are chance: a helmet may leave only a slit to see through
 const NEAR = 1.15; // numbers that are the same but for how they were rounded
@@ -105,6 +107,19 @@ export class HeadBlur {
     return !this.broken && (texture.type === FLOAT || texture.type === HALF) && (this.known.get(texture)?.tries ?? 0) < TRIES;
   }
 
+  /** A step has made this out of the ways: may it be ways again? Until it has been looked at, yes. */
+  tells(texture: Texture): boolean {
+    if (this.broken) return true;
+    if (texture.type !== FLOAT && texture.type !== HALF) return false; // too coarse for a place in a picture
+    if ((texture.format as number) === RED || (texture.format as number) === RED_INT) return false; // one number is no way
+    const { tries = 0, guess, scale } = this.known.get(texture) ?? {};
+    return !!scale || tries < (guess ? TRIES : LOOKS);
+  }
+  /** Looks at such a one, when it is its turn. */
+  notice(texture: Texture, ways: Ways | null, now = texture): void {
+    if (!ways || this.broken) return;
+    try { this.poll(); this.ask(texture, now, ways.seen); } catch { this.broken = true; }
+  }
   /** One is looked at after another. */
   among(textures: Iterable<Texture>): void {
     let least = Infinity;
@@ -119,7 +134,7 @@ export class HeadBlur {
       this.poll();
       const { scale } = this.known.get(texture) ?? {};
       if (scale) return this.clean(texture, now, of, ways, scale);
-      if (!this.asked && texture === this.next && Math.max(...[-0.8, 0, 0.8].map((x) => Math.hypot(...wayAt(ways.seen, x, 0)))) > TURNED) this.look(texture, now, ways.seen);
+      this.ask(texture, now, ways.seen);
     } catch { this.broken = true; }
     return null;
   }
@@ -129,6 +144,9 @@ export class HeadBlur {
     return properties?.get(texture).__webglTexture ?? null;
   }
 
+  private ask(texture: Texture, now: Texture, seen: Way): void {
+    if (!this.asked && texture === this.next && Math.max(...[-0.8, 0, 0.8].map((x) => Math.hypot(...wayAt(seen, x, 0)))) > TURNED) this.look(texture, now, seen);
+  }
   private look(texture: Texture, now: Texture, seen: Way): void {
     const { gl } = this, from = this.glOf(now);
     if (!from) return;
