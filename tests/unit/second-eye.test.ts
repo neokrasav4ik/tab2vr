@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { Matrix4, PerspectiveCamera, Vector3 } from 'three';
-import { differing, wideLens } from '../../src/core/second-eye';
+import { differing, forget, wideLens } from '../../src/core/second-eye';
 
 const NEAR = 0.1;
 /** An eye of a headset: its lens is uneven, and it is turned outwards. */
@@ -45,4 +45,15 @@ it('tells whose numbers differ', () => {
   expect([...differing(uniforms, of(a), of(b))!]).toEqual([uniforms[0], uniforms[2]]);
   expect(differing(at(4, 20), of(new Float32Array([1])), of(new Float32Array(1)))).toBe(null);
   expect(differing([...uniforms, {}], of(a), of(b)), 'one is nowhere').toBe(null);
+});
+
+it('numbers to set again are forgotten, but never a list of the page\'s own', () => {
+  const values = [1, 2], buffer = new Float32Array([1, 2]), old = new Float32Array([1, 2]), list = new Float32Array([1, 2]);
+  forget({ uniforms: [], values, buffer });
+  forget({ uniforms: [], buffer: old }); // an older three.js compares with the buffer itself
+  forget({ buffer: list });
+  expect(values).toEqual([NaN, NaN]);
+  expect([...buffer]).toEqual([1, 2]);
+  expect([...old]).toEqual([NaN, NaN]);
+  expect([...list]).toEqual([1, 2]);
 });

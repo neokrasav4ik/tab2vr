@@ -74,6 +74,14 @@ export function differing(uniforms: readonly Uniform[], a: Uint8Array, b: Uint8A
   return found;
 }
 
+/**
+ * three.js is to set these numbers again next time, although they are the same. A list of numbers (where many trees stand) it sets
+ * each time anyway, and that list is the page's own: it is read again for the next thing, and must stay as it is.
+ */
+export function forget(binding: Pick<Binding, 'buffer' | 'values' | 'uniforms'>): void {
+  if (binding.uniforms) (binding.values ?? binding.buffer as Float32Array | null | undefined)?.fill(NaN);
+}
+
 /** Has the thing a function of its own that three.js calls when it draws it? */
 function plain(o: Object3D, name: 'onBeforeRender' | 'onAfterRender'): boolean {
   let base: unknown;
@@ -381,7 +389,7 @@ export class SecondEye {
       },
       updateBinding(binding) {
         if (self.silent && !binding.groupNode?.shared && !binding.uniforms?.some((u) => u.nodeUniform?.node && self.ofEye.has(u.nodeUniform.node))) { // the first eye has set it, and three.js is to set it again next time
-          (binding.values ?? binding.buffer as Float32Array | null | undefined)?.fill(NaN);
+          forget(binding);
           return;
         }
         was.updateBinding.call(this, binding);
