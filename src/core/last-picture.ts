@@ -400,6 +400,9 @@ export class LastPicture {
     this.noted = this.now = null;
   }
 
+  /** Who draws a step of the page. */
+  steps: ((scene: Object3D, camera: PerspectiveCamera, target: WebGLRenderTarget | null, draw: () => void) => void) | null = null;
+
   /** The same picture from where the page's camera is now. `stand`: draws with a camera put where that one is. `eye`: which one that is.
    * `apart`: this eye is always drawn like this, and the page itself draws the other one. */
   play(stand: (camera: PerspectiveCamera, draw: () => void) => void, eye = 0, apart = false): void {
@@ -438,7 +441,7 @@ export class LastPicture {
         this.to = c.target;
         this.set(c);
         this.now = apart ? c : null; // else the page has gone on since
-        const draw = () => this.redo(c);
+        const again = () => this.redo(c), draw = c.args && this.steps ? () => { this.steps!(c.args![0], c.args![1] as PerspectiveCamera, c.target, again); } : again;
         if (c.follows) stand(c.args![1] as PerspectiveCamera, draw); else draw();
       }
     } finally {

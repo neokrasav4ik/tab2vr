@@ -38,6 +38,7 @@
 //                                               draws the world into a buffer with a depth texture, which its own shader reads before that
 //   ?pad=off | keys                     never asks for a gamepad; keys: asks, but its pause is only on the keyboard
 //   ?blur=on                            composer: smears its picture by how far each point has moved since the last frame
+//   ?spot=on                            composer: its last step draws a spot in the middle of the picture
 //   ?trail=on                           composer: what has been seen fades out over the next frames
 //   ?drive=walk | steps | car | plane | board | above | range     game: W, A, S and D walk, drive a car, or steer what flies by itself
 //   ?cull=own                           looks up, and leaves out the red box itself when that is not in view
@@ -242,6 +243,8 @@ if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
   }
   if (params.get('trail') === 'on') composer.addPass(new AfterimagePass(0.85));
   composer.addPass(new ShaderPass(CopyShader));
+  if (params.get('spot') === 'on') composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { vec2 r = vUv - 0.5; gl_FragColor = dot(r, r) < 0.004 ? vec4(1.0, 0.0, 1.0, 1.0) : texture2D(tDiffuse, vUv); }' }));
 }
 
 // The same grey as on the wall comes out of the page's own shaders too, which know nothing about colour spaces.

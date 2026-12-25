@@ -788,7 +788,7 @@ export class Tab2VR {
       if (this.lean && !eyes && !eyeFrames!.isSecond) this.unseenShadows?.noteReuse(scene);
       const run = this.lean ? () => { this.lean!.draw(scene, v.depth === 1 ? eyeFrames!.last?.now ?? null : null, own, eyes && { camera, eyes }); } : own;
       if (this.profile?.handCamera && !main) eyeFrames!.asEye(args[1] as PerspectiveCamera, run, apart, !this.picksPicture ? null : args[0] as Scene); else run();
-    }, drawn = () => { if (v.depth === 1) eyeFrames!.withNumbers(v.selector.main, draw, args[1] as PerspectiveCamera, args[0] as Scene); else draw(); };
+    }, drawn = () => { if (v.depth === 1) eyeFrames!.withNumbers(v.selector.main, main ? draw : () => { eyeFrames!.fromMiddle(args[0] as Scene, args[1] as PerspectiveCamera, toScreen ? null : target, draw); }, args[1] as PerspectiveCamera, args[0] as Scene); else draw(); };
     this.stats[main ? 'main' : toScreen ? 'post' : 'aux']++;
     const fire = main && this.aimDepth && v.depth === 1 ? () => eyeFrames!.fire : null;
     if (main && !toScreen && !eyeFrames!.last?.isPlaying) eyeFrames!.drewWorld(target!);

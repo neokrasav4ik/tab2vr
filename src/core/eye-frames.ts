@@ -11,6 +11,8 @@ import type { FinishPass } from './page-finish';
 import type { LastPicture } from './last-picture';
 import { drawAim, drawMarks, type Mark } from './marks';
 import type { V3 } from './orbit';
+import { aheadOf } from './eye-middle';
+import type { FlatCamera } from './overlays';
 import { onlyCovers } from './headset-layer';
 import { AskedSize, OwnSize } from './own-size';
 import { SameLevels } from './same-levels';
@@ -505,10 +507,16 @@ export class EyeFrames {
     if (!this.applied) c.updateMatrixWorld();
     this.updateEye(); // and what hangs on it: the rest of the world stays where it was
     shadowMap.autoUpdate = false;
-    this.withNumbers(null, () => { last.play((camera, draw) => {
+    this.withNumbers(null, () => { last.steps = (scene, camera, target, draw) => { this.fromMiddle(scene, camera, target, draw); }; try { last.play((camera, draw) => {
       const world = camera.matrixWorld.clone();
       this.from(camera, world, c.matrixWorld.clone(), () => { this.left = { camera, world }; try { draw(); } finally { this.left = null; } });
-    }, this.index, this.once && this.index > 0); });
+    }, this.index, this.once && this.index > 0); } finally { last.steps = null; } });
+  }
+
+  /** A step over the whole picture counts from where this eye looks straight ahead. */
+  fromMiddle(scene: Object3D, camera: FlatCamera, target: WebGLRenderTarget | null, draw: () => void): void {
+    if (!this.eye || !this.applied) return draw();
+    aheadOf(this.renderer.getContext(), this.eye.projectionMatrix, this.told, { scene, camera, target, toScreen: !target || target === this.target || target === this.screen }, draw);
   }
 
   /** While `draw` runs, everything the page has made of its camera's matrices is about this eye. `scene`: where its objects are. */
