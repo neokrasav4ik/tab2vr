@@ -223,6 +223,43 @@ test("a pipeline for each eye: a light's map of its shadows is drawn once for bo
   expect(errors).toEqual([]);
 });
 
+test("a pipeline for each eye: a light's map that is drawn in every second picture is no memory of an eye, and what reads it is drawn once", async ({ page }) => {
+  const errors = await open(page, 'mode=pipeline&lights');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  const found = await page.evaluate(async () => {
+    interface Shadow { autoUpdate: boolean; needsUpdate: boolean; map: { texture: object; depthTexture: object } | null; updateMatrices(l: unknown): void }
+    interface Lamp { castShadow: boolean; shadow?: Shadow }
+    interface Second { tapes: Array<{ items: object[] }> }
+    const t = window.__tab2vr as unknown as { active: { selector: { main: { traverse(f: (o: Lamp) => void): void } } }; frameStats: { frames: number }; eyePipeline: { second: Second; history: { remembered: Map<object, unknown> } } };
+    let lamp: Lamp | null = null, maps = 0, kept = 0, bundled = 0, looks = 0;
+    t.active.selector.main.traverse((o) => { if (o.castShadow && o.shadow) lamp = o; });
+    const { shadow } = lamp! as Required<Lamp>, { updateMatrices } = shadow;
+    shadow.updateMatrices = function (l) { maps++; updateMatrices.call(this, l); };
+    shadow.autoUpdate = false;
+    let from = 0;
+    for (let last = t.frameStats.frames, end = last + 80; t.frameStats.frames < end;) {
+      if (t.frameStats.frames !== last) {
+        last = t.frameStats.frames;
+        if (last % 2) shadow.needsUpdate = true;
+        if (last > end - 30) { // by then it is known what is the same for both
+          if (!from) { from = last; maps = 0; }
+          looks++;
+          if ([shadow.map!.texture, shadow.map!.depthTexture].some((m) => t.eyePipeline.history.remembered.has(m))) kept++;
+          if (t.eyePipeline.second.tapes[0]!.items.some((i) => 'bundle' in i)) bundled++;
+        }
+      }
+      await new Promise((ok) => setTimeout(ok, 2));
+    }
+    return { kept, bundled: bundled / looks, each: maps / (t.frameStats.frames - from) };
+  });
+  expect(found.kept).toBe(0);
+  expect(found.bundled).toBeGreaterThan(0.8);
+  expect(found.each).toBeGreaterThan(0.3);
+  expect(found.each).toBeLessThan(0.7);
+  expect(errors).toEqual([]);
+});
+
 test('a pipeline for each eye: the world is gone through once, and the second eye sees the same as if it were gone through again', async ({ page }, info) => {
   const errors = await open(page, 'mode=pipeline&lights');
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
@@ -276,7 +313,7 @@ test('a pipeline for each eye: the world is gone through once, and the second ey
 });
 
 test('a pipeline for each eye: a mirror in the world has the same in it for the second eye, whether that is gone through again or not', async ({ page }, info) => {
-  const errors = await open(page, 'mode=pipeline');
+  const errors = await open(page, 'mode=pipeline&pixels&mirror');
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
   await enterVr(page);
   await keepSize(page);
@@ -288,7 +325,7 @@ test('a pipeline for each eye: a mirror in the world has the same in it for the 
   const twice = await eyes(page, 'yellow');
   info.annotations.push({ type: 'numbers', description: JSON.stringify({ once, twice }) });
   for (const side of ['left', 'right'] as const) {
-    expect(twice[side].count).toBeGreaterThan(10);
+    expect(twice[side].count).toBeGreaterThan(300);
     expect(Math.abs(once[side].count - twice[side].count)).toBeLessThanOrEqual(Math.max(3, twice[side].count * 0.05));
   }
   expect(errors).toEqual([]);

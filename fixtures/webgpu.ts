@@ -22,6 +22,7 @@
 //   ?lights=plain | clustered           red lights along a white wall, sorted by three.js into the parts of the picture they reach, or not
 //   ?wet                                before its pipeline the page draws what a wet street shows: a scene of its own, with the player's camera
 //   ?puddles                            before its pipeline the page draws what puddles show: the world straight above the player, into a large square
+//   ?mirror                             a large mirror ahead shows a yellow box that stands behind the player
 //   ?told                               rows of boxes, each told by the page where the camera is: upper row all the same, lower row how far it is
 //                                       from that box. Magenta: that is not where the camera of the picture is
 //   ?webgl                              WebGPURenderer without WebGPU
@@ -100,6 +101,19 @@ const mirror = new THREE.Mesh(new THREE.PlaneGeometry(3, 1), new THREE.MeshBasic
 mirror.add(mirrored.target);
 mirror.position.set(1.5, 0.6, -1);
 scene.add(mirror);
+if (params.has('mirror')) { // a wall of it, with a large yellow box in it that stands behind the player
+  mirror.position.set(0, 1.6, -1);
+  mirror.scale.set(4, 5, 1);
+  box(0xa0a000, 3, 2.8, 4.5).scale.setScalar(3);
+  // Up to r187 a mirror of three.js left the function in place that draws each thing.
+  type Mirrored = { updateBefore(frame: unknown): unknown };
+  const base = (mirrored as unknown as { _reflectorBaseNode: Mirrored })._reflectorBaseNode, { updateBefore } = base;
+  base.updateBefore = function (frame) {
+    const draw = renderer.getRenderObjectFunction(), { setRenderTarget } = renderer;
+    renderer.setRenderTarget = function (...args) { renderer.setRenderTarget = setRenderTarget; renderer.setRenderObjectFunction(draw!); return setRenderTarget.apply(this, args); };
+    try { return updateBefore.call(this, frame); } finally { renderer.setRenderTarget = setRenderTarget; }
+  };
+}
 
 const sunny = new THREE.Vector3(0, 2.2, 2.05), fromCamera = uniform(new THREE.Vector3());
 if (params.has('sun')) {

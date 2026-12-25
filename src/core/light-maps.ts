@@ -14,18 +14,21 @@ export class LightMaps {
   private left = 0;
 
   /**
-   * Until the returned function is called, the maps that were drawn for the first eye stay as they are. `drawn` tells which these are:
-   * a light that the first eye had no map of gets one for the second.
+   * Before an eye is drawn. Until the returned function is called, the maps that were drawn for the first eye stay as they are. `drawn` tells
+   * which these are: a light that the first eye had no map of gets one for the second. `maps`: what both eyes read alike, also where the page
+   * itself says when a map is drawn anew: that happens once, for whichever eye comes first.
    */
-  keep(world: Object3D | null, drawn: (t: PageTexture) => boolean): { maps: PageTexture[]; back: () => void } {
-    this.find(world);
+  keep(world: Object3D | null, eye: number, drawn: (t: PageTexture) => boolean): { maps: PageTexture[]; back: () => void } {
+    if (!eye) this.find(world);
     const maps: PageTexture[] = [], kept: LightShadow[] = [];
     for (const { castShadow, shadow } of this.lights) {
-      if (!castShadow || !shadow?.autoUpdate || shadow.needsUpdate) continue;
+      if (!castShadow || !shadow) continue;
       const own = picturesOf(shadow);
-      if (!own.some(drawn)) continue;
-      shadow.autoUpdate = false;
-      kept.push(shadow);
+      if (shadow.autoUpdate) {
+        if (!eye || shadow.needsUpdate || !own.some(drawn)) continue;
+        shadow.autoUpdate = false;
+        kept.push(shadow);
+      }
       maps.push(...own);
     }
     return { maps, back: () => { for (const s of kept) s.autoUpdate = true; } };

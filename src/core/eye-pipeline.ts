@@ -163,8 +163,8 @@ export class EyePipeline {
     this.toEyes(eyes, target, (eye, i) => {
       if (this.frame) this.frame.frameId++; // what the page draws once a frame is drawn for every eye
       this.history.begin(i, this.frame?.frameId ?? 0);
-      const shadows = i ? this.lights.keep(this.world(), (t) => this.history.drewFor(0, t)) : null;
-      if (shadows) this.history.share(shadows.maps);
+      const shadows = this.lights.keep(this.world(), i, (t) => this.history.drewFor(0, t));
+      this.history.share(shadows.maps);
       const back = lookThrough(camera, eye), copiesBack = this.copies.toEye(camera, this.world(), i);
       const still = i ? standStill(this.world(), camera) : null;
       this.second.begin(i, eyes, camera);
@@ -176,7 +176,7 @@ export class EyePipeline {
       };
       try {
         if (other && this.canvas.wanted(quad)) this.canvas.draw(target, i, width, height, paint); else paint();
-      } finally { r.autoClear = autoClear; still?.(); shadows?.back(); copiesBack(); back(); this.history.end(); this.second.end(); }
+      } finally { r.autoClear = autoClear; still?.(); shadows.back(); copiesBack(); back(); this.history.end(); this.second.end(); }
     });
   }
 
