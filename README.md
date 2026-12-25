@@ -6,7 +6,7 @@
 
 ## Supported sites
 
-65 games and sites, by genre. Click a genre to open its list.
+66 games and sites, by genre. Click a genre to open its list.
 
 <details>
 <summary><b>Racing and rally (16)</b></summary>
@@ -131,9 +131,10 @@
 </details>
 
 <details>
-<summary><b>Board games (1)</b></summary>
+<summary><b>Board games and pinball (2)</b></summary>
 
 - [King's Gambit](https://medieval-3d-chess.rork.app/) \*: chess with medieval armies in a great hall, against the computer or for two. Choose **TAKE THE FIELD**. Point at a piece and pull the right trigger, then do the same with a square. Left stick: walk around the board, right stick: turn, up and down: rise and sink<br><br><a href="https://medieval-3d-chess.rork.app/"><img src="pictures/kings-gambit.jpg" width="600" alt="King's Gambit"></a>
+- [Graveyard Pinball](https://graveyard-pinball.vercel.app/) \*: a pinball table set in a haunted graveyard, with the whole table in front of you. Press **Enter VR**, then A to start. Pull the left stick down and let go: launch the ball, left and right triggers: flippers, right grip: shake the table, Y: settings<br><br><a href="https://graveyard-pinball.vercel.app/"><img src="pictures/graveyard-pinball.jpg" width="600" alt="Graveyard Pinball"></a>
 
 </details>
 
@@ -145,7 +146,7 @@
 
 </details>
 
-24 of them have their own settings built in. The other 41 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 42 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
