@@ -58,6 +58,8 @@ export class NextPage {
   /** the page in the frame has drawn to the headset */
   private shows = false;
   private readonly sounds = new Set<AudioContext>();
+  /** how the session itself gives its frames */
+  private ask: { of: XRSession; frames: XRSession['requestAnimationFrame'] } | null = null;
 
   constructor(private readonly win: Win, private readonly log: Log, private readonly host: Host) {
     this.watchSound();
@@ -73,6 +75,7 @@ export class NextPage {
   lend(asks: Window): Lent | null {
     const session = this.host.session();
     if (!session || !this.frame || this.frame.contentWindow !== asks) return null;
+    this.tellTimeOf(asks, session);
     const { host, frame } = this, here = (act: () => void) => { if (this.frame === frame) act(); };
     return {
       session,
@@ -80,6 +83,34 @@ export class NextPage {
       gone: () => here(() => host.pause()),
       failed: (why) => here(() => host.end(why)),
     };
+  }
+
+  /**
+   * The session counts its time from the start of this page, the page in the frame from its own: that is minutes less. When it leaves VR
+   * its clock would jump back, and a world that moves by the time since the last frame falls apart.
+   */
+  private tellTimeOf(page: Window, session: XRSession): void {
+    if (this.ask?.of !== session) this.ask = { of: session, frames: session.requestAnimationFrame };
+    const { frames } = this.ask, later = this.win.performance.timeOrigin - page.performance.timeOrigin;
+    session.requestAnimationFrame = (cb) => frames.call(session, (time, frame) => cb(time + later, frame));
+  }
+
+  /**
+   * A page may start its sound only when somebody presses something, and waits for a key or the mouse. The player has pressed enough for the
+   * browser on the page before, but this one hears nothing of it when the race is driven with the controllers: so their trigger is told to it.
+   */
+  wakeSound(session: XRSession): void {
+    const { win, sounds } = this;
+    let left = 3;
+    const pressed = () => win.setTimeout(() => { // what the trigger does by itself comes first
+      if ([...sounds].some((c) => c.state === 'running')) left = 0;
+      if (left-- <= 0) return session.removeEventListener('selectstart', pressed);
+      const to = win.document.documentElement, common = { bubbles: true, cancelable: true, composed: true };
+      for (const type of ['keydown', 'keyup']) to.dispatchEvent(new win.KeyboardEvent(type, { ...common, key: 'Alt', code: 'AltLeft' }));
+      const mouse = { ...common, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+      for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) to.dispatchEvent(new (type.startsWith('p') ? win.PointerEvent : win.MouseEvent)(type, mouse));
+    }, 300);
+    session.addEventListener('selectstart', pressed);
   }
 
   private open(url: string): void {

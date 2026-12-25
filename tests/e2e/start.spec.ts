@@ -104,7 +104,12 @@ const framesInside = (page: Page) => inside(page)?.evaluate(() => (window.__tab2
 test('a game that opens another page stays in VR, with nothing pressed: also when that page goes on, or loads itself again', async ({ page }) => {
   await open(page, '/');
   await enterVr(page);
-  await page.evaluate(() => { Object.assign(window, { first: true }); new AudioContext(); location.href = '/?race=1'; });
+  await page.evaluate(() => {
+    Object.assign(window, { first: true });
+    new AudioContext();
+    document.querySelector('canvas')!.addEventListener('webglcontextlost', () => location.reload());
+    location.href = '/?race=1';
+  });
   await expect.poll(() => framesInside(page), { timeout: 20_000 }).toBeGreaterThan(10);
   expect(page.url()).toContain('race=1');
   const old = await page.evaluate(() => window.__fixture!.frames);
@@ -115,6 +120,11 @@ test('a game that opens another page stays in VR, with nothing pressed: also whe
     await expect.poll(() => framesInside(page), { timeout: 20_000 }).toBeGreaterThan(10);
   }
   expect(page.url()).toContain('race=3');
+  const late = await inside(page)!.evaluate(() => new Promise<number>((done) => { requestAnimationFrame((time) => done(time - performance.now())); }));
+  expect(Math.abs(late), 'the time of a frame is by the clock of the page that gets it').toBeLessThan(1000);
+  await inside(page)!.evaluate(() => { addEventListener('pointerdown', () => { Object.assign(window, { sound: new AudioContext() }); }, { once: true }); });
+  await page.evaluate(() => { window.__xrDevice.controllers.right!.updateButtonValue('trigger', 1); });
+  await expect.poll(() => inside(page)!.evaluate(() => (window as unknown as { sound?: AudioContext }).sound?.state), 'the trigger starts the sound').toBe('running');
   expect(await page.evaluate(() => 'first' in window), 'the tab has not changed its page').toBe(true);
   expect(await page.evaluate(() => window.__fixture!.frames), 'the first page stands still').toBeLessThanOrEqual(old + 1);
   await inside(page)!.evaluate(() => window.__tab2vr.exit());

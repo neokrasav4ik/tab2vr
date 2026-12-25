@@ -960,6 +960,10 @@ export class Tab2VR {
     const entry = this.pausing = new Entry(this.win);
     if (this.active) this.disconnect(this.active);
     this.frames.stop();
+    for (const v of this.views) if (!v.gpu) v.renderer.domElement.addEventListener('webglcontextlost', (e) => {
+      e.stopImmediatePropagation(); // some pages load themselves again then, and it would be instead of the next one
+      this.drop(v);
+    }, { capture: true, once: true });
     this.discardViews();
     this.room?.close();
     this.room = null;
@@ -985,7 +989,9 @@ export class Tab2VR {
       await entry.wait(this.nextView(entry), this.limits.renderer, `nothing in ${this.limits.renderer / 1000} s`);
       this.changing = null;
       await this.enter();
-      if (this.session === session) lent.taken();
+      if (this.session !== session) return;
+      lent.taken();
+      this.nextPage.wakeSound(session);
     } catch (e) {
       if (!entry.cancelled) { this.log.error('going on in VR', e); lent.failed('the next page can\'t go on in VR'); }
     } finally { if (this.changing === entry) this.changing = null; }
