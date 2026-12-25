@@ -493,7 +493,8 @@ if (shooter) {
     look.pitch -= e.movementY * 0.002;
   });
 }
-// `wet`: a pane in front of the red box shows, in magenta, what the page has copied from the screen in the middle of drawing its world. As wide as the drawing buffer says.
+let wetAfter: (() => void) | null = null;
+// `wet`: a pane in front of the red box shows, in magenta, what the page has copied from the screen in the middle of drawing its world. As wide as the drawing buffer says. `wet=after`: copied when the world is finished, and drawn over it.
 if (params.has('wet')) {
   const size = new THREE.Vector2(), seen = { value: null as THREE.FramebufferTexture | null };
   const pane = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.2), new THREE.ShaderMaterial({ uniforms: { seen }, depthWrite: false,
@@ -501,12 +502,16 @@ if (params.has('wet')) {
     fragmentShader: 'uniform sampler2D seen; varying vec4 at; void main() { vec3 c = texture2D(seen, at.xy / at.w * 0.5 + 0.5).rgb; gl_FragColor = vec4(c.r, 0.0, c.r > 0.4 && c.g < 0.25 ? 1.0 : 0.0, 1.0); }' }));
   pane.position.set(0, 1.6, 2.2);
   pane.renderOrder = 9;
-  pane.onBeforeRender = (r) => {
+  const take = (r: THREE.WebGLRenderer) => {
     r.getDrawingBufferSize(size);
     if (seen.value?.image.width !== size.x || seen.value.image.height !== size.y) { seen.value?.dispose(); seen.value = new THREE.FramebufferTexture(size.x, size.y); }
     if (Number(THREE.REVISION) < 165) (r.copyFramebufferToTexture as unknown as (p: THREE.Vector2, t: THREE.Texture) => void)(new THREE.Vector2(), seen.value); else r.copyFramebufferToTexture(seen.value);
   };
-  scene.add(pane);
+  if (params.get('wet') !== 'after') { pane.onBeforeRender = take; scene.add(pane); } else {
+    const own = new THREE.Scene();
+    own.add(pane);
+    wetAfter = () => { take(renderer); const { autoClear } = renderer; renderer.autoClear = false; renderer.render(own, camera); renderer.autoClear = autoClear; };
+  }
 }
 
 const drive = params.get('drive'), keys = new Set<string>(), car = { speed: 0, yaw: 0, turns: 0 };
@@ -753,6 +758,7 @@ function frame(time = 0): void {
     if (hdr.steps) hdr.steps(); else renderer.render(hdr.quad, hudCamera);
   }
   else renderer.render(scene, camera);
+  wetAfter?.();
   if (over) { // straight to the screen, with no buffer
     renderer.autoClear = false;
     if (near) renderer.getContext().depthRange(0, 0.05); else renderer.clearDepth();

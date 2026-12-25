@@ -13,7 +13,7 @@ export interface PictureFacts {
   recolored?: boolean;
   /** WebGL: several worlds, one over the other: what the player holds, a cockpit, a sky */
   apart?: boolean;
-  /** WebGL: in the middle of its world the page copies what the screen shows so far: a wet road, glass, water that show the rest. It takes the
+  /** WebGL: the page copies what the screen shows so far, in the middle of its world or after it: a wet road, glass, water that show the rest. It takes the
    *  screen for one picture, but in the simple way both eyes are on it side by side. */
   copied?: boolean;
 }

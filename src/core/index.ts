@@ -145,7 +145,7 @@ interface View {
   buffered: boolean;
   /** … or draws it from inside of a full-screen draw */
   inside: boolean;
-  /** WebGL: it copies the screen while it draws a scene there */
+  /** WebGL: it copies the screen, while it draws a scene there or after it */
   copied: boolean;
   /** which scenes the player's picture is made of; WebGL without a profile only */
   chain: ViewChain | null;
@@ -553,9 +553,12 @@ export class Tab2VR {
     if (!gpu && copy && this.picksPicture) (renderer as { copyFramebufferToTexture: typeof copy }).copyFramebufferToTexture = function (this: unknown, ...args) {
       const t = renderer.getRenderTarget();
       // A flare copies a few points around itself, and knows where the eye is on the screen: that is right as it is.
-      if (!v.copied && v.scenes) v.copied = (!t || t === self.xrTarget) && takesScreen(args, renderer.domElement.width);
-      if (v.copied && self.active === v && t && t === self.eyeFrames?.target && self.eyeFrames.whole && takesScreen(args, t.viewport.z)) return self.screenCopy.run(renderer, t as WebGLRenderTarget, copy, args);
-      return copy.apply(this, args);
+      if (!v.copied) v.copied = (!t || t === self.xrTarget) && takesScreen(args, renderer.domElement.width);
+      const to = self.active === v && self.eyeFrames?.whole ? self.eyeFrames.target as WebGLRenderTarget | null : null; // null: not between the first and the last draw for an eye
+      if (!to || (t && t !== to && t !== self.xrTarget) || !takesScreen(args, to.viewport.z)) return copy.apply(this, args);
+      if (t === to) return self.screenCopy.run(renderer, to, copy, args);
+      renderer.setRenderTarget(to); // between two draws the page's screen is no target
+      try { return self.screenCopy.run(renderer, to, copy, args); } finally { renderer.setRenderTarget(t); }
     };
 
     const self = this;
