@@ -209,6 +209,24 @@ test('a menu at the side is a menu, buttons of the HUD are not', async ({ page }
   expect(await errors(page)).toEqual([]);
 });
 
+test('a list of large buttons at the side is a menu while the keys choose from it, small tools are not', async ({ page }) => {
+  await open(page, 'ui=none');
+  await enterVrByKey(page);
+  const show = (height: number, focus: boolean) => page.evaluate(([height, focus]) => {
+    document.getElementById('list')?.remove();
+    document.body.insertAdjacentHTML('beforeend', `<div id="list" style="position:fixed;left:10px;top:120px">${['Route', 'Missions', 'Weather', 'Garage', 'Records', 'Sound'].map((n) => `<button style="display:block;height:${height}px;padding:0">${n}</button>`).join('')}</div>`);
+    if (focus) document.querySelector<HTMLElement>('#list button')!.focus();
+  }, [height, focus] as const);
+  await show(24, true);
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'hud' });
+  await show(50, false);
+  await page.waitForTimeout(600);
+  expect(await screen(page)).toMatchObject({ state: 'hud' });
+  await show(50, true);
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  expect(await errors(page)).toEqual([]);
+});
+
 test('two large buttons at the side are a menu if one of them starts the game', async ({ page }) => {
   await page.addInitScript(() => {
     const button = 'style="display:block;width:410px;height:70px"';

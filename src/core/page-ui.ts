@@ -878,7 +878,7 @@ export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean |
   const n = covered.filter(Boolean).length;
   if (covered[0] || n >= 4) return true;
   if (hasPanel(win, width, height)) return true;
-  if (hasChoice(win)) return true;
+  if (hasChoice(win) || hasList(win, width, height)) return true;
   // The mouse may go through the game's picture too: then it is not among what lies under a point.
   if (!games && ![...win.document.querySelectorAll('canvas')].some((c) => c.clientWidth > width * 0.5 && c.clientHeight > height * 0.5 && c.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return undefined;
   // It lets the mouse through, but nobody could play behind it. A text of several lines comes in words: one shout across the window is no menu.
@@ -898,6 +898,25 @@ function hasChoice(win: Window & typeof globalThis): boolean {
     groups.set(input.name, n);
   }
   return false;
+}
+
+const LIST = { rows: 5, tall: 0.05 }; // of the window's height, from one row to the next: a row of tools is smaller
+/**
+ * Large buttons with words, one under another, and the page has put the keys' focus on one of them: a list to choose from, wherever it stands.
+ * Some start menus are only that, at the side of the game's picture.
+ */
+function hasList(win: Window & typeof globalThis, width: number, height: number): boolean {
+  const ROW = 'button:enabled,a[href],[role="button"],[role="menuitem"]', at = win.document.activeElement;
+  if (!at?.matches(ROW)) return false;
+  const first = at.getBoundingClientRect(), rows: number[] = [];
+  for (const b of win.document.querySelectorAll<HTMLElement>(ROW)) {
+    const r = b.getBoundingClientRect(), y = r.y + r.height / 2;
+    if (!r.width || Math.abs(r.x - first.x) > width * 0.01 && Math.abs(r.x + r.width / 2 - first.x - first.width / 2) > width * 0.01) continue;
+    if (r.height < height * LIST.tall || y < 0 || y > height || !/\p{L}{2}/u.test(b.textContent ?? '') || b.closest('[inert]')) continue;
+    if (b.checkVisibility({ opacityProperty: true, visibilityProperty: true })) rows.push(y);
+  }
+  rows.sort((a, b) => a - b);
+  return rows.filter((y, i) => !i || y - rows[i - 1]! >= height * LIST.tall).length >= LIST.rows;
 }
 
 const CHOICES = 3; // two are a switch, which may stand in the HUD
