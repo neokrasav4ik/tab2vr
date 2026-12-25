@@ -19,6 +19,28 @@ export interface Said {
   uses?: string[];
   /** The scripts name keys that usually move something. False: all of them have been read, and none does. */
   moves?: boolean;
+  /** Every key that the scripts name, where all of them have been read and they name their keys by code: another one does nothing here. */
+  reads?: string[];
+  /** with that: is there a word of a weapon anywhere in them */
+  arms?: boolean;
+}
+
+/** `code === "KeyR"`, `has('Space')`. */
+const NAMED_KEY = /["'`](Key[A-Z]|Space|(?:Shift|Control|Alt)(?:Left|Right))["'`]/g;
+/** Keys by their letter, or put together: what is read cannot be told from the codes. */
+const BY_LETTER = /\.key(?:\.toLowerCase\(\))?\s*={2,3}\s*["'`][a-z]["'`]|["'`]Key["'`]\s*\+|`Key\$\{/;
+/** Not "shoot" and "recoil": plants and springs have these too. */
+const WEAPON = /\bammo(?![a-z])|[wW]eapon|[bB]ullet|[mM]uzzle|[gG]renade|[pP]rojectile/;
+/** Takes in one more piece of a script. */
+export function keysNamed(piece: string, all: { codes: Set<string>; letters: boolean; arms: boolean }): void {
+  for (const [, code] of piece.matchAll(NAMED_KEY)) all.codes.add(code!);
+  if (/\.shiftKey/.test(piece)) all.codes.add('ShiftLeft');
+  all.letters ||= BY_LETTER.test(piece);
+  all.arms ||= WEAPON.test(piece);
+}
+/** … and at the end, whether that is all that does anything. */
+export function onlyThese({ codes, letters, arms }: { codes: Set<string>; letters: boolean; arms: boolean }): Pick<Said, 'reads' | 'arms'> {
+  return !letters && ['KeyW', 'KeyA', 'KeyS', 'KeyD'].every((c) => codes.has(c)) ? { reads: [...codes], arms } : {};
 }
 
 const PIECE = 1 << 18, OVERLAP = 2000; // letters
@@ -483,8 +505,10 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   const found = (p: Said['pad']) => (Object.keys(p).length ? p : null);
   let sides: Said['keys'] = [], keyed: Said['keys'] = [];
   let coded: Said['keys'] = [], dotted: Said['keys'] = [], colons: Said['keys'] = [], flips = false, escapes = false;
+  const named = { codes: new Set<string>(), letters: false, arms: false };
   const lines: string[] = [], translated = /^en/i.test(doc.documentElement.lang);
   const hear = (piece: string, first: boolean, last: boolean) => {
+    keysNamed(piece, named); // first: what breaks off further down must not make a key look unread
     if (!said.keys.length) said.keys = pairsIn(piece);
     if (!keyed.length) keyed = keyedIn(piece);
     if (!sides.length) sides = sidesIn(piece);
@@ -526,7 +550,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   const next = async (): Promise<void> => {
     while (ahead.length < AHEAD && waits.length) ahead.push(load(waits.shift()!));
     const from = ahead.shift();
-    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (from || !whole) said.moves ||= undefined; else said.moves ??= false; if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!said.keys.length) said.keys = keyed.length ? keyed : dotted.length ? dotted : colons.length ? colons : coded; said.keys = [...said.keys, ...sides]; if (flips && !escapes) said.pause ??= 'KeyP'; if (!Object.keys(said.pad).length) said.pad = found(reads) ?? spelledIn(wordsOf(doc.body)); return done(said); }
+    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (from || !whole) said.moves ||= undefined; else { said.moves ??= false; Object.assign(said, onlyThese(named)); } if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!said.keys.length) said.keys = keyed.length ? keyed : dotted.length ? dotted : colons.length ? colons : coded; said.keys = [...said.keys, ...sides]; if (flips && !escapes) said.pause ??= 'KeyP'; if (!Object.keys(said.pad).length) said.pad = found(reads) ?? spelledIn(wordsOf(doc.body)); return done(said); }
     read(await from, 0);
   };
   void next();

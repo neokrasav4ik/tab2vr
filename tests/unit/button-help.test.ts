@@ -5,6 +5,7 @@ import { layoutOf } from '../../src/core/controls';
 import type { Vec } from '../../src/core/flat-screen';
 import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
+import { keysNamed, onlyThese } from '../../src/core/page-source';
 import { KeyWords } from '../../src/core/key-words';
 import { codedIn, dottedIn, flipsIn, flyKeyIn, hintedIn, hintsIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readSources, readsIn, spelledIn, toldIn, unpackedIn, wheelIn, colonsIn } from '../../src/core/page-source';
 
@@ -522,5 +523,27 @@ describe('a line of signs for a gamepad, each with its text after it', () => {
     expect(w.words).toEqual([]);
     const keys = new KeyWords(); keys.read(line(['Space', 'Jump'], ['R', 'Reload'], ['F', 'Use'], ['C', 'Crouch']));
     expect(keys.words.map((x) => x.code)).toEqual(['Space', 'KeyR', 'KeyF', 'KeyC']);
+  });
+});
+
+describe('a page that names no keys, and whose scripts have all been read', () => {
+  const keys = { a: 'KeyE', x: 'Space', b: 'KeyC', 'right-grip': 'KeyR', 'left-grip': 'ShiftLeft', 'right-trigger': 'Button0', 'left-trigger': 'Button2', 'right-stick-press': 'Wheel' };
+  const names = (scripted: KeyWords['scripted']) => { const w = new KeyWords(); w.scripted = scripted; return rowsOf(state({ words: w, keys })).map((r) => r.text); };
+  it('has no names for what does nothing there', () => {
+    expect(names({}), 'as before').toEqual(expect.arrayContaining(['Shoot', 'Aim', 'Reload', 'Run', 'Swap', 'Use', 'Jump']));
+    const walk = names({ reads: ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyR', 'KeyC', 'Space'], arms: false });
+    expect(walk).toEqual(expect.arrayContaining(['Use', 'Jump', 'Crouch']));
+    for (const no of ['Shoot', 'Aim', 'Reload', 'Run', 'Swap']) expect(walk).not.toContain(no);
+    expect(names({ reads: ['KeyW', 'KeyR', 'ShiftLeft'], arms: true })).toEqual(expect.arrayContaining(['Shoot', 'Aim', 'Reload', 'Run']));
+  });
+  it('is only believed where the keys have their codes', () => {
+    const read = (text: string) => { const all = { codes: new Set<string>(), letters: false, arms: false }; keysNamed(text, all); return onlyThese(all); };
+    const walks = `has("KeyW")-has("KeyS"),has("KeyD")-has("KeyA"),has("Space")`;
+    expect(read(walks)).toEqual({ reads: ['KeyW', 'KeyS', 'KeyD', 'KeyA', 'Space'], arms: false });
+    expect(read(walks + ';if(e.key==="r")go()')).toEqual({});
+    expect(read(walks + ';"Key"+letter')).toEqual({});
+    expect(read('has("KeyW")')).toEqual({});
+    expect(read(walks + ';this.weapon.ammo--').arms).toBe(true);
+    expect(read(walks + ';"Paper Mammoth";handle("shoot")').arms).toBe(false);
   });
 });

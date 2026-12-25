@@ -38,6 +38,9 @@ function usualOf(words: KeyWords, code: string, flies: boolean): Act | undefined
   if (words.walks) return undefined;
   if (words.car) return words.scripted.uses?.includes(code) ? IN_CAR[code] : undefined;
   if (flies && code !== 'Wheel') return undefined; // nobody runs or ducks in the air: no name is better than a wrong one
+  const { reads, uses, arms } = words.scripted;
+  if (reads && !(code === 'Wheel' ? uses : reads)?.includes(code)) return undefined; // the page has nothing on it
+  if (arms === false && code === 'KeyR') return undefined; // and nothing to load
   return words.words.length < 4 || (code === 'Wheel' && words.scripted.uses?.includes(code)) ? USUAL[code] : undefined;
 }
 
@@ -123,7 +126,7 @@ export function rowsOf(s: State): Row[] {
 }
 
 /** A page that lists its keys, and none of them for a weapon, has nothing to shoot with: a walk, a dive. */
-const armed = (words: KeyWords) => (words.words.length < 4 && !words.walks) || words.words.some((w) => /^(?:fire|aim|reload|melee|throw|swap|heal|missile|target|shield|items)$/.test(w.act) || /weapon|gun|ammo|grenade|bomb/i.test(words.labelOf(w.code) ?? ''));
+const armed = (words: KeyWords) => (words.words.length < 4 && !words.walks && words.scripted.arms !== false) || words.words.some((w) => /^(?:fire|aim|reload|melee|throw|swap|heal|missile|target|shield|items)$/.test(w.act) || /weapon|gun|ammo|grenade|bomb/i.test(words.labelOf(w.code) ?? ''));
 
 /** Cars: the triggers are the gas and the brake in all of them, also where the page does not say so. */
 function drivesPad({ words, pad }: State): boolean {

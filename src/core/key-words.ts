@@ -166,7 +166,7 @@ export class KeyWords {
   /** … and only a menu. */
   menus = false;
   /** What the scripts of the page say of that, where no text does. */
-  scripted: { pause?: string; menu?: boolean; uses?: readonly string[]; moves?: boolean } = {};
+  scripted: { pause?: string; menu?: boolean; uses?: readonly string[]; moves?: boolean; reads?: readonly string[]; arms?: boolean } = {};
   /** Neither the page's texts nor its scripts know a key for moving about. */
   get still(): boolean { return this.scripted.moves === false && !this.way && !this.across && !this.words.some((w) => /^(?:Key[WASD]|Arrow.*)$/.test(w.code) && w.act !== 'none'); }
   /** The page tells of somebody who punches, ducks, or jumps and reloads: on foot at times, whatever it says of cars. */
