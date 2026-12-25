@@ -407,3 +407,14 @@ it('a letter on a button for fingers has nothing to do with what the button besi
   expect(list('<div><button>R</button> Reload</div>')).toEqual({ R: 'reload' });
   expect(list('<div><button>R</button><span>Reload</span></div>')).toEqual({ R: 'reload' });
 });
+
+it('a key with a name of its own in the list, and a sentence in play that wants it held', () => {
+  const row = (k: string, does: string) => `<span><b>${k}</b>${does}</span>`;
+  const keys = `<div>${row('WASD', 'move')}${row('Mouse', 'aim and fire')}${row('Q', 'stop the storm')}${row('R', 'reload')}${row('Shift', 'sprint')}${row('Space', 'jump')}${row('C', 'crouch')}</div>`, play = '<div><i></i><span>Hold Q to stop the storm</span></div>';
+  for (const parts of [[keys + play], [keys, play], [play, keys]]) {
+    const w = new KeyWords();
+    for (const part of parts) w.read(dom(part));
+    expect(w.words.find((k) => k.code === 'KeyQ'), parts.join(', then ')).toMatchObject({ act: 'other', held: true });
+  }
+  expect(read(keys).words.find((w) => w.code === 'KeyQ')).not.toHaveProperty('held');
+});

@@ -283,6 +283,10 @@ describe('keys that the page names', () => {
     expect(map).toMatchObject({ a: 'KeyE', b: 'KeyF', x: 'Space' });
     expect(map).not.toHaveProperty('a-hold');
   });
+  it('what the page wants held is on a button that can be held, though it is named last', () => {
+    const words = named([['Button2', 'aim'], ['KeyR', 'reload'], ['ShiftLeft', 'sprint'], ['Space', 'jump'], ['KeyC', 'crouch'], ['KeyG', 'shield'], ['KeyF', 'light'], ['KeyQ', 'other', true]]);
+    expect(layoutOf('mouse', { words })).toMatchObject({ a: 'KeyQ', b: 'KeyC', x: 'Space', 'right-grip-tap': 'KeyR', 'right-grip-hold': 'KeyG', 'left-stick-press-tap': 'KeyF' });
+  });
   it('another key than usual, and a usual key that does something else here', () => {
     const map = layoutOf('mouse', { words: named([['KeyF', 'use'], ['KeyE', 'heal'], ['KeyR', 'again']]) });
     expect(map.a).toBe('KeyF');

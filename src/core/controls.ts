@@ -116,15 +116,17 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   if (slots === ANY && (words?.walks || words?.swings)) { map[TRIGGER] = 'Button0'; if (map['left-trigger'] === 'KeyS') delete map['left-trigger']; } // to click something is not to walk off
   else if (slots === ANY) { map[TRIGGER] = 'Button0+KeyW'; map['left-trigger'] = 'KeyS'; }
   const more = (words?.words ?? []).filter((w) => !words!.ofMenu(w.code) && !taken.has(w.code) && !/^(?:none|pause|again)$/.test(w.act) && !/^(?:Button|Wheel)/.test(w.code) && (!w.code.startsWith('Arrow') || words!.spareArrows.includes(w)) && !(w.act !== 'other' && [...acts.values()].includes(w.act)));
-  more.sort((a, b) => +(a.act === 'other') - +(b.act === 'other'));
+  // What has to be held comes first: a button that is only tapped for the page would let it go at once.
+  more.sort((a, b) => +!!b.held - +!!a.held || +(a.act === 'other') - +(b.act === 'other'));
   const lot = (words?.words.filter((w) => !/^(?:other|none)$/.test(w.act)).length ?? 0) >= SAYS_A_LOT;
   const timed = (c: Control, kind: 'tap' | 'hold') => `${c}-${kind}` as Control;
   const tapped = (c: Control) => TAPPED.test(acts.get(c)!) && !words?.words.some((w) => w.code === map[c] && w.held);
-  for (const { code, act } of more) {
+  for (const { code, act, held } of more) {
     // What puts the player somewhere else is not on a single press.
     const free = act !== 'respawn' && SPARE.find((c) => (!map[c] && !map[timed(c, 'tap')]) || (lot && SOFT.test(acts.get(c) ?? '') && !words!.actOf(map[c]!)));
     if (free) { put(free, code, act); continue; }
-    const second = SECOND.find((c) => (c === 'left-stick-press' ? !map[timed(c, 'tap')] && act !== 'respawn' : !map[timed(c, 'hold')] && (!map[c] || tapped(c))));
+    const open = (c: Control) => (c === 'left-stick-press' ? !map[timed(c, 'tap')] && act !== 'respawn' : !map[timed(c, 'hold')] && (!map[c] || tapped(c)));
+    const second = SECOND.find((c) => open(c) && !(held && c === 'left-stick-press')) ?? SECOND.find(open);
     if (second === 'left-stick-press') put(timed(second, 'tap'), code, act); // held, it is ours
     else if (second) put(timed(second, 'hold'), code, act);
   }

@@ -308,6 +308,9 @@ export class KeyWords {
   /** One key to hover and land, and none to jump: it flies, also when the page calls the turns "steer". */
   private landing(): void { if (this.lands && this.way !== 'walk' && !this.codeOf('jump')) this.way = 'fly'; }
 
+  /** Keys that a sentence wants held down for something that has no word here. */
+  private readonly long = new Set<string>();
+
   private add({ keys, does: all, held, unsure, pressed, told, many }: Pair, list: boolean): void {
     if (WHEN.test(all)) return;
     const side = SIDED.exec(all), code = keys.find((k) => !/^(?:Mouse|Wheel|Escape)/.test(k));
@@ -362,6 +365,12 @@ export class KeyWords {
     // The wheel zooms a map or a camera, it does not aim; and the right button is on the left trigger, whatever a game does with it.
     if (what === 'aim' && keys.every((k) => k === 'Wheel')) return;
     if (list && !pressed && keys.length === 1 && keys[0] === 'Button2' && /^(?:use|throw|melee|shield)$/.test(what)) { if (!this.labels.has('Button2')) this.labels.set('Button2', labelFrom(does)); return; }
+    // "Q: stop the storm" in the list, "Hold Q to stop the storm" in play: what no other word says still tells how it is pressed.
+    if (held && what === 'other' && keys.length === 1 && !pressed && !many) {
+      this.long.add(keys[0]!);
+      const known = this.words.find((w) => w.code === keys[0] && w.act === 'other');
+      if (known) known.held = true;
+    }
     if ((what === 'other' && (!list || many)) || keys.length > 3) return;
     if (/^(?:up|down)$/.test(what) && keys.length === 2 && /up.*down|ascend.*descend|вверх.*вниз/i.test(does)) { // "Space / C: up / down"
       for (const [i, code] of keys.entries()) this.words.some((w) => w.code === code) || this.words.push({ code, act: i ? 'down' : 'up', held: true });
@@ -375,7 +384,7 @@ export class KeyWords {
       if (old && was && (labelFrom(does).toLowerCase() + ' ').startsWith(was + ' ')) { this.unseen.delete(code); if (held) old.held = true; if (told) old.told = true; if (old.act === what && !unsure) delete old.unsure; if (what !== 'other') break; continue; }
       if (old && !pressed && this.unseen.delete(code)) { old.act = what; this.labels.delete(code); }
       if (!pressed && (!old || (old.act === 'other' && what !== 'other') || !this.labels.has(code))) this.labels.set(code, labelFrom(does));
-      if (!old) this.words.push({ code, act: what, ...(held && { held }), ...(unsure && { unsure }), ...(told && { told }) });
+      if (!old) this.words.push({ code, act: what, ...((held || (what === 'other' && this.long.has(code))) && { held: true }), ...(unsure && { unsure }), ...(told && { told }) });
       else {
         if (held) old.held = true;
         if (told) old.told = true;
