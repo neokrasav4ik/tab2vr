@@ -588,7 +588,7 @@ export class FrameSteps {
         this.note(textureNode);
         if (textureNode.isStorageTextureNode && isTexture(textureNode.value) && !step.writes.includes(textureNode.value)) step.writes.push(textureNode.value);
       }
-      for (const { nodeUniform } of uniforms ?? []) if (nodeUniform?.node) { this.numbers.seen(nodeUniform.node.value); this.note(nodeUniform.node); }
+      for (const { nodeUniform } of uniforms ?? []) if (nodeUniform?.node) { this.numbers.seen(nodeUniform.node.value, !step.camera); this.note(nodeUniform.node); }
     }
   }
 

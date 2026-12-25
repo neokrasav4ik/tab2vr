@@ -53,6 +53,11 @@ const axisOf = (m: ArrayLike<number>, column: number): V3 => {
   const v: V3 = [m[column * 4]!, m[column * 4 + 1]!, m[column * 4 + 2]!];
   return sum([v, 1 / Math.hypot(...v)]);
 };
+/** Where a thing stands, turned and sized, or a lens: its columns are at right angles, or its rows. A way from pixels to a thing that is seen from the side has neither. */
+const isUpright = (e: ArrayLike<number>): boolean => ([[0, 4, 8, 1], [0, 1, 2, 4]] as const).some(([a, b, c, step]) => {
+  const [u, v, w] = [a, b, c].map((k): V3 => [e[k]!, e[k + step]!, e[k + 2 * step]!]) as [V3, V3, V3], square = (p: V3, q: V3): boolean => Math.abs(dot(p, q)) <= 1e-6 * Math.hypot(...p) * Math.hypot(...q);
+  return square(u, v) && square(v, w) && square(w, u);
+});
 const isMatrix = (t: Target): t is Matrix4 => 'elements' in t;
 const isPlace = (t: unknown): t is Vector3 => !!(t as Vector3 | null)?.isVector3;
 const isPair = (t: unknown): t is Vector2 => !!(t as Vector2 | null)?.isVector2;
@@ -352,10 +357,10 @@ export class EyeNumbers {
   /** How large the page's pictures may be, in pixels. */
   pictures: (() => Iterable<readonly [number, number]>) | null = null;
 
-  /** The page's shader reads this in one of the page's draws. */
-  seen(value: unknown): void {
+  /** The page's shader reads this in one of the page's draws. `flat`: it draws no world, but a sheet over the picture. */
+  seen(value: unknown, flat = false): void {
     if (isPair(value) && value.x === this.middle[0] && value.y === this.middle[1]) this.middles.add(value);
-    if ((value as { isMatrix4?: boolean } | null)?.isMatrix4 && !this.sights.has(value as Matrix4) && !this.notes.has(value as Matrix4) && this.glassOf(value as Matrix4)) this.sights.set(value as Matrix4, 'glass');
+    if (flat && (value as { isMatrix4?: boolean } | null)?.isMatrix4 && !this.sights.has(value as Matrix4) && !this.notes.has(value as Matrix4) && this.glassOf(value as Matrix4)) this.sights.set(value as Matrix4, 'glass');
     if ((!isPair(value) && !isPlace(value)) || this.sights.has(value) || this.notes.has(value) || this.middles.has(value as Vector2)) return;
     for (const kind of ['axis', 'reach', 'shift'] as const) if (this.sightOf(value, kind)) { this.sights.set(value, kind); return; }
   }
@@ -386,10 +391,11 @@ export class EyeNumbers {
   /** The two sides of such a thing are at a right angle. With another lens, size or place of the camera than the page has used, they come out crooked. */
   private glassOf({ elements: e }: Matrix4): Glass | null {
     const { stands, pictures } = this;
-    if (!stands || !pictures || !e[0] || !e[10]) return null;
+    if (!stands || !pictures || !e[0] || !e[10] || isUpright(e)) return null;
     const [x, y, z] = [0, 1, 2].map((k) => { const v = stands.axes.slice(k * 3, k * 3 + 3) as unknown as V3; return sum([v, 1 / Math.hypot(...v)]); }) as [V3, V3, V3];
-    const { angle: [w, h], at } = stands;
-    for (const size of pictures()) {
+    const { angle, at, lens } = stands;
+    // The page may count the zoom of its lens or not, and we may have widened the lens with that.
+    for (const [w, h] of [angle, [1 / lens[0], 1 / lens[1]] as const]) for (const size of pictures()) {
       const [u, v, n] = [0, 4, 8].map((k) => {
         const a = (e[k]! * size[0]) / (2 * w), b = (-e[k + 1]! * size[1]) / (2 * h);
         return sum([x, a], [y, b], [z, h * b - w * a - e[k + 2]!]);
@@ -399,6 +405,8 @@ export class EyeNumbers {
       if (dot(cross(u, v), z) * k > 0) k = -k; // it is ahead, not behind
       const right = sum([cross(v, n), k]), down = sum([cross(n, u), k]), a = Math.hypot(...right), b = Math.hypot(...down);
       if (!(a > 1e-4 && b > 1e-4 && a < 1e3 && b < 1e3) || Math.abs(dot(right, down)) > 1e-6 * a * b) continue;
+      const middle = sum([cross(u, v), k], [right, 0.5], [down, 0.5]), far = -dot(middle, z);
+      if (!(far > 0 && Math.abs(dot(middle, x)) < 3 * w * far && Math.abs(dot(middle, y)) < 3 * h * far)) continue; // nowhere near the picture
       return { op: 'glass', right, down, corner: sum([at, 1], [cross(u, v), k]), size, rest: [e[3]!, e[7]!, e[11]!, e[12]!, e[13]!, e[14]!, e[15]!] };
     }
     return null;
