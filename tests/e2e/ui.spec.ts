@@ -236,7 +236,7 @@ test('a result right on the picture is a menu when the page puts the keys on "Ri
   }, words);
   await show(['Restart', 'Camera', 'Sound']);
   await page.locator('#row button').first().click();
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(3600); // for 3 s after the mouse has moved everything is shown, as in a menu
   expect(await screen(page)).toMatchObject({ state: 'hud' });
   await show(['Ride again', 'Records', 'Menu']);
   await page.waitForTimeout(600);
