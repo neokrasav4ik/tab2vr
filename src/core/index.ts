@@ -74,7 +74,7 @@ import { clearSettings, loadSettings, saveSettings, type Settings } from './sett
 import { ShaderPatches } from './shader-patches';
 import { SolidGlass } from './solid-glass';
 import { SolidPicture } from './solid-picture';
-import { ScreenCopy, takesScreen } from './screen-copy';
+import { CopyHabit, ScreenCopy, takesScreen } from './screen-copy';
 import { threeRevision, type Mesh, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 import { GRAPHICS_BACK, GRAPHICS_LOST, isOutOfMemory, OUT_OF_MEMORY } from './trouble';
 import { placeEyesInWorld } from './eye-places';
@@ -145,7 +145,7 @@ interface View {
   buffered: boolean;
   /** … or draws it from inside of a full-screen draw */
   inside: boolean;
-  /** WebGL: it copies the screen, while it draws a scene there or after it */
+  /** WebGL: it copies the screen time after time, while it draws a scene there or after it */
   copied: boolean;
   /** which scenes the player's picture is made of; WebGL without a profile only */
   chain: ViewChain | null;
@@ -550,10 +550,11 @@ export class Tab2VR {
     }
 
     const copy = renderer.copyFramebufferToTexture as ((...args: unknown[]) => void) | undefined;
+    const habit = new CopyHabit();
     if (!gpu && copy && this.picksPicture) (renderer as { copyFramebufferToTexture: typeof copy }).copyFramebufferToTexture = function (this: unknown, ...args) {
       const t = renderer.getRenderTarget();
       // A flare copies a few points around itself, and knows where the eye is on the screen: that is right as it is.
-      if (!v.copied) v.copied = (!t || t === self.xrTarget) && takesScreen(args, renderer.domElement.width);
+      if (!v.copied) v.copied = (!t || t === self.xrTarget) && takesScreen(args, renderer.domElement.width) && habit.seen(performance.now());
       const to = self.active === v && self.eyeFrames?.whole ? self.eyeFrames.target as WebGLRenderTarget | null : null; // null: not between the first and the last draw for an eye
       if (!to || (t && t !== to && t !== self.xrTarget) || !takesScreen(args, to.viewport.z)) return copy.apply(this, args);
       if (t === to) return self.screenCopy.run(renderer, to, copy, args);

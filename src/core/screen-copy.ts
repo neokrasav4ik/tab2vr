@@ -19,6 +19,18 @@ export function takesScreen(args: readonly unknown[], width: number): boolean {
   return (into?.image?.width ?? 0) * 2 > width;
 }
 
+/** Is the screen copied time after time? One copy, for the change from a menu to the next, is no part of the world. */
+export class CopyHabit {
+  private count = 0;
+  private since = -Infinity;
+
+  /** One more copy, at `at` ms. */
+  seen(at: number): boolean {
+    if (at - this.since > 2000) { this.since = at; this.count = 0; }
+    return ++this.count > 3;
+  }
+}
+
 export class ScreenCopy {
   private made: { gl: WebGL2RenderingContext; frame: WebGLFramebuffer; pixels: WebGLRenderbuffer; w: number; h: number } | null = null;
 

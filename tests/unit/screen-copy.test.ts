@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { movedCopy, ScreenCopy, takesScreen } from '../../src/core/screen-copy';
+import { CopyHabit, movedCopy, ScreenCopy, takesScreen } from '../../src/core/screen-copy';
 import type { WebGLRenderer, WebGLRenderTarget } from '../../src/core/three';
 
 const texture = (width: number) => ({ isTexture: true, image: { width, height: 100 } }), eye = { x: 960, y: 0 };
@@ -24,4 +24,10 @@ describe('a copy of the screen', () => {
     expect(log).toEqual(samples ? ['one pixel', 'from own'] : ['from headset']);
     expect(bound).toBe(headset);
   });
+});
+
+it('one copy, for the change of a menu, is no habit', () => {
+  const menu = new CopyHabit(), road = new CopyHabit();
+  expect([0, 5000, 5016, 9000, 12000].map((t) => menu.seen(t))).not.toContain(true);
+  expect([0, 16, 32, 48].map((t) => road.seen(t))).toEqual([false, false, false, true]);
 });
