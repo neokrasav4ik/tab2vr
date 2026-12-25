@@ -227,17 +227,17 @@ describe('sharpness', () => {
     expect(play(() => (calls++ < 700 ? 0.24 : 0.16), 5, 4000).changes).toBeLessThan(10);
   });
 
+  /** 5.2 million pixels at most for all of it, and of these the largest share for the world that has 2.7 million at most. Three steps of ours in a row end up near where it began. */
+  const shares = (k: number, free: boolean) => {
+    const [w, h] = [2688, 2880].map((n) => Math.floor(n * k)) as [number, number], all = free ? 1 : Math.min(1, Math.sqrt(5.2e6 / (w * h)));
+    const [x, y] = [Math.floor(w * all), Math.floor(h * all)], share = [1, 0.86, 0.78, 0.7, 0.62, 0.54].find((s) => x * y * s * s <= 2.7e6) ?? 0.54;
+    return (y * share) / 2880;
+  };
   it('gets past a page that picks a share of its window by its pixels', () => {
-    // At most 5.2 million pixels for all of it, and of these the largest share for the world that has 2.6 million at most, or the smallest one.
-    const area = 2688 * 2880, shares = [1, 0.88, 0.7, 0.54];
-    const page = (k: number, free: boolean) => {
-      const all = free ? k : Math.min(k, Math.sqrt(5.2e6 / area));
-      return all * (shares.find((s) => (all * s) ** 2 * area <= 2.6e6) ?? shares.at(-1)!);
-    };
-    const { d, sizes, last } = play(page, 8);
+    const { d, sizes, last } = play(shares, 11, 4000, undefined, true);
     expect(sizes[0]).toBeCloseTo(0.574, 2);
     expect(d.fixed).toBe(false);
-    expect(last).toBeGreaterThan(0.75);
+    expect(last).toBeGreaterThan(0.95);
   });
 
   it('lets a page alone that always draws the same size', () => {

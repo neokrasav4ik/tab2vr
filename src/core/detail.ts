@@ -311,10 +311,11 @@ export class Detail {
     }
     this.met = false;
     // The first answer may be the same size by chance: its limit is gone, but so far it was told less than it needs.
-    const same = ++this.tries > 1 && Math.abs(now / before - 1) < 0.01;
-    // Some pick a share of their window by its pixels: smaller windows all come out the same, one that is larger than the eye does not.
-    const all = Math.min(WIDEST, want / this.own), unasked = same && this.tries <= TRIES && now < want && told.scale < all * 0.99;
-    if (this.tries > TRIES || (same && !unasked)) {
+    const vain = ++this.tries > TRIES || (this.tries > 1 && Math.abs(now / before - 1) < 0.01);
+    // Some hold their world at a number of pixels, by a share of their window that they pick from a few: whatever they are told, it comes out
+    // about the same, up to a window that is too large for the least share. So it is that one before giving up.
+    const all = Math.min(WIDEST, want / this.own), widen = vain && now < want && told.scale < all * 0.99;
+    if (vain && !widen) {
       if (Math.abs(now / this.own - 1) < 0.01) {
         this.fixed = true;
         this.note(`sharpness: the page always draws ${percent(now)} of the eye`);
@@ -327,7 +328,7 @@ export class Detail {
       this.tries = 0;
       return false;
     }
-    let scale = unasked ? all : Math.min(4, Math.max(0.25, (told.scale * want) / now));
+    let scale = widen ? all : Math.min(4, Math.max(0.25, (told.scale * want) / now));
     if (now > want && now < told.scale) scale = Math.min(scale, want); // less was not less than its limit yet
     // Everything but the world is drawn larger than that already: it is only about what is still missing in the world.
     if (told.free && want > 1 && scale > WIDEST) {
