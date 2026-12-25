@@ -264,7 +264,11 @@ function wordsOf(body: Element | null): string {
 }
 
 const CALLS = /(?:\b\w{1,12}\(\s*(?:\w+\s*,\s*)?|buttons\[)(\d{1,2})[)\]](?:\??\.(?:pressed|value))?[^;{}\d]{0,24}?\)\s*(?:\w+\.)*([A-Za-z]\w{2,24})\s*(?:\(\s*(-?1)?\s*\)|=(?!=))/g;
-const GIVES = /(?:^|[;,{(\s.])([A-Za-z]\w{1,24})\s*=\s*(?:[\w.]+\()?[^;{}=]{0,32}?(?:\b\w{1,8}\(|buttons\[)(\d{1,2})[)\]]/g;
+const GIVES = /(?:^|[;,{(\s.])([A-Za-z]\w{1,24})\s*(?:\|\||\?\?)?=\s*(?:[\w.]+\()?[^;{}=]{0,32}?(?:\b\w{1,8}\(|buttons\[)(\d{1,2})[)\]]/g;
+/** `if (hit(2)) want = "spin"; if (hit(8)) act("restart")` */
+const WORDED = /\b\w{1,12}\((\d{1,2})\)\s*\)\s*\{?\s*[\w$.]{1,24}\s*(?:=|\()\s*(["'`])([a-z]\w{2,24})\2\s*[;)}]/g;
+/** `const b = pad.buttons.map((q) => q.value)`: from here on b[7] is a button. */
+const RENAMED = /(?<![\w$.])([\w$]{1,12})\s*=\s*[\w$.?!]*\.buttons(?:\.map\((?:[^()]|\([^()]*\))*\))?\s*(?=[,;])/;
 /** `{ handbrake: b(0) ? 1 : 0, horn: b(11) }` */
 const HOLDS = /[{,]\s*([A-Za-z]\w{2,24})\s*:\s*!{0,2}(?:\w{1,12}\(|(?:\w+\.)?buttons\[)(\d{1,2})[)\]](?:\??\.(?:pressed|value))?(?:\s*\?[^,{}:]{1,8}:[^,{}]{1,8})?\s*(?=[,}])/g;
 /** `{ drift: b(5) || b(7) }`: either of them */
@@ -336,21 +340,26 @@ function leverIn(near: string): Said['pad'] {
   return {};
 }
 
+const PEDALS: Record<string, string> = { up: 'gas', thr: 'gas', down: 'brake', brk: 'brake' };
 /** `if (press(3)) recover(); gas = b(7)`: what a page that names nothing does with the buttons, right where it reads them. */
 export function readsIn(source: string): Said['pad'] {
   if (!source.includes('getGamepads')) return {};
   const text = numbered(source);
   for (let at = text.indexOf('getGamepads'); at >= 0; at = text.indexOf('getGamepads', at + 1500)) {
-    const near = text.slice(at, at + 1500), lever = leverIn(near), pad: Said['pad'] = { ...lever };
+    let near = text.slice(at, at + 1500);
+    const called = RENAMED.exec(near)?.[1];
+    if (called) near = near.replace(new RegExp(`(?<![\\w$.])${called.replace(/\$/g, '\\$')}\\[(\\d{1,2})\\]`, 'g'), 'buttons[$1]');
+    const lever = leverIn(near), pad: Said['pad'] = { ...lever };
     const put = (button: number, name: string, way?: string) => {
       const step = /^(?:shift|gear)_?(up|down)$/i.exec(name)?.[1];
       const said = step ? 'gear ' + step.toLowerCase() : /shift|gear/i.test(name) && way ? (way === '1' ? 'gear up' : 'gear down') : spoken(name).split(' ').map((w) => SHORT[w] ?? w).join(' ').replace(/^(?:pad|btn|button) (?=\w)/, '').replace(/^back$/, 'look back');
-      if (button < 16 && !pad[button]) pad[button] = { name: { up: 'gas', down: 'brake' }[said] && button > 5 && button < 8 ? (said === 'up' ? 'gas' : 'brake') : said };
+      if (button < 16 && !pad[button]) pad[button] = { name: button > 5 && button < 8 ? PEDALS[said] ?? said : said };
     };
     const turn = inTurn(near);
     if (Object.keys(turn).length) return { ...lever, ...turn };
     const listed = new Set<string>(); // on purpose, and not only what is called there
     for (const [, button, name] of (ROW.exec(near)?.[0] ?? '').matchAll(/(\d{1,2})\s*,\s*["'`](\w+)/g)) if (!/^(?:up|down|left|right)$/i.test(name!)) { listed.add(button!); put(Number(button), name!); }
+    for (const [, button, , name] of near.matchAll(WORDED)) { listed.add(button!); put(Number(button), name!); }
     for (const [, button, , name] of near.matchAll(NAMED)) put(Number(button), name!);
     for (const [, button, name, way] of near.matchAll(CALLS)) put(Number(button), name!, way);
     for (const give of [GIVES, HOLDS]) for (const [, name, button] of near.matchAll(give)) put(Number(button), name!);

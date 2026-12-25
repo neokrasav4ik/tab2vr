@@ -424,3 +424,11 @@ it('a page that unpacks its own script says in its import map where it is', () =
   expect(unpackedIn('{"imports":{')).toEqual([]);
   expect(unpackedIn('{}')).toEqual([]);
 });
+
+it('a page that gives the list of buttons a name of its own, and says in quotes what each one starts', () => {
+  const sled = `p = navigator.getGamepads?.().find(q => q && q.connected);
+  if (p) { const b = p.buttons.map(q => q.value), ax = Math.abs(p.axes[0]) > .12 ? p.axes[0] : 0; i.steer += ax; i.thr = Math.max(i.thr, b[7] || 0); i.brk = Math.max(i.brk, b[6] || 0);
+  i.jump ||= b[0] > .5; i.boost ||= b[5] > .5; i.back ||= b[11] > .5; const hit = n => b[n] > .5 && !(was[n] > .5);
+  if (hit(12)) want = 'grab'; if (hit(2)) want = 'spin'; if (hit(3)) want = 'flip'; if (hit(1)) want = 'roll'; if (hit(9)) act(mode === 'pause' ? 'resume' : 'pause'); if (hit(8)) act('restart'); was = b; }`;
+  expect(readsIn(sled)).toEqual({ 0: { name: 'jump' }, 1: { name: 'roll' }, 2: { name: 'spin' }, 3: { name: 'flip' }, 5: { name: 'boost' }, 6: { name: 'brake' }, 7: { name: 'gas' }, 8: { name: 'restart' }, 11: { name: 'look back' }, 12: { name: 'grab' } });
+});
