@@ -279,7 +279,7 @@ function placeOf(name: string): number | null {
 export function hintedIn(source: string): Said['pad'] {
   for (const [table] of source.matchAll(HINTS)) {
     const pad: Said['pad'] = {};
-    for (const [row] of table.slice(1).matchAll(/\[[^\]]*\]/g)) {
+    for (const [row] of table.slice(1).matchAll(/\[\s*(?:(["'`])[^"'`\n]+\1\s*,?\s*)+\]/g)) { // by its strings: a key may be written "[W]"
       const said = [...row.matchAll(/(["'`])([^"'`\n]+)\1/g)].map((m) => m[2]!);
       if (placeOf(said[0]!) !== null) said.reverse(); // the button comes first
       const [does, ...others] = said, plain = others.map((o) => o.replace(/\s*\((?:hold|tap|press)\)$/i, '')), pads = plain.filter((o) => placeOf(o) !== null);
@@ -447,7 +447,7 @@ export function readsIn(source: string): Said['pad'] {
 }
 
 /** Calls `done` once, some time later. */
-export function readSources(win: Window & typeof globalThis, done: (said: Said) => void): void {
+export function readSources(win: Window & typeof globalThis, done: (said: Said) => void, failed: (e: unknown) => void = () => {}): void {
   const { document: doc, location } = win, said: Said = { keys: [], pad: {} };
   const waits: Array<string | URL> = [];
   let files = 0, whole = true; // whole: nothing of the page's own has been left out
@@ -473,10 +473,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   let sides: Said['keys'] = [], keyed: Said['keys'] = [];
   let coded: Said['keys'] = [], dotted: Said['keys'] = [], colons: Said['keys'] = [], flips = false, escapes = false;
   const lines: string[] = [], translated = /^en/i.test(doc.documentElement.lang);
-  const read = (text: string, at: number) => {
-    if (text.length > LARGEST) whole = false;
-    if (at >= text.length || text.length > LARGEST) return void next();
-    const piece = text.slice(at, at + PIECE + OVERLAP);
+  const hear = (piece: string, first: boolean, last: boolean) => {
     if (!said.keys.length) said.keys = pairsIn(piece);
     if (!keyed.length) keyed = keyedIn(piece);
     if (!sides.length) sides = sidesIn(piece);
@@ -488,7 +485,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
     if (!dotted.length) dotted = dottedIn(piece);
     if (!colons.length) colons = colonsIn(piece);
     said.menu ||= menuIn(piece);
-    said.moves ||= movesIn(endsOff(piece, at === 0, at + piece.length >= text.length));
+    said.moves ||= movesIn(endsOff(piece, first, last));
     for (const [, code] of piece.matchAll(IN_CARS)) if (!said.uses?.includes(code!)) (said.uses ??= []).push(code!);
     if (!said.uses?.includes('Wheel') && wheelIn(piece)) (said.uses ??= []).push('Wheel');
     said.flies ||= !!said.flyKey || TAKES_OFF.test(piece);
@@ -496,6 +493,12 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
     if (!Object.keys(said.pad).length) said.pad = padIn(piece);
     if (!told && (told = found(toldIn(piece)) ?? found(hintedIn(piece)))) reads = told;
     if (!told && !Object.keys(reads).length) reads = readsIn(piece);
+  };
+  const read = (text: string, at: number) => {
+    if (text.length > LARGEST) whole = false;
+    if (at >= text.length || text.length > LARGEST) return void next();
+    const piece = text.slice(at, at + PIECE + OVERLAP);
+    try { hear(piece, at === 0, at + piece.length >= text.length); } catch (e) { failed(e); } // the others still tell theirs
     win.setTimeout(() => read(text, at + PIECE), 15);
   };
   const next = async (): Promise<void> => {

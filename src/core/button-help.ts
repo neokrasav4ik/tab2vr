@@ -72,7 +72,7 @@ export class ButtonHelp {
   readScripts(): void {
     if (this.asked) return;
     this.asked = true;
-    try { readSources(this.on.win, (said) => { this.said = said; this.names.take(said.pad); const side = this.names.sideways; this.on.gamepad.sideways = side && (side.only ? 'only' : 'too'); this.stale = this.newKeys = true; if (said.keys.length || Object.keys(said.pad).length) this.on.note(`controls: the scripts name ${said.keys.length} keys, ${Object.keys(said.pad).length} buttons of a gamepad${side ? `, the left stick takes its D-pad: ${side.does}` : ''}`); }); } catch (e) { this.on.error('scripts of the page', e); }
+    try { readSources(this.on.win, (said) => { this.said = said; this.names.take(said.pad); const side = this.names.sideways; this.on.gamepad.sideways = side && (side.only ? 'only' : 'too'); this.stale = this.newKeys = true; if (said.keys.length || Object.keys(said.pad).length) this.on.note(`controls: the scripts name ${said.keys.length} keys, ${Object.keys(said.pad).length} buttons of a gamepad${side ? `, the left stick takes its D-pad: ${side.does}` : ''}`); }, (e) => this.on.error('a script of the page', e)); } catch (e) { this.on.error('scripts of the page', e); }
   }
 
   /** The words of the page have been read again: now the rest. True: there is something new about its keys. */

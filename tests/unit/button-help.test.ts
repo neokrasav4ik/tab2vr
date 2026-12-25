@@ -459,6 +459,11 @@ it('a table with the hints for a gamepad', () => {
   expect(hintedIn('[["a","b"],["c","d"],["e","f"],["g","h"],["i","j"]]')).toEqual({});
 });
 
+it('a table whose keys are written in brackets does not break off the reading', () => {
+  expect(hintedIn('[["Mouse","Look and steer"],["[W]","Flap (hold)"],["[S]","Brake"],["[A] [D]","Bank hard"],["[Space]","Dive"],["[E]","Call"]]')).toEqual({});
+  expect(hintedIn('[["[W]","A","Flap"],["Jump","A"],["Roll","B"],["Reload","X"],["Fire","RT"],["Aim","LT"]]')).toMatchObject({ 1: { name: 'roll' }, 6: { name: 'aim' }, 7: { name: 'fire' } });
+});
+
 it('a table with the key, the button of a gamepad and the name in another language in each row', () => {
   const rows = String.raw`[["move","W A S D","Left stick","\u79FB\u52D5"],["look","Mouse (click or drag) / \u2190 \u2192","Right stick","\u30AB"],["run","Shift","RT","\u8D70\u308B"],["walk","Z (hold)","LT","\u6B69\u304F"],["hop","Space","A","\u30B8"],["bark","F","X","\u5420"],["scent","Q (hold)","Y (hold)","\u306B"],["pulse","E","RB","\u30D1"],["pause","Esc / P","Start","\u4E00"]]`;
   expect(hintedIn(`var m8=${rows},`)).toEqual({ 0: { name: 'hop' }, 2: { name: 'bark' }, 3: { name: 'scent' }, 5: { name: 'pulse' }, 6: { name: 'walk' }, 7: { name: 'run' } });
