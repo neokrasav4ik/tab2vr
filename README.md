@@ -6,7 +6,7 @@
 
 ## Supported sites
 
-64 games and sites, by genre. Click a genre to open its list.
+65 games and sites, by genre. Click a genre to open its list.
 
 <details>
 <summary><b>Racing and rally (16)</b></summary>
@@ -78,12 +78,13 @@
 </details>
 
 <details>
-<summary><b>Open-world adventures (4)</b></summary>
+<summary><b>Open-world adventures (5)</b></summary>
 
 - [London Rush](https://www.londonrush.online/): drive and walk around Piccadilly Circus: story missions, side jobs, police chases and a car radio. Triggers: gas and brake, left stick: steer and walk, B: handbrake, Y: get in and out of a car, A: talk and start missions, right stick: look around, right grip: next view, X: horn, hold X: phone, left grip: next radio station, hold the left grip: map (the left stick moves it, A drops a pin in the middle), right trigger on foot: punch, press the right stick: try a failed mission again, press the left stick: pause. In a street full of people it is far from smooth, even on an RTX 4090. The line of keys at the top of the game's screen is for the keyboard<br><br><a href="https://www.londonrush.online/"><img src="pictures/london-rush.jpg" width="600" alt="London Rush"></a>
 - [RED SANDS](https://red-sands.vercel.app/?quality=medium): a western in an open desert: ride a horse, hunt with a rifle, visit the town and stay out of trouble with the law. You see your cowboy from behind. Left stick: walk and ride, left grip: run, spur the horse, or hold your breath while you aim, right stick: turn the camera, up and down to raise and lower it, left trigger: aim, right trigger: shoot, right grip: reload, A: get on and off the horse, skin an animal, take the pelt, B: crouch, X: hop, Y: menu. While you aim, a small white cross shows where the shot goes: where you look. If it stutters, open it with `?quality=low` at the end of the address; `high` looks best and is heavy. The quality buttons in the game's menu load the page again, and that ends VR<br><br><a href="https://red-sands.vercel.app/?quality=medium"><img src="pictures/red-sands.jpg" width="600" alt="RED SANDS"></a>
 - [Skybreak](https://skybreak.online/) \*: walk, fly and fight on an alien planet. Push the right stick up to take off, then up and down to climb and sink. Heavy: it does not hold a smooth 72 frames a second everywhere yet<br><br><a href="https://skybreak.online/"><img src="pictures/skybreak.jpg" width="600" alt="Skybreak"></a>
 - [Cinderglass](https://cinderglass-omega.vercel.app/) \*: fly over a city above the clouds as a caped sorcerer and break the anchors that hold it. Click the page once to start, then press **Enter VR**. Left stick: move, right stick: look, A and B: up and down, X: dash, right trigger: magic bolts, left trigger: beam, left grip: shield, right grip: dive kick, press the left stick: fly fast. The game shows its buttons in the pause menu, its Menu is Y<br><br><a href="https://cinderglass-omega.vercel.app/"><img src="pictures/cinderglass.jpg" width="600" alt="Cinderglass"></a>
+- [Wildbrush](https://wildbrush.vercel.app/) \*: an open world that lost its colours: you bring them back with a giant brush and fight with it. You see your hero from behind. Choose **CLICK TO BEGIN**, then press **Enter VR**. Left stick: walk, right stick: turn, A: jump, B: sprint, X: strike, left trigger: lock on an enemy, hold the left grip: aim, right trigger: paint, right grip: next colour, Y: pause<br><br><a href="https://wildbrush.vercel.app/"><img src="pictures/wildbrush.jpg" width="600" alt="Wildbrush"></a>
 
 </details>
 
@@ -144,7 +145,7 @@
 
 </details>
 
-24 of them have their own settings built in. The other 40 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 41 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
