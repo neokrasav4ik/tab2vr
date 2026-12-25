@@ -1019,3 +1019,34 @@ test('the first menu in VR needs no new shader', async ({ page }) => {
   await enterVr(page);
   await expectReadyMenu(page);
 });
+
+test('steps: a drop on the glass, in the middle of the page\'s pixels, is straight ahead of each eye, and the world stays where it was', async ({ context }) => {
+  await context.addInitScript(() => {
+    const own = Object.getOwnPropertyDescriptor(XRView.prototype, 'projectionMatrix')!;
+    Object.defineProperty(XRView.prototype, 'projectionMatrix', { configurable: true, get(this: XRView) {
+      const m = new Float32Array(own.get!.call(this) as Float32Array);
+      m[8] = this.eye === 'left' ? -0.2424 : 0.2424;
+      m[9] = -0.193;
+      return m;
+    } });
+  });
+  const seen: Array<Awaited<ReturnType<typeof eyes>>> = [];
+  for (const drop of ['', '&drop']) {
+    const page = await context.newPage(), errors = await open(page, `mode=steps${drop}`);
+    await enterVr(page);
+    const before = await xrFrames(page);
+    await expect.poll(() => xrFrames(page), { timeout: 20_000 }).toBeGreaterThan(before + 3);
+    if (drop) await expect.poll(async () => (await eyes(page, 'cyan')).left.x, { timeout: 20_000 }).toBeCloseTo(0.5 + 0.2424 / 2, 1);
+    seen.push(await eyes(page, 'red'));
+    if (!drop) continue;
+    const { left, right } = await eyes(page, 'cyan');
+    expect(left.x).toBeCloseTo(0.5 + 0.2424 / 2, 1.7);
+    expect(right.x).toBeCloseTo(0.5 - 0.2424 / 2, 1.7);
+    expect(Math.abs(left.y - right.y)).toBeLessThan(0.01);
+    expect(errors).toEqual([]);
+  }
+  for (const e of ['left', 'right'] as const) {
+    expect(Math.abs(seen[0]![e].x - seen[1]![e].x), e).toBeLessThan(0.01);
+    expect(Math.abs(seen[0]![e].y - seen[1]![e].y), e).toBeLessThan(0.01);
+  }
+});

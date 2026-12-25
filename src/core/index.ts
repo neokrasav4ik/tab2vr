@@ -60,6 +60,7 @@ import { TouchScreen } from './touch-screen';
 import { anglesOf, anglesOfRay, MouseAim, PointerLock, Probe, StickLook, type MouseLook } from './mouse-look';
 import { AimTrace } from './aim-trace';
 import { LensMask } from './lens-mask';
+import { LensMiddle } from './lens-middle';
 import { HeadsetLayer, onlyCovers } from './headset-layer';
 import { Panel } from './panel';
 import { CameraSelector, classifyPass, isViewSized, isViewSizedIn, reflectsBelow, SceneSelector, type PassKind } from './passes';
@@ -272,6 +273,7 @@ export class Tab2VR {
   private lean: LeanWorld | null = null;
   private unseenShadows: UnseenShadows | null = null;
   private frameSteps: FrameSteps | null = null;
+  private readonly lensMiddle: LensMiddle;
   private readonly scenePasses = new ScenePasses();
   private readonly devices: GpuDevices;
   /** a page that draws with WebGPU itself, until three.js is found on it */
@@ -390,6 +392,7 @@ export class Tab2VR {
     if (this.profile?.scripts) patchPageScripts(win, this.profile.scripts, this.log);
     if (this.profile?.picturesNear) keepPicturesNear(win, this.profile.picturesNear);
     if (GpuPage.supported(win)) this.direct = new GpuPage(win, this.log, this.profile?.gpuCamera, this.profile?.eyeHistory);
+    this.lensMiddle = new LensMiddle(win);
     installCapture({ win, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how), onScene: (scene) => { if (this.picksPicture) hookMath(scene); } });
     this.others = new OtherEngines(win);
     this.framed = new GameFrame(win, () => this.views.length > 0 || !!this.direct?.drawing, () => !!this.others.find());
@@ -1089,7 +1092,7 @@ export class Tab2VR {
         if (what === 'world') this.rig!.keep();
         v.renderer.xr.updateCamera(this.rig!.eye);
         return v.renderer.xr.getCamera().cameras;
-      }, () => this.settings.framebufferScale, () => this.ownLens(v.camera!));
+      }, () => this.settings.framebufferScale, () => this.ownLens(v.camera!), this.lensMiddle);
     }
     if (this.profile?.headCamera || this.frameSteps) this.followHead(v, v.camera!);
     if (this.profile?.eyeFrames && !v.gpu) this.useEyeFrames(v, this.profile);

@@ -15,6 +15,7 @@
 //   ?behind                             a dark wall behind the red box
 //   ?ray                                with steps: the last one draws a ball over the red box, from the way the camera looks and how wide its lens is
 //   ?sheet                              with steps: one quad for all of them, which gets another material each time
+//   ?drop                               with steps: the page finishes its picture with a drop of light blue on the glass, right in the middle of its pixels
 //   ?tunes                              with steps: the page works its size out from its window, and does it again in the frame after `__tune = <pixels to a px>`, or at once on `__retune(<pixels to a px>)`
 //   ?pixels                             the last step of the pipeline, or of the steps, takes its picture pixel by pixel, as sharpening does
 //   ?blurred                            with a pipeline: a narrow lens, and the whole picture is blurred, as pages do with what is far
@@ -27,7 +28,7 @@
 //                                       from that box. Magenta: that is not where the camera of the picture is
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
-import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
+import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenSize, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
 import { afterImage } from 'three/examples/jsm/tsl/display/AfterImageNode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { gaussianBlur } from 'three/examples/jsm/tsl/display/GaussianBlurNode.js';
@@ -199,6 +200,10 @@ if (mode === 'steps') {
   };
   const seen = (colour: THREE.Node<'vec4'>) => (params.has('ray') ? overBall(colour) : colour);
   const finish = quad(Fn(() => seen(vec4((params.has('pixels') ? picture.load(ivec2(screenCoordinate.xy)) : picture.sample(uv())).rgb.mul(light.sample(vec2(0.5)).r), 1)))());
+  if (params.has('drop')) finish.material = quad(Fn(() => {
+    const at = screenCoordinate.xy.div(screenSize).toVar(), off = at.sub(0.5).toVar();
+    return length(off).lessThan(0.03).select(vec4(0, 1, 1, 1), vec4(picture.sample(at).rgb, 1));
+  })()).material;
   let turn = 0;
   const limit = Number(params.get('limit') ?? Infinity);
   let sharp = 1;

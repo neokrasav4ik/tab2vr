@@ -9,6 +9,7 @@ import { holdMatrices, withSize } from './eye-pipeline';
 import { GpuCanvas, partOf, type Part } from './gpu-canvas';
 import { evenLens, boxesOf, withBox, withWindow, standsWith } from './eye-frames';
 import { EyeMemory, isSummary, type PageTexture } from './eye-memory';
+import { shiftOfLens, type LensMiddle, type Shift } from './lens-middle';
 import { eyeLens, EyeNumbers, shiftOf, type Made, type Target } from './eye-numbers';
 import { OwnPlace, type Updated } from './own-place';
 import type { Material, Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
@@ -40,6 +41,8 @@ interface Step {
   home: ArrayLike<number> | null;
   state: State;
   readings: Reading[] | null;
+  /** Its shader works with the page's camera, and is given each eye's. */
+  aware?: boolean;
   writes: PageTexture[];
   toScreen: boolean;
 }
@@ -166,6 +169,7 @@ export class FrameSteps {
     private readonly camera: PerspectiveCamera, private readonly world: () => Scene | null, private readonly place: (what?: 'world' | 'again') => readonly Eye[], private readonly scale: () => number,
     /** The page's own lens, see `HeadCamera.ownLens`. */
     private readonly ownLens: () => number,
+    private readonly middle: LensMiddle,
   ) {
     this.numbers = new EyeNumbers(camera);
     this.numbers.pictures = () => this.sizes();
@@ -176,6 +180,8 @@ export class FrameSteps {
     this.before = canvas.parentElement ? [canvas, canvas.parentElement] : [canvas];
     this.watchBackend();
     this.watchSize();
+    middle.start();
+    this.restore.push(() => { middle.stop(); });
     this.restore.unshift(this.blurs.listen(gpu.backend as unknown as Drawing)); // the last to listen is the first to stop
   }
 
@@ -478,9 +484,17 @@ export class FrameSteps {
     const eye = this.eyes[i]!, { camera } = step;
     const back = camera ? this.through(camera, eye) : null;
     const { quad: sheet, look } = step.state, quad = sheet?.material, own = quad?.vertexNode, worn = look?.object.material;
+    const draw = camera || !step.object ? step.draw : () => { this.middle.during(() => this.shiftOf(i, step), step.draw); };
     if (look) look.object.material = look.material;
     if (quad) quad.vertexNode = step.state.quad!.vertexNode;
-    try { if (step.toScreen) this.toScreen(i, step.draw, step); else if (camera) this.homes.during(camera, step.home!, () => { this.apart(step.draw); }); else this.apart(step.draw); } finally { if (quad) quad.vertexNode = own; if (look) look.object.material = worn; back?.(); }
+    try { if (step.toScreen) this.toScreen(i, draw, step); else if (camera) this.homes.during(camera, step.home!, () => { this.apart(step.draw); }); else this.apart(draw); } finally { if (quad) quad.vertexNode = own; if (look) look.object.material = worn; back?.(); }
+  }
+
+  /** For a finishing touch on the whole picture: drops, dark corners. Asked when its shader is about to run, and what it reads is known. */
+  private shiftOf(i: number, step: Step): Shift | null {
+    if (step.aware || !step.readings) return null;
+    const { target } = step.state, { width, height } = target && !step.toScreen ? target : this;
+    return width > this.width * 0.4 ? shiftOfLens(this.eyes[i]!.projectionMatrix.elements, width, height) : null;
   }
 
   /** The camera looks through an eye, with the page's depth and its shift by a part of a pixel. */
@@ -623,6 +637,7 @@ export class FrameSteps {
 
   private note(node: ValueNode): void {
     const { step } = this.noting!, { value } = node;
+    step.aware ||= this.numbers.owns(value) || !!this.numbers.madeOf(value);
     if (!step.readings || value === undefined || value === null || step.readings.some((r) => r.node === node)) return;
     // three.js or the page sets it for each draw (with a texture it is only how that lies)
     if ((!isTexture(value) && (node.getUpdateType?.() ?? 'none') !== 'none') || this.numbers.owns(value)) return;
