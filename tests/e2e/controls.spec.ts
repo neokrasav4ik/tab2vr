@@ -376,13 +376,15 @@ test('a page that does not turn while its picture is dragged gets one press of e
   expect(await dragged(page)).toMatchObject({ presses: 2, held: false, yaw: 0 });
 });
 
-test('a shooting range that reads a gamepad as well: the shot goes where the right hand points', async ({ page }) => {
+for (const touch of [false, true]) test(`a shooting range that reads a gamepad as well: the shot goes where the right hand points${touch ? ', also after a long pull on a computer with a touch screen' : ''}`, async ({ page }) => {
+  if (touch) await page.addInitScript(() => { Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { configurable: true, get: () => 2 }); });
   await open(page, 'mode=game&drive=range');
   // The page listens for a caught mouse, as three's own controls do: only a few pulls of the trigger show that it catches none.
   await expect.poll(() => channel(page)).toBe('gamepad');
   for (let i = 0; i < 4; i++) { await button(page, 'trigger', 1); await page.waitForTimeout(150); await button(page, 'trigger', 0); await page.waitForTimeout(150); }
   const range = () => page.evaluate(() => ({ ...(window.__fixture as unknown as { range: { x: number; y: number; shots: { x: number; y: number }[] } }).range }));
   await expect.poll(() => channel(page)).toBe('keys');
+  if (touch) { await button(page, 'trigger', 1); await page.waitForTimeout(800); await button(page, 'trigger', 0); expect(await page.evaluate(() => document.pointerLockElement === null), 'the page has not asked for the mouse').toBe(true); }
   for (const [yaw, pitch] of [[0, 0], [-0.3, 0.1], [0.25, -0.15]] as const) {
     const at = await page.evaluate(([yaw, pitch]) => {
       const [a, b] = [yaw / 2, pitch / 2], { camera } = window.__fixture as unknown as { camera: { projectionMatrix: { elements: number[] } } }, m = camera.projectionMatrix.elements;

@@ -552,8 +552,9 @@ export class ControlChoice {
   /** What the stick does has been found out. */
   tell(): void { this.news = true; }
 
+  /** Not where the hand already points at what is shot: with the mouse caught there is no cursor, and the page would never get another shot. */
   private watchTouch(f: InputFacts): void {
-    const may = !!f.touch && f.cares && !f.wanted && !f.locked && !f.menu && (this.channel === 'keys' || this.channel === 'mouse') && !this.deafMouse;
+    const may = !!f.touch && !this.points && f.cares && !f.wanted && !f.locked && !f.menu && (this.channel === 'keys' || this.channel === 'mouse') && !this.deafMouse;
     if (!may) this.clickedAt = null;
     else if (f.fires && !this.pulls) this.clickedAt ??= f.now;
     this.lends = this.clickedAt !== null && f.now - this.clickedAt > ANSWER;

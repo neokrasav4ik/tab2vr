@@ -112,6 +112,9 @@ describe('what a page is played with', () => {
     expect(range.c.keys).toMatchObject({ 'right-trigger': 'Button0', 'left-trigger': 'Button2', 'left-stick-left': 'KeyA' });
     for (let i = 0; i < 5; i++) { catches.run(5, { fires: true }); catches.run(5, { fires: false }); }
     expect(catches.c.points, 'it had its chance to catch the mouse').toBe(true);
+    catches.run(60, { fires: true, touch: true, cares: true });
+    expect([catches.c.points, catches.c.lends], 'the trigger is held on a computer with a touch screen: the page keeps the cursor').toEqual([true, false]);
+    catches.run(5, { fires: false });
     for (let i = 0; i < 400; i++) range.c.cursor.put({ x: 100 + i * 2, y: 300 });
     range.run(200);
     expect([range.c.channel, range.c.points]).toEqual(['gamepad', false]);
