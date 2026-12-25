@@ -1,4 +1,4 @@
-import { BoxGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Scene, Vector3 } from 'three';
+import { Bone, BoxGeometry, Float32BufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Scene, Skeleton, SkinnedMesh, Uint16BufferAttribute, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { FromAbove } from '../../src/core/from-above';
 import { Rig } from '../../src/core/rig';
@@ -68,6 +68,15 @@ describe('a page that looks from above', () => {
     const trees = new InstancedMesh(new BoxGeometry(2, 14, 2), new MeshBasicMaterial(), 21);
     for (let i = 0; i < 21; i++) trees.setMatrixAt(i, new Matrix4().makeTranslation((i - 10) * 2, 7, 18));
     expect(stage(60, 23, trees).run().down).toBeGreaterThan(36);
+  });
+
+  it('asks nothing of what has a skeleton: that goes about, and a ray at it costs a whole frame', () => {
+    const shape = new BoxGeometry(200, 12.5, 1), corners = shape.attributes.position!.count, bone = new Bone(), beast = new SkinnedMesh(shape, new MeshBasicMaterial());
+    shape.setAttribute('skinIndex', new Uint16BufferAttribute(new Array(corners * 4).fill(0), 4)); shape.setAttribute('skinWeight', new Float32BufferAttribute(Array.from({ length: corners * 4 }, (_, i) => (i % 4 ? 0 : 1)), 4));
+    beast.add(bone); beast.bind(new Skeleton([bone])); beast.position.set(0, 6.25, 8);
+    let asked = 0; beast.raycast = () => { asked++; };
+    expect(stage(60, 23, beast).run().down).toBeCloseTo(40, 1);
+    expect(asked).toBe(0);
   });
 
   it('stays where the page put it when nothing is clear', () => {

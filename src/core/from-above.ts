@@ -26,9 +26,10 @@ const GLIDE = 1200; // ms: from where he stood to where he is to stand
 const MANY = 20000, HEAVY = 6e6; // copies of a mesh, corners
 
 interface Hit { distance: number; point: Vector3; object: Object3D }
-type Shape = Mesh & { isInstancedMesh?: boolean };
+type Shape = Mesh & { isInstancedMesh?: boolean; isSkinnedMesh?: boolean };
 
-/** What a ray meets first. One mesh at a time: the page has many. `solid`: only what hides the things behind it. */
+/** What a ray meets first. One mesh at a time: the page has many. What has a skeleton is left out: it goes about, so it is neither the ground nor
+ * in the way for long, and three.js works out where every corner of it is anew for a ray. `solid`: only what hides the things behind it. */
 export function* meets(scene: Object3D, from: V3, dir: V3, far: number, solid: boolean, layers: number, V: new (x: number, y: number, z: number) => Vector3): Generator<void, V3 | null> {
   const origin = new V(...from), direction = new V(...dir), todo: Object3D[] = [scene];
   // Only what three's own meshes ask of a Raycaster.
@@ -39,7 +40,7 @@ export function* meets(scene: Object3D, from: V3, dir: V3, far: number, solid: b
     if (!o.visible) continue;
     todo.push(...o.children);
     const mesh = o as Shape, count = (mesh as { count?: number }).count ?? 1;
-    if (!mesh.isMesh || !(o.layers.mask & layers) || !mesh.geometry?.attributes?.position) continue;
+    if (!mesh.isMesh || mesh.isSkinnedMesh || !(o.layers.mask & layers) || !mesh.geometry?.attributes?.position) continue;
     if (count > MANY || count * (mesh.geometry.index ?? mesh.geometry.attributes.position).count > HEAVY && !mesh.isInstancedMesh) continue;
     const looks = ([] as Mesh['material'][]).concat(mesh.material).flat();
     if (!looks.some((m) => m?.visible && (!solid || (m.depthWrite && !(m.transparent && m.opacity < 0.9))))) continue;
