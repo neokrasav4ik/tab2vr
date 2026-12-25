@@ -6,10 +6,10 @@
 
 ## Supported sites
 
-55 games and sites, by genre. Click a genre to open its list.
+57 games and sites, by genre. Click a genre to open its list.
 
 <details>
-<summary><b>Racing and rally (12)</b></summary>
+<summary><b>Racing and rally (13)</b></summary>
 
 - [Gravel Rally](https://games.deni.io/games/rally/?grade=off): rally against the clock on stages modelled on real roads, gravel and tarmac, with cars from old classics to WRC. Open it by this link: `?grade=off` turns off the game's darkened corners, which make one eye darker in VR. Press **Enter VR** in the menu or on the stage: while a stage loads, you wait in a dark room, and VR goes on when it is ready. Main menu in the pause takes you back for another stage or car, and VR goes on; All games there ends VR. Triggers: gas and brake, left stick: steer, A: handbrake, right stick: look around, Y: next view (the third one is from inside the car), X: pause, B: put the car back on the road (costs 2 seconds), grips: change gear by hand (to go back to automatic: Options in the pause)<br><br><a href="https://games.deni.io/games/rally/?grade=off"><img src="pictures/gravel-rally.jpg" width="600" alt="Gravel Rally"></a>
 - [Riffshift](https://riffshift.wasd.fly/): combat racing between the planets. Left stick: steer, right trigger: gas, left trigger: brake and reverse, right grip: boost, A: fire, B: drop a mine, left grip: handbrake, X: next camera, Y: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a frame limit in the game, tab2vr turns the limit off; it stays off when you play without a headset<br><br><a href="https://riffshift.wasd.fly/"><img src="pictures/riffshift.jpg" width="600" alt="Riffshift"></a>
@@ -23,6 +23,7 @@
 - [Afterglow 86](https://afterglow86.com/) \*: a neon race through a night out of the eighties, on a road of light by the sea. Left stick: steer, triggers: gas and brake, left grip: boost, right grip: handbrake, Y: pause and back. During the race the pictures of the controllers also show a few words of the game's menu, such as START and FREE RUN: do not mind them<br><br><a href="https://afterglow86.com/"><img src="pictures/afterglow-86.jpg" width="600" alt="Afterglow 86"></a>
 - [Iron Maw](https://iron-maw.vercel.app/) \*: armed cars race through a desert canyon full of fire and iron. Choose **START RACE**. Left stick: steer, triggers: gas and brake, Y: pause. Nitro, the weapon, the drift and the other views are in the ring: press the right stick and tilt it<br><br><a href="https://iron-maw.vercel.app/"><img src="pictures/iron-maw.jpg" width="600" alt="Iron Maw"></a>
 - [Kitewake GP](https://kitewake-iron-skies.vercel.app/) \*: an arcade race of armed flying karts through a desert. Choose **START RACE**. Right trigger: gas, left trigger: brake, left stick: steer, left grip: boost, X: fire, Y: pause<br><br><a href="https://kitewake-iron-skies.vercel.app/"><img src="pictures/kitewake-gp.jpg" width="600" alt="Kitewake GP"></a>
+- [Rokumon Racing](https://rokumongames.com/games/rokumon-racing/index.html) \*: circuit racing by the sea at sunset. Choose **ENTER GARAGE**, then **START RACE**. Right trigger: gas, left trigger: brake, left stick: steer, B: drift, X: boost, Y: pause<br><br><a href="https://rokumongames.com/games/rokumon-racing/index.html"><img src="pictures/rokumon-racing.jpg" width="600" alt="Rokumon Racing"></a>
 
 </details>
 
@@ -82,9 +83,10 @@
 </details>
 
 <details>
-<summary><b>Air and space combat (2)</b></summary>
+<summary><b>Air and space combat (3)</b></summary>
 
 - [SKYFLARE](https://skyflare-game.vercel.app/): jet combat over a coast. Left stick: steer, right trigger: guns, right grip: missile, A: drift, X: boost, left trigger: brake, left grip: special weapon, B: look back, Y: next target, press the left stick to pause<br><br><a href="https://skyflare-game.vercel.app/"><img src="pictures/skyflare.jpg" width="600" alt="SKYFLARE"></a>
+- [Canyon Flight](https://canyon-flight-skyduel.netlify.app/) \*: duels of fighter jets between mountains. Choose **START DUEL**. Left stick: fly, right trigger: boost, left trigger: brake, A: pulse gun, B: missile, X: follow the other plane, left grip: roll, Y: pause<br><br><a href="https://canyon-flight-skyduel.netlify.app/"><img src="pictures/canyon-flight.jpg" width="600" alt="Canyon Flight"></a>
 - [Squadron X](https://x.danielfarina.com/): space combat from inside the cockpit of a star fighter, with missions from asteroid fields to canyons. Left stick: steer, right stick: roll, and up / down for more or less throttle, right trigger: guns, right grip: torpedo, left trigger: boost, A: next target, B: shield, X: cockpit or view from behind, Y: pause. The game sometimes turns your view towards an enemy by itself: press the left grip once after the page has loaded to stop that. There is no crosshair in VR yet: aim by your own shots, they fly straight ahead<br><br><a href="https://x.danielfarina.com/"><img src="pictures/squadron-x.jpg" width="600" alt="Squadron X"></a>
 
 </details>
@@ -135,7 +137,7 @@
 
 </details>
 
-24 of them have their own settings built in. The other 31 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 33 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
