@@ -388,7 +388,7 @@ export class UiMirror {
       const here = on(p), middle = MESSAGE_AT * pixels.height, room = pixels.width * 0.03;
       const says = p.y < middle + room && p.y + p.h > middle - room ? message : '';
       if (here.pictures?.some(unknown)) return null;
-      return here.items.length || here.boxes.length || here.pictures || here.drawings || says || backdrop !== 'none' ? sameness([view, here, says, backdrop]) : '';
+      return here.items.length || here.boxes.length || here.wide || here.pictures || here.drawings || says || backdrop !== 'none' ? sameness([view, here, says, backdrop]) : '';
     }, (ctx, p) => drawPageUi(ctx, view, on(p), message, backdrop, pixels, p));
   }
 

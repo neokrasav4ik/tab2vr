@@ -396,6 +396,11 @@ test('a menu lies on its own panel in VR, however large: filled, thin or of fros
     await page.evaluate((css) => { const s = document.getElementById('over')!.style; s.background = s.backdropFilter = ''; s.zIndex = '1000'; s.cssText += css; }, css);
     await expect.poll(wide, css).toEqual(seen);
   }
+  // It is there where the menu has no words too: the picture is drawn in parts.
+  await page.evaluate(() => { document.getElementById('over')!.style.cssText = 'position:fixed;inset:0;z-index:1000;background:rgba(200,20,20,.9)'; });
+  const bare = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { screen: { tiles: Array<{ ctx: CanvasRenderingContext2D; part: { w: number; h: number } }> } } }).ui.screen.tiles
+    .filter(({ ctx, part: { w, h } }) => ctx.getImageData(w - 9, h - 9, 1, 1).data[3]! < 200).length);
+  await expect.poll(bare).toBe(0);
 });
 
 test('a shadow that fades away in a corner and a corner that is turned over are no filled rectangles', async ({ page }) => {
