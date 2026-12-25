@@ -54,12 +54,12 @@ They need no browser flag:
 
 ## Supported sites
 
-56 games and sites, by genre. Click a genre to open its list.
+54 games and sites, by genre. Click a genre to open its list.
 
-24 of them have their own settings built in. The other 32 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 30 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 <details>
-<summary><b>Racing and rally (12)</b></summary>
+<summary><b>Racing and rally (11)</b></summary>
 
 - [Gravel Rally](https://games.deni.io/games/rally/?grade=off): rally against the clock on stages modelled on real roads, gravel and tarmac, with cars from old classics to WRC. Open it by this link: `?grade=off` turns off the game's darkened corners, which make one eye darker in VR. Press **Enter VR** in the menu or on the stage: while a stage loads, you wait in a dark room, and VR goes on when it is ready. Main menu in the pause takes you back for another stage or car, and VR goes on; All games there ends VR. Triggers: gas and brake, left stick: steer, A: handbrake, right stick: look around, Y: next view (the third one is from inside the car), X: pause, B: put the car back on the road (costs 2 seconds), grips: change gear by hand (to go back to automatic: Options in the pause)<br><br><a href="https://games.deni.io/games/rally/?grade=off"><img src="pictures/gravel-rally.jpg" width="600" alt="Gravel Rally"></a>
 - [Riffshift](https://riffshift.wasd.fly/): combat racing between the planets. Left stick: steer, right trigger: gas, left trigger: brake and reverse, right grip: boost, A: fire, B: drop a mine, left grip: handbrake, X: next camera, Y: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a frame limit in the game, tab2vr turns the limit off; it stays off when you play without a headset<br><br><a href="https://riffshift.wasd.fly/"><img src="pictures/riffshift.jpg" width="600" alt="Riffshift"></a>
@@ -72,7 +72,6 @@ They need no browser flag:
 - [Kart Chaos](https://kartchaos.com/) \*: kart races with items to pick up and use, for one player against the computer or online. **Learn to Drive** starts a first race. Right trigger: gas, left trigger: brake, left stick: steer, Y: pause<br><br><a href="https://kartchaos.com/"><img src="pictures/kart-chaos.jpg" width="600" alt="Kart Chaos"></a>
 - [Afterglow 86](https://afterglow86.com/) \*: a neon race through a night out of the eighties, on a road of light by the sea. Left stick: steer, triggers: gas and brake, left grip: boost, right grip: handbrake, Y: pause and back. During the race the pictures of the controllers also show a few words of the game's menu, such as START and FREE RUN: do not mind them<br><br><a href="https://afterglow86.com/"><img src="pictures/afterglow-86.jpg" width="600" alt="Afterglow 86"></a>
 - [Iron Maw](https://iron-maw.vercel.app/) \*: armed cars race through a desert canyon full of fire and iron. Choose **START RACE**. Left stick: steer, triggers: gas and brake, Y: pause. Nitro, the weapon, the drift and the other views are in the ring: press the right stick and tilt it<br><br><a href="https://iron-maw.vercel.app/"><img src="pictures/iron-maw.jpg" width="600" alt="Iron Maw"></a>
-- [Mini Formula](https://miniformula.com/) \*: small formula cars race through giant rooms, such as a bathroom. Press **Quick Race** on the PC screen and wait for the race, then press **Enter VR**: the race opens on a new page, and VR would end there. Triggers: gas and brake, left stick: steer, Y: pause<br><br><a href="https://miniformula.com/"><img src="pictures/mini-formula.jpg" width="600" alt="Mini Formula"></a>
 
 </details>
 
@@ -123,12 +122,11 @@ They need no browser flag:
 </details>
 
 <details>
-<summary><b>Open-world adventures (4)</b></summary>
+<summary><b>Open-world adventures (3)</b></summary>
 
 - [London Rush](https://www.londonrush.online/): drive and walk around Piccadilly Circus: story missions, side jobs, police chases and a car radio. Triggers: gas and brake, left stick: steer and walk, B: handbrake, Y: get in and out of a car, A: talk and start missions, right stick: look around, right grip: next view, X: horn, hold X: phone, left grip: next radio station, hold the left grip: map (the left stick moves it, A drops a pin in the middle), right trigger on foot: punch, press the right stick: try a failed mission again, press the left stick: pause. In a street full of people it is far from smooth, even on an RTX 4090. The line of keys at the top of the game's screen is for the keyboard<br><br><a href="https://www.londonrush.online/"><img src="pictures/london-rush.jpg" width="600" alt="London Rush"></a>
 - [RED SANDS](https://red-sands.vercel.app/?quality=medium): a western in an open desert: ride a horse, hunt with a rifle, visit the town and stay out of trouble with the law. You see your cowboy from behind. Left stick: walk and ride, left grip: run, spur the horse, or hold your breath while you aim, right stick: turn the camera, up and down to raise and lower it, left trigger: aim, right trigger: shoot, right grip: reload, A: get on and off the horse, skin an animal, take the pelt, B: crouch, X: hop, Y: menu. While you aim, a small white cross shows where the shot goes: where you look. If it stutters, open it with `?quality=low` at the end of the address; `high` looks best and is heavy. The quality buttons in the game's menu load the page again, and that ends VR<br><br><a href="https://red-sands.vercel.app/?quality=medium"><img src="pictures/red-sands.jpg" width="600" alt="RED SANDS"></a>
 - [Skybreak](https://skybreak.online/) \*: walk, fly and fight on an alien planet. Push the right stick up to take off, then up and down to climb and sink. Heavy: it does not hold a smooth 72 frames a second everywhere yet<br><br><a href="https://skybreak.online/"><img src="pictures/skybreak.jpg" width="600" alt="Skybreak"></a>
-- [Wildbrush](https://wildbrush.vercel.app/) \*: a small painter with a big brush in a bright land of grass and ruins, seen from behind. Left stick: walk, right stick: turn the camera, right trigger: strike, left trigger: aim, A: interact, B: let go, X: jump, Y: pause<br><br><a href="https://wildbrush.vercel.app/"><img src="pictures/wildbrush.jpg" width="600" alt="Wildbrush"></a>
 
 </details>
 
