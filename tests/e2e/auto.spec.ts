@@ -421,6 +421,8 @@ test('letters that show their background have no plate behind them, and a textur
     return { title: items.find((i) => i.text === 'PAUSED')?.color, pictures: pictures.map((p) => [Math.round(p.y), p.tint?.blend]), plates: boxes.filter((b) => b.kind === 'plate' && b.x >= 290 && b.y > 100 && b.y < 250 && b.w < 600).length };
   });
   await expect.poll(last, { timeout: 10_000 }).toEqual({ title: 'rgb(238, 237, 227)', pictures: [[300, 'multiply']], plates: 0 });
+  // The menu of the page lies over the picture of the eyes: that comes on top for the look at it, and lets the pointer through.
+  await page.evaluate(() => { let e: HTMLElement = [...document.querySelectorAll('canvas')].at(-1)!; while (e.parentElement !== document.body) e = e.parentElement!; e.style.cssText += ';z-index:2000 !important;pointer-events:none !important'; e.querySelectorAll('*').forEach((k) => { (k as HTMLElement).style.pointerEvents = 'none'; }); });
   await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, 'the button is not white, in both eyes').toBeGreaterThan(100);
   expect(errors).toEqual([]);
 });
