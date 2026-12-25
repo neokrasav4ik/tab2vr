@@ -81,7 +81,7 @@ export class Detail {
   private last = 0;
   private lastSize = 0;
   /** The last change asked more of the card; `size` was fine. */
-  private rise: { size: number; smooth: boolean; rate: number; leap?: boolean } | null = null;
+  private rise: { size: number; smooth: boolean; rate: number; leap?: boolean; sure?: boolean } | null = null;
   /** Smooth edges have been tried once, whatever the ms promised: at worst that costs a moment, and they are worth a lot. */
   private dared = false;
   /** This card raises its clock when it gets more to do. */
@@ -106,6 +106,8 @@ export class Detail {
   private fellLate = -Infinity;
   /** The ms of the card are to be believed: frames were missing just as they said. */
   private telling = false;
+  /** Frames have come late right after a step that the ms were sure about. */
+  private doubted = false;
   /** A large step has been too much. */
   private careful = false;
   private period = 0;
@@ -184,7 +186,7 @@ export class Detail {
     this.met = true;
     if (now >= this.restUntil) this.top = this.most;
     // More than the card can do shows within moments.
-    if (this.rise && this.late > BAD_SHARE) return this.fall(now, this.rise.size, 0);
+    if (this.rise && this.late > BAD_SHARE && !this.innocent(period)) return this.fall(now, this.rise.size, 0);
     if (this.inLine && this.script < period * LATE) { // no need to miss frames for seconds first
       const ms = Math.min(...this.line.map((l) => l.ms));
       this.line = [];
@@ -231,7 +233,7 @@ export class Detail {
     const leap = !sure && this.speedsUp && !this.careful, next = Math.min(this.top, known, sure || Math.min(1, size * (leap ? LEAP : TRY)));
     if (next <= size * (1 + STEP)) return false;
     this.rose = now;
-    this.rise = { size, smooth: this.smooth, rate, leap };
+    this.rise = { size, smooth: this.smooth, rate, leap, sure: !!sure };
     return this.go(next, ms);
   }
 
@@ -241,6 +243,9 @@ export class Detail {
     if (now - turns[0]! < span * 0.9 || half <= from || end <= half) return 0;
     return Math.min((turns[half]! - turns[from]!) / (half - from), (now - turns[half]!) / (end - half)) / period;
   }
+
+  /** The card is done in time with all it has drawn at this size: a page that loads or prepares something is late, and would be with any picture. */
+  private innocent(period: number): boolean { return this.samples.length >= SKIP && Math.max(...this.samples) <= period * LATE; }
 
   /** Frames wait in line for the card: it can't keep up, whether the headset has missed one yet or not. */
   private get inLine(): boolean { return this.line.length > 1 && this.line[1]!.after > this.period * LONG_LINE; }
@@ -265,7 +270,9 @@ export class Detail {
     if (this.smooth && (rise ? !rise.smooth : this.fixed || next > size * (1 - STEP))) { this.wait(now, true); return this.edges(false, ms); }
     if (this.fixed || next > size * (1 - STEP)) return false;
     if (rise?.leap) { this.careful = true; return this.go(next, ms); } // a smaller step may do
-    this.wait(now, !rise);
+    // The ms had promised plenty of room, and nothing but late frames speaks against it: once, that may have been anything.
+    this.wait(now, !rise || (!ms && !!rise.sure && !this.doubted));
+    if (!ms && rise?.sure) this.doubted = true;
     this.top = next;
     return this.go(next, ms);
   }

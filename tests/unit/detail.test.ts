@@ -160,6 +160,31 @@ describe('sharpness', () => {
     for (const n of [1, 2, 3, 4, 5]) expect(sizes[n * 3000 - 1], `before the ${n}. time`).toBeGreaterThan(0.95);
   });
 
+  /** Half as sharp by itself. Frames come late for a second right after its first step up, for a reason of the page's own; `asked`: every so many frames the card tells its ms. */
+  const hitch = (asked: number, seconds: number) => {
+    const d = new Detail(() => {}), sizes: number[] = [];
+    for (let i = 0, t = 0, end = 0, was = 0; t < seconds * 1000; i++) {
+      const s = d.told.free ? d.told.scale : 0.47;
+      if (!end && s > 0.48) end = t + 1000;
+      if (i % asked === 0 && (asked < 20 || s < 0.48)) d.card(5.5);
+      t += t < end ? PERIOD * 2 : PERIOD;
+      d.frame(s, 1, PERIOD, t);
+      if (s !== was) sizes.push(was = s);
+    }
+    return { d, sizes };
+  };
+  it('does not blame a larger picture for late frames when the card is done with it in time', () => {
+    const { sizes } = hitch(4, 10);
+    expect(sizes.length).toBeGreaterThan(1);
+    expect(sizes, 'never back').toEqual([...sizes].sort((a, b) => a - b));
+    expect(sizes.at(-1)!).toBeGreaterThan(0.95);
+  });
+  it('tries again soon when the ms had promised room, and nothing else is known about the late frames', () => {
+    const { sizes, d } = hitch(20, 25);
+    expect(sizes[2], 'back first').toBeCloseTo(0.47, 2);
+    expect(d.now).toBeGreaterThan(0.48);
+  });
+
   it('waits no longer for having come down in two steps instead of one', () => {
     const { sizes } = play(usual, (i) => (i < 80 ? 21 : i < 200 ? 60 : 3), 72 * 40), low = sizes.findIndex((s) => s < 0.62);
     expect(sizes.filter((s, i) => i < low && s < 0.95).length, 'two steps').toBeGreaterThan(0);
