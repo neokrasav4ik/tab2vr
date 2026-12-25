@@ -54,10 +54,7 @@ They need no browser flag:
 
 ## Supported sites
 
-Click a line to open it: first the list, then a genre.
-
-<details>
-<summary><b>Games and sites (53)</b></summary>
+53 games and sites, by genre. Click a genre to open its list.
 
 24 of them have their own settings built in. The other 29 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
@@ -183,8 +180,6 @@ Click a line to open it: first the list, then a genre.
 
 - [Still Here](https://scare-test.vercel.app/) \*: a ghost story in a dark house, about ten minutes<br><br><a href="https://scare-test.vercel.app/"><img src="pictures/still-here.jpg" width="600" alt="Still Here"></a>
 - [Shadewick](https://play.shadewick.com/) \*: alone in a dark forest at night. Start the game first, then press **Enter VR**. Left stick: walk, right stick: turn, Y: pause; point at **Resume** and pull the trigger to go on. It is very dark, the game makes it so<br><br><a href="https://play.shadewick.com/"><img src="pictures/shadewick.jpg" width="600" alt="Shadewick"></a>
-
-</details>
 
 </details>
 
