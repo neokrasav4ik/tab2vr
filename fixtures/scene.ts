@@ -885,3 +885,15 @@ if (mode === 'r3f') {
   renderer.xr.addEventListener('sessionstart', () => renderer.xr.setAnimationLoop(frame));
   renderer.xr.addEventListener('sessionend', () => renderer.xr.setAnimationLoop(null));
 }
+
+/** A level that is loaded while the game goes on: the light of its sky is drawn once, into a picture of its own. Returns how bright it came out, sharp and blurred. */
+Object.assign(window, { loadSky: () => {
+  const sky = new THREE.Scene(), pmrem = new THREE.PMREMGenerator(renderer);
+  sky.add(new THREE.Mesh(new THREE.SphereGeometry(50, 16, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide })));
+  const light = pmrem.fromScene(sky, 0, 0.1, 100);
+  // One of the six views, and its first blurred copy above them: rough things take their light from there.
+  const at = (y: number) => { const pixel = new Uint16Array(4); renderer.readRenderTargetPixels(light, 64, y, 1, 1, pixel); return THREE.DataUtils.fromHalfFloat(pixel[0]!); };
+  const bright = [at(64), at(576)];
+  pmrem.dispose();
+  return bright;
+} });

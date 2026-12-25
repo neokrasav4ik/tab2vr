@@ -745,6 +745,17 @@ for (const query of ['wet', 'wet=after']) test(`a world that shows a copy of the
   }
   expect(errors).toEqual([]);
 });
+for (const mode of ['raf', 'composer']) {
+  test(`${mode}: the light of the sky of a level that is loaded in VR is as bright as outside, sharp and blurred`, async ({ page }) => {
+    await open(page, 'mode=' + mode);
+    const load = () => page.evaluate(() => (window as unknown as { loadSky(): number[] }).loadSky().map((v) => +v.toFixed(2)));
+    expect(await load()).toEqual([1, 1]);
+    await enterVr(page);
+    await stereo(page);
+    expect(await load()).toEqual([1, 1]);
+    await stereo(page);
+  });
+}
 
 test('rows of a list at one side, from top to bottom, are a menu though they are no buttons; a narrow list of tasks is none', async ({ page }) => {
   await open(page, 'mode=composer');

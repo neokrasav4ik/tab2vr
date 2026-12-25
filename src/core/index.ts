@@ -654,7 +654,9 @@ export class Tab2VR {
       isScene: !!scene?.isScene, isPerspective: !!camera?.isPerspectiveCamera, isMainScene: false,
       // A WebGPU pipeline draws the world from inside its full-screen quad.
       nested: v.gpu && !inVr ? v.scenes > 1 : v.depth > 1, toScreen: target === null || target === this.xrTarget,
-      viewSized: small ? isViewSizedIn(target, small, camera === v.camera) : isViewSized(target, v.canvasWidth), afterMain: this.mainDrawn,
+      viewSized: small ? isViewSizedIn(target, small, camera === v.camera) : isViewSized(target, v.canvasWidth),
+      // Between two frames there is no picture to finish: a page that loads a level then draws its textures, such as the light of the sky.
+      afterMain: this.mainDrawn && this.inXrFrame,
     };
     if (info.isScene && !info.isPerspective && info.toScreen && !v.flat && !v.camera && scene.children.length > 2) v.flat = true;
     // What the player holds must not take over from the world, however long the world takes to load.
