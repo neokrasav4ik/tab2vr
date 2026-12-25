@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FrameStats } from '../../src/core/diag';
-import { Detail, shared, unround, withAreaLimit, withoutLimits } from '../../src/core/detail';
+import { Detail, Left, shared, unround, withAreaLimit, withoutLimits } from '../../src/core/detail';
 
 const PERIOD = 1000 / 72;
 
@@ -227,6 +227,19 @@ describe('sharpness', () => {
     expect(play(() => (calls++ < 700 ? 0.24 : 0.16), 5, 4000).changes).toBeLessThan(10);
   });
 
+  it('gets past a page that picks a share of its window by its pixels', () => {
+    // At most 5.2 million pixels for all of it, and of these the largest share for the world that has 2.6 million at most, or the smallest one.
+    const area = 2688 * 2880, shares = [1, 0.88, 0.7, 0.54];
+    const page = (k: number, free: boolean) => {
+      const all = free ? k : Math.min(k, Math.sqrt(5.2e6 / area));
+      return all * (shares.find((s) => (all * s) ** 2 * area <= 2.6e6) ?? shares.at(-1)!);
+    };
+    const { d, sizes, last } = play(page, 8);
+    expect(sizes[0]).toBeCloseTo(0.574, 2);
+    expect(d.fixed).toBe(false);
+    expect(last).toBeGreaterThan(0.75);
+  });
+
   it('lets a page alone that always draws the same size', () => {
     const { d, changes, last } = play(() => 0.31, 2);
     expect(d.fixed).toBe(true);
@@ -317,12 +330,27 @@ describe('limits of a page', () => {
     expect(shared(0.7, 0.5)).toEqual({ size: 1, share: 0.7003 });
     expect(shared(0.4, 0.5)).toEqual({ size: 0.8, share: 0.5 });
   });
+  it('are known by leaving the same number of pixels at two sizes, however odd it is', () => {
+    const shares = new Map<number, number>(), left = new Left(), most = 7134217.31; // measured by the page: what this card can do
+    let scale = 1;
+    const page = (w: number, h: number) => () => { scale = Math.min(scale, Math.min(1, Math.sqrt(most / (w * h)))); };
+    withAreaLimit(Math, 2688 * 2880, null, page(2688, 2880), left);
+    expect(scale).toBeCloseTo(0.96, 3);
+    withoutLimits(Math, [2849, 3053], page(2849, 3053), 1, shares, left);
+    expect(scale).toBe(1);
+    // The same share at two sizes is no limit in pixels.
+    const own = () => { scale = Math.min(1, Math.sqrt(0.7123)); };
+    withoutLimits(Math, [2849, 3053], own, 1, shares, left);
+    withoutLimits(Math, [2689, 2881], own, 1, shares, left);
+    expect(scale).toBeCloseTo(0.844, 3);
+  });
+
   it('are lifted for a page that never goes back above what a limit once left it', () => {
-    const shares = new Map<number, number>(), given = new Set<number>();
+    const shares = new Map<number, number>(), left = new Left();
     let scale = 1;
     const page = (w: number, h: number) => () => { scale = Math.min(scale, Math.min(1, Math.sqrt(3.7e6 / (w * h)))); };
-    const tell = (w: number, h: number, share: number) => { withoutLimits(Math, [w, h], page(w, h), share, shares, given); return scale; };
-    withAreaLimit(Math, 2688 * 2880, null, page(2688, 2880), given);
+    const tell = (w: number, h: number, share: number) => { withoutLimits(Math, [w, h], page(w, h), share, shares, left); return scale; };
+    withAreaLimit(Math, 2688 * 2880, null, page(2688, 2880), left);
     const own = scale;
     expect(own).toBeCloseTo(0.691, 3);
     for (const to of [0.8, 0.9, 0.75, 1.1]) { const { share } = shared(to, own); expect(tell(W2, H2, share)).toBe(share); }

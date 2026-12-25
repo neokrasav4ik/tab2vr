@@ -2,7 +2,7 @@
 // once for each eye, straight into that eye's half of the headset's picture. The page's own camera stands in for the eye.
 // Both runs get the same time, so the second one moves nothing: the page must count its steps from the time of the frame.
 import type { DirectionalLight, Frustum, Matrix4, Object3D, Quaternion, Vector2, Vector3 } from 'three';
-import { unround, withoutLimits, type Detail, type Told } from './detail';
+import { Left, unround, withAreaLimit, withoutLimits, type Detail, type Told } from './detail';
 import { EyeSize, type Size } from './eye-size';
 import { withSize } from './eye-pipeline';
 import type { EyeNumbers } from './eye-numbers';
@@ -292,6 +292,7 @@ export class EyeFrames {
   private readonly sizes = new EyeSize();
   /** see `withoutLimits` */
   private readonly shares = new Map<number, number>();
+  private readonly limits = new Left();
   /** What the page was told before, until it has drawn for a while at its new size. */
   private trial: { before: Told; frames: number; fails: number; running: number; back: boolean } | null = null;
   private heard: Told | null = null;
@@ -1035,7 +1036,7 @@ export class EyeFrames {
       renderer.getSize = (size) => size.set(width, height);
       renderer.getPixelRatio = () => density;
     }
-    const limited = this.detail?.told.free ? () => withoutLimits(win.Math, [width, height], run, 1, this.shares) : run;
+    const limited = this.detail?.told.free ? () => withoutLimits(win.Math, [width, height], run, 1, this.shares, this.limits) : () => { withAreaLimit(win.Math, width * height, null, run, this.limits); };
     try { withWindow(win, width, height, 1, () => withBox(this.boxes, width, height, limited)); } finally {
       Object.assign(renderer, { getSize, getPixelRatio });
     }

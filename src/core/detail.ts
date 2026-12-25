@@ -311,7 +311,10 @@ export class Detail {
     }
     this.met = false;
     // The first answer may be the same size by chance: its limit is gone, but so far it was told less than it needs.
-    if (++this.tries > TRIES || (this.tries > 1 && Math.abs(now / before - 1) < 0.01)) {
+    const same = ++this.tries > 1 && Math.abs(now / before - 1) < 0.01;
+    // Some pick a share of their window by its pixels: smaller windows all come out the same, one that is larger than the eye does not.
+    const all = Math.min(WIDEST, want / this.own), unasked = same && this.tries <= TRIES && now < want && told.scale < all * 0.99;
+    if (this.tries > TRIES || (same && !unasked)) {
       if (Math.abs(now / this.own - 1) < 0.01) {
         this.fixed = true;
         this.note(`sharpness: the page always draws ${percent(now)} of the eye`);
@@ -324,7 +327,7 @@ export class Detail {
       this.tries = 0;
       return false;
     }
-    let scale = Math.min(4, Math.max(0.25, (told.scale * want) / now));
+    let scale = unasked ? all : Math.min(4, Math.max(0.25, (told.scale * want) / now));
     if (now > want && now < told.scale) scale = Math.min(scale, want); // less was not less than its limit yet
     // Everything but the world is drawn larger than that already: it is only about what is still missing in the world.
     if (told.free && want > 1 && scale > WIDEST) {
@@ -353,14 +356,35 @@ export function unround(size: number): number {
   return n;
 }
 
+/** What the limits of a page have left it. */
+export class Left {
+  readonly shares = new Set<number>();
+  /** Numbers of pixels that may be limits, each with the size of the window and the share that they were first seen with. */
+  private readonly pixels = new Map<number, { area: number; share: number; sure?: boolean }>();
+
+  /** A page may have measured what this card can do: such a limit is no round number, but it leaves as many pixels at another size. A share of its own doesn't. */
+  limits(pixels: number, area: number, share: number): boolean {
+    const key = Math.round(pixels), first = [key, key - 1, key + 1].map((k) => this.pixels.get(k)).find((p) => p);
+    if (!first) {
+      if (this.pixels.size > MANY) this.pixels.clear();
+      this.pixels.set(key, { area, share });
+      return false;
+    }
+    if (!first.sure && Math.abs(first.area / area - 1) < 0.01) return false;
+    first.sure = true;
+    this.shares.add(first.share);
+    return true;
+  }
+}
+
 /**
  * While `run` runs, a limit for the size of a picture doesn't limit what the page has just been told: `sizes` (of `unround`), at one pixel
  * to a px. The usual ways to write one: `min(1920, width)`, `min(devicePixelRatio, 2200 / width)`, `min(1, sqrt(2e6 / (width * height)))`.
  * The last one often has a least share around it, `max(0.5, sqrt(…))`, so it is already the root that doesn't tell the limit. `share`: what it tells instead.
- * `known`: the shares that this page has worked with, each with the size it was first seen at. `given`: those that a limit has left it before, or that it
+ * `known`: the shares that this page has worked with, each with the size it was first seen at. `left`: what limits have left it before, or what it
  * was told instead. Some pages never go back above what they had (`scale = min(scale, limit)`): what they had was that limit, not a wish of their own.
  */
-export function withoutLimits(math: Pick<Math, 'min' | 'sqrt'>, sizes: readonly [number, number], run: () => void, share = 1, known?: Map<number, number>, given?: Set<number>): void {
+export function withoutLimits(math: Pick<Math, 'min' | 'sqrt'>, sizes: readonly [number, number], run: () => void, share = 1, known?: Map<number, number>, left?: Left): void {
   const { min } = math, area = sizes[0] * sizes[1], told = (n: number) => sizes.some((s) => Math.abs(s - n) < 1);
   const limitsSize = (n: number) => n >= 480 && n < Math.max(...sizes) && !told(n);
   // A share that is the same at another size is the page's own idea of how much it can do. At one size in 200 it looks like a limit by chance.
@@ -370,26 +394,27 @@ export function withoutLimits(math: Pick<Math, 'min' | 'sqrt'>, sizes: readonly 
     if (!known.has(n)) known.set(n, area);
     return known.get(n) !== area;
   };
-  const limitsShare = (n: number) => n > 0.1 && n < 1 && n !== share && !chosen(n) && (given?.has(n) || !itsOwn(n) && (sizes.some((s) => n * s >= 480 && round(n * s, 10)) || round(n * n * area, 100)));
+  const limitsShare = (n: number) => n > 0.1 && n < 1 && n !== share && !chosen(n) && (left?.shares.has(n) || !itsOwn(n) && (sizes.some((s) => n * s >= 480 && round(n * s, 10)) || round(n * n * area, 100)));
   math.min = (...n) => {
     const least = min(...n);
     if (n.length < 2 || !(n.some(told) ? limitsSize(least) : limitsShare(least))) return least;
     const rest = n.some(told) ? n.filter((x) => !limitsSize(x)) : [1, ...n.filter((x) => !limitsShare(x))];
     return min(...rest);
   };
-  try { withAreaLimit(math, area, share, run, given); } finally { math.min = min; }
+  try { withAreaLimit(math, area, share, run, left); } finally { math.min = min; }
 }
 
 /** Runs `run`. True: the page has worked out in it which share of `area` a limit in pixels leaves. `share`: what it finds instead. */
-export function withAreaLimit(math: Pick<Math, 'sqrt'>, area: number, share: number | null, run: () => void, given?: Set<number>): boolean {
+export function withAreaLimit(math: Pick<Math, 'sqrt'>, area: number, share: number | null, run: () => void, left?: Left): boolean {
   const { sqrt } = math;
   let met = false;
   math.sqrt = (x) => {
     const n = sqrt(x), pixels = x * area;
-    if (!(x > 0.01 && x < 1) || chosen(x) || pixels < 480 * 270 || Math.abs(pixels - 100 * Math.round(pixels / 100)) > 1e-3) return n;
+    if (!(x > 0.01 && x < 1) || chosen(x) || pixels < 480 * 270) return n;
+    if (Math.abs(pixels - 100 * Math.round(pixels / 100)) > 1e-3 && !left?.limits(pixels, area, n)) return n;
     met = true;
     const told = share ?? n;
-    if (told < 1) given?.add(told);
+    if (told < 1) left?.shares.add(told);
     return told;
   };
   try { run(); } finally { math.sqrt = sqrt; }
