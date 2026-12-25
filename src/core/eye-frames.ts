@@ -182,6 +182,9 @@ export function withWindow(win: Window, width: number, height: number, ratio: nu
     }
   };
   try {
+    // The screen grows with it: a page that takes a window as large as the screen for full screen, and stops the game when that ends, sees no change.
+    const { screen } = win;
+    if (screen) fake(screen, { width: screen.width + width - win.innerWidth, height: screen.height + height - win.innerHeight });
     fake(win, { innerWidth: width, innerHeight: height, devicePixelRatio: ratio });
     if (win.visualViewport) fake(win.visualViewport, { width, height, scale: 1, offsetLeft: 0, offsetTop: 0 });
     run();

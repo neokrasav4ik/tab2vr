@@ -15,6 +15,16 @@ describe('the size that a page is told', () => {
     expect(all()).toEqual([1280, 725, 2, 1280, 720, 5]);
   });
 
+  it('fills the screen in VR when it did on the page, and only then', () => {
+    class Display { get width() { return 1920; } get height() { return 1080; } }
+    for (const [innerWidth, innerHeight] of [[1920, 1080], [1920, 950]]) {
+      const screen = new Display(), win = { innerWidth, innerHeight, devicePixelRatio: 1, screen } as unknown as Window;
+      const full = () => win.innerWidth >= screen.width - 2 && win.innerHeight >= screen.height - 2, before = full();
+      for (const [w, h] of [[2688, 2880], [1289, 1381], [645, 691]] as const) withWindow(win, w, h, 1, () => { expect(full()).toBe(before); });
+      expect([screen.width, screen.height, Object.keys(screen)]).toEqual([1920, 1080, []]);
+    }
+  });
+
   it('WebGL tells the size that the page has asked for, though the canvas stays as it was', () => {
     class Gl { get drawingBufferWidth() { return 1292; } get drawingBufferHeight() { return 692; } }
     const gl = new Gl(), renderer = { getContext: () => gl, setSize() {}, setPixelRatio() {}, setDrawingBufferSize() {} };
