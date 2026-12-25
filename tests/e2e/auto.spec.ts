@@ -416,10 +416,12 @@ for (const kind of ['picture', 'button'] as const) test(`a window that a page op
   await page.evaluate((kind) => {
     const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }).getContext('2d')!;
     c.fillStyle = '#0ff'; c.fillRect(0, 0, 64, 64);
-    const card = kind === 'picture' ? `<div style="position:fixed;left:360px;top:200px;width:400px;height:300px;background-image:url('${c.canvas.toDataURL()}')"></div>` : '<button style="position:fixed;left:360px;top:200px;width:400px;height:300px;border:0;background:#0ff"></button>';
+    const card = kind === 'picture' ? `<div style="position:fixed;left:360px;top:200px;width:400px;height:300px;background:url('${c.canvas.toDataURL()}') center/cover"></div>` : '<button style="position:fixed;left:360px;top:200px;width:400px;height:300px;border:0;background:#0ff"></button>';
     document.body.insertAdjacentHTML('beforeend', `${card}<button style="position:fixed;left:360px;top:600px;width:200px;height:50px">Play</button><div id="news" hidden style="position:fixed;left:520px;top:150px;width:500px;height:400px;background:#112"><button style="position:absolute;left:180px;top:300px;width:140px;height:50px">Later</button></div>`);
   }, kind);
   await enterVr(page);
+  // Here the eyes are drawn on the canvas of the game, and it has to be on top for a screenshot: for whoever asks what is where it is not.
+  await page.evaluate(() => { document.querySelector<HTMLElement>('canvas[data-engine]')!.style.pointerEvents = 'none'; });
   const seen = async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); };
   await expect.poll(seen, 'the whole of it').toBeGreaterThan(5000);
   await page.waitForTimeout(500);
