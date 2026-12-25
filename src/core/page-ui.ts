@@ -6,6 +6,7 @@ import { asksName } from './name-field';
 import { PageWalk } from './page-walk';
 import { denseSide, fillsOf, gradientColor, hasCut, shownPart, type Cut, type PageArt } from './page-art';
 import { paintDrawings, withAlpha, type Drawing } from './page-drawings';
+import { usedOf } from './hud-extent';
 import { overlap } from './hud-pieces';
 import { hasNumber, liveNumber, tidy, type LiveNumber } from './live-numbers';
 import { isLikelyKey, keyCapOf, makeRoom, type Edit, type Hints } from './hints';
@@ -704,8 +705,9 @@ function pictureOf(el: HTMLElement, doc: Document, clips: Clips, hole?: number, 
   }
   const canvas = el as HTMLCanvasElement;
   if (!canvas.width || !canvas.height) return [];
-  const own = fills(box, doc) ? unstretched(box, canvas) : null;
+  const used = usedOf(canvas), own = fills(box, doc) ? unstretched(box, used) : null;
   const picture: Picture = { canvas, ...placeOf(own ?? box), ...rounded(el, box) }, opacity = shownOf(el);
+  if (used.width < canvas.width || used.height < canvas.height) picture.from = { x: 0, y: 0, w: used.width, h: used.height };
   if (opacity < 1) picture.opacity = opacity;
   if (hole) picture.hole = hole;
   const button = own ? null : el.closest<HTMLElement>('button, [role="button"]');
@@ -766,7 +768,7 @@ export function withoutShades(canvas: HTMLCanvasElement, over = false): () => vo
   ctx.fillRect = function (x, y, w, h) {
     if (typeof this.fillStyle === 'object' && 'addColorStop' in this.fillStyle) {
       const { a, b, c, d, e, f } = this.getTransform();
-      if (Math.abs(w * a) >= canvas.width - 1) return;
+      if (Math.abs(w * a) >= usedOf(canvas).width - 1) return;
       const xs = [x, x + w].map((v) => a * v + e), ys = [y, y + h].map((v) => d * v + f);
       if (over && !b && !c && (Math.min(...xs) < -OVER || Math.min(...ys) < -OVER || Math.max(...xs) > canvas.width + OVER || Math.max(...ys) > canvas.height + OVER)) return;
     }

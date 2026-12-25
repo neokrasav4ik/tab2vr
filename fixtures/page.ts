@@ -64,6 +64,28 @@ export function mountPage(params: URLSearchParams): PageState {
     draw();
     document.body.append(c);
   }
+  if (params.get('ui') === 'window-hud') {
+    // Its canvas gets a size when the window changes, and everything on it goes by the window as it is in the frame. The edges are dark.
+    const c = document.createElement('canvas'), ctx = c.getContext('2d')!;
+    c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1';
+    const size = () => { Object.assign(c, { width: innerWidth, height: innerHeight }); ctx.fillStyle = '#0ff'; ctx.fillRect(0, innerHeight - 40, innerWidth, 40); };
+    size();
+    addEventListener('resize', size);
+    const draw = () => {
+      requestAnimationFrame(draw);
+      const [w, h] = [innerWidth, innerHeight], edges = ctx.createRadialGradient(w / 2, h / 2, h * 0.24, w / 2, h / 2, Math.hypot(w, h) / 2);
+      ctx.clearRect(0, 0, w, h);
+      edges.addColorStop(0, '#08131c00');
+      edges.addColorStop(1, '#010710ab');
+      ctx.fillStyle = edges;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#0ff';
+      ctx.fillRect(20, h - 50, 60, 30);
+      ctx.fillRect(w - 80, 20, 60, 30);
+    };
+    draw();
+    document.body.append(c);
+  }
   if (params.get('ui') === 'picture') {
     // A menu with a picture behind it, over the game.
     const c = document.createElement('canvas'), ctx = c.getContext('2d')!;

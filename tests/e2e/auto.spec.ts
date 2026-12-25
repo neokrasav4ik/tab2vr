@@ -390,6 +390,19 @@ test('a HUD with small letters, made for the shape of an eye, is shown larger an
   expect(errors).toEqual([]);
 });
 
+test('a HUD that goes by the window, on a canvas made for the shape of an eye, fills the screen: its pieces are in their corners', async ({ page }) => {
+  const errors = await open(page, 'mode=composer&ui=window-hud');
+  await enterVr(page);
+  const shown = () => page.evaluate(() => {
+    const { pictures = [] } = (window.__tab2vr as unknown as { ui: { last?: { pictures?: Array<{ x: number; y: number; w: number; h: number }> } } }).ui.last ?? {}, c = [...document.querySelectorAll('canvas')].at(-1)!;
+    return { eye: c.height > innerHeight * 1.1, places: pictures.map(({ x, y, w, h }) => `${x < innerWidth * 0.2 ? 'left' : x + w > innerWidth * 0.8 ? 'right' : 'middle'} ${y < innerHeight * 0.2 ? 'top' : y + h > innerHeight * 0.8 ? 'bottom' : 'middle'} ${w < innerWidth * 0.3 ? 'small' : 'large'}`).sort() };
+  });
+  await expect.poll(shown, { timeout: 10_000 }).toEqual({ eye: true, places: ['left bottom small', 'right top small'] });
+  await page.waitForTimeout(1500);
+  expect(await shown(), 'it stays so').toEqual({ eye: true, places: ['left bottom small', 'right top small'] });
+  expect(errors).toEqual([]);
+});
+
 test('what a filled panel of the page hides is not on the screen in VR, what stands over the panel is', async ({ page }) => {
   const errors = await open(page, 'mode=composer');
   await page.evaluate(() => {
