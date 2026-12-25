@@ -386,6 +386,10 @@ it('a row of a list may tell of two keys at once, each with its own', () => {
     + row('Interact  /  First aid', 'E  /  H') + row('Flashlight  /  Objective', 'F  /  Tab') + row('Quick turn  /  Pause', 'Q  /  Esc') + row('Mission map', 'M'));
   for (const [act, code] of [['use', 'KeyE'], ['heal', 'KeyH'], ['reload', 'KeyR'], ['sprint', 'ShiftLeft'], ['light', 'KeyF'], ['map', 'KeyM']] as const) expect(w.codeOf(act), act).toBe(code);
   expect(w.labelOf('KeyH')).toBe('First aid');
+  // the same rows in the page's scripts, when what it shows has already told of E
+  const w2 = read('<p>Press E to use</p>');
+  w2.readList([{ keys: 'W A S D  /  Shift', does: 'Move  /  Sprint' }, { keys: 'E  /  H', does: 'Interact  /  First aid' }, { keys: 'Left click  /  R', does: 'Fire  /  Reload' }, { keys: 'F / T', does: 'Look around' }]);
+  for (const [act, code] of [['use', 'KeyE'], ['heal', 'KeyH'], ['reload', 'KeyR'], ['sprint', 'ShiftLeft'], ['fire', 'Button0']] as const) expect(w2.codeOf(act), act).toBe(code);
   const one = read(row('Jump  /  Double jump', 'Space  /  J') + row('Reload', 'R'));
   expect(one.codeOf('jump')).toBe('Space');
 });
