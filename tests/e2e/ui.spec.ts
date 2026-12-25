@@ -225,6 +225,21 @@ test('two large buttons at the side are a menu if one of them starts the game', 
   expect(await errors(page)).toEqual([]);
 });
 
+test('arrows to choose with and a button that takes the choice are a menu, arrows alone are not', async ({ page }) => {
+  await page.addInitScript(() => {
+    addEventListener('DOMContentLoaded', () => { document.body.insertAdjacentHTML('beforeend', `
+      <div style="position:fixed;left:10px;bottom:10px;z-index:1000;font-size:24px;color:#fff"><button aria-label="Previous car">❮</button><button id="next" aria-label="Next car">❯</button><button id="take">Lights</button><p>Speed 80</p></div>`); });
+  });
+  await open(page, '');
+  await enterVrByKey(page);
+  await expect.poll(() => screen(page), { timeout: 10_000 }).toMatchObject({ state: 'hud' });
+  await page.evaluate(() => { document.querySelector('#take')!.textContent = 'RACE ❯'; });
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  await page.evaluate(() => { document.querySelector<HTMLElement>('#next')!.hidden = true; });
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'hud' });
+  expect(await errors(page)).toEqual([]);
+});
+
 async function enterVrByKey(page: Page): Promise<void> {
   await page.keyboard.press('Alt+v');
   await expect.poll(() => page.evaluate(() => window.__tab2vr.frameStats.frames)).toBeGreaterThan(10);

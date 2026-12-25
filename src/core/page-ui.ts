@@ -742,6 +742,14 @@ function isResult(win: Window & typeof globalThis, button: Element, width: numbe
   return false;
 }
 
+/** One back, one on, and a button that takes what is shown: the player chooses the car or the hero, who stands in the game's own picture. Nobody does that while playing. */
+function picksOne(buttons: Element[], usable: (el: Element) => boolean): boolean {
+  const has = (is: RegExp): boolean => buttons.some((b) => (is.test(b.textContent ?? '') || is.test(b.getAttribute('aria-label') ?? '')) && usable(b));
+  return has(NEXT) && has(PREVIOUS) && buttons.some((b) => (GO.test(b.textContent ?? '') || TAKE.test(b.textContent ?? '')) && usable(b));
+}
+const NEXT = /^\s*(?:next(?!\p{L})|след|[❯›»▶►→>]\s*$)/iu, PREVIOUS = /^\s*(?:prev|пред|[❮‹«◀◄←<]\s*$)/iu;
+const TAKE = /^\s*(?:race|drive|ride|fly|fight|launch|select|choose|confirm|гонка|ехать|выбрать|в бой)(?!\p{L})/iu;
+
 const ROWS = 0.04; // of the window: a row of small buttons at the edge of a game takes less
 const BROAD = 0.2; // of the window: two buttons as large as this leave nothing to play with, wherever they stand
 /** What lies over all of the game, seen or not, and keeps the mouse from it. */
@@ -776,6 +784,7 @@ function hasPanel(win: Window & typeof globalThis, width: number, height: number
     for (const b of texts) if (usable(b) && ++n > 2) return true;
   }
   if (texts.some((b) => AGAIN.test(b.textContent!) && usable(b) && isResult(win, b, width, height))) return true;
+  if (picksOne(buttons, usable)) return true;
   // What is written on a button may be a picture, or a part of the game's own: then only its label says what it is.
   const named = buttons.filter((b) => WORD.test(b.textContent ?? '') || WORD.test(b.getAttribute('aria-label') ?? ''));
   const sheet = sheetOf(win, width, height), list = named.filter(usable).map((b) => ({ b, r: b.getBoundingClientRect() }));
