@@ -81,7 +81,7 @@ export function renameKeyCaps(canvas: HTMLCanvasElement, hintsNow: () => Pick<Hi
     return applyEdits(s, hints.edits(s));
   };
   const listed = (s: string): string => {
-    if (typeof s !== 'string' || s.length < 5 || !/\p{L}/u.test(s)) return s;
+    if (s.length < 5 || !/\p{L}/u.test(s)) return s;
     const latest = hintsNow();
     if (latest !== hints || lines.size > LINES) { hints = latest; lines.clear(); }
     let line = lines.get(s);
@@ -158,7 +158,8 @@ export function renameKeyCaps(canvas: HTMLCanvasElement, hintsNow: () => Pick<Hi
     return free >= grows ? Infinity : Math.max(wide * SQUEEZE, w + Math.max(0, free) * (middle ? 2 : 1));
   };
 
-  const text = (fill: boolean) => function (this: Ctx, s: string, x: number, y: number, max?: number) {
+  const text = (fill: boolean) => function (this: Ctx, given: string, x: number, y: number, max?: number) {
+    const s = `${given}`; // pages draw numbers, too: a canvas makes text of anything
     if (fill && inCircle(s, x, y)) return;
     if (path?.sharp) { // its name comes in one piece, and nothing else is held back: many things stand in plain boxes
       const box = path;
@@ -194,7 +195,7 @@ export function renameKeyCaps(canvas: HTMLCanvasElement, hintsNow: () => Pick<Hi
       page.arc.call(ctx, moved(x, y), y, r, from, to, back);
     },
     /** As wide as what will stand there: the page draws a plate behind it. */
-    measureText(s: string) { return page.measureText.call(ctx, listed(s)); },
+    measureText(s: string) { return page.measureText.call(ctx, listed(`${s}`)); },
     roundRect(x: number, y: number, w: number, h: number, r?: number) {
       add(x, y); add(x + w, y + h);
       page.roundRect.call(ctx, moved(x, y), y, w, h, r);

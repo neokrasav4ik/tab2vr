@@ -213,6 +213,16 @@ describe('keys on a canvas', () => {
     expect(ring('2.3')).toEqual(['fillText 2.3 100 100']);
     expect(ring('A')).toEqual(['fillText A 100 100']);
   });
+  it('a page may draw a number: in a circle, in a box and beside them', () => {
+    const { ctx, log } = setup(), draw = (at: number) => { log.length = 0; ctx.fillText(12 as unknown as string, at, 100); };
+    ctx.textAlign = 'center'; ctx.beginPath(); ctx.arc(100, 100, 14, 0, 6); draw(100);
+    expect(log).toContain('fillText 12 100 100');
+    ctx.strokeRect(90, 90, 20, 20); draw(100);
+    expect(log).toContain('fillText 12 100 100');
+    draw(300);
+    expect(log).toContain('fillText 12 300 100');
+    expect(() => ctx.measureText(12345 as unknown as string)).not.toThrow();
+  });
   it('a line that gets longer is squeezed where something stands beside it', () => {
     const { ctx } = setup(), given: Array<[string, number | undefined]> = [];
     const canvas = { width: 500, getContext: () => ctx2 }, ctx2 = Object.assign(Object.create(null), { ...ctx, font: '10px Arial', textAlign: 'right', measureText: (s: string) => ({ width: s.length * 6 }), fillText: (s: string, _x: number, _y: number, max?: number) => { given.push([s, max]); }, beginPath() {}, arc() {}, clearRect() {}, save() {}, restore() {} });
