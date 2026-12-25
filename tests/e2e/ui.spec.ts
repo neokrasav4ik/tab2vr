@@ -155,6 +155,21 @@ test('a drawing whose colours are in the styles of the page has them in VR', asy
   expect(await errors(page)).toEqual([]);
 });
 
+test('a map in a round button is not hidden by the colour of the button', async ({ page }) => {
+  await open(page, 'ui=menu');
+  await enterVrByKey(page);
+  await expect.poll(() => cyan(page), 'the menu').toBeGreaterThan(200);
+  await page.waitForTimeout(500);
+  const before = await cyan(page);
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<button id="city" style="position:fixed;z-index:1;left:40px;top:300px;width:200px;height:200px;padding:0;border:3px solid #fff;border-radius:50%;overflow:hidden;background:#dcd8cc"><canvas width="400" height="400" style="width:100%;height:100%;display:block"></canvas></button>');
+    const g = document.querySelector<HTMLCanvasElement>('#city canvas')!.getContext('2d')!;
+    setInterval(() => { g.fillStyle = '#0ff'; g.fillRect(0, 0, 400, 400); }, 66);
+  });
+  await expect.poll(() => cyan(page)).toBeGreaterThan(before + 200);
+  expect(await errors(page)).toEqual([]);
+});
+
 test('an icon from the common set of the page is in VR, too', async ({ page }) => {
   await open(page, 'ui=menu');
   await enterVrByKey(page);
