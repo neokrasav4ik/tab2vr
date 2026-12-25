@@ -118,7 +118,7 @@ export const UNIT = /^\W*(?:km\/?h|kph|kmph|mph|m\/s|kts?|knots|rpm|fps|hp|км\
 /** "Down / up" beside two keys: one for each, in this order. */
 /** "Space up · Q down": no more than that beside one key. */
 const BARE_WAY = /^\W*(?:(up|вверх)|down|вниз)\W*$/iu;
-const UP = '(?:up|rise|ascend|surface|вверх)', DOWN = '(?:down|sink|descend|вниз)', AND = '\\s*(?:[/·•|,&+]|or|and|или|и)\\s*';
+const UP = '(?:up|rise|ascend|climb|surface|вверх)', DOWN = '(?:down|sink|descend|dive|вниз)', AND = '\\s*(?:[/·•|,&+]|or|and|или|и)\\s*';
 const UP_DOWN = new RegExp(`^\\W*${UP}${AND}${DOWN}\\W*$`, 'iu'), DOWN_UP = new RegExp(`^\\W*${DOWN}${AND}${UP}\\W*$`, 'iu');
 /** "Throttle up / down" beside two keys. */
 const THROTTLE = new RegExp(`^\\W*(?:throttle|thrust|speed|power)\\W+(?:(up|\\+)|down|[-−–])${AND}(?:up|down|[-+−–])\\W*$`, 'iu'), YAW = /(?<!\p{L})(?:yaw|rudder)(?!\p{L})/iu;
@@ -347,6 +347,14 @@ export class KeyWords {
       return;
     }
     if (pair && !this.roll && YAW.test(does)) { this.roll = [keys[0]!, keys[1]!]; return; }
+    // "[↑][↓]  Rise or dive": the second one is no other key for the same.
+    if (keys.length === 2 && keys.every((k) => /^Arrow(?:Up|Down)$/.test(k)) && (UP_DOWN.test(does) || DOWN_UP.test(does))) {
+      for (const [i, code] of keys.entries()) {
+        if (!this.words.some((w) => w.code === code)) this.words.push({ code, act: (i === 0) === UP_DOWN.test(does) ? 'up' : 'down', held: true });
+        if (!this.labels.has(code)) this.labels.set(code, labelFrom(does));
+      }
+      return;
+    }
     const letters = keys.filter((k) => /^Key[WASDZ]$/.test(k)), arrows = keys.filter((k) => ARROW_KEYS.includes(k)), rolls = ['KeyQ', 'KeyE'].filter((k) => keys.includes(k));
     if (letters.length + arrows.length >= 2 && /^(?:move|gas|brake|roll|sprint|aim|other)$/.test(act)) {
       if (act === 'aim' && [...letters, ...arrows].every((k) => /^(?:Key[AD]|Arrow(?:Left|Right))$/.test(k))) {
@@ -568,6 +576,7 @@ export function offeredIn(root: ParentNode): Map<string, string> {
   return out;
 }
 
+const WHOLE = 20; // letters: as much as a sign shows in one line
 /** "Buy/interact/revive" ends with a whole word. */
 const cut = (w: string): string => w.slice(0, 19).replace(/\/[^/]*$/, '').slice(0, 18);
 
@@ -575,11 +584,15 @@ const cut = (w: string): string => w.slice(0, 19).replace(/\/[^/]*$/, '').slice(
 const PRESSED_SO = /^(?:hold|tap|press)(?: (?:it )?down)?\s*[,;]\s*(?:(?:and|then)\s+)*(?:(?:let (?:it )?go|release)(?: it)?\s+(?=to\s))?/iu;
 /** Short enough for a small sign: "Jump / double jump / drop" → "Jump". */
 export function labelFrom(does: string): string {
-  const s = does.replace(/\([^)]*(?:\)|$)/g, '').trim().replace(PRESSED_SO, '').replace(/^(?:to|for)\s+(?=\p{L}{2})/iu, '').split(/\s*(?:[·•|;:,.]|\s\/\s|\s[—–-]\s)\s*/).find((p) => /\p{L}{2}/u.test(p)) ?? '';
-  const words = s.split(/\s+/);
-  let out = '';
-  for (const w of words) { if (out && (out + ' ' + w).length > 18) break; out = out ? out + ' ' + w : w.length > 18 ? cut(w) : w; }
-  return out && out[0]!.toUpperCase() + out.slice(1).replace(/\s(?:the|a|to|on|in|of|and|or|your)$/i, '');
+  const s = does.replace(/\([^)]*(?:\)|$)/g, '').trim().replace(PRESSED_SO, '').replace(/^(?:to|for)\s+(?=\p{L}{2})/iu, '').split(/\s*(?:[·•|;:,.]|\s\/\s|\s[—–-]\s)\s*/).find((p) => /\p{L}{2}/u.test(p))?.replace(/\s+/g, ' ') ?? '';
+  const plain = s.replace(/(?<=^|\s)(?:the|an?|your)\s+(?=\S)/giu, ''), whole = [s, plain].find((t) => t.length <= (t.includes(' ') ? WHOLE : 18));
+  let out = whole ?? '';
+  if (!whole) {
+    for (const w of s.split(' ')) { if (out && (out + ' ' + w).length > 18) break; out = out ? out + ' ' + w : w.length > 18 ? cut(w) : w; }
+    // What is cut off must not leave a word that waits for the next one: "Moves manta's", "Sing to invite".
+    out = out.replace(/(?<=\S)\s+\S+['’]s$/u, '').replace(/(?<!(?:^|\s)(?:go|back|return|switch|change|jump))\s+to\s+\p{L}+$/iu, '');
+  }
+  return out && out[0]!.toUpperCase() + out.slice(1).replace(/(?:\s(?:the|an?|to|on|in|of|and|or|your|this|from|with|for|at|by))+$/i, '');
 }
 
 /** Commas are between keys as well as between what they do. */

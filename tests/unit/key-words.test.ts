@@ -445,3 +445,20 @@ describe('a city to walk in, where one can fly too', () => {
     expect(w.words.some((x) => /^(?:KeyA|KeyX|KeyY|Arrow)/.test(x.code))).toBe(false);
   });
 });
+
+it('a name that is cut short leaves no word that waits for the next one', () => {
+  expect(labelFrom('Return to the first arch')).toBe('Return to first arch');
+  expect(labelFrom('Return to the first arch of the reef')).toBe('Return');
+  expect(labelFrom('moves the manta’s shelf')).toBe('Moves manta’s shelf');
+  expect(labelFrom('moves the manta’s wide shelf')).toBe('Moves');
+  expect(labelFrom('Sing to invite your companions')).toBe('Sing');
+  expect(labelFrom('Go to garage and sell the car')).toBe('Go to garage');
+  expect(labelFrom('Show or hide this long guide')).toBe('Show or hide');
+  expect(labelFrom('Flare and hold still')).toBe('Flare and hold still');
+});
+
+it('two arrows with "rise or dive" beside them are one for each', () => {
+  const swim = (does: string) => read(`<dl><dt><kbd>W</kbd></dt><dd>Swim or glide forward</dd><dt><kbd>A</kbd><kbd>D</kbd></dt><dd>Bank left or right</dd><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>${does}</dd><dt><kbd>Shift</kbd></dt><dd>Sprint</dd></dl>`);
+  expect(layoutOf('keys', { words: swim('Rise or dive') })).toMatchObject({ 'right-stick-up': 'ArrowUp', 'right-stick-down': 'ArrowDown' });
+  expect(swim('Dive or rise').words).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'ArrowUp', act: 'down' }), expect.objectContaining({ code: 'ArrowDown', act: 'up' })]));
+});
