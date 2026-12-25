@@ -263,7 +263,10 @@ export function hintedIn(source: string): Said['pad'] {
     for (const [row] of table.slice(1).matchAll(/\[[^\]]*\]/g)) {
       const said = [...row.matchAll(/(["'`])([^"'`\n]+)\1/g)].map((m) => m[2]!);
       if (placeOf(said[0]!) !== null) said.reverse(); // the button comes first
-      const [does, ...on] = said, at = on.map(placeOf), each = does!.split(/\s*\/\s*/);
+      const [does, ...others] = said, plain = others.map((o) => o.replace(/\s*\((?:hold|tap|press)\)$/i, '')), pads = plain.filter((o) => placeOf(o) !== null);
+      // ["bark","F","X","吠える"]: the key, the button, and the name in another language. The button is what is no key, and stands after it.
+      const on = pads.length === 1 && plain.length > 1 && plain.indexOf(pads[0]!) > 0 && onlyKeys(plain[0]!) ? pads : others;
+      const at = on.map(placeOf), each = does!.split(/\s*\/\s*/);
       if (!at.length || at.includes(null)) continue;
       at.forEach((b, i) => { const what = (each.length === at.length ? each[i]! : does!).toLowerCase(); if (b! >= 0 && !pad[b!] && /^\p{L}/u.test(what)) pad[b!] = { name: what }; });
     }

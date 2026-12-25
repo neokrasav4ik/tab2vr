@@ -445,6 +445,12 @@ it('a table with the hints for a gamepad', () => {
   expect(hintedIn('[["a","b"],["c","d"],["e","f"],["g","h"],["i","j"]]')).toEqual({});
 });
 
+it('a table with the key, the button of a gamepad and the name in another language in each row', () => {
+  const rows = String.raw`[["move","W A S D","Left stick","\u79FB\u52D5"],["look","Mouse (click or drag) / \u2190 \u2192","Right stick","\u30AB"],["run","Shift","RT","\u8D70\u308B"],["walk","Z (hold)","LT","\u6B69\u304F"],["hop","Space","A","\u30B8"],["bark","F","X","\u5420"],["scent","Q (hold)","Y (hold)","\u306B"],["pulse","E","RB","\u30D1"],["pause","Esc / P","Start","\u4E00"]]`;
+  expect(hintedIn(`var m8=${rows},`)).toEqual({ 0: { name: 'hop' }, 2: { name: 'bark' }, 3: { name: 'scent' }, 5: { name: 'pulse' }, 6: { name: 'walk' }, 7: { name: 'run' } });
+  expect(hintedIn('[["one","F","G","x"],["two","H","J","y"],["three","K","L","z"],["four","M","N","q"],["five","O","P","w"]]')).toEqual({});
+});
+
 describe('help with colons, shown only before the game', () => {
   const help = "show('<b>THE GAME</b><br>Fly out: destroy the drones.<br><br>W / S: loop &nbsp; A / D: turn &nbsp; Q / E: roll<br>Shift: boost &nbsp; C: brake for tight turns<br>Space / click: fire &nbsp; P: pause')";
   it('is read from the script', () => {
