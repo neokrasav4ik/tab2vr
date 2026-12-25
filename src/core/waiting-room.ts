@@ -1,5 +1,7 @@
 // What the player sees while a game has thrown its 3D view away and has not made the next one yet: a dark room with a line of text.
-// It draws with a small WebGL context of its own, because the page has none to lend.
+// It draws with a small WebGL context of its own, because the page has none to lend; a session for WebGPU takes only pictures of a WebGPU device.
+import { GpuEyes } from './gpu-eyes';
+import { multiply, type GpuOver } from './gpu-screen';
 
 const TEXT = ['The game is loading…', 'To leave VR, hold Y'];
 const DISTANCE = 2, WIDTH = 1.4, HEIGHT = 0.35; // meters
@@ -32,7 +34,8 @@ export class WaitingRoom {
   private place: ReturnType<typeof textPlace> | null = null;
 
   /** `onFrame`: once per headset frame, so that the controllers go on working. */
-  static async open(win: Window & typeof globalThis, session: XRSession, onFrame: () => void): Promise<WaitingRoom> {
+  static async open(win: Window & typeof globalThis, session: XRSession, onFrame: () => void): Promise<{ close(): void }> {
+    if (session.enabledFeatures?.includes('webgpu')) return GpuRoom.make(win, session, onFrame);
     const canvas = win.document.createElement('canvas');
     canvas.width = 1024;
     canvas.height = 512;
@@ -105,6 +108,57 @@ export class WaitingRoom {
     for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE);
     const at = (name: string) => gl.getUniformLocation(program, name);
     return { projection: at('projection'), view: at('view'), middle: at('middle'), right: at('right') };
+  }
+}
+
+/** The same room, drawn with WebGPU. */
+class GpuRoom {
+  private closed = false;
+  private place: number[] | null = null;
+  private readonly over: GpuOver;
+
+  static async make(win: Window & typeof globalThis, session: XRSession, onFrame: () => void): Promise<GpuRoom> {
+    const adapter = await win.navigator.gpu.requestAdapter({ xrCompatible: true } as GPURequestAdapterOptions);
+    if (!adapter) throw new Error('no graphics card for it');
+    const device = await adapter.requestDevice();
+    try {
+      const space = await session.requestReferenceSpace('local');
+      return new GpuRoom(win, session, device, new GpuEyes(win, session, device), space, onFrame);
+    } catch (e) { device.destroy(); throw e; }
+  }
+
+  private constructor(private readonly win: Window, session: XRSession, private readonly device: GPUDevice, eyes: GpuEyes, space: XRReferenceSpace, onFrame: () => void) {
+    const text = drawText(win.document), size: [number, number] = [text.width, text.height];
+    const texture = device.createTexture({ size, format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT });
+    device.queue.copyExternalImageToTexture({ source: text }, { texture, premultipliedAlpha: true }, size);
+    const places = new Map<XREye, GPUBuffer>();
+    this.over = { draw: (pass, pipeline, sampler, view) => {
+      let buffer = places.get(view.eye);
+      if (!buffer) places.set(view.eye, buffer = device.createBuffer({ size: 4 * 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
+      device.queue.writeBuffer(buffer, 0, new Float32Array(multiply(multiply(view.projectionMatrix, view.transform.inverse.matrix), this.place!)));
+      pass.setBindGroup(0, device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: texture.createView() }, { binding: 1, resource: sampler }] }));
+      pass.setBindGroup(1, device.createBindGroup({ layout: pipeline.getBindGroupLayout(1), entries: [{ binding: 0, resource: { buffer } }] }));
+      pass.draw(4);
+    } };
+    const frame = (_: number, f: XRFrame) => {
+      if (this.closed) return;
+      session.requestAnimationFrame(frame);
+      onFrame();
+      const pose = f.getViewerPose(space);
+      if (!pose) return;
+      if (!this.place) {
+        const { middle, right } = textPlace(pose.transform.matrix);
+        this.place = [...right.map((n) => n * WIDTH), 0, 0, HEIGHT, 0, 0, 0, 0, 1, 0, ...middle, 1];
+      }
+      for (const view of pose.views) eyes.show(null, view, [this.over]);
+    };
+    session.requestAnimationFrame(frame);
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.win.setTimeout(() => this.device.destroy(), LINGER);
   }
 }
 

@@ -856,6 +856,21 @@ for (const resize of ['setPixelRatio', 'canvas size']) {
   });
 }
 
+test('a game that opens another page stays in VR with WebGPU too, also when that one opens the next', async ({ page }) => {
+  const errors = await open(page, 'mode=steps');
+  await enterVr(page);
+  const own = await eyes(page, 'red'), inside = () => page.frames().find((f) => f.parentFrame() === page.mainFrame());
+  const shown = () => inside()?.evaluate(() => (window.__tab2vr?.presenting ? window.__tab2vr.frameStats.frames : 0)).catch(() => 0) ?? 0;
+  for (const race of [1, 2]) {
+    await (inside() ?? page.mainFrame()).evaluate((n) => { location.href = `/?three=webgpu&mode=steps&race=${n}`; }, race).catch(() => {});
+    await expect.poll(() => inside()?.url() ?? '').toContain(`race=${race}`);
+    await expect.poll(shown, { timeout: 40_000 }).toBeGreaterThan(5);
+  }
+  await page.evaluate(() => document.querySelector('iframe')!.style.setProperty('visibility', 'hidden', 'important')); // the emulator shows the eyes on the page around
+  await expect.poll(async () => { const r = await eyes(page, 'red'); return Math.min(r.left.count / own.left.count, r.right.count / own.right.count); }, { timeout: 20_000 }).toBeGreaterThan(0.6);
+  expect(errors).toEqual([]);
+});
+
 test('the graphics device is lost in VR: out of VR, and it says to reload', async ({ page }) => {
   await open(page, 'mode=pipeline');
   await enterVr(page);

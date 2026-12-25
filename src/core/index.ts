@@ -115,6 +115,7 @@ const LOOK = 1.8; // radians a second: the stick, where it turns the page's view
 const ADVICE = 'advice: '; // marks our own words in the log
 const RECENT = 1000; // ms: a page that has drawn its scene this lately is still showing it
 const ASLEEP_MS = 1000; // ms
+const ROOM_SHOWS = 1000; // ms: the headset takes another layer only with its next frame
 const WARM_AFTER = 1500; // ms: the first scene a page draws isn't always the one it stays with
 const PATCH_EVERY = 45; // frames between looks for new materials of the page
 
@@ -389,7 +390,7 @@ export class Tab2VR {
     this.framed = new GameFrame(win, () => this.views.length > 0 || !!this.direct?.drawing, () => !!this.others.find());
     this.back = new WayBack(win, () => this.ready && !this.presenting && !this.entering, () => { this.log.info('back into VR after a change of page'); void this.enter(); }, PANEL_TAG); // before the panel: on a page that is already there, it asks at once
     this.nextPage = new NextPage(win, this.log, {
-      session: () => { const { session } = this; return session && !this.exitReason && !this.lent && !this.isDirect && !this.active?.gpu && !session.enabledFeatures?.includes('webgpu') ? session : null; },
+      session: () => { const { session } = this; return session && !this.exitReason && !this.lent && !this.isDirect ? session : null; },
       pause: () => { void this.pausePage(); },
       resumed: () => { this.room?.close(); this.room = null; this.pausing?.cancel('the next page is there'); },
       end: (why) => this.exit(why),
@@ -456,7 +457,7 @@ export class Tab2VR {
   readonly nextPage: NextPage;
   /** The session of the page around this one, which has opened it in VR. */
   private lent: Lent | null = null;
-  private room: WaitingRoom | null = null;
+  private room: Awaited<ReturnType<typeof WaitingRoom.open>> | null = null;
   private pausing: Entry | null = null;
   private others!: OtherEngines;
   /** has the player pressed Enter VR? From then on the panel says how that went */
@@ -975,6 +976,8 @@ export class Tab2VR {
       this.drop(v);
     }, { capture: true, once: true });
     this.discardViews();
+    // The world of a page that draws with WebGPU is freed too, once the room has taken its place: a card may not hold two of them.
+    const devices = this.views.map((v) => v.gpu?.backend.device as GPUDevice | undefined);
     this.room?.close();
     this.room = null;
     const poll = () => { const hands = readHands(session.inputSources), now = this.win.performance.now(); for (const h of this.holds) h.poll(hands, now); };
@@ -983,6 +986,7 @@ export class Tab2VR {
         if (!entry.cancelled) this.log.error('no waiting room', e);
         return null;
       });
+      this.win.setTimeout(() => { for (const d of devices) d?.destroy(); }, ROOM_SHOWS);
       await entry.wait(new Promise<never>(() => {}), limits.renderer, `the next page shows nothing in ${limits.renderer / 1000} s`);
     } catch (e) {
       if (entry.cancelled || this.session !== session) return;
@@ -1570,7 +1574,7 @@ export class Tab2VR {
     this.changing?.cancel('the page has closed the next one, too');
     this.disconnect(v);
     const entry = this.changing = new Entry(this.win);
-    let room: WaitingRoom | null = null;
+    let room: Awaited<ReturnType<typeof WaitingRoom.open>> | null = null;
     try {
       const poll = () => { const hands = readHands(session.inputSources), now = this.win.performance.now(); for (const h of this.holds) h.poll(hands, now); };
       room = await entry.wait(WaitingRoom.open(this.win, session, poll), limits.connect, 'no answer', (late) => late.close()).catch((e) => {
@@ -1601,7 +1605,8 @@ export class Tab2VR {
         if (this.changing !== entry) return;
         const v = this.pickView();
         const now = this.win.performance.now();
-        if (v?.gpu && this.lent) return reject(new Error('it draws with WebGPU, the page before did not'));
+        if (v && this.lent && !!v.gpu !== !!this.lent.session.enabledFeatures?.includes('webgpu')) return reject(new Error('one of the two pages draws with WebGPU, the other does not'));
+        if (v?.gpu && this.lent && now - v.drawnAt < RECENT && now - v.foundAt > WARM_AFTER) return resolve(v); // its shaders are compiled while it draws
         if (v && !v.gpu && now - v.drawnAt < RECENT) {
           if (v.warm && v.warmedUp === v.selector.main) return resolve(v);
           if (now - v.foundAt > WARM_AFTER) void this.warmUp(v); // the page made it while VR was still in the old one
