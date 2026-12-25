@@ -19,6 +19,7 @@ import { Film, findUniform, needsFilm, type PageQuad } from './film';
 import { GpuClock } from './gpu-clock';
 import { GpuTimer } from './gpu-timer';
 import { usualPlace } from './gpu-camera';
+import { placeOf, WorldUp } from './world-up';
 import { GpuPage, type GpuPageInVr } from './gpu-page';
 import { type GpuOver, GpuScreen } from './gpu-screen';
 import { Graphics } from './graphics';
@@ -241,6 +242,7 @@ export class Tab2VR {
   private laser: Laser | null = null;
   private rig: Rig | null = null;
   private above: FromAbove | null = null;
+  private readonly worldUp = new WorldUp();
   private headCamera: HeadCamera | null = null;
   private patches: ShaderPatches | null = null;
   private glass: SolidGlass | null = null;
@@ -771,7 +773,11 @@ export class Tab2VR {
 
   /** A camera that already follows the head has moved the rig itself. */
   private followPage(camera: PerspectiveCamera): void {
-    if (!this.headCamera?.applied || this.headCamera.camera !== camera) this.rig!.follow(camera, this.settings);
+    if (this.headCamera?.applied && this.headCamera.camera === camera) return;
+    const { rig, worldUp } = this, was = worldUp.z;
+    rig!.zUp = worldUp.see(camera, this.active?.selector.main);
+    if (worldUp.z !== was) this.log.note(`the page's world has ${worldUp.z ? 'z' : 'y'} up`);
+    rig!.follow(camera, this.settings);
   }
 
   /** The world is drawn from inside the page's pipeline. Unseen there, it would be given up for a portrait or a preview that the page draws beside it. */
@@ -1622,7 +1628,7 @@ export class Tab2VR {
     const free = playing && !this.gamepad.gate.all; // the settings are open: the hand is busy with them
     const stick = this.lookStick(pad);
     if (!aim) {
-      stickLook!.poll(stick, this.win.performance.now(), stickLook!.goesBack ? anglesOfRay(placeOf(v.camera).dir) : undefined);
+      stickLook!.poll(stick, this.win.performance.now(), stickLook!.goesBack ? anglesOfRay(placeOf(v.camera, rig.zUp).dir) : undefined);
       if (!this.own && !stickLook!.goesBack) rig.heading = null;
       const { sight, aims } = this.mouse ?? {};
       this.aims = !!aims && playing;
@@ -1634,7 +1640,7 @@ export class Tab2VR {
     this.orbit.off = !!this.controls?.knowsPerson && this.controls.person === 'first';
     if (!this.own) this.orbit.takeAim(sighting, this.win.performance.now());
     this.aimDepth?.read(this.win.performance.now());
-    const view = this.own ? anglesOf(v.camera.quaternion) : anglesOfRay(placeOf(v.camera).dir);
+    const view = this.own ? anglesOf(v.camera.quaternion) : anglesOfRay(placeOf(v.camera, rig.zUp).dir);
     const probe = this.controls && playing ? this.probe.poll(this.controls.knowsPerson, aim.level ?? view.pitch, this.win.performance.now()) : null;
     aim.poll(
       view, probe ?? (ray && free ? { yaw: ray.yaw - rig.centerYaw, pitch: this.help?.pitch(ray.pitch, stick, this.win.performance.now()) ?? ray.pitch } : null), this.help?.takesStick ? { x: stick.x, y: 0 } : stick, playing,
@@ -1655,7 +1661,7 @@ export class Tab2VR {
     if (this.own || !lock?.element || !rig || !v.camera || !space) return;
     const now = this.win.performance.now(), fires = !!pad?.buttons[0]?.pressed;
     if (!aimTrace.due(fires, now)) return;
-    const pose = frame.getViewerPose(space)?.transform, m = pose?.matrix, dir = placeOf(v.camera).dir;
+    const pose = frame.getViewerPose(space)?.transform, m = pose?.matrix, dir = placeOf(v.camera, rig.zUp).dir;
     aimTrace.add({
       hand: this.aimRay, ahead: rig.centerYaw, head: m && pose ? { y: pose.position.y, dir: [-m[8]!, -m[9]!, -m[10]!] } : null,
       view: dir, body: rig.heading ?? anglesOfRay(dir).yaw, sight: this.eyeFrames ? this.eyeFrames.aiming : this.aims ? 'page' : null,
@@ -1795,7 +1801,7 @@ export class Tab2VR {
       if (this.menuPresses.poll(hands, this.ui.state === 'menu')) this.ui.hurry();
       this.placeEyes(v, frame);
       try { this.pollLaser(v.renderer.xr.getReferenceSpace(), frame); } catch (e) { this.log.error('controller pointer', e); }
-      const place = v.camera && placeOf(v.camera);
+      const place = v.camera && placeOf(v.camera, this.worldUp.see(v.camera, v.selector.main));
       if (place && this.settings.levelHorizon && !this.ui.menu && this.loops.poll(place.dir, place.roll)) this.goAlong();
       if (this.controls && place) {
         this.watchControls(place, hands);
@@ -2147,14 +2153,6 @@ export class Tab2VR {
       passes: this.stats, hints: hints(f, hz), log: this.log.lines, previousLog: this.log.previous,
     };
   }
-}
-
-/** Where the page itself has put its camera, and where that looks. */
-function placeOf(c: PerspectiveCamera): { pos: Vec; dir: Vec; roll: number } {
-  const m = c.matrix.clone().compose(c.position, c.quaternion, c.scale);
-  if (c.parent) m.premultiply(c.parent.matrixWorld);
-  const e = m.elements, long = Math.hypot(e[8]!, e[9]!, e[10]!) || 1;
-  return { pos: [e[12]!, e[13]!, e[14]!], dir: [-e[8]! / long, -e[9]! / long, -e[10]! / long], roll: Math.atan2(e[1]!, e[5]!) };
 }
 
 /** Has it ended? On its own, or the session would keep the renderer it was started with in memory, with all of that world. */

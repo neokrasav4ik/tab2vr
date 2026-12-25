@@ -592,7 +592,7 @@ export class EyeFrames {
     const down = this.rig.high * (1 - raised);
     if (!down) return page;
     const to = page.clone();
-    to.elements[13]! -= down;
+    to.elements[this.rig.zUp ? 14 : 13]! -= down;
     return to;
   }
 

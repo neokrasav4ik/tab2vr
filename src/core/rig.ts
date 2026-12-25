@@ -18,6 +18,8 @@ export class Rig {
   stand: ((pos: Vector3, look: Quaternion) => void) | null = null;
   /** A page that looks at its world from above: the player stands where he sees the same before him. `down`: radians, how steeply it looks. */
   above: ((pos: Vector3, down: number, ahead: { x: number; z: number }, meter: number, view: { far: number; layers: number; lens?: number }) => void) | null = null;
+  /** The page's world has z up. Everything here is worked out with y up, only the body is put into the page's world as that is. */
+  zUp = false;
   /** How much higher than the player the page's camera is now, because of its bobbing. */
   high = 0;
   /** How far the player has gone from the page's camera on his own, scene units and radians. */
@@ -42,6 +44,8 @@ export class Rig {
   private readonly turned: Quaternion;
   /** Where the body stood when the page drew its world last. */
   private kept: Matrix4 | null = null;
+  /** From a world with y up to one with z up. */
+  private readonly lying: Quaternion;
 
   /** `pitch`: with a level horizon, how much of the page camera's looking up and down to keep, 0..1. */
   constructor(cam: PerspectiveCamera, private readonly pitch = 0) {
@@ -54,7 +58,7 @@ export class Rig {
     this.pos = new V(); this.scl = new V(); this.one = new V(1, 1, 1);
     this.center = new V(); this.gone = new V(); this.stood = new V();
     this.quat = new (cam.quaternion.constructor as new () => Quaternion)();
-    this.centerQuat = this.quat.clone(); this.turned = this.quat.clone();
+    this.centerQuat = this.quat.clone(); this.turned = this.quat.clone(); this.lying = this.quat.clone().set(Math.SQRT1_2, 0, 0, Math.SQRT1_2);
     this.eul = new (cam.rotation.constructor as new () => Euler)();
     this.mat = new M(); this.tmp = new M(); this.recenterInv = new M(); this.head = new M();
   }
@@ -67,6 +71,7 @@ export class Rig {
   follow(cam: PerspectiveCamera, s: Settings): void {
     cam.updateWorldMatrix(true, false);
     cam.matrixWorld.decompose(this.pos, this.quat, this.scl);
+    if (this.zUp) { this.pos.set(this.pos.x, this.pos.z, -this.pos.y); this.quat.premultiply(this.turned.set(-Math.SQRT1_2, 0, 0, Math.SQRT1_2)); }
     this.high = s.steadyWalk ? this.walk.poll(this.pos.x, this.pos.y, this.pos.z, performance.now(), this.meter) : 0;
     this.pos.y -= this.high;
     if (this.heading !== null) this.stand?.(this.pos, this.quat);
@@ -74,7 +79,7 @@ export class Rig {
     else if (s.levelHorizon) {
       const { x, y, z, w } = this.quat, down = Math.asin(Math.max(-1, Math.min(1, 2 * (w * x - y * z)))) * -1;
       this.keepYaw(this.pitch);
-      if (!this.pitch && !s.chase) this.above?.(this.pos, down, { x: -Math.sin(this.eul.y), z: -Math.cos(this.eul.y) }, this.meter, { far: cam.far, layers: cam.layers.mask, ...(cam.fov > 0 && { lens: Math.tan((cam.fov * Math.PI) / 360) / (cam.zoom || 1) }) });
+      if (!this.pitch && !s.chase && !this.zUp) this.above?.(this.pos, down, { x: -Math.sin(this.eul.y), z: -Math.cos(this.eul.y) }, this.meter, { far: cam.far, layers: cam.layers.mask, ...(cam.fov > 0 && { lens: Math.tan((cam.fov * Math.PI) / 360) / (cam.zoom || 1) }) });
     }
     if (this.goneYaw) this.quat.premultiply(this.turned.setFromEuler(this.eul.set(0, this.goneYaw, 0, 'YXZ')));
     this.mat.compose(this.stood.copy(this.pos.add(this.gone)), this.quat, this.one);
@@ -83,8 +88,7 @@ export class Rig {
     if (up || back) this.mat.multiply(this.tmp.makeTranslation(0, up, back));
     this.pos.copy(this.center).multiplyScalar(this.meter);
     this.mat.multiply(this.recenterInv.compose(this.pos, this.centerQuat, this.one).invert());
-    this.body.matrix.copy(this.mat);
-    this.body.matrixWorld.copy(this.mat);
+    this.put();
     this.eye.near = cam.near * Math.min(1, this.meter); // in a bigger world the same things come closer to the eyes
     this.eye.far = s.drawDistance ? Math.min(cam.far, s.drawDistance) : cam.far;
     this.eye.layers.mask = cam.layers.mask;
@@ -94,7 +98,7 @@ export class Rig {
   go(move: readonly [number, number, number], turn: number, about: readonly [number, number, number] | null = null): void {
     if (turn) {
       const { stood } = this;
-      this.tmp.multiplyMatrices(this.body.matrixWorld, this.head).decompose(this.pos, this.quat, this.scl); // the head, which is not where the body is
+      this.tmp.multiplyMatrices(this.mat, this.head).decompose(this.pos, this.quat, this.scl); // the head, which is not where the body is
       if (about) this.pos.set(...(about as [number, number, number]));
       const x = stood.x - this.pos.x, z = stood.z - this.pos.z, [c, s] = [Math.cos(turn), Math.sin(turn)];
       this.gone.x += x * c + z * s - x;
@@ -112,8 +116,16 @@ export class Rig {
   /** Back to where the page has drawn its world last. False: that is not known, or no longer true. */
   stay(): boolean {
     if (!this.kept) return false;
-    for (const m of [this.mat, this.body.matrix, this.body.matrixWorld]) m.copy(this.kept);
+    this.mat.copy(this.kept);
+    this.put();
     return true;
+  }
+
+  private put(): void {
+    const { matrix, matrixWorld } = this.body;
+    matrix.copy(this.mat);
+    if (this.zUp) matrix.premultiply(this.tmp.makeRotationFromQuaternion(this.lying));
+    matrixWorld.copy(matrix);
   }
 
   /**
@@ -131,9 +143,9 @@ export class Rig {
     this.head.copy(eyes.matrix);
   }
 
-  /** Where the head is in this frame and where it looks, without its tilt to the side. Call after `follow`. */
+  /** Where the head is in this frame and where it looks, with y up and without its tilt to the side. Call after `follow`. */
   headInWorld(position: Vector3, quaternion: Quaternion): void {
-    this.tmp.multiplyMatrices(this.body.matrixWorld, this.head).decompose(position, this.quat, this.scl);
+    this.tmp.multiplyMatrices(this.mat, this.head).decompose(position, this.quat, this.scl);
     this.eul.setFromQuaternion(this.quat, 'YXZ');
     this.eul.set(this.eul.x, this.eul.y, 0, 'YXZ');
     quaternion.setFromEuler(this.eul);
