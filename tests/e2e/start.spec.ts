@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { BACK } from '../../src/core/way-back';
+import { enterVr, xrFrames } from './helpers';
 
 // What the panel says while there is no VR: why, and what to do.
 const said = (page: Page) => page.locator('.bar span');
@@ -84,4 +86,21 @@ test('the diagnostics tell why, and not who', async ({ page, context, baseURL })
   expect(report.start.other.name).toBe('Unity');
   expect(report.start.says).toContain('made with Unity');
   expect(copied).not.toMatch(/abcdefghijklmnop|den@/);
+});
+
+test('a game that opens another page: one press there goes back into VR, and only for a player who was in VR', async ({ page }) => {
+  await open(page, '/');
+  await enterVr(page);
+  await page.evaluate(() => { location.href = '/?race=1'; });
+  await expect(said(page)).toHaveText(BACK);
+  await expect(said(page)).toBeVisible();
+  await page.mouse.click(400, 400);
+  await expect.poll(() => xrFrames(page)).toBeGreaterThan(10);
+  await page.evaluate(() => window.__tab2vr.exit());
+  await page.waitForTimeout(500);
+  await page.evaluate(() => { location.href = '/?race=2'; });
+  await expect(said(page)).toHaveText('Ready: press Enter VR and put on the headset');
+  await page.mouse.click(400, 400);
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
 });

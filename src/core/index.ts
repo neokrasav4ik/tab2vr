@@ -11,6 +11,7 @@ import { onScreen, ViewChain } from './view-chain';
 import { EyeNumbers } from './eye-numbers';
 import { EyePipeline } from './eye-pipeline';
 import { FirstPose } from './first-pose';
+import { WayBack } from './way-back';
 import { FreshStart } from './fresh-start';
 import { FrameSteps } from './frame-steps';
 import { GameFrame } from './game-frame';
@@ -48,7 +49,7 @@ import { FrameQueue, withClock, withLateClock } from './loop';
 import { keepPicturesNear, patchPageScripts } from './page-scripts';
 import { applyPageSettings } from './page-settings';
 import { PagePointer, isOwn } from './page-pointer';
-import { guessMenu, sightOf } from './page-ui';
+import { PANEL_TAG, guessMenu, sightOf } from './page-ui';
 import { FreedMouse, Walk } from './freed-mouse';
 import { stayAwake } from './stay-awake';
 import { TouchScreen } from './touch-screen';
@@ -407,7 +408,8 @@ export class Tab2VR {
       this.panel.refresh();
     });
     // The headset would go on waiting for a page that is no longer there, and the next page would not get in.
-    win.addEventListener('pagehide', () => this.exit('the page is closed'));
+    win.addEventListener('pagehide', () => { if (this.presenting) this.back.leaves(); this.exit('the page is closed'); });
+    this.back = new WayBack(win, () => this.ready && !this.presenting && !this.entering, () => { this.log.info('back into VR after a change of page'); void this.enter(); }, PANEL_TAG);
     watchWorkers(win);
     this.lookForHeadset();
     if (!this.own) for (const type of ['pointerdown', 'keydown']) win.addEventListener(type, () => this.readBeforeStart(), true);
@@ -417,6 +419,7 @@ export class Tab2VR {
 
   /** null: not known yet */
   private headset: boolean | null = null;
+  private readonly back: WayBack;
   private others!: OtherEngines;
   /** has the player pressed Enter VR? From then on the panel says how that went */
   private asked = false;
@@ -456,7 +459,7 @@ export class Tab2VR {
   }
 
   /** What the panel says until there is a try to enter VR. */
-  get advice(): string | null { return this.session || this.entering ? null : this.refused ?? (this.asked && this.ready ? null : startAdvice(this.startState)); }
+  get advice(): string | null { return this.session || this.entering ? null : this.refused ?? (this.asked && this.ready ? null : this.back.advice(startAdvice(this.startState))); }
 
   /** What the site's profile says, and how its picture is drawn. */
   private both: Profile | null = null;
