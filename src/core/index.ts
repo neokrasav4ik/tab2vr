@@ -947,7 +947,7 @@ export class Tab2VR {
         if (what === 'world') this.rig!.keep();
         v.renderer.xr.updateCamera(this.rig!.eye);
         return v.renderer.xr.getCamera().cameras;
-      }, () => this.settings.framebufferScale);
+      }, () => this.settings.framebufferScale, () => this.ownLens(v.camera!));
     }
     if (this.profile?.headCamera || this.frameSteps) this.followHead(v, v.camera!);
     if (this.profile?.eyeFrames && !v.gpu) this.useEyeFrames(v, this.profile);
@@ -1313,8 +1313,10 @@ export class Tab2VR {
 
   private useEyePipeline(v: View, gpu: GpuRenderer): void {
     this.copies = new CameraCopies(v.camera!);
-    this.eyePipeline = new EyePipeline(v.renderer, gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale * (this.detail?.told.scale ?? 1));
+    this.eyePipeline = new EyePipeline(v.renderer, gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale * (this.detail?.told.scale ?? 1), (c) => this.ownLens(c));
   }
+
+  private ownLens(camera: PerspectiveCamera): number { return this.headCamera?.ownLens(camera) ?? camera.projectionMatrix.elements[5]!; }
 
   /** VR has begun while the page was loading, and the way to draw it was chosen from its preparations. Between two frames. */
   private changeToPipeline(v: View, gpu: GpuRenderer): void {

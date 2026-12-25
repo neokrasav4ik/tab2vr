@@ -107,7 +107,9 @@ export class EyePipeline {
   private readonly stage: Scene;
   private readonly canvas: GpuCanvas;
 
-  constructor(private readonly renderer: WebGLRenderer, private readonly gpu: GpuRenderer, private readonly render: WebGLRenderer['render'], private readonly world: () => Scene | null, private readonly copies: CameraCopies, private readonly scale: () => number) {
+  constructor(private readonly renderer: WebGLRenderer, private readonly gpu: GpuRenderer, private readonly render: WebGLRenderer['render'], private readonly world: () => Scene | null, private readonly copies: CameraCopies, private readonly scale: () => number,
+    /** The page's own lens, see `HeadCamera.ownLens`. */
+    private readonly lens: (camera: PerspectiveCamera) => number) {
     // Scene → Object3D → EventDispatcher → Object
     this.stage = new (baseCtor(world()!, 3) as new () => Scene)();
     this.homes.listen(gpu.backend as unknown as Drawing);
@@ -141,7 +143,7 @@ export class EyePipeline {
     const background = this.background();
     const home = camera.matrixWorld.elements.slice();
     const [width, height] = this.size(target), other = width !== target.width || height !== target.height;
-    if (eyes[0]) this.blurs.look(height, eyes[0].projectionMatrix, camera.projectionMatrix);
+    if (eyes[0]) this.blurs.look(height, eyes[0].projectionMatrix, this.lens(camera));
     this.toEyes(eyes, target, (eye, i) => {
       if (this.frame) this.frame.frameId++; // what the page draws once a frame is drawn for every eye
       this.history.begin(i, this.frame?.frameId ?? 0);

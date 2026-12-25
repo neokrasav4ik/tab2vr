@@ -313,7 +313,7 @@ test('what a page blurs is as wide against the things in its world as on the fla
   };
   const flat = await soft(1);
   await info.attach('flat', { body: await page.screenshot(), contentType: 'image/png' });
-  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true, headCamera: true }; });
   await enterVr(page);
   await keepSize(page);
   await putCardsAway(page);

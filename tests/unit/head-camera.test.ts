@@ -41,4 +41,17 @@ describe('HeadCamera', () => {
     camera.updateMatrixWorld();
     expect(follows()).toBe(1);
   });
+
+  it("knows the page's own lens while its camera sees as much as the headset", () => {
+    const { camera, head } = setUp(), own = camera.projectionMatrix.elements[5]!;
+    head.beginFrame();
+    camera.updateMatrixWorld();
+    expect(camera.projectionMatrix.elements[5]).toBeLessThan(own * 0.8);
+    expect(head.ownLens(camera as never)).toBeCloseTo(own);
+    camera.fov = 30; // the page zooms in within its frame
+    camera.updateProjectionMatrix();
+    expect(head.ownLens(camera as never)).toBeCloseTo(1 / Math.tan(Math.PI / 12));
+    head.endFrame();
+    expect(head.ownLens(camera as never)).toBeCloseTo(1 / Math.tan(Math.PI / 12));
+  });
 });

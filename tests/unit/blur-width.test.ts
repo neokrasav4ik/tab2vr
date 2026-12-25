@@ -22,7 +22,7 @@ describe('BlurWidth', () => {
     const drawn = { material, getBindings: () => [{ bindings: [{ uniforms: [{ nodeUniform: { node: { value: point } } }, { nodeUniform: { node: { value: way } } }] }] }] };
     const backend: Drawing = { draw: () => {} }, own = backend.draw, blurs = new BlurWidth(1080), stop = blurs.listen(backend);
     backend.draw(drawn, null);
-    blurs.look(540, lens(1), lens(1));
+    blurs.look(540, lens(1), 1);
     return { blurs, material, point, way, backend, own, stop };
   };
   it('shortens the steps of a blur while it is drawn, and only them', () => {

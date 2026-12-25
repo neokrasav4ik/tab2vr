@@ -141,12 +141,14 @@ export class FrameSteps {
   private readonly restore: Array<() => void> = [];
   private readonly canvas: GpuCanvas;
   /** The page's own lens in this frame. */
-  private readonly lens: { elements: ArrayLike<number> } = { elements: [] };
+  private lens = 1;
 
   /** `place`: puts the rig where the page's camera is, and tells what the eyes see from there. */
   constructor(
     private readonly win: Window, private readonly renderer: WebGLRenderer, private readonly gpu: GpuRenderer, private readonly render: WebGLRenderer['render'],
     private readonly camera: PerspectiveCamera, private readonly world: () => Scene | null, private readonly place: (what?: 'world' | 'again') => readonly Eye[], private readonly scale: () => number,
+    /** The page's own lens, see `HeadCamera.ownLens`. */
+    private readonly ownLens: () => number,
   ) {
     this.numbers = new EyeNumbers(camera);
     this.memory = new EyeMemory(gpu);
@@ -164,7 +166,7 @@ export class FrameSteps {
     this.fit(target);
     this.numbers.watch(this.saw);
     this.begun = this.drew = this.saw = false;
-    this.lens.elements = this.camera.projectionMatrix.elements.slice();
+    this.lens = this.ownLens();
     this.memory.frame();
     const last = this.steps;
     this.steps = [];

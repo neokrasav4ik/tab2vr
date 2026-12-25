@@ -46,6 +46,11 @@ export class HeadCamera {
     };
   }
 
+  /** The page's own lens, the fifth number of its projection: while the head looks through its camera, that is as wide as the headset. */
+  ownLens(camera: PerspectiveCamera): number {
+    return camera.projectionMatrix.elements[5]! * (this.applied && camera === this.camera ? this.saved.zoom / camera.zoom : 1);
+  }
+
   beginFrame(): void { this.armed = true; }
 
   endFrame(): void {

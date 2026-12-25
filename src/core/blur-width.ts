@@ -32,8 +32,8 @@ export class BlurWidth {
   /** `height`: of the page's picture on the flat screen, in points. */
   constructor(private readonly height: number) {}
 
-  /** What the eye and the page look through in this frame. */
-  look(height: number, eye: Lens, page: Lens): void { this.step = blurStep({ height, lens: eye.elements[5]! }, { height: this.height, lens: page.elements[5]! }); }
+  /** What the eye looks through in this frame, and the fifth number of the page's own projection. */
+  look(height: number, eye: Lens, page: number): void { this.step = blurStep({ height, lens: eye.elements[5]! }, { height: this.height, lens: page }); }
 
   /** Draws one step of the page's picture. The page's numbers are its own again afterwards. */
   during(object: unknown, draw: () => void): void {
