@@ -547,7 +547,7 @@ export function padStrip(el: Element): Array<{ sign: string; what: string; own: 
   let sign: Element | null = null, shoulder = false, any = 0;
   for (const c of el.children) {
     const signs = c.localName === 'kbd' ? [c] : c.childElementCount && [...c.children].every((k) => k.localName === 'kbd') ? [...c.children] : [];
-    if (!signs.length) { const what = (c.textContent ?? '').replace(/\s+/g, ' ').trim(); if (sign && what.length > 2 && what.length <= 40) out.push({ sign: sign.textContent!.trim(), what, own: sign }); sign = null; continue; }
+    if (!signs.length) { const what = sign ? (c.textContent ?? '').replace(/\s+/g, ' ').trim() : ''; if (sign && what.length > 2 && what.length <= 40) out.push({ sign: sign.textContent!.trim(), what, own: sign }); sign = null; continue; }
     for (const k of signs) { const t = (k.textContent ?? '').trim(); if (!PAD_SIGN.test(t)) return null; any++; shoulder ||= /^[LR][BT12]$/.test(t); }
     sign = signs.length === 1 && signs[0]!.textContent?.trim() ? signs[0]! : null;
   }

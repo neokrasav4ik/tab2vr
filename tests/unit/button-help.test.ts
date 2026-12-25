@@ -6,7 +6,7 @@ import type { Vec } from '../../src/core/flat-screen';
 import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
 import { keysNamed, onlyThese } from '../../src/core/page-source';
-import { KeyWords } from '../../src/core/key-words';
+import { KeyWords, padStrip } from '../../src/core/key-words';
 import { codedIn, dottedIn, flipsIn, flyKeyIn, hintedIn, hintsIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readSources, readsIn, spelledIn, toldIn, unpackedIn, wheelIn, colonsIn } from '../../src/core/page-source';
 
 const LIST = "x=[['Move','W A S D'],['Sprint','SHIFT'],['Aim / discharge','RMB / LMB'],['Evade','SPACE'],['Recharge','R'],['Interact','E'],['Pulse','Q'],['Seal suit','H'],['Headlamp','F'],['Locate target','TAB'],['Free look','ALT'],['Hide HUD','V'],['Pause','ESC / P']]";
@@ -523,6 +523,13 @@ describe('a line of signs for a gamepad, each with its text after it', () => {
     expect(w.words).toEqual([]);
     const keys = new KeyWords(); keys.read(line(['Space', 'Jump'], ['R', 'Reload'], ['F', 'Use'], ['C', 'Crouch']));
     expect(keys.words.map((x) => x.code)).toEqual(['Space', 'KeyR', 'KeyF', 'KeyC']);
+  });
+  it('a text with no sign before it is not read: it may be the whole page, and the game stood still for it', () => {
+    let asked = 0;
+    const part = () => Object.defineProperty(el('div', 'Many words'), 'textContent', { get() { asked++; return 'Many words'; } });
+    const body = { localName: 'body', childElementCount: 7, children: Array.from({ length: 7 }, part) };
+    expect(padStrip(body as unknown as Element)).toBeNull();
+    expect(asked).toBe(0);
   });
 });
 
