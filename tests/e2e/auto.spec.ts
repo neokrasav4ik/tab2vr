@@ -276,6 +276,19 @@ test('a page that writes the places of both its cameras itself: the world and wh
   }
 });
 
+for (const three of ['three', 'three-r150']) {
+  test(`${three}: what the player holds is a second scene over the world, with no buffer: it is there in both eyes, and so is the world`, async ({ page }) => {
+    const errors = await open(page, `three=${three}&mode=raf&hand=over&hud=off`);
+    await enterVr(page);
+    await expect.poll(async () => { const e = await eyes(page, 'magenta'); return Math.min(e.left.count, e.right.count); }, 'what it holds').toBeGreaterThan(100);
+    await stereo(page);
+    const { left, right } = await eyes(page, 'magenta');
+    expect(left.x - right.x, 'stereo').toBeGreaterThan(0.01);
+    expect((await report(page)).picture).toMatchObject({ mode: 'full', why: expect.stringContaining('several scenes') });
+    expect(errors).toEqual([]);
+  });
+}
+
 test('the same while the page walks: a step that ends near an eye does not take the turn of the head away', async ({ page }) => {
   await open(page, 'mode=composer&matrices=walk');
   await enterVr(page);

@@ -27,6 +27,7 @@
 //   ?culls=early                      game: draws only what its camera would see where it stood in the last frame, and asks for that place before it moves
 //   ?lod=<n>                          any: from n units away the thing at the left is a yellow ball instead of a light blue box (THREE.LOD)
 //   ?hand=apart                       shooter: the held box is in a scene of its own, around a camera that never moves
+//   ?hand=over                        raf: the held box is a second scene that is drawn over the world, both straight to the screen
 //   ?hand=hung                        shooter: the held box is light blue and hangs on the camera itself
 //   ?behind=2                         shooter: seen from behind its hero, so many units away
 //   ?pause=still                      shooter: without the mouse it draws nothing until its window changes
@@ -114,6 +115,8 @@ const shooter = mode === 'shooter', behind = Number(params.get('behind') ?? 0);
 const handScene = new THREE.Scene(), handCamera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.01, 5);
 const held = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial({ color: 0xff00ff }));
 handScene.add(held);
+const over = params.get('hand') === 'over';
+if (over) held.position.set(0.1, -0.08, -0.6);
 if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
@@ -626,6 +629,12 @@ function frame(time = 0): void {
     renderer.render(hdr.quad, hudCamera);
   }
   else renderer.render(scene, camera);
+  if (over) { // straight to the screen, with no buffer
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.render(handScene, handCamera);
+    renderer.autoClear = true;
+  }
   if (mode === 'layers') {
     const { mask } = camera.layers;
     camera.layers.set(3);
