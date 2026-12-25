@@ -351,6 +351,19 @@ test('the simple picture can be chosen, and is remembered', async ({ page }) => 
   expect((await report(page)).picture!.mode).toBe('simple');
 });
 
+test('a page that waits for its start and draws only a map keeps the full picture', async ({ page }) => {
+  await open(page, 'mode=composer');
+  await page.evaluate(() => { window.__fixture!.waits = true; });
+  await enterVr(page);
+  await page.waitForTimeout(6000); // longer than a full picture that never comes is waited for
+  expect((await report(page)).passes.aux, 'the page has drawn its map').toBeGreaterThan(100);
+  expect((await report(page)).picture!.mode).toBe('full');
+  await page.evaluate(() => { window.__fixture!.waits = false; });
+  await page.waitForTimeout(1000);
+  expect((await report(page)).picture!.mode).toBe('full');
+  await stereo(page);
+});
+
 test('a full picture that never comes: back to the simple one, with the reason', async ({ page }) => {
   await open(page, 'mode=composer');
   // The page takes its finished picture elsewhere: nothing of it goes to the screen.

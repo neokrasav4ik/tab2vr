@@ -75,6 +75,9 @@ container?.append(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(finished ? 0x101828 : 0x4060a0);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 100);
+const above = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 50), aside = new THREE.WebGLRenderTarget(128, 128); // a map of the world, for a page that waits
+above.position.y = 20;
+above.lookAt(0, 0, 0);
 camera.position.set(0, 1.6, 3);
 let foot = 0.05;
 scene.add(new THREE.HemisphereLight(0xffffff, 0x404040, finished ? (mode === 'raf' && Number(THREE.REVISION) >= 152 ? 0.15 : mode === 'raf' ? 0.6 : 1) : 3)); // the others leave out the curve of the screen, which makes them darker
@@ -764,6 +767,12 @@ function frame(time = 0): void {
   if (flash) red.visible = state.frames % 2 === 1;
   spinner.rotation.y += 0.02;
   shadows?.();
+  if (state.waits) {
+    renderer.setRenderTarget(aside);
+    renderer.render(scene, above);
+    renderer.setRenderTarget(null);
+    return;
+  }
   if (cabin) cabin.render();
   else if (engine) engine.render();
   else if (composer && (state as { race?: boolean }).race) renderer.render(scene, chase);

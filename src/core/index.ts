@@ -1512,7 +1512,8 @@ export class Tab2VR {
   /** The full picture does not work here: the simple one from now on. */
   private watchPicture(failed: boolean): void {
     if (!this.picksPicture || !this.auto?.profile || this.autoTrouble) return;
-    const { main, aux, post } = this.stats, drawn = main + aux + post;
+    // A page that waits for its start may draw only things on the side, like a map: that says nothing about its picture.
+    const { main, aux, post } = this.stats, drawn = main + post + (this.eyeFrames ? 0 : aux);
     const trouble = this.autoWatch.frame(drawn !== this.drawnBefore, this.mainDrawn, failed, this.win.performance.now()); // a page may run and draw nothing: it is loading, or waits in a menu
     this.drawnBefore = drawn;
     if (!trouble) return;
