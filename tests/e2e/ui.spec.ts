@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { enterVr, eyes, frames } from './helpers';
 
-const screen = (page: Page) => page.evaluate(() => (window.__tab2vr.report() as { menuScreen: { state: string; texts: number } }).menuScreen);
+const screen = (page: Page) => page.evaluate(() => (window.__tab2vr.report() as { menuScreen: { state: string; texts: number; updateMs: number } }).menuScreen);
 const cyan = async (page: Page) => (await eyes(page, 'cyan')).left.count;
 const errors = (page: Page) => page.evaluate(() => window.__tab2vr.log.lines.filter((l) => /error|no menu/i.test(l) && !/GL error: 0/.test(l)));
 
@@ -40,7 +40,8 @@ test('HUD text shows up only when turned on', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('tab2vr.settings', '{"hud":false}'));
   await open(page, 'ui=hud');
   await enterVr(page);
-  // The click on "Enter VR" counts as mouse movement, which shows everything for a while.
+  // The click on "Enter VR" counts as mouse movement, which shows everything for a while. Until the page has been read there is nothing, either.
+  await expect.poll(async () => (await screen(page)).updateMs).toBeGreaterThan(0);
   await expect.poll(() => screen(page), { timeout: 10_000 }).toMatchObject({ state: 'empty', texts: 0 });
   await expect.poll(() => cyan(page), { message: 'also when that was read before the first update', timeout: 10_000 }).toBe(0);
   await page.keyboard.press('Alt+u');
