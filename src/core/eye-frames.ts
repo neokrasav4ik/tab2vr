@@ -8,6 +8,7 @@ import { withSize } from './eye-pipeline';
 import type { EyeNumbers } from './eye-numbers';
 import type { FrameQueue } from './loop';
 import type { FinishPass } from './page-finish';
+import { reflectsBelow } from './passes';
 import type { LastPicture } from './last-picture';
 import { drawAim, drawMarks, type Mark } from './marks';
 import type { V3 } from './orbit';
@@ -341,7 +342,7 @@ export class EyeFrames {
     this.kept = camera.matrixWorld.clone();
     this.pageWorld = camera.matrixWorld.clone();
     this.at = camera.matrixWorld.clone();
-    this.own = ['updateMatrixWorld', 'updateProjectionMatrix'].map((k) => [k, Object.getOwnPropertyDescriptor(camera, k)]);
+    this.own = ['updateMatrixWorld', 'updateWorldMatrix', 'updateProjectionMatrix'].map((k) => [k, Object.getOwnPropertyDescriptor(camera, k)]);
     this.update = camera.updateMatrixWorld;
     this.project = camera.updateProjectionMatrix;
     const self = this;
@@ -353,6 +354,12 @@ export class EyeFrames {
         if (!self.placed) self.follow();
         self.see(1);
       }
+    };
+    // Where does it look? three.js answers from the camera's own turn, and writes that into the matrices.
+    const { updateWorldMatrix } = camera;
+    camera.updateWorldMatrix = function (this: PerspectiveCamera, ...args: Parameters<PerspectiveCamera['updateWorldMatrix']>) {
+      updateWorldMatrix.apply(this, args);
+      if (self.mirrored && self.seen && self.eye && !self.applied && self.poses === 'matrices') self.see(1);
     };
     camera.updateProjectionMatrix = function (this: PerspectiveCamera) {
       if (self.eye) self.setProjection();
@@ -659,6 +666,16 @@ export class EyeFrames {
   holding = false;
   /** What does, in this frame. */
   private held: Held[] | null = null;
+
+  /**
+   * The page turns a camera of its own to what the water shows to its player, and asks its camera where that one looks. The player looks
+   * somewhere else in VR: the water would look for him outside of that picture, and find only its edge.
+   */
+  private mirrored = false;
+  noteReflection(camera: PerspectiveCamera): void {
+    if (this.mirrored || !camera.isPerspectiveCamera || camera === this.camera || this.applied || this.poses !== 'matrices') return;
+    this.mirrored = reflectsBelow(camera, { matrixWorld: this.kept });
+  }
 
   /**
    * In a mirror left and right change places, and one picture may have to serve both eyes: the uneven lens of one eye
