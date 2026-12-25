@@ -86,6 +86,8 @@ export function rowsOf(s: State): Row[] {
   const side = s.channel === 'gamepad' ? s.pad.sideways : null;
   if (side?.only) rows.push({ hand: 'left', part: 'stick', how: '←→', icon: '↔️', text: labelFrom(side.does) });
   else if (s.channel) rows.push({ hand: 'left', part: 'stick', how: '', ...steers });
+  // What the bird flaps its wings with is worth a word of its own.
+  if (s.channel === 'keys' || s.channel === 'mouse') for (const [how, name] of [['↑', words.ahead.up], ['↓', words.ahead.up && words.ahead.down]] as const) if (name) { const [icon, text] = named(actIn(name), name); rows.push({ hand: 'left', part: 'stick', how, icon, text }); }
   if (s.channel === 'gamepad' || s.aims || s.looks) rows.push({ hand: 'right', part: 'stick', how: '←→', ...turns });
   if (s.leaves && !s.aloft) rows.push({ hand: 'right', part: 'stick', how: '↑', icon: '✈️', text: 'Take off', now: true });
   if (s.aloft) rows.push({ hand: 'right', part: 'stick', how: '↑', icon: '⬆️', text: 'Fly up', now: true }, { hand: 'right', part: 'stick', how: '↓', icon: '⬇️', text: 'Fly down', now: true });

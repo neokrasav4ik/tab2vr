@@ -196,6 +196,8 @@ export class KeyWords {
   private readonly unseen = new Set<string>();
   /** What the page calls it, for the player to read: "Seal suit". */
   private readonly labels = new Map<string, string>();
+  /** What the page calls forward and back, where that is no plain walk or drive: "[W] Flap", "[S] Brake". */
+  readonly ahead: { up?: string; down?: string } = {};
   private photos = false;
   labelOf(code: string): string | undefined { return this.labels.get(code); }
   /** "Enter  Select" is about the menu: the ray does that, and on the road the key opens what nobody asked for. */
@@ -276,6 +278,10 @@ export class KeyWords {
     const does = many ? all : all.replace(ALSO_PAUSES, ''), bare = keys.length === 1 && !pressed && !/^(?:Key[WASD]$|Arrow|Mouse|Button|Wheel|Escape)/.test(keys[0]!) ? BARE_WAY.exec(does) : null, said = bare ? (bare[1] ? 'up' : 'down') : actOf(does), act = said === 'none' && this.photos && PHOTO.test(does) ? 'other' : said;
     if (act === 'other' && COUNTS.test(all)) return;
     if (pressed && act === 'none') return; // "Close  E" on a button: in play the key does something else
+    if (keys.length === 1 && !pressed && !unsure && !many) {
+      if (keys[0] === 'KeyW' && act === 'other' && list && !PLAIN.test(does)) this.ahead.up ??= labelFrom(does);
+      if (keys[0] === 'KeyS' && !PLAIN.test(does) && act !== 'none') this.ahead.down ??= labelFrom(does);
+    }
     const button = keys.find((k) => /^Button[02]$/.test(k)), key = keys.find((k) => !/^(?:Button|Mouse|Wheel|Escape)/.test(k));
     if (keys.length === 2 && button && key && !many && !pressed) this.either[button] ??= key;
     if (keys.includes('Escape') && (act === 'pause' || (MENUS.test(all) && !LEAVES.test(all)))) { this.menus = !PAUSES.test(all) && (this.menus || !this.escapes); this.escapes = true; }
@@ -455,6 +461,8 @@ function byCommas(text: string): string[] {
   return out;
 }
 
+/** Everyone knows that the stick does this. */
+const PLAIN = /forward|ahead|back|reverse|move|walk|run|drive|\bgo\b|\bup\b|\bdown\b|accelerat|вперёд|назад|\p{L}* вверх|вниз/iu;
 const HOW = /^\s*\(?(?:hold|удерживать)\)?\s*$/i;
 const SHORT = 3; // letters: "to", "the"
 const known = (pairs: readonly Pair[]) => pairs.filter((p) => actOf(p.does) !== 'other').length;
@@ -495,10 +503,13 @@ function inOrder(found: ReadonlyArray<Pair | Turns>): Pair[] {
   });
 }
 
+/** "Tap Space when the circle is green": how it is pressed, and nothing of what for. */
+const ONLY_PRESS = /^\W*(?:double[- ])?(?:tap|press|click|hit|push)\W*$/iu;
 /** Where Escape goes back from a menu, and no pause: "Esc Back", "Esc Garage". */
 const STAYS = /pause|resume|menu|option|setting|cursor|mouse|pointer|release|unlock|пауза|меню|настройк|курсор/iu;
 /** "[←→] Car  [F] Free run  [Enter] Start  [Esc] Garage": the line under a menu says what the keys do in that menu, and in the game they do something else. */
-function inGame(pairs: Pair[], root: Element): Pair[] {
+function inGame(all: Pair[], root: Element): Pair[] {
+  const pairs = all.filter((p) => !ONLY_PRESS.test(p.does));
   const alone = new Map<Element | undefined, number>(), lines = new Map<Element, Pair[]>();
   for (const { el } of pairs) alone.set(el, (alone.get(el) ?? 0) + 1);
   for (const p of pairs) {

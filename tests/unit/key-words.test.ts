@@ -197,6 +197,17 @@ it('a caption with a colon is about the keys after it, what stands before the do
   expect(w.words.find((x) => x.code === 'Space')?.act).toBe('handbrake');
 });
 
+describe('a bird', () => {
+  const row = (k: string, does: string) => `<div><kbd>${k}</kbd><span>${does}</span></div>`;
+  it('flaps its wings with W, and that is said beside the stick', () => {
+    const w = read(row('Mouse', 'Look and steer') + row('[W]', 'Flap (hold)') + row('[S]', 'Brake') + row('[E]', 'Perch') + row('[F]', 'Call') + row('[Shift]', 'Boost') + row('[C]', 'Camera') + row('[R]', 'Reload'));
+    expect(w.ahead).toEqual({ up: 'Flap', down: 'Brake' });
+    expect(read(row('W', 'Forward') + row('S', 'Back') + row('Shift', 'Sprint') + row('C', 'Crouch') + row('R', 'Reload')).ahead).toEqual({});
+    expect(read(row('W', 'Throttle') + row('S', 'Brake') + row('Space', 'Handbrake')).ahead.up).toBeUndefined();
+  });
+  it('how a key is pressed is no name for it', () => expect(read('<p>Tap <kbd>Space</kbd> when the circle is green.</p>').labelOf('Space')).toBeUndefined());
+});
+
 describe('the line under a menu', () => {
   const key = (k: string, does: string) => `<span><kbd>[${k}]</kbd> ${does}</span>`;
   it('says what the keys do in that menu, and the game has its own beside it', () => {
