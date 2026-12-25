@@ -120,8 +120,10 @@ export function dottedIn(text: string): Said['keys'] {
 const KEYED = /(?:\b[A-Z]|\b(?:SHIFT|Shift|SPACE|Space|Esc|ESC|Tab|TAB|Ctrl|CTRL|click|arrows|Arrows)): [A-Za-z]/g;
 /** "W / S: loop &nbsp; Q / E: roll<br>Shift: boost &nbsp; Space / click: fire": the help that a page shows only before the game. */
 export function colonsIn(text: string): Said['keys'] {
-  if ((text.match(KEYED)?.length ?? 0) < 4) return [];
-  for (const [, , raw] of text.matchAll(/(["'`])((?:(?!\1)[^\\\n]|\\.){40,1500})\1/g)) {
+  const at = [...text.matchAll(KEYED)].map((m) => m.index);
+  let near = '';
+  for (let i = 0, end = 0; i + 3 < at.length; i++) if (at[i]! >= end && at[i + 3]! - at[i]! < 1200) near += text.slice(Math.max(end, at[i]! - 700), end = at[i]! + 1500) + '\n';
+  for (const [, , raw] of near.matchAll(/(["'`])((?:(?!\1)[^\\\n]|\\.){40,1500})\1/g)) {
     if (raw!.split(':').length < 5) continue;
     const out = new Map<string, string>();
     for (const part of raw!.replace(/&nbsp;|\\n|\\xa0|\\u00a0|<[^>]*>/gi, '  ').replace(/\\xb7|\\u00b7/gi, '·').split(/ {2,}|\s+[·•|]\s+/)) {
