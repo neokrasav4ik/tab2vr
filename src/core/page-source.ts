@@ -24,7 +24,7 @@ export interface Said {
 const PIECE = 1 << 18, OVERLAP = 2000; // letters
 /** As much of the words of a page is looked through for the help of its gamepad. */
 const WORDS = 200_000;
-const LARGEST = 48e6, MOST = 80, WRITTEN = 400; // files to fetch; scripts in the page itself, where games in one file have dozens
+const LARGEST = 48e6, MOST = 600, WRITTEN = 400; // files to fetch, where a game that is not packed has hundreds; scripts in the page itself, where games in one file have dozens
 const CODE = /^(?:Key[A-Z]|Digit\d|Arrow(?:Up|Down|Left|Right)|Space|Tab|Enter|Escape|(?:Shift|Control)(?:Left|Right))$/;
 /** ['Seal suit','H'] or ['[H]','Seal suit'] */
 const PAIR = /\[\s*(["'`])([^"'`<>{}\\\n]{1,48})\1\s*,\s*(["'`])([^"'`<>{}\\\n]{1,48})\3\s*\]/g;

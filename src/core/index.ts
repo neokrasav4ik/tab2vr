@@ -2303,5 +2303,7 @@ function isLost(v: View): boolean { return !v.gpu && v.renderer.getContext().isC
 /** Starts once per page, however many copies are injected. */
 export function start(win: Win, profiles: readonly Profile[], version: string): Tab2VR {
   const w = win as unknown as { __tab2vr?: Tab2VR };
+  // The browser remembers the first 250 files of a page, and later we look there for its scripts: big games have more.
+  if (!w.__tab2vr) win.performance?.setResourceTimingBufferSize?.(2000);
   return (w.__tab2vr ??= new Tab2VR(win, profiles, version));
 }

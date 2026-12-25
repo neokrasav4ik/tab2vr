@@ -6,7 +6,7 @@ import type { Vec } from '../../src/core/flat-screen';
 import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
 import { KeyWords } from '../../src/core/key-words';
-import { codedIn, dottedIn, flipsIn, flyKeyIn, hintedIn, hintsIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readsIn, spelledIn, toldIn, unpackedIn, wheelIn, colonsIn } from '../../src/core/page-source';
+import { codedIn, dottedIn, flipsIn, flyKeyIn, hintedIn, hintsIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readSources, readsIn, spelledIn, toldIn, unpackedIn, wheelIn, colonsIn } from '../../src/core/page-source';
 
 const LIST = "x=[['Move','W A S D'],['Sprint','SHIFT'],['Aim / discharge','RMB / LMB'],['Evade','SPACE'],['Recharge','R'],['Interact','E'],['Pulse','Q'],['Seal suit','H'],['Headlamp','F'],['Locate target','TAB'],['Free look','ALT'],['Hide HUD','V'],['Pause','ESC / P']]";
 const PAD = 'a={gamepad:{Space:0,evade:1,reloadOrSwap:2,KeyV:3,KeyQ:4,KeyE:5,aim:6,fire:7,ShiftLeft:10,KeyC:11,KeyG:13}}';
@@ -71,6 +71,15 @@ describe('flight and names of the buttons', () => {
     const rows = rowsOf(state({ channel: 'gamepad', words: new KeyWords(), pad })).map((r) => r.hand + ' ' + r.part + ' ' + r.text);
     expect(rows).toEqual(expect.arrayContaining(['right trigger Rear brake', 'left trigger Front brake', 'right lower Pedal']));
     expect(toldIn('He gave a hand to the man, or a coin for the poor, and used a rope to climb. A long story to tell, a sad one for all of them.')).toEqual({});
+  });
+  it('a game that is not packed: what the last of its three hundred scripts says is read too', async () => {
+    const origin = 'https://game.test', entries = Array.from({ length: 300 }, (_, i) => ({ name: `${origin}/part${i}.js` }));
+    const win = {
+      document: { scripts: [], documentElement: { lang: 'en' } }, location: { origin, href: origin + '/' }, performance: { getEntriesByType: () => entries },
+      setTimeout: (f: () => void) => setTimeout(f, 0), fetch: async (u: URL) => ({ ok: true, text: async () => (u.pathname === '/part299.js' ? PAD : 'let a=1;') }),
+    } as unknown as Window & typeof globalThis;
+    const said = await new Promise<{ pad: object }>((done) => readSources(win, done));
+    expect(said.pad).toMatchObject({ 0: { code: 'Space' }, 5: { code: 'KeyE' } });
   });
   it('a page whose scripts cannot be read, with the help of its gamepad in words', () => {
     const help = 'Paused\nWASD or arrows to drive \u00b7 Hold S to reverse\nLeft stick to steer \u00b7 RT / LT to drive and brake \u00b7 A to drift \u00b7 B for nitro\nRB / LB to fire \u00b7 X for cameras \u00b7 Y to recover \u00b7 D-pad up to repair \u00b7 Press left stick to look back\nResume\nRestart';
