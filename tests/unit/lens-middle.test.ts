@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { centred, shiftOfLens } from '../../src/core/lens-middle';
+import { centred, LensMiddle, shiftOfLens } from '../../src/core/lens-middle';
 
 const lens = (x: number, y: number) => [1, 0, 0, 0, 0, 1, 0, 0, x, y, -1, -1, 0, 0, -0.1, 0];
 const shift = { x: -124, y: 96, width: 1000, height: 1080 };
@@ -57,5 +57,40 @@ fn film( fc : vec2<f32>, src : texture_2d<f32>, s : sampler ) -> vec4<f32> { var
     expect(centred(shader('return vec4<f32>( fragCoord.xy, 0.0, 1.0 );'), shift)).toBeNull();
     expect(centred(shader('return textureSample( picture, smp, v );').replace(/, @builtin[^)]*\)[^)]*\)/, ' )'), shift)).toBeNull();
     expect(centred(shader('return textureSample( list[ 1 ], smp, fragCoord.xy );'), shift)).toBeNull();
+  });
+});
+
+describe('while the size of the picture changes', () => {
+  it('the drops stay where the eye looks straight ahead until the shader for the new size is ready', async () => {
+    const used: string[] = [];
+    let made = 0, ready: (() => void)[] = [];
+    class GPUShaderModule {}
+    class GPUPipelineLayout {}
+    class GPUDevice {
+      createShaderModule(_: unknown) { return new GPUShaderModule(); }
+      createRenderPipeline(_: unknown) { return { name: 'page' }; }
+      createRenderPipelineAsync() { const name = 'eye' + ++made; return new Promise((done) => { ready.push(() => done({ name })); }); }
+      pushErrorScope() {}
+      popErrorScope() { return Promise.resolve(null); }
+    }
+    class GPURenderPassEncoder { setPipeline(p: { name: string }) { used.push(p.name); } }
+    const win = { GPUDevice, GPURenderPassEncoder, GPUShaderModule, GPUPipelineLayout };
+    const middle = new LensMiddle(win as unknown as Window & typeof globalThis), device = new GPUDevice() as unknown as GPUDevice;
+    const code = shader('let uv = fragCoord.xy / 1000.0; let d = length( fract( uv * 9.0 ) ); return textureSample( picture, smp, uv ) * d;');
+    const page = device.createRenderPipeline({ layout: new GPUPipelineLayout(), vertex: {}, fragment: { module: device.createShaderModule({ code }), targets: [] } } as unknown as GPURenderPipelineDescriptor);
+    middle.start();
+    const draw = (x: number, width: number) => middle.during(() => ({ ...shift, x, width }), () => { (new GPURenderPassEncoder() as unknown as { setPipeline(p: unknown): void }).setPipeline(page); });
+    const done = async () => { for (const f of ready) f(); ready = []; await new Promise((r) => setTimeout(r)); };
+    draw(-124, 1000);
+    await done();
+    draw(-124, 1000);
+    draw(-112, 900);
+    draw(-112, 900);
+    draw(112, 900); // the other eye has had none yet
+    await done();
+    draw(-112, 900);
+    draw(112, 900);
+    for (let w = 890; w > 800; w -= 10) draw(-112, w);
+    expect(used).toEqual(['page', 'eye1', 'eye1', 'eye1', 'page', 'eye2', 'eye3', ...Array<string>(9).fill('eye2')]);
   });
 });

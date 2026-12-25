@@ -140,13 +140,13 @@ export function centred(source: string, { x, y, width, height }: Shift): string 
   if (!known || !any || usesPlace(code, main, fns, name) !== 'draws') return null;
   // Only the page's pictures of the world are as long and as wide as the eye's: noise, or a picture that was loaded, belongs to the pixels as the page counts them.
   return `${done}
-fn tab2vrIsWorld(size: vec2<u32>) -> bool { let s = vec2<f32>(size); return s.x > 1.0 && abs(s.x * ${height}.0 - s.y * ${width}.0) <= ${width + height}.0; }
+fn tab2vrIsWorld(size: vec2<u32>) -> bool { let s = vec2<f32>(size); return s.x > 1.0 && abs(s.x * ${height}.0 - s.y * ${width}.0) <= ${width + height}.0 + s.x + s.y; }
 fn tab2vrShare(size: vec2<u32>) -> vec2<f32> { return select(vec2<f32>(0.0), vec2<f32>(${x / width}, ${y / height}), tab2vrIsWorld(size)); }
 `;
 }
 
 type Win = Window & typeof globalThis;
-interface Made { device: GPUDevice; descriptor: GPURenderPipelineDescriptor; code: string; eyes: Map<string, GPURenderPipeline | null> }
+interface Made { device: GPUDevice; descriptor: GPURenderPipelineDescriptor; code: string; eyes: Map<string, GPURenderPipeline | null>; /** the newest ready one of each eye */ last: Map<string, GPURenderPipeline> }
 
 /** Remembers how the page's full-screen shaders were made, from the start: during the session it is too late to ask. */
 export class LensMiddle {
@@ -198,15 +198,18 @@ export class LensMiddle {
   }
 
   private note(device: GPUDevice, p: GPURenderPipeline, descriptor: GPURenderPipelineDescriptor | null): void {
-    if (descriptor && descriptor.layout !== 'auto') this.made.set(p, { device, descriptor, code: this.codes.get(descriptor.fragment!.module)!, eyes: new Map() });
+    if (descriptor && descriptor.layout !== 'auto') this.made.set(p, { device, descriptor, code: this.codes.get(descriptor.fragment!.module)!, eyes: new Map(), last: new Map() });
   }
 
-  /** Until it is ready, and if the card refuses it, the page's own goes on. */
+  /**
+   * Until it is ready, and if the card refuses it, the page's own goes on. When only the size of the picture has changed, as it does again and
+   * again while a card is busy, the one for the size before does: its drops are nearly in place, the page's own would jump.
+   */
   private forEye(p: GPURenderPipeline, shift: Shift): GPURenderPipeline | null {
     const made = this.made.get(p);
     if (!made) return null;
-    const { device, descriptor, code, eyes } = made, key = Object.values(shift).join(), ready = eyes.get(key);
-    if (ready !== undefined) return ready;
+    const { device, descriptor, code, eyes, last } = made, key = Object.values(shift).join(), eye = `${Math.sign(shift.x)},${Math.sign(shift.y)}`, ready = eyes.get(key);
+    if (ready !== undefined) return ready ?? last.get(eye) ?? null;
     if (eyes.size > 7) eyes.clear(); // the size of the picture has changed again and again
     eyes.set(key, null);
     const own = centred(code, shift);
@@ -214,7 +217,7 @@ export class LensMiddle {
     device.pushErrorScope('validation');
     const module = device.createShaderModule({ code: own });
     device.popErrorScope().catch(() => null);
-    device.createRenderPipelineAsync({ ...descriptor, fragment: { ...descriptor.fragment!, module } }).then((q) => { eyes.set(key, q); }, () => { /* the page's own */ });
-    return null;
+    device.createRenderPipelineAsync({ ...descriptor, fragment: { ...descriptor.fragment!, module } }).then((q) => { eyes.set(key, q); last.set(eye, q); }, () => { /* the page's own */ });
+    return last.get(eye) ?? null;
   }
 }
