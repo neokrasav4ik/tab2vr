@@ -97,6 +97,8 @@ export class Detail {
    */
   private heavy = { ms: 0, until: -Infinity, pause: KNOWN };
   private rose = -Infinity;
+  /** The ms of the card are to be believed: frames were missing just as they said. */
+  private telling = false;
   /** A large step has been too much. */
   private careful = false;
 
@@ -169,6 +171,7 @@ export class Detail {
     if ((last.length < (this.eager ? EAGER : SAMPLES) && !hopeless) || !ms || !period) return false;
     const { rise } = this, room = period / ms, rate = ms / size ** 2, awake = now >= this.restUntil;
     if (this.behind(ms, period, now)) {
+      this.telling = true;
       this.inTime = null; // whatever has been in time with so many ms, this is not
       return this.fall(now, Math.max(rise?.size ?? 0, size * Math.sqrt(FITS * room)), ms);
     }
@@ -191,7 +194,9 @@ export class Detail {
     if (!sure && rise && !this.speedsUp) { this.wait(now); return false; }
     if (!sure && ms > period && (this.rest || this.brief)) return false; // the card fills the frame, and more has been too much here or elsewhere
     // Where a pixel takes as long as where more was too much, the same size would be too much again.
-    const known = !sure && now < this.heavy.until ? Math.sqrt((period * ROOM) / Math.min(rate, this.heavy.ms)) : Infinity;
+    // The same goes for ms that have been right before: no step to where they say it is too much.
+    const heavy = now < this.heavy.until ? this.heavy.ms : this.telling ? rate : 0;
+    const known = !sure && heavy ? Math.sqrt((period * ROOM) / Math.min(rate, heavy)) : Infinity;
     const leap = !sure && this.speedsUp && !this.careful, next = Math.min(this.top, known, sure || Math.min(1, size * (leap ? LEAP : TRY)));
     if (next <= size * (1 + STEP)) return false;
     this.rose = now;

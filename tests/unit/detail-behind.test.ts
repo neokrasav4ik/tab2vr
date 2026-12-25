@@ -41,6 +41,11 @@ describe('a card that is behind while most frames begin in time', () => {
   it('is not asked again and again for the size that was too much', () => {
     expect(queue(() => 17, 240, { size: 1 }).changes(20), "two more tries in four minutes").toBeLessThanOrEqual(5);
   });
+  it('gets no larger picture than the ms allow once they have been right', () => {
+    const { fps, at } = queue(() => 17.5, 60, { size: 1 });
+    expect(fps(8, 60)).toBeGreaterThan(71.5);
+    expect(at(59)).toBeGreaterThan(0.8);
+  });
   it('gets a sharp picture again where a pixel takes less', () => {
     expect(queue((t) => (t < 30_000 ? 19 : 8), 120).at(119)).toBeGreaterThanOrEqual(1);
   });
