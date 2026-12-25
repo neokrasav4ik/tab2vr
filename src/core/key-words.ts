@@ -446,6 +446,7 @@ export class KeyWords {
     let run: Piece[] = [], hold = false;
     const all: Piece[] = [];
     const end = () => {
+      if (compassStrip(run)) { all.push(null); run = []; return; }
       for (const told of sentences(run)) out.push({ ...told, pressed, el });
       const found = pairUp(run);
       if (found) { out.push({ ...found, pressed, el }); all.push(null); } else all.push(...run);
@@ -654,6 +655,12 @@ function eachOf(keys: string, does: string): Array<{ keys: string; does: string 
   const k = keys.trim().split(/\s+\/\s+/), d = does.trim().split(/\s+\/\s+/), acts = d.map(actOf);
   if (k.length < 2 || k.length !== d.length || new Set(acts).size !== acts.length || acts.includes('none') || d.some((t) => /^(?:up|down|left|right|in|out|on|off|back)$/i.test(t))) return null;
   return k.map((one, i) => ({ keys: one, does: d[i]! }));
+}
+
+/** "S SW W NW N NE E": the points of a compass, no keys with their names. */
+function compassStrip(run: Piece[]): boolean {
+  const between = run.filter((p) => p && 'text' in p).length;
+  return between > 0 && between < run.length && run.every((p) => !p || ('text' in p ? /^(?:[NS]{1,2}|[EW][NS])[EW]$/.test(p.text) : p.keys.every((k) => /^Key[NESW]$/.test(k))));
 }
 
 function inTurn(run: Piece[]): Piece[] {

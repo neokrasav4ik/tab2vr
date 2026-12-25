@@ -19,6 +19,18 @@ function dom(html: string): Element {
 const read = (html: string) => { const w = new KeyWords(); w.read(dom(html)); return w; };
 const list = (html: string) => Object.fromEntries(read(html).words.map((w) => [w.code.replace(/^Key/, ''), w.act]));
 
+it('the points of a compass are no keys with a name, whatever else the page lists', () => {
+  const points = ['S', 'SW', 'W', 'NW', 'N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE', 'E', 'SE', 'S'];
+  const row = (key: string, does: string) => `<div><div><span>${key}</span></div><span>${does}</span></div>`;
+  const list = `<div>${row('Space', 'Jump')}${row('Shift', 'Sprint')}${row('F', 'Interact')}</div>`;
+  for (const gap of ['', '<div></div><div></div>', '<div>15</div>']) {
+    const w = read(`<div><div>${points.map((p) => `<div>${p}</div>`).join(gap)}</div></div>${list}`);
+    expect(w.words.map((k) => k.code), gap).toEqual(['Space', 'ShiftLeft', 'KeyF']);
+  }
+  // … and the same letters are keys where they have names.
+  expect(read(`<div>${row('N', 'Night vision')}${row('E', 'Open')}</div>${list}`).words.map((k) => k.code)).toEqual(['KeyN', 'KeyE', 'Space', 'ShiftLeft', 'KeyF']);
+});
+
 describe('what the keys of a page do, in its own words', () => {
   it('buttons that are only pictures say it in their tooltips, and the trigger fires where the page names the key for that', () => {
     const w = read('<div><button title="Open breech (E)"></button><button title="Load shell (R)"></button><button title="Fire (Space)"></button><button title="AP shell locked"></button></div>');
