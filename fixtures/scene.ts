@@ -470,7 +470,9 @@ if (mode === 'game' || shooter) {
 const own = params.get('matrices') === 'own', apart = params.get('hand') === 'apart', carried = params.get('hand') === 'carried';
 if (own) camera.matrixAutoUpdate = handCamera.matrixAutoUpdate = false;
 if (params.get('hand') === 'hung') { scene.add(camera.add(held)); held.position.set(0, 0, -0.6); held.material.color.set(0x00ffff); }
-if (params.has('zup')) { scene.rotation.x = Math.PI / 2; scene.up.set(0, 0, 1); scene.add(camera); camera.up.set(0, 0, 1); } // the same place in a world with z up
+if (params.has('zup')) { // the same place in a world with z up
+  for (const [world, eye] of [[scene, camera], [handScene, handCamera]] as const) { world.rotation.x = Math.PI / 2; world.up.set(0, 0, 1); world.add(eye); eye.up.set(0, 0, 1); }
+}
 const look = { clock: 0, yaw: 0, pitch: 0, shots: 0, skipped: 0 };
 if (shooter) {
   const canvas = renderer.domElement;
