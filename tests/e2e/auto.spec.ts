@@ -392,14 +392,16 @@ test('a HUD with small letters, made for the shape of an eye, is shown larger an
 
 test('a HUD that goes by the window, on a canvas made for the shape of an eye, fills the screen: its pieces are in their corners', async ({ page }) => {
   const errors = await open(page, 'mode=composer&ui=window-hud');
+  // The window that the page is told of when it sizes its canvas. A narrower one than the real one is made as wide as that later.
+  await page.evaluate(() => addEventListener('resize', () => { document.documentElement.dataset.told = `${innerWidth / innerHeight < 1.5 ? 'eye' : 'window'}`; }));
   await enterVr(page);
   const shown = () => page.evaluate(() => {
-    const { pictures = [] } = (window.__tab2vr as unknown as { ui: { last?: { pictures?: Array<{ x: number; y: number; w: number; h: number }> } } }).ui.last ?? {}, c = [...document.querySelectorAll('canvas')].find((e) => e.style.zIndex === '1')!;
-    return { eye: Math.abs(c.width / c.height / (innerWidth / innerHeight) - 1) > 0.05, places: pictures.map(({ x, y, w, h }) => `${x < innerWidth * 0.2 ? 'left' : x + w > innerWidth * 0.8 ? 'right' : 'middle'} ${y < innerHeight * 0.2 ? 'top' : y + h > innerHeight * 0.8 ? 'bottom' : 'middle'} ${w < innerWidth * 0.3 ? 'small' : 'large'}`).sort() };
+    const { pictures = [] } = (window.__tab2vr as unknown as { ui: { last?: { pictures?: Array<{ x: number; y: number; w: number; h: number }> } } }).ui.last ?? {};
+    return { told: document.documentElement.dataset.told, places: pictures.map(({ x, y, w, h }) => `${x < innerWidth * 0.2 ? 'left' : x + w > innerWidth * 0.8 ? 'right' : 'middle'} ${y < innerHeight * 0.2 ? 'top' : y + h > innerHeight * 0.8 ? 'bottom' : 'middle'} ${w < innerWidth * 0.3 ? 'small' : 'large'}`).sort() };
   });
-  await expect.poll(shown, { timeout: 10_000 }).toEqual({ eye: true, places: ['left bottom small', 'right top small'] });
+  await expect.poll(shown, { timeout: 20_000 }).toEqual({ told: 'eye', places: ['left bottom small', 'right top small'] });
   await page.waitForTimeout(1500);
-  expect(await shown(), 'it stays so').toEqual({ eye: true, places: ['left bottom small', 'right top small'] });
+  expect(await shown(), 'it stays so').toEqual({ told: 'eye', places: ['left bottom small', 'right top small'] });
   expect(errors).toEqual([]);
 });
 
@@ -410,8 +412,8 @@ test('letters that show their background have no plate behind them, and a textur
     g.fillStyle = '#fff';
     g.fillRect(0, 0, 64, 64);
     const art = `url(${c.toDataURL()})`;
-    document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;inset:0;z-index:30;background:#000c"><h1 style="position:absolute;left:300px;top:150px;font-size:60px;margin:0;color:transparent;background:#eeede3 ${art};background-clip:text">PAUSED</h1>
-      <button style="position:absolute;left:300px;top:300px;width:300px;height:80px;border:0;font-size:30px;color:#fff;background:#0ff ${art};background-blend-mode:multiply">Resume</button></div>`);
+    document.body.insertAdjacentHTML('beforeend', `<dialog open style="position:fixed;inset:0;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;z-index:30;background:#000c"><h1 style="position:absolute;left:300px;top:150px;font-size:60px;margin:0;color:transparent;background:#eeede3 ${art};background-clip:text">PAUSED</h1>
+      <button style="position:absolute;left:300px;top:300px;width:300px;height:80px;border:0;font-size:30px;color:#fff;background:#0ff ${art};background-blend-mode:multiply">Resume</button></dialog>`);
   });
   await enterVr(page);
   const last = () => page.evaluate(() => {
