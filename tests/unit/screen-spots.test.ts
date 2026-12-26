@@ -72,3 +72,24 @@ it('numbers that only look like it are left alone', () => {
   const size = new Vector2(1 / 960, 1 / 514), q = page(size, (c) => { SUN.clone().transformDirection(c.matrixWorldInverse); });
   for (const yaw of [0, 0.1, 0.2, 0.3]) q.frame(yaw, () => { expect(size.x).toBe(1 / 960); });
 });
+
+it('a page on WebGPU keeps its own camera, and what its step is given is seen only while that is drawn', () => {
+  const camera = new PerspectiveCamera(60, 1.6, 0.1, 1000), numbers = new EyeNumbers(camera), uSun = new Vector2();
+  for (const yaw of [0.1, 0.15, 0.2, 0.25]) {
+    numbers.watch(true);
+    camera.updateMatrixWorld();
+    camera.rotation.y = yaw / 10;
+    camera.updateMatrixWorld();
+    const v = SUN.clone().multiplyScalar(1e5).project(camera);
+    uSun.set(v.x * 0.5 + 0.5, 0.5 - v.y * 0.5);
+    for (const i of [0, 1]) { const e = eyeOf(i, yaw); numbers.look(i, e.world, e.projection); }
+    for (const i of [0, 1]) {
+      const back = numbers.toEye(i, null), to = true_(SUN.clone().multiplyScalar(1e5), i, yaw);
+      numbers.seen(uSun, true);
+      if (yaw > 0.2) { expect(uSun.x).toBeCloseTo(to.x * 0.5 + 0.5, 5); expect(uSun.y).toBeCloseTo(0.5 - to.y * 0.5, 5); }
+      back();
+    }
+    numbers.pause();
+  }
+  numbers.dispose();
+});

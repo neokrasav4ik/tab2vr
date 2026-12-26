@@ -431,7 +431,7 @@ export class EyeNumbers {
   /** The page's shader reads this in one of the page's draws. `flat`: it draws no world, but a sheet over the picture. */
   seen(value: unknown, flat = false): void {
     if (isPair(value) && value.x === this.middle[0] && value.y === this.middle[1]) this.middles.add(value);
-    if (flat && !this.lent && this.spots.any && (isPair(value) || isPlace(value)) && !this.notes.has(value)) this.spots.look(value);
+    if (flat && this.spots.any && (isPair(value) || isPlace(value)) && !this.notes.has(value)) this.spots.look(value);
     if (flat && (value as { isMatrix4?: boolean } | null)?.isMatrix4 && !this.sights.has(value as Matrix4) && !this.notes.has(value as Matrix4) && this.glassOf(value as Matrix4)) this.sights.set(value as Matrix4, 'glass');
     if ((!isPair(value) && !isPlace(value)) || this.sights.has(value) || this.notes.has(value) || this.middles.has(value as Vector2)) return;
     for (const kind of ['axis', 'reach', 'shift'] as const) if (this.sightOf(value, kind)) { this.sights.set(value, kind); return; }
@@ -439,7 +439,7 @@ export class EyeNumbers {
 
   /** The page is about to draw a sheet over its picture, with these numbers. */
   given(uniforms: Record<string, { value: unknown } | undefined>): void {
-    if (!this.spots.any || this.lent || !this.spots.asks(uniforms)) return;
+    if (!this.spots.any || !this.spots.asks(uniforms)) return;
     for (const k in uniforms) { const value = uniforms[k]?.value; if ((isPair(value) || isPlace(value)) && !this.notes.has(value)) this.spots.look(value); }
   }
 
