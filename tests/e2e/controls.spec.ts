@@ -416,6 +416,22 @@ test('a click strikes and a drag looks around, as the page says itself: the righ
   await expect.poll(async () => (await dragged(page)).held).toBe(false);
 });
 
+test('a click strikes, and only a script of the page says that a drag looks around: the right stick drags', async ({ page }) => {
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+    document.body.insertAdjacentHTML('beforeend', '<dl style="position:fixed;left:0;bottom:0"><dt>WASD</dt><dd>Move</dd><dt>Click</dt><dd>Fire</dd></dl>');
+    const s = document.createElement('script');
+    s.textContent = 'window.__hint = () => "Drag to look around. Hold the right mouse button to focus.";';
+    document.body.append(s);
+  }));
+  await open(page, 'mode=game&pad=off&drive=drag&drag=0.005');
+  await expect.poll(() => channel(page)).toBe('keys');
+  await page.waitForTimeout(1500);
+  await rightStick(page, 1);
+  await expect.poll(async () => (await dragged(page)).yaw, { timeout: 15000 }).toBeLessThan(-1);
+  await rightStick(page, 0);
+  await expect.poll(async () => (await dragged(page)).held).toBe(false);
+});
+
 test('a page that does not turn while its picture is dragged gets one press of each button and no more', async ({ page }) => {
   await open(page, 'mode=game&pad=off&drive=drag&drag=0');
   await expect.poll(() => channel(page)).toBe('keys');

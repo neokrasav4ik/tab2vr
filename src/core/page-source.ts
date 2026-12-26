@@ -1,6 +1,6 @@
 // What a page's own scripts say about its controls, where no text on the page does yet: the list for its help screen, and which button of a
 // gamepad does what. Only read, in small pieces between other work; nothing of it is run or kept.
-import { actOf, codesOf, onlyKeys } from './key-words';
+import { actOf, codesOf, dragsIn, onlyKeys } from './key-words';
 
 export interface Said {
   /** keys as the page writes them → what they do */
@@ -23,6 +23,8 @@ export interface Said {
   reads?: string[];
   /** with that: is there a word of a weapon anywhere in them */
   arms?: boolean;
+  /** the view turns while the mouse drags the picture */
+  drags?: boolean;
 }
 
 /** `code === "KeyR"`, `has('Space')`. */
@@ -531,6 +533,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
     if (!dotted.length) dotted = dottedIn(piece);
     if (!colons.length) colons = colonsIn(piece);
     said.menu ||= menuIn(piece);
+    said.drags ||= dragsIn(piece);
     said.moves ||= movesIn(endsOff(piece, first, last));
     for (const [, code] of piece.matchAll(IN_CARS)) if (!said.uses?.includes(code!)) (said.uses ??= []).push(code!);
     if (!said.uses?.includes('Wheel') && wheelIn(piece)) (said.uses ??= []).push('Wheel');

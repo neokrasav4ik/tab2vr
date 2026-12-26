@@ -83,7 +83,9 @@ export class ButtonHelp {
     if (!said || !this.newKeys) return false;
     this.newKeys = false;
     words.scripted = { ...(said.pause && { pause: said.pause }), ...(said.menu && { menu: true }), ...(said.uses && { uses: said.uses }), ...(said.moves !== undefined && { moves: said.moves }), ...(said.reads && { reads: said.reads, arms: said.arms }) };
-    return [words.readList(said.keys), !!said.pause, !!said.uses, 7 in this.names.pedals(words), said.moves === false, !!said.reads].some(Boolean);
+    const drags = !!said.drags && !words.dragLooks;
+    words.dragLooks ||= drags;
+    return [drags, words.readList(said.keys), !!said.pause, !!said.uses, 7 in this.names.pedals(words), said.moves === false, !!said.reads].some(Boolean);
   }
 
   /** The controls are others now, or their words. */

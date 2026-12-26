@@ -115,6 +115,13 @@ const LOOKS = new RegExp(`^\\W*${LOOK_WORD}`, 'iu');
 const DRAG_ALONE = /^\W*(?:(?:click|hold|mouse|left|right|lmb|rmb)[\s&+-]*(?:and\s+)?)*drag(?: (?:the )?mouse)?(?:\s*(?:[/,]|or)\s*(?:wheel|scroll|swipe|touch|arrows|arrow keys))?\W*$/i;
 /** "Drag to look around", "drag: camera". Not "drag the card to turn it over". */
 const DRAG_LOOKS = new RegExp(`(?<![\\p{L}])drag(?: (?:the )?mouse)?(?: to |\\s*[:=–—-]\\s*)${LOOK_WORD}`, 'iu');
+const DRAGS = /drag(?:ging)?(?: (?:the|your) mouse| anywhere| the (?:picture|screen))? (?:to |and )?(?:look(?! (?:for|like))|orbit(?: the (?:view|camera))?|(?:turn|rotate|move|swing) the (?:view|camera))(?!\p{L})/giu;
+const FINGERS = /touch|thumb|finger|swipe|mobile|phone|tablet/i;
+/** A script has "Drag to look around" for a hint that is not on the page now, and not only for the fingers. */
+export function dragsIn(script: string): boolean {
+  for (const { index } of script.matchAll(DRAGS)) if (!FINGERS.test(script.slice(Math.max(0, index - 60), index).split(/[.!?;"'`|\n]/).pop()!)) return true;
+  return false;
+}
 const PHOTO = /\bphotos?\b/i, PLAYS_PHOTO = /\bphotos? (?:ready|\(?\d+)|\b(?:snap|take|shoot) (?:an? |the |your )?(?:\p{L}+ )?photos?\b/iu;
 const ALSO_PAUSES = /(?<=\p{L})\s*[·•|]\s*(?:pauses?|пауза)\s*$/iu;
 const PAUSES = /pause|пауза/i, MENUS = /(?<!\p{L})(?:pause|menu|пауза|меню)(?!\p{L})/iu, LEAVES = /quit|exit|leave|main menu|title/i;
