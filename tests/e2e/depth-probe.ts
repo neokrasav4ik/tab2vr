@@ -137,7 +137,7 @@ export async function measure(options: { distances?: number[]; places?: Array<[n
           dot.matrixWorldNeedsUpdate = true;
         };
         const look = async (): Promise<Dot | null> => {
-          const looks: Array<{ pictures: Uint8Array[]; seen: Array<{ x: number; y: number; z: number }> }> = [];
+          const looks: Array<{ pictures: Uint8Array[]; seen: Seen[] }> = [];
           for (const green of [true, false, true]) { // twice: what moves in the game is not the dot
             dot.paint(green);
             place();
@@ -146,11 +146,14 @@ export async function measure(options: { distances?: number[]; places?: Array<[n
           }
           const found = [0, 1].map((i) => {
             const { viewport: v, projectionMatrix: { elements: p } } = eyes()[i]!;
-            const s = looks[0]!.seen[i]!, last = looks[2]!.seen[i]!;
-            if (Math.max(s.z, last.z) > -0.3 * distance * t.rig.meter) return null; // the player has gone past it
-            // At speed no two frames go equally far: in the last picture it stands a little beside where it stood in the first.
-            const shift = [((last.x / -last.z - s.x / -s.z) * p[0]! * v.z) / 2, ((last.y / -last.z - s.y / -s.z) * p[5]! * v.w) / 2].map(Math.round) as [number, number];
-            const c = find(looks[0]!.pictures[i]!, looks[1]!.pictures[i]!, looks[2]!.pictures[i]!, v.z, v.w, (SIZE * p[5]! * v.w) / 2, shift);
+            const [s, other, last] = looks.map((l) => l.seen[i]!) as [Seen, Seen, Seen];
+            if (Math.max(s.z, other.z, last.z) > -0.3 * distance * t.rig.meter) return null; // the player has gone past it
+            // Beyond the edge for this eye in one of them: something else would be taken for it.
+            const beyond = (n: number, size: number, r: number) => Math.abs(n) > 1 - (2 * r) / size;
+            if (looks.some(({ seen }) => { const q = seen[i]!, r = (SIZE * p[5]! * v.w) / 2; return beyond((p[0]! * q.x) / -q.z - p[8]!, v.z, r) || beyond((p[5]! * q.y) / -q.z - p[9]!, v.w, r); })) return null;
+            // At speed no two frames go equally far: in the other pictures it stands a little beside where it stood in the first.
+            const beside = (q: Seen) => [((q.x / -q.z - s.x / -s.z) * p[0]! * v.z) / 2, ((q.y / -q.z - s.y / -s.z) * p[5]! * v.w) / 2].map(Math.round) as [number, number];
+            const c = find(looks[0]!.pictures[i]!, looks[1]!.pictures[i]!, looks[2]!.pictures[i]!, v.z, v.w, (SIZE * p[5]! * v.w) / 2, beside(other), beside(last));
             if (!c) return null;
             return { x: Math.atan((c.x * 2 - 1 + p[8]!) / p[0]!) * DEG, y: Math.atan((c.y * 2 - 1 + p[9]!) / p[5]!) * DEG, wx: Math.atan2(s.x, -s.z) * DEG, wy: Math.atan2(s.y, -s.z) * DEG };
           });
@@ -182,14 +185,20 @@ export async function measure(options: { distances?: number[]; places?: Array<[n
   return { ok: eyesOk && worlds.every((w) => w.ok), eyes: { apart, expected: device.ipd }, worlds };
 }
 
+interface Seen { x: number; y: number; z: number }
+
 /** The middle of what is green in `a` and `again` and purple in `b`: 0..1 of the picture, from its lower left corner. */
-function find(a: Uint8Array, b: Uint8Array, again: Uint8Array, w: number, h: number, radius: number, [dx, dy]: readonly [number, number]): { x: number; y: number } | null {
-  const by1 = (p: Uint8Array, i: number, j = i) => p[i + 1]! - b[j + 1]! + (b[j]! - p[i]! + b[j + 2]! - p[i + 2]!) / 2;
-  const there = (i: number) => { // the same place beside the dot in the last picture
+function find(a: Uint8Array, b: Uint8Array, again: Uint8Array, w: number, h: number, radius: number, inB: readonly [number, number], inAgain: readonly [number, number]): { x: number; y: number } | null {
+  /** The same place beside the dot in another picture; -1: outside. The purple one left where it was would look like a second green one. */
+  const moved = (i: number, [dx, dy]: readonly [number, number]) => {
     const x = ((i / 4) % w) + dx, y = Math.floor(i / 4 / w) + dy;
-    return x < 0 || y < 0 || x >= w || y >= h ? 0 : by1(again, (y * w + x) * 4, i);
+    return x < 0 || y < 0 || x >= w || y >= h ? -1 : (y * w + x) * 4;
   };
-  const at = (i: number) => Math.min(by1(a, i), there(i));
+  const greener = (p: Uint8Array, i: number, j: number) => p[i + 1]! - b[j + 1]! + (b[j]! - p[i]! + b[j + 2]! - p[i + 2]!) / 2;
+  const at = (i: number) => {
+    const j = moved(i, inB), k = moved(i, inAgain);
+    return j < 0 || k < 0 ? 0 : Math.min(greener(a, i, j), greener(again, k, j));
+  };
   const step = Math.max(1, Math.floor(radius / 2));
   let best = 0, bx = 0, by = 0;
   for (let y = step; y < h - step; y += step) for (let x = step; x < w - step; x += step) {
