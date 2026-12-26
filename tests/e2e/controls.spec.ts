@@ -268,6 +268,11 @@ test('a car whose page catches the mouse by a click: the trigger is still the ga
   await expect.poll(async () => (await car(page)).speed).toBeLessThan(0.05);
   await button(page, 'trigger', 1);
   await expect.poll(async () => (await car(page)).speed).toBeGreaterThan(0.15);
+  // It rolls ahead for seconds with the sticks at rest, and is not in the air for that.
+  await page.waitForTimeout(4000);
+  expect((await car(page)).speed).toBeGreaterThan(0.15);
+  const { aloft, rows } = await page.evaluate(() => (window.__tab2vr.report() as unknown as { buttons: { aloft: boolean; rows: string[] } }).buttons);
+  expect([aloft, rows.join()]).toEqual([false, expect.not.stringContaining('Fly')]);
 });
 
 test('a list of keys that goes away when the game starts has been read by then', async ({ page }) => {
