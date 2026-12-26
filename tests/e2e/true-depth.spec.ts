@@ -137,3 +137,14 @@ for (const inside of [false, true]) test(`from a menu that goes through buffers 
   expect(main.dots.length).toBeGreaterThan(5);
   expect(errors).toEqual([]);
 });
+
+for (const [three, sun] of [['three', 'angle'], ['three', 'project'], ['three-r150', 'angle']] as const) {
+  test(`${three}: a glare that the page draws around its sun (${sun}) is where each eye has the sun`, async ({ page }) => {
+    const errors = await open(page, `/?three=${three}&mode=composer&sun=${sun}`);
+    await enterVr(page);
+    // Found out by the numbers changing: the head has to move.
+    await page.evaluate(() => { let n = 0; setInterval(() => { const a = Math.sin(n++ / 20) * 0.1; window.__xrDevice.quaternion.set(0, Math.sin(a), 0, Math.cos(a)); }, 30); });
+    await expect.poll(() => page.evaluate(() => Math.max(...(window as never as { __sunOff: number[] }).__sunOff)), { timeout: 20_000 }).toBeLessThan(0.002);
+    expect(errors).toEqual([]);
+  });
+}

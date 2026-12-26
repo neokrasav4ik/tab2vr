@@ -37,6 +37,7 @@
 //   ?size=container                   game: takes its size from the element around its canvas, and once more from the renderer before it draws;
 //                                               draws the world into a buffer with a depth texture, which its own shader reads before that
 //   ?pad=off | keys                     never asks for a gamepad; keys: asks, but its pause is only on the keyboard
+//   ?sun=angle | project                composer: draws a glare around its sun, and works out where that is on the screen by the angle of its lens, or asks three.js
 //   ?blur=on                            composer: smears its picture by how far each point has moved since the last frame
 //   ?spot=on                            composer: its last step draws a spot in the middle of the picture
 //   ?trail=on                           composer: what has been seen fades out over the next frames
@@ -159,6 +160,35 @@ if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
       renderer.clear();
       renderer.render(scene, camera);
       scene.overrideMaterial = null;
+    };
+    composer.addPass(pass);
+  }
+  if (params.has('sun')) {
+    // Where the sun would have to be for the eye that is drawn is known at each draw, so it is noted how far off the page's place is.
+    const sun = new THREE.Vector3(-0.25, 0.3, -1).normalize(), uSun = { value: new THREE.Vector3() }, off: number[] = [], pass = new Pass(), flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      uniforms: { map: { value: null }, uSun }, depthTest: false,
+      vertexShader: 'varying vec2 st; void main() { st = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'uniform sampler2D map; uniform vec3 uSun; varying vec2 st; void main() { gl_FragColor = texture2D(map, st) + uSun.z * vec4(0.3, 0.25, 0.1, 0.0) * exp(-60.0 * dot(st - uSun.xy, st - uSun.xy)); }',
+    }));
+    Object.assign(window, { __sunOff: off });
+    quad.frustumCulled = false;
+    quad.onBeforeRender = () => {
+      const is = sun.clone().transformDirection(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix);
+      off.push(Math.hypot(uSun.value.x - 0.5 - is.x / 2, uSun.value.y - 0.5 - is.y / 2));
+      off.splice(0, off.length - 60);
+    };
+    pass.render = (r, write, read) => {
+      if (params.get('sun') === 'angle') {
+        const d = sun.clone().transformDirection(camera.matrixWorldInverse), up = Math.tan((camera.fov * Math.PI) / 360);
+        uSun.value.set(d.x / -d.z / up / camera.aspect / 2 + 0.5, d.y / -d.z / up / 2 + 0.5, 1);
+      } else {
+        const p = sun.clone().multiplyScalar(1e5).add(camera.position).project(camera);
+        uSun.value.set(p.x / 2 + 0.5, p.y / 2 + 0.5, 1);
+      }
+      (quad.material as THREE.ShaderMaterial).uniforms['map']!.value = read.texture;
+      r.setRenderTarget(write);
+      r.render(quad, flat);
     };
     composer.addPass(pass);
   }
