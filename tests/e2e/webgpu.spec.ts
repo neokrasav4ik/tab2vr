@@ -597,8 +597,16 @@ test('steps: a page that works out its size again in the middle of a frame, from
   const errors = await open(page, 'mode=steps&pixels&tunes');
   await enterVr(page);
   const made = () => page.evaluate(() => (window as unknown as { __world(): number[] }).__world());
-  const own = await eyes(page, 'red'), [width, height] = await made();
-  expect(Math.min(own.left.count, own.right.count)).toBeGreaterThan(100);
+  // This page mixes each picture with the ones before, and those are gone with every new size: for three frames it is still dark.
+  const shown = async () => {
+    let red = await eyes(page, 'red');
+    await expect.poll(async () => {
+      if (Math.min(red.left.count, red.right.count) <= 100) red = await eyes(page, 'red');
+      return Math.min(red.left.count, red.right.count);
+    }, { timeout: 20_000 }).toBeGreaterThan(100);
+    return red;
+  };
+  const own = await shown(), [width, height] = await made();
   const same = (red: typeof own, when: string) => {
     for (const e of ['left', 'right'] as const) {
       expect(Math.abs(red[e].x - own[e].x), `${e} ${when}: x`).toBeLessThan(0.02);
@@ -612,13 +620,13 @@ test('steps: a page that works out its size again in the middle of a frame, from
     // The page takes its size from the eye again. How large that is depends on the card: the headset may be told more to make up for it.
     await expect.poll(() => page.evaluate(() => (window as unknown as { __tune: number }).__tune)).toBe(0);
     await expect.poll(async () => { const [w, h] = await made(); return Math.abs((w! / h!) * (height! / width!) - 1); }, { timeout: 20_000 }).toBeLessThan(0.02);
-    same(await eyes(page, 'red'), `at ${sharp}`);
+    same(await shown(), `at ${sharp}`);
   }
   // Right after one of those, it keeps the size of its window for a while: that picture is whole too.
   await page.evaluate(() => { const w = window as unknown as { __tune: number }, again = () => { w.__tune = 0.7; requestAnimationFrame(again); }; again(); });
   const before = await xrFrames(page);
   await expect.poll(() => xrFrames(page), { timeout: 20_000 }).toBeGreaterThan(before + 5);
-  same(await eyes(page, 'red'), 'in every frame');
+  same(await shown(), 'in every frame');
   expect(errors).toEqual([]);
 });
 
