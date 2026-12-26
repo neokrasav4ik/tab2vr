@@ -15,6 +15,11 @@ describe('steps that count from the middle of the picture', () => {
     const o = step('gl_FragColor = texture2D(map, vUv) * (1. - abs2(.5 - vUv.x));');
     expect(aboutMiddle(o)).toContain(`.5 +${MIDDLE}.x- vUv.x`);
   });
+  it('a page whose first place is there only for some of its pictures still has the middle declared', () => {
+    const s = aboutMiddle('#define A 1\n#ifdef USE_MAP\nvarying vec2 vMapUv;\n#endif\n' + step('vec2 r = vUv - 0.5; gl_FragColor = texture2D(map, vUv) * (1.0 - dot(r, r));'));
+    expect(s).toContain(`#endif\n uniform highp vec2 ${MIDDLE};uniform sampler2D map;`);
+    expect(s).toContain(`vUv-${MIDDLE} - 0.5`);
+  });
   it('which way a pixel looks, in a function of its own', () => {
     const s = step('vec2 uv = vUv; vec3 d = normalize(ray(uv)); gl_FragColor = texture2D(map, uv) + pow(max(0., dot(d, sun)), 60.);', 'vec3 ray(vec2 p) { return vec3((p*2.-1.)*size, -1.); }');
     expect(aboutMiddle(s)).toContain(`(p*2.-2.0*${MIDDLE}-1.)*size`);

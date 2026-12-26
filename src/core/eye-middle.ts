@@ -37,6 +37,20 @@ function ofPixel(code: string, value: string): number | null {
   return given ? given.index + given[0].length : null;
 }
 
+/** No `#if` is open there: every branch of the shader has what is declared. */
+const always = (code: string, at: number): boolean => { let open = 0; for (const [, end] of code.slice(0, at).matchAll(/^[ \t]*#[ \t]*(?:if|(endif))/gm)) open += end ? -1 : 1; return !open; };
+
+/** The first line of the shader that is no instruction to the compiler and stands in every branch: whatever counts from the middle comes after it. */
+function firstLine(code: string): number | null {
+  let on = false;
+  for (const { 0: line, index } of code.matchAll(/[^\n]+/g)) {
+    const told: boolean = on || /^\s*#/.test(line);
+    on = told && /\\\s*$/.test(line);
+    if (!told && line.trim() && always(code, index)) return index;
+  }
+  return null;
+}
+
 /** What runs when `main` does: three.js puts many functions into every shader that nothing there calls. */
 function running(code: string, fns: Fn[], main: Fn): string {
   const reached = new Set([main]);
@@ -114,6 +128,12 @@ export function aboutMiddle(source: string): string {
     found.push(...here.map(({ at, put }) => ({ at: f.body + at, put })));
   }
   if (!found.length || (rays && new RegExp(String.raw`\*\s*0?\.50*\s*\+\s*${HALF}`).test(running(code, fns, main)))) return source; // it looks for places in the picture by itself
+  // The page may have the first of its places only for some of its pictures, inside an `#ifdef`.
+  if (!always(code, declare) || found.some((f) => f.at < declare!)) {
+    const first = firstLine(code);
+    if (first === null || found.some((f) => f.at < first)) return source;
+    declare = first;
+  }
   let out = source;
   for (const { at, put } of [...found, { at: declare, put: ` uniform highp vec2 ${MIDDLE};` }].sort((a, b) => b.at - a.at)) out = out.slice(0, at) + put + out.slice(at);
   return out;
