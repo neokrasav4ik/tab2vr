@@ -825,6 +825,7 @@ function frame(time = 0): void {
       lamp.visible = true;
     }
     if (params.get('mirror') === 'looks') { // the water shows what a camera sees that looks up as steeply as the player's looks down
+      const ahead = camera.getWorldDirection(new THREE.Vector3()).toArray(); // which way is the player to go? Before the camera is placed
       camera.rotation.x = 0.5;
       camera.updateMatrixWorld();
       const { below } = hdr, way = camera.getWorldDirection(new THREE.Vector3());
@@ -833,7 +834,7 @@ function frame(time = 0): void {
       way.y *= -1;
       below.lookAt(below.position.clone().add(way));
       below.updateMatrixWorld();
-      Object.assign(state, { mirror: way.toArray(), mirrorLens: below.projectionMatrix.elements.slice(), lens: camera.projectionMatrix.elements.slice() });
+      Object.assign(state, { ahead, mirror: way.toArray(), mirrorLens: below.projectionMatrix.elements.slice(), lens: camera.projectionMatrix.elements.slice() });
     }
     renderer.setRenderTarget(hdr.reflection);
     renderer.render(scene, hdr.below);

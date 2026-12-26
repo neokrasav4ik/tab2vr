@@ -369,13 +369,15 @@ export class EyeFrames {
       if (self.eye && !self.applied && self.poses === 'matrices') {
         if (!self.placed) self.follow();
         self.see(1);
+        self.stands = true;
       }
     };
-    // Where does it look? three.js answers from the camera's own turn, and writes that into the matrices.
+    // Where does it look? three.js answers from the camera's own turn, and writes that into the matrices. Before the page has placed its
+    // camera that is the right answer: it may be about to turn its player that way, and would turn him by his own head.
     const { updateWorldMatrix } = camera;
     camera.updateWorldMatrix = function (this: PerspectiveCamera, ...args: Parameters<PerspectiveCamera['updateWorldMatrix']>) {
       updateWorldMatrix.apply(this, args);
-      if (self.mirrored && self.seen && self.eye && !self.applied && self.poses === 'matrices') self.see(1);
+      if (self.mirrored && self.stands && self.seen && self.eye && !self.applied && self.poses === 'matrices') self.see(1);
     };
     camera.updateProjectionMatrix = function (this: PerspectiveCamera) {
       if (self.eye) self.setProjection();
@@ -444,6 +446,7 @@ export class EyeFrames {
           this.index = i;
           this.eyes = eyes;
           if (i) shadowMap.autoUpdate = false; // shadows don't depend on the eye
+          this.stands = false;
           if (this.followed && this.poses === 'all') this.pose();
           else if (this.followed && this.poses === 'matrices') this.see(MARGIN);
           try {
@@ -705,6 +708,8 @@ export class EyeFrames {
    * further down than up, and right before his feet the water shows what is high above him.
    */
   private mirrored = false;
+  /** The page has placed its camera in this frame. */
+  private stands = false;
   noteReflection(camera: PerspectiveCamera): void {
     if (this.applied || this.poses !== 'matrices' || !camera.isPerspectiveCamera || camera === this.camera || this.mirrors.has(camera)) return;
     if (!reflectsBelow(camera, { matrixWorld: this.kept }) && !(this.mirrored && reflectsBelow(camera, this.camera))) return;

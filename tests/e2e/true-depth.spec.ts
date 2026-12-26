@@ -183,13 +183,15 @@ for (const three of ['three', 'three-r150']) {
     });
     await expect.poll(async () => (await way())[0]!, { message: 'as far as his head' }).toBeCloseTo(-Math.sin(0.3), 2);
     // The page's camera stands still: so does the ground under him, however often he is placed on it in a frame.
-    await page.waitForTimeout(500);
+    await page.waitForFunction(() => (window as never as { __places: number[][] }).__places.length > 20);
     const far = await page.evaluate(() => {
       const all = (window as never as { __places: number[][] }).__places, first = all[0]!;
       return { times: all.length, most: Math.max(...all.map((m) => Math.max(...m.map((v, i) => Math.abs(v - first[i]!))))) };
     });
     expect(far.times).toBeGreaterThan(10);
     expect(far.most, 'nobody has moved the ground').toBeLessThan(0.001);
+    const ahead = await page.evaluate(() => (window.__fixture as never as { ahead: number[] }).ahead[0]!);
+    expect(ahead, 'where the page is to steer him is its own matter').toBeCloseTo(0, 3);
     expect(errors).toEqual([]);
   });
 }
