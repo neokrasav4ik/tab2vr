@@ -21,7 +21,7 @@ const LOOK_MS = 1000; // a page may bring more styles while it is played
 /** The style sheets of the page as on a computer with a mouse only, and back again. */
 export class MouseStyles {
   private readonly changed = new Map<MediaList, [theirs: string, ours: string]>();
-  private readonly seen = new WeakSet<CSSStyleSheet>();
+  private readonly seen = new WeakMap<CSSStyleSheet, number>(); // and how many rules it had: scripts add rules to a sheet that is there already
   constructor(private readonly doc: Document) {}
 
   /** What has come since the last look. */
@@ -36,10 +36,10 @@ export class MouseStyles {
   }
 
   private sheet(sheet: CSSStyleSheet): void {
-    if (this.seen.has(sheet)) return;
     let rules: CSSRuleList;
     try { rules = sheet.cssRules; } catch { return; } // from another site, or not loaded yet
-    this.seen.add(sheet);
+    if (this.seen.get(sheet) === rules.length) return;
+    this.seen.set(sheet, rules.length);
     this.ask(sheet.media);
     this.rules(rules);
   }

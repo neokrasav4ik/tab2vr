@@ -105,8 +105,10 @@ for (const mouse of [true, false]) {
     expect(await media('early'), 'in VR').toEqual(ours);
     await style('late', css);
     await expect.poll(() => media('late'), 'what comes during the game').toEqual(ours);
+    await page.evaluate((asked) => { (document.getElementById('early') as HTMLStyleElement).sheet!.insertRule(`@media ${asked} { #c { color: red } }`, 0); }, theirs[2]);
+    await expect.poll(() => media('early'), 'a rule that a script adds to a sheet we have seen').toEqual([ours[2], ...ours]);
     await page.evaluate(() => window.__tab2vr.exit('test'));
-    await expect.poll(() => media('early'), 'and after VR').toEqual(theirs);
+    await expect.poll(() => media('early'), 'and after VR').toEqual([theirs[2], ...theirs]);
     expect(await media('late')).toEqual(theirs);
   });
 }
