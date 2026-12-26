@@ -146,6 +146,9 @@ export class CursorStick {
     return this.at = to;
   }
 
+  /** Something else has taken the cursor away, as a press on a button of the page: it is brought back, also to where it was. */
+  moved(): void { this.at = this.hold = null; }
+
   /** The game goes on after a menu, or begins: it may listen now, and the cursor is where the menu was pressed last. */
   begin(): void {
     this.at = this.hold = null;

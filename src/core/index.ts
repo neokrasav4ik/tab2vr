@@ -1278,6 +1278,11 @@ export class Tab2VR {
     const { controls, cursor: sender, gamepad: { gate } } = this, pad = pads.right;
     if (!controls || !sender) return;
     if (!controls.hasCursor || gate.all) { this.endDrag(); return this.leaveCursor(); }
+    if (this.pointer.clicks !== this.clicked) {
+      // The mouse of the page is on that button now. It may have been the one that begins the game: whatever the title made of the cursor says nothing about it.
+      this.clicked = this.pointer.clicks;
+      if (controls.cursor.steers) controls.cursor.moved(); else this.leaveCursor();
+    }
     if (this.laser && this.pointer.mode === 'hud') { this.ui.pointed = false; return this.endDrag(); } // on a button of the page, not on its game
     if (controls.strolls && v.camera && this.rig && this.aimRay) {
       const dir = this.pick.steady(this.aimRay.dir, this.settings.steadyAim, this.win.performance.now());
@@ -1339,6 +1344,7 @@ export class Tab2VR {
     return { el: sheet ? top! : canvas, ...at };
   }
 
+  private clicked = 0;
   /** The player holds the button of the mouse to drag with the hand. */
   private gripped = false;
   private leaveCursor(): void { this.pick.stop(); this.ui.pointed = false; if (this.gripped) { this.gripped = false; this.controls?.cursor.drag(false); } if (this.cursorArea) { this.cursorArea = null; this.controls?.cursor.begin(); this.cursorHand.begin(); this.cursorRay.begin(); } }

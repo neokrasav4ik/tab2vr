@@ -728,6 +728,34 @@ test('a page that knows no key for its menu gets a press of its own menu button 
   await expect.poll(isOpen, { timeout: 700 }).toBe(true);
 });
 
+test('a flight that begins with a button at the side of its title: the hand comes back from it, and it flies straight on', async ({ page }) => {
+  await open(page, 'mode=game&pad=off&drive=bird');
+  await page.evaluate(() => {
+    const b = document.body.appendChild(document.createElement('button'));
+    b.id = b.textContent = 'Explore';
+    b.style.cssText = 'position:fixed;z-index:2147483000;left:40px;top:400px;width:180px;height:60px;font:24px sans-serif';
+    // As a mouse would have, the press leaves the cursor of the page on the button.
+    b.onclick = (e) => { b.remove(); document.querySelector('canvas')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: e.clientX, clientY: e.clientY, pointerType: 'mouse' })); document.querySelector('canvas')!.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: e.clientX, clientY: e.clientY })); };
+  });
+  const cursor = () => page.evaluate(() => { const { x, y } = (window.__fixture as unknown as { cursor: { x: number; y: number } }).cursor; return Math.hypot(x, y); });
+  await expect.poll(() => channel(page)).toBe('keys');
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as { pointer: { mode: string } }).pointer.mode)).toBe('hud');
+  await page.evaluate(() => { (window.__tab2vr as unknown as { controls: { cursor: { leans: boolean } } }).controls.cursor.leans = true; }); // what the title looked like
+  await aimAt(page, page.locator('#Explore'));
+  await page.waitForTimeout(500);
+  await button(page, 'trigger', 1);
+  await page.waitForTimeout(150);
+  await button(page, 'trigger', 0);
+  await expect.poll(() => page.locator('#Explore').count()).toBe(0);
+  await page.waitForTimeout(1500); // he looks first
+  await page.evaluate(() => { const [a, b] = [-0.05, -0.12]; window.__xrDevice.controllers.right!.quaternion.set(Math.cos(a) * Math.sin(b), Math.sin(a) * Math.cos(b), -Math.sin(a) * Math.sin(b), Math.cos(a) * Math.cos(b)); });
+  await page.waitForTimeout(1500);
+  expect(await cursor()).toBeLessThan(0.05);
+  const from = (await look(page)).yaw;
+  await page.waitForTimeout(1000);
+  expect(Math.abs((await look(page)).yaw - from)).toBeLessThan(0.02);
+});
+
 test('a button that the game shows while it goes on is pressed with the ray; a hand that sweeps over it or is firing does not press it', async ({ page }) => {
   await open(page, 'mode=game&pad=off&drive=car');
   await page.evaluate(() => {
