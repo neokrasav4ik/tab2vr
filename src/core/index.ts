@@ -1306,7 +1306,7 @@ export class Tab2VR {
     const drags = this.keys.holds('Button0');
     if (drags !== this.gripped && controls.keys['left-trigger'] === 'Button0') { cursor.drag(drags); if (drags) this.cursorHand.center(); }
     this.gripped = drags;
-    const ray = cursor.deaf || cursor.leans ? null : this.aimRay, hand = this.cursorHand.poll(ray && anglesOfRay(ray.dir), this.settings.steadyAim, now);
+    const ray = cursor.deaf || cursor.leans ? null : this.aimRay, hand = this.cursorHand.poll(ray && anglesOfRay(ray.dir), this.settings.steadyAim, now, this.rig?.centerYaw);
     const at = cursor.poll(
       { x: Math.max(-1, Math.min(1, hand.x + (free ? pad?.axes[2] ?? 0 : 0))), y: Math.max(-1, Math.min(1, hand.y + (free ? pad?.axes[3] ?? 0 : 0))) }, this.cursorArea.area, anglesOfRay(dir),
       Math.hypot(left?.[2] ?? 0, left?.[3] ?? 0) < 0.3, now, this.keys.holds('Button0') || this.keys.holds('Button2'),

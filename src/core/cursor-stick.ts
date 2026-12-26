@@ -20,6 +20,7 @@ const LOWERED = 0.15, EARLY = 4000; // radians, ms: a hand that has pointed at t
 const AT_MENU = -0.15; // radians: a hand that is lower than this from the start is at rest already, and further down is a way to go
 const NEAR = 0.1; // radians: flying straight on. A hand that sinks slowly takes the middle along
 const SINKS = 4000; // ms
+const AHEAD = 0.2; // radians: a hand at rest points about this close to straight on
 const LEANS = 0.02; // radians
 const WINDOW = Math.PI / 2; // radians: as wide as a window looks to a hand that drags in it
 const SLOP = 40, TAP = 250; // px, ms: a hand shakes as it pulls the trigger. Less than this is a click where the cursor was, more is a drag
@@ -39,15 +40,18 @@ export class CursorHand {
   private began: number | null = null;
   private quiet = 0;
   private lowered = false;
+  /** It has not come to rest anywhere else since it pointed at the menu. */
+  private fresh = true;
   private time = 0;
   private readonly steady = new SteadyHand();
 
   /** Where the hand is now is the middle: a drag begins there. */
-  center(): void { if (this.last) { this.middle = this.last; this.lowered = true; } }
+  center(): void { if (this.last) { this.middle = this.last; this.lowered = true; this.fresh = false; } }
 
-  begin(): void { this.middle = this.last = this.began = null; this.quiet = 0; this.lowered = false; this.steady.reset(); }
+  begin(): void { this.middle = this.last = this.began = null; this.quiet = 0; this.lowered = false; this.fresh = true; this.steady.reset(); }
 
-  poll(ray: Angles | null, amount: number, now: number): Point {
+  /** `ahead`: which way the player sits. */
+  poll(ray: Angles | null, amount: number, now: number, ahead = 0): Point {
     const dt = now - this.time;
     this.time = now;
     if (!ray) { this.last = null; this.steady.reset(); return { x: 0, y: 0 }; }
@@ -63,6 +67,12 @@ export class CursorHand {
     else if (!this.lowered && now - this.began < EARLY && this.quiet >= REST && this.middle.pitch > AT_MENU) {
       const down = this.middle.pitch - at.pitch; // more to the side than down is a turn
       if (down > LOWERED && Math.abs(wrap(at.yaw - this.middle.yaw)) < down) { this.middle = at; this.lowered = true; }
+    }
+    if (this.fresh && this.quiet >= REST && Math.hypot(wrap(at.yaw - this.middle.yaw), at.pitch - this.middle.pitch) > NEAR) {
+      // The button was off to the side, and the hand has come back from it: that is no turn, however long the player waited.
+      const aside = Math.abs(wrap(this.middle.yaw - ahead)), left = Math.abs(wrap(at.yaw - ahead));
+      if (aside > AHEAD && left < AHEAD && aside - left > NEAR) this.middle = at;
+      this.fresh = false;
     }
     const yaw = wrap(at.yaw - this.middle.yaw), pitch = at.pitch - this.middle.pitch;
     if (Math.hypot(yaw, pitch) < NEAR) { const k = Math.min(1, dt / SINKS); this.middle = { yaw: wrap(this.middle.yaw + yaw * k), pitch: this.middle.pitch + pitch * k }; }
