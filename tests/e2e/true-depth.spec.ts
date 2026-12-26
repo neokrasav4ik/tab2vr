@@ -148,3 +148,48 @@ for (const [three, sun] of [['three', 'angle'], ['three', 'project'], ['three-r1
     expect(errors).toEqual([]);
   });
 }
+
+for (const three of ['three', 'three-r150']) {
+  test(`${three}: what the water shows is taken from where the player looks in VR, not from where the page turns its camera`, async ({ page }) => {
+    const errors = await open(page, `/?three=${three}&mode=hdr&mirror=looks`);
+    const up = () => page.evaluate(() => (window.__fixture as never as { mirror: number[] }).mirror[1]!);
+    expect(await up(), 'on the page').toBeCloseTo(-Math.sin(0.5), 2);
+    await enterVr(page);
+    await expect.poll(up, { message: 'level, as his head is' }).toBeCloseTo(0, 1);
+    await page.evaluate(() => { (window as never as { __xrDevice: { quaternion: { set(...q: number[]): void } } }).__xrDevice.quaternion.set(Math.sin(0.15), 0, 0, Math.cos(0.15)); });
+    await expect.poll(up, { message: 'and with it' }).toBeCloseTo(-Math.sin(0.3), 1);
+    // The eye sees further down than up, and at his feet the water shows what is as high above him.
+    const { lens, mirrorLens } = await page.evaluate(() => window.__fixture as never as { lens: number[]; mirrorLens: number[] });
+    const top = (m: number[]) => (1 + m[9]!) / m[5]!, bottom = (m: number[]) => (1 - m[9]!) / m[5]!;
+    expect(bottom(lens), 'uneven').toBeGreaterThan(top(lens) * 1.2);
+    expect(top(mirrorLens), 'nothing is missing at his feet').toBeGreaterThan(bottom(lens) * 0.999);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const three of ['three', 'three-r150']) {
+  test(`${three}: a page that asks where its player looks, for the water, does not turn him once more by his own turn`, async ({ page }) => {
+    const errors = await open(page, `/?three=${three}&mode=hdr&mirror=looks`);
+    const way = () => page.evaluate(() => (window.__fixture as never as { mirror: number[] }).mirror);
+    await enterVr(page);
+    await expect.poll(async () => (await way())[1]!, { message: 'the water is his by now' }).toBeCloseTo(0, 1);
+    await page.evaluate(() => {
+      const { rig } = window.__tab2vr as never as { rig: { follow(...a: unknown[]): void; world: { elements: number[] } } }, { follow } = rig, places: number[][] = [];
+      rig.follow = function (...a) { follow.apply(this, a); places.push(rig.world.elements.slice()); };
+      Object.assign(window, { __places: places });
+      const d = window.__xrDevice;
+      d.position.x += 0.3;
+      d.quaternion.set(0, Math.sin(0.15), 0, Math.cos(0.15));
+    });
+    await expect.poll(async () => (await way())[0]!, { message: 'as far as his head' }).toBeCloseTo(-Math.sin(0.3), 2);
+    // The page's camera stands still: so does the ground under him, however often he is placed on it in a frame.
+    await page.waitForTimeout(500);
+    const far = await page.evaluate(() => {
+      const all = (window as never as { __places: number[][] }).__places, first = all[0]!;
+      return { times: all.length, most: Math.max(...all.map((m) => Math.max(...m.map((v, i) => Math.abs(v - first[i]!))))) };
+    });
+    expect(far.times).toBeGreaterThan(10);
+    expect(far.most, 'nobody has moved the ground').toBeLessThan(0.001);
+    expect(errors).toEqual([]);
+  });
+}
