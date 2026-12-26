@@ -439,7 +439,7 @@ export class EyeNumbers {
 
   /** The page is about to draw a sheet over its picture, with these numbers. */
   given(uniforms: Record<string, { value: unknown } | undefined>): void {
-    if (!this.spots.any || this.lent) return;
+    if (!this.spots.any || this.lent || !this.spots.asks(uniforms)) return;
     for (const k in uniforms) { const value = uniforms[k]?.value; if ((isPair(value) || isPlace(value)) && !this.notes.has(value)) this.spots.look(value); }
   }
 

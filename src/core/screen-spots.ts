@@ -17,11 +17,13 @@ export interface Spot { op: 'spot'; form: Form; ask: Asked | null; from: From; x
 
 const MOST = 64; // a page with labels asks for hundreds of places
 const EXACT = 1e-6;
+const LOOKS = 60, AGAIN = 60; // frames: a step that is never given such a place is asked so many times, and after that two times in so many
 const FORMS: readonly Form[] = [{ edge: true, up: 1 }, { edge: true, up: -1 }, { edge: false, up: 1 }, { edge: false, up: -1 }];
 
 const into = (n: number, edge: boolean, up = 1): number => (edge ? 0.5 + 0.5 * n * up : n * up);
 const outOf = (n: number, edge: boolean, up = 1): number => (edge ? (n - 0.5) * 2 : n) * up;
 const fits = (v: Place, a: Asked, { edge, up }: Form): boolean => Math.abs(v.x - into(a.x, edge)) < EXACT && Math.abs(v.y - into(a.y, edge, up)) < EXACT;
+const holds = (v: readonly number[], e: ArrayLike<number>): boolean => { for (let i = 0; i < 16; i++) if (v[i] !== e[i]) return false; return true; };
 
 export class ScreenSpots {
   /** What the page has asked in this frame. */
@@ -30,25 +32,42 @@ export class ScreenSpots {
   /** Seen once: the same numbers may be there by chance, until both have changed together. */
   private readonly maybe = new WeakMap<Place, { form: Form; x: number; y: number }>();
   private readonly known = new Map<Place, Form>();
+  private readonly steps = new WeakMap<object, number>();
+  private frame = 0;
+  private from: From | null = null;
 
   get any(): boolean { return this.asked.length > 0; }
   /** The page starts another frame. */
-  begin(): void { if (this.asked.length) { this.asked = []; this.next = 0; } }
+  begin(): void { this.frame++; if (this.asked.length) { this.asked = []; this.next = 0; } }
   clear(): void { this.begin(); this.known.clear(); }
   has(v: unknown): v is Place { return this.known.size > 0 && this.known.has(v as Place); }
   places(): Iterable<Place> { return this.known.keys(); }
 
   /** three.js has worked out for the page where `at` is on the screen of its camera: `x`, `y`. */
   project(camera: PerspectiveCamera, at: Three, x: number, y: number): void {
-    const { projectionMatrix: { elements: e }, matrixWorld } = camera;
-    this.note({ at, far: false, x, y, from: { world: [...matrixWorld.elements], reach: [1 / e[0]!, 1 / e[5]!], off: [e[8]! / e[0]!, e[9]! / e[5]!] } });
+    const { projectionMatrix: { elements: e } } = camera;
+    this.note({ at, far: false, x, y, from: this.standsAt(camera, 1 / e[0]!, 1 / e[5]!, e[8]! / e[0]!, e[9]! / e[5]!) });
   }
 
   /** The page has asked which way that is from its camera, `seen`. By the angle of the lens it can work out the rest itself. */
   direct(camera: PerspectiveCamera, at: Three, seen: Three): void {
     const up = Math.tan((camera.fov * Math.PI) / 360), across = up * camera.aspect, ahead = -seen[2];
     // Behind the camera there is no place, but the page may still hold one at the edge.
-    this.note({ at, far: true, x: ahead > 0 ? seen[0] / ahead / across : NaN, y: ahead > 0 ? seen[1] / ahead / up : NaN, from: { world: [...camera.matrixWorld.elements], reach: [across, up], off: [0, 0] } });
+    this.note({ at, far: true, x: ahead > 0 ? seen[0] / ahead / across : NaN, y: ahead > 0 ? seen[1] / ahead / up : NaN, from: this.standsAt(camera, across, up, 0, 0) });
+  }
+
+  /** Labels are asked for by the hundred, all from the same place. */
+  private standsAt({ matrixWorld: { elements } }: PerspectiveCamera, w: number, h: number, x: number, y: number): From {
+    const { from } = this;
+    if (from && from.reach[0] === w && from.reach[1] === h && from.off[0] === x && from.off[1] === y && holds(from.world, elements)) return from;
+    return this.from = { world: [...elements], reach: [w, h], off: [x, y] };
+  }
+
+  /** Is it worth looking through what this step is given? */
+  asks(step: object): boolean {
+    const n = this.steps.get(step) ?? 0;
+    if (n < LOOKS) this.steps.set(step, n + 1);
+    return n < LOOKS || this.frame % AGAIN < 2;
   }
 
   private note(a: Asked): void {
