@@ -86,3 +86,27 @@ test('a page that never asks for the mouse is not given it: a slow press on its 
   expect(ends[1]).toEqual(ends[0]);
   expect(clicks).toBe(1);
 });
+
+for (const mouse of [true, false]) {
+  test(`styles for fingers do not count in a headset (${mouse ? 'the mouse' : 'fingers'} first)`, async ({ page }) => {
+    await computer(page, mouse);
+    await page.goto('/?mode=game&pad=off');
+    await expect.poll(() => frames(page)).toBeGreaterThan(5);
+    const style = (id: string, css: string) => page.evaluate(([id, css]) => { document.head.append(Object.assign(document.createElement('style'), { id, textContent: css })); }, [id, css] as const);
+    const media = (id: string) => page.evaluate((id) => {
+      const all = (rules: CSSRuleList): string[] => [...rules].flatMap((r) => [...(r instanceof CSSMediaRule ? [r.media.mediaText] : []), ...('cssRules' in r ? all(r.cssRules as CSSRuleList) : [])]);
+      return all((document.getElementById(id) as HTMLStyleElement).sheet!.cssRules);
+    }, id);
+    const theirs = ['(any-pointer: coarse) and (orientation: landscape)', '(min-width: 1px)', '(hover: none)'];
+    const ours = ['(max-width: 0px) and (orientation: landscape)', '(min-width: 1px)', '(max-width: 0px)'];
+    const css = `@media ${theirs[0]} { #a { color: red } @media ${theirs[1]} { #a { color: blue } } } #b { @media ${theirs[2]} { color: red } }`;
+    await style('early', css);
+    await enterVr(page);
+    expect(await media('early'), 'in VR').toEqual(ours);
+    await style('late', css);
+    await expect.poll(() => media('late'), 'what comes during the game').toEqual(ours);
+    await page.evaluate(() => window.__tab2vr.exit('test'));
+    await expect.poll(() => media('early'), 'and after VR').toEqual(theirs);
+    expect(await media('late')).toEqual(theirs);
+  });
+}

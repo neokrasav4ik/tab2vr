@@ -1566,7 +1566,7 @@ export class Tab2VR {
     this.frames.redirect = true;
     this.recenterPending = true;
     this.firstPose = new FirstPose();
-    this.attempt('touch screen', () => this.touch.hide());
+    this.attempt('touch screen', () => this.touch.begin());
     this.lock?.start(this.profile?.mouse?.takes);
     this.watchdog(session);
     this.applyFrameRate();
@@ -1877,7 +1877,7 @@ export class Tab2VR {
     this.markPlaces?.dispose();
     this.markPlaces = null;
     this.attempt('mouse', () => this.lock?.stop());
-    this.attempt('touch screen', () => this.touch.show());
+    this.attempt('touch screen', () => this.touch.end());
     this.attempt('film', () => film?.dispose());
     this.attempt('head camera', () => headCamera?.dispose());
     this.attempt('maps', () => maps?.dispose());
@@ -1917,7 +1917,7 @@ export class Tab2VR {
     this.attempt('pointer', () => this.pointer.reset());
     this.attempt('keys', () => this.keys.release());
     this.attempt('mouse', () => this.lock?.stop());
-    this.attempt('touch screen', () => this.touch.show());
+    this.attempt('touch screen', () => this.touch.end());
     this.attempt('menu screen', () => this.ui.stop());
     this.attempt('buttons', () => this.help?.end());
     this.attempt('page', () => vr.leave());
