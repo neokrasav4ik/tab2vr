@@ -97,6 +97,30 @@ describe('FrameQueue', () => {
     native.shift()!(1030);
     expect(seen).toEqual([990, 900_000, 1032]);
   });
+  it('a frame that fails while the headset takes over gets another go there, once, and its error is still the page\'s', () => {
+    const { win, q, native } = setup();
+    let ran = 0;
+    const loop = () => { if (++ran < 3) throw new Error('size'); win.requestAnimationFrame(loop); };
+    win.requestAnimationFrame(loop);
+    q.connecting = true;
+    expect(() => { native.shift()!(1); }).toThrow('size');
+    expect(native).toHaveLength(1);
+    q.connecting = false;
+    q.redirect = true;
+    expect(() => { native.shift()!(2); }).toThrow('size');
+    expect(native).toHaveLength(0);
+    expect([q.flush(3), q.flush(4), ran]).toEqual([1, 1, 4]);
+  });
+  it('a frame that fails outside VR, or after asking for the next one, is not repeated', () => {
+    const { win, q, native } = setup();
+    win.requestAnimationFrame(() => { throw new Error('own'); });
+    expect(() => { native.shift()!(1); }).toThrow('own');
+    expect(native).toHaveLength(0);
+    q.connecting = true;
+    win.requestAnimationFrame(function loop() { win.requestAnimationFrame(loop); throw new Error('own'); });
+    expect(() => { native.shift()!(2); }).toThrow('own');
+    expect(native).toHaveLength(1);
+  });
   it('hands the loop back to the browser after VR', () => {
     const { win, q, native } = setup();
     q.redirect = true;

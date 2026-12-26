@@ -1114,10 +1114,11 @@ export class Tab2VR {
     if (this.frameSteps) this.frameSteps.detail = this.detail;
     let over = false;
     const release = stopLateStart(session, () => over || ended());
+    this.frames.connecting = true;
     try {
       this.threeEnd = new EndListeners(session);
       this.xrInfo = await entry.wait(bindSession(this.win, v.renderer, session, this.settings, this.log, this.headsetLayer), limits.connect, `three.js could not connect in ${limits.connect / 1000} s`);
-    } catch (e) { over = true; throw e; } finally { this.threeEnd?.stop(); }
+    } catch (e) { over = true; throw e; } finally { this.threeEnd?.stop(); this.frames.connecting = false; }
     release();
     const { layer, width, height } = this.xrInfo;
     this.log.info('step 3/4: connected, ' + (v.gpu ? 'WebGPU ' : '') + layer + ' ' + width + 'x' + height);

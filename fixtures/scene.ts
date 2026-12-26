@@ -424,7 +424,7 @@ const cabin = mode === 'cockpit' ? (() => {
   }));
   quad.frustumCulled = false;
   scene.background = new THREE.Color(0x203050);
-  let waits = 0, asked = 0;
+  let waits = 0, asked = innerHeight;
   const glass = new THREE.Scene(), far = Object.assign(new THREE.FramebufferTexture(256, 256), { type: THREE.HalfFloatType }), pane = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), new THREE.MeshBasicMaterial({ map: far }));
   const late = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshBasicMaterial({ color: 0xc000c0 }));
   late.position.set(-0.5, 1.6, 1.6);

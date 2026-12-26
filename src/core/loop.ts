@@ -24,6 +24,8 @@ export function withClock(win: Window, page: (now: number) => number, run: () =>
 export class FrameQueue {
   /** true while the headset drives the frames */
   redirect = false;
+  /** three.js is being connected: its canvas may have the size of the headset already, while the page still draws for its window. */
+  connecting = false;
   private queue = new Map<number, FrameRequestCallback>();
   private stopped = false;
   private nextId = FAKE_BASE;
@@ -31,6 +33,8 @@ export class FrameQueue {
   private readonly now: () => number;
   /** The time that the page was told last. */
   private told = -Infinity;
+  /** How many frames the page has asked for. */
+  private asked = 0;
   /** Callbacks of the page are running. */
   private running = false;
 
@@ -41,12 +45,28 @@ export class FrameQueue {
     const { performance } = win;
     this.now = performance ? performance.now.bind(performance) : () => -Infinity;
     win.requestAnimationFrame = (cb) => {
-      const timed = this.onward(cb);
-      if (!this.redirect) return this.nativeRAF(timed);
-      if (!this.stopped) this.queue.set(++this.nextId, timed);
-      return this.nextId;
+      this.asked++;
+      return this.request(this.onward(cb));
     };
     win.cancelAnimationFrame = (id) => { if (!this.queue.delete(id)) nativeCAF(id); };
+  }
+
+  private request(cb: FrameRequestCallback): number {
+    if (!this.redirect) return this.nativeRAF((time) => { this.last(cb, time); });
+    if (!this.stopped) this.queue.set(++this.nextId, cb);
+    return this.nextId;
+  }
+
+  /**
+   * A frame that the browser runs. The last ones before the headset takes over may fail because the canvas has another size than the page knows of
+   * (a copy of more pixels than there are): the page would never ask for the next one and stand still in VR for good. It gets another go.
+   */
+  private last(cb: FrameRequestCallback, time: number): void {
+    const { asked } = this;
+    try { cb(time); } catch (e) {
+      if ((this.connecting || this.redirect) && !this.stopped && this.asked === asked) this.request(cb);
+      throw e;
+    }
   }
 
   /**
