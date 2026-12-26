@@ -8,7 +8,12 @@ const SHAPES = 'path,circle,ellipse,rect,line,polyline,polygon';
 /** What isn't there itself, only what it is used for. */
 const UNSEEN = 'defs,clipPath,mask,symbol,marker,pattern';
 /** What vectors can't do here: the whole drawing goes as a picture then. */
-const COMPLEX = 'use,image,foreignObject,[clip-path],[mask]';
+const COMPLEX = 'image,foreignObject,[clip-path],[mask]';
+/** A shape that stands elsewhere and is drawn here: digits that a game draws itself are made of these, one over the other. */
+const USED = 'use';
+const DRAWN = `${SHAPES},${USED}`;
+/** What a used shape takes from where it is used, if it says nothing about it itself. */
+const HANDED = ['fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-linecap', 'stroke-linejoin'];
 const STEP = 12; // shapes at a time
 const MOST = 600; // shapes: a map of a city is no gauge
 const SMALL = 6; // px
@@ -65,7 +70,7 @@ export class PageDrawings {
   }
 
   /** Those whose places are in the world, not on the screen. */
-  overWorld(): SVGSVGElement[] { return [...this.visible()].filter(([svg, box]) => !svg.querySelector(COMPLEX) && isOverWorld(svg, box, this.win)).map(([svg]) => svg); }
+  overWorld(): SVGSVGElement[] { return [...this.visible()].filter(([svg, box]) => !this.isComplex(svg) && isOverWorld(svg, box, this.win)).map(([svg]) => svg); }
 
   *marks(of: readonly SVGSVGElement[]): Generator<void, FarMark[]> {
     const out: FarMark[] = [], opacities = new Map<Element, number>();
@@ -77,10 +82,10 @@ export class PageDrawings {
       const own = undo(flat(m)), shapes: Shape[] = [], texts: FarText[] = [];
       const within = (d: DOMMatrix): number[] => over(own, flat(d)).map((v) => round(v, 1000));
       let line = 0;
-      for (const s of el.matches(SHAPES) ? [el as SVGGeometryElement] : el.querySelectorAll<SVGGeometryElement>(SHAPES)) {
+      for (const s of el.matches(DRAWN) ? [el as SVGGraphicsElement] : el.querySelectorAll<SVGGraphicsElement>(DRAWN)) {
         const shape = this.shape(s, opacities);
         if (!shape) continue;
-        shapes.push({ ...shape, m: within(s.getScreenCTM()!) });
+        shapes.push({ ...shape, m: within(this.standsAt(s)!) });
         line = Math.max(line, (shape.w ?? 0) * Math.hypot(shape.m[0]!, shape.m[1]!) / Math.hypot(m.a, m.b));
       }
       for (const t of el.localName === 'text' ? [el as unknown as SVGTextElement] : el.querySelectorAll('text')) texts.push(...this.texts(t, within, opacities));
@@ -161,7 +166,7 @@ export class PageDrawings {
       const raw = node.textContent ?? '', from = n, of = node.nodeType === 3 ? el : (node as Element);
       n += [...raw].length;
       if (!raw.trim() || !of.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) || from >= el.getNumberOfChars()) continue;
-      const cs = this.win.getComputedStyle(of), a = this.opacityOf(of, opacities), fill = this.paint(of, cs.fill, +cs.fillOpacity), w = parseFloat(cs.strokeWidth), line = w > 0 ? this.paint(of, cs.stroke, +cs.strokeOpacity) : null;
+      const cs = this.win.getComputedStyle(of), a = this.opacityOf(of, opacities), fill = this.paint(cs.fill, +cs.fillOpacity), w = parseFloat(cs.strokeWidth), line = w > 0 ? this.paint(cs.stroke, +cs.strokeOpacity) : null;
       if (a < FAINT || (!fill && !line)) continue;
       const text = this.words(cs.textTransform === 'uppercase' ? raw.toUpperCase() : raw).trim(), { x, y } = el.getStartPositionOfChar(from);
       yield {
@@ -181,14 +186,14 @@ export class PageDrawings {
       if (without.includes(svg) || this.isCut(svg, box, cuts)) continue;
       yield;
       const place = { x: Math.round(box.left), y: Math.round(box.top), w: Math.round(box.width), h: Math.round(box.height) };
-      if (svg.querySelector(COMPLEX)) {
+      if (this.isComplex(svg)) {
         const found = this.opacityOf(svg, opacities) > 0.5 ? this.art.of(svg) : null;
         if (found) pictures.push({ ...found, ...place });
         continue;
       }
       const shapes: Shape[] = [], solid: Rect[] = [], texts = !!svg.querySelector('text'), open = win.getComputedStyle(svg).overflowX === 'visible';
       let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
-      for (const el of svg.querySelectorAll<SVGGeometryElement>(SHAPES)) {
+      for (const el of svg.querySelectorAll<SVGGraphicsElement>(DRAWN)) {
         if (++n > MOST) break;
         if (n % STEP === 0) yield;
         const shape = this.shape(el, opacities);
@@ -222,23 +227,57 @@ export class PageDrawings {
     return !!cut && (y < cut[0] || y > cut[1]);
   }
 
-  private shape(el: SVGGeometryElement, opacities: Map<Element, number>): Shape | null {
-    if (el.closest(UNSEEN) || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return null;
-    const a = this.opacityOf(el, opacities);
-    if (a < FAINT) return null;
-    const cs = this.win.getComputedStyle(el), fill = el.localName === 'line' || this.shades(el) ? null : this.paint(el, cs.fill, +cs.fillOpacity), w = parseFloat(cs.strokeWidth), line = w > 0 ? this.paint(el, cs.stroke, +cs.strokeOpacity) : null;
-    if (!fill && !line) return null;
+  /** What vectors can't do here. A shape that is used from elsewhere on the page they can, a symbol or another file they can't. */
+  private isComplex(svg: Element): boolean {
+    return !!svg.querySelector(COMPLEX) || [...svg.querySelectorAll<SVGUseElement>(USED)].some((el) => !this.usedBy(el));
+  }
+
+  private usedBy(el: SVGUseElement): SVGGeometryElement | null {
+    const id = /^#(.+)$/.exec(el.href.baseVal)?.[1], of = id ? this.win.document.getElementById(id) : null;
+    return of?.matches(SHAPES) ? (of as unknown as SVGGeometryElement) : null;
+  }
+
+  /** From its own units to px of the page. */
+  private standsAt(el: SVGGraphicsElement): DOMMatrix | null {
     const m = el.getScreenCTM();
+    if (!m || el.localName !== USED) return m;
+    const cs = this.win.getComputedStyle(el), own = this.usedBy(el as SVGUseElement)?.transform.baseVal.consolidate()?.matrix;
+    const at = m.translate(this.length(el, cs, 'x'), this.length(el, cs, 'y'));
+    return own ? at.multiply(own) : at;
+  }
+
+  /** How it is painted. A used shape hands on what the place says where it is used, except for what it says itself. */
+  private styleOf(el: SVGGraphicsElement, of: SVGGeometryElement): (name: string) => string {
+    const cs = this.win.getComputedStyle(of);
+    if (el === of) return (name) => cs.getPropertyValue(name);
+    const here = this.win.getComputedStyle(el), around = of.parentElement && this.win.getComputedStyle(of.parentElement);
+    return (name) => {
+      const own = cs.getPropertyValue(name), said = of.style.getPropertyValue(name) || of.getAttribute(name);
+      if (!HANDED.includes(name)) return own;
+      if (said && /^currentcolor$/i.test(said)) return here.color;
+      return (said && said !== 'inherit') || own !== around?.getPropertyValue(name) ? own : here.getPropertyValue(name);
+    };
+  }
+
+  private shape(el: SVGGraphicsElement, opacities: Map<Element, number>): Shape | null {
+    if (el.closest(UNSEEN) || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return null;
+    const of = el.localName === USED ? this.usedBy(el as SVGUseElement) : (el as SVGGeometryElement);
+    if (!of) return null;
+    const css = this.styleOf(el, of), a = this.opacityOf(el, opacities) * (of === el ? 1 : +css('opacity'));
+    if (a < FAINT) return null;
+    const fill = of.localName === 'line' || this.shades(el) ? null : this.paint(css('fill'), +css('fill-opacity')), w = parseFloat(css('stroke-width')), line = w > 0 ? this.paint(css('stroke'), +css('stroke-opacity')) : null;
+    if (!fill && !line) return null;
+    const m = this.standsAt(el);
     if (!m || !(Math.abs(m.a * m.d - m.b * m.c) > 1e-9)) return null;
-    const d = el.localName === 'path' ? el.getAttribute('d') ?? '' : outline(el.localName, (name) => this.length(el, cs, name), el.getAttribute('points') ?? '');
+    const cs = this.win.getComputedStyle(of), d = of.localName === 'path' ? of.getAttribute('d') ?? '' : outline(of.localName, (name) => this.length(of, cs, name), of.getAttribute('points') ?? '');
     if (!d) return null;
-    const own = el.pathLength?.baseVal, dash = line ? dashes(cs.strokeDasharray, own ? el.getTotalLength() / own : 1) : undefined, scale = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
+    const own = of.pathLength?.baseVal, dash = line ? dashes(css('stroke-dasharray'), own ? of.getTotalLength() / own : 1) : undefined, scale = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)), [cap, join] = [css('stroke-linecap'), css('stroke-linejoin')];
     return {
       d, m: [round(m.a, 1000), round(m.b, 1000), round(m.c, 1000), round(m.d, 1000), round(m.e, 10), round(m.f, 10)],
-      ...(fill && { fill }), ...(cs.fillRule === 'evenodd' && { rule: 'evenodd' as const }), ...(a < 1 && { a: round(a, 20) }),
+      ...(fill && { fill }), ...(css('fill-rule') === 'evenodd' && { rule: 'evenodd' as const }), ...(a < 1 && { a: round(a, 20) }),
       ...(line && {
-        line, w: round(cs.vectorEffect === 'non-scaling-stroke' ? w / scale : w), ...(dash && { dash, shift: round(parseFloat(cs.strokeDashoffset) * (own ? el.getTotalLength() / own : 1)) }),
-        ...(cs.strokeLinecap !== 'butt' && { cap: cs.strokeLinecap as CanvasLineCap }), ...(cs.strokeLinejoin !== 'miter' && { join: cs.strokeLinejoin as CanvasLineJoin }),
+        line, w: round(css('vector-effect') === 'non-scaling-stroke' ? w / scale : w), ...(dash && { dash, shift: round(parseFloat(css('stroke-dashoffset')) * (own ? of.getTotalLength() / own : 1)) }),
+        ...(cap !== 'butt' && { cap: cap as CanvasLineCap }), ...(join !== 'miter' && { join: join as CanvasLineJoin }),
       }),
     };
   }
@@ -249,7 +288,7 @@ export class PageDrawings {
   }
 
   /** A gradient is shown as the colour that it has in the middle of its list. */
-  private paint(el: Element, value: string, opacity: number): string | null {
+  private paint(value: string, opacity: number): string | null {
     if (!value || value === 'none') return null;
     const id = /^url\("?#([^")]+)"?\)/.exec(value)?.[1];
     if (id) {
@@ -262,7 +301,7 @@ export class PageDrawings {
   }
 
   /** CSS may have changed it, and it may be in %. */
-  private length(el: SVGGeometryElement, cs: CSSStyleDeclaration, name: string): number {
+  private length(el: SVGGraphicsElement, cs: CSSStyleDeclaration, name: string): number {
     const own = (el as unknown as Record<string, SVGAnimatedLength | undefined>)[name]?.baseVal.value ?? 0;
     const css = cs.getPropertyValue(name);
     return round(css.endsWith('px') ? parseFloat(css) : own, 1000);

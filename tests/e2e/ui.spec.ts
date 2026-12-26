@@ -212,6 +212,26 @@ test('an icon from the common set of the page is in VR, too', async ({ page }) =
   expect(await errors(page)).toEqual([]);
 });
 
+test('digits that a page draws itself, each from one outline used several times, are in VR while they change', async ({ page }) => {
+  await open(page, 'ui=menu');
+  await enterVrByKey(page);
+  await expect.poll(() => cyan(page), 'the menu').toBeGreaterThan(200);
+  await page.waitForTimeout(500);
+  const before = await cyan(page);
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<b id="speed" style="position:fixed;z-index:1;left:40px;top:300px"></b>');
+    let n = 0;
+    setInterval(() => {
+      const id = `d${++n}`; // the outline is under what it is moved by, and its colour comes from where it is used
+      document.getElementById('speed')!.innerHTML = `<svg width="200" height="200" viewBox="0 0 80 80" aria-hidden="true"><defs><path id="${id}" d="M-40 0H0V${60 + n % 20}H-40z" fill-rule="evenodd"/><linearGradient id="${id}face"><stop stop-color="#0ff"/></linearGradient></defs>
+        <g stroke-linejoin="round"><use href="#${id}" x="60" y="3" fill="#200" stroke="#100" stroke-width="5"/><use href="#${id}" x="60" fill="url(#${id}face)"/></g></svg>`;
+    }, 60);
+  });
+  await expect.poll(() => cyan(page)).toBeGreaterThan(before + 200);
+  for (let i = 0; i < 8; i++) { await page.waitForTimeout(150); expect(await cyan(page), 'and they stay').toBeGreaterThan(before + 200); }
+  expect(await errors(page)).toEqual([]);
+});
+
 test('a choice at the side is a menu, a switch of two is not', async ({ page }) => {
   await open(page, 'ui=none');
   await enterVrByKey(page);
