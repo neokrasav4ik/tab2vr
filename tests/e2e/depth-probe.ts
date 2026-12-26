@@ -40,6 +40,7 @@ function makeDot(scene: Scene): Mesh & { paint(green: boolean): void } {
   let Attribute = own.isInterleavedBufferAttribute ? null : attributeOf(own);
   if (!Attribute) scene.traverse((o) => { for (const x of Object.values((o as Mesh).geometry?.attributes ?? {})) if (!Attribute && !(x as typeof own).isInterleavedBufferAttribute) Attribute = attributeOf(x); });
   geometry.setAttribute('position', new Attribute!(new Float32Array(corners), 3));
+  geometry.computeBoundingBox(); // a page may look through its scene for what is in the way, and take the box of everything for granted
   const color = { value: [0, 1, 0] };
   Object.assign(material, {
     isShaderMaterial: true, type: 'ShaderMaterial', defines: {}, uniforms: { dotColor: color }, uniformsGroups: [], extensions: { clipCullDistance: false, multiDraw: false },
