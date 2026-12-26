@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Color, Fog, FogExp2, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, Plane, PlaneGeometry, ShaderMaterial, Scene, Texture, Vector3, Vector4, WebGLRenderTarget } from 'three';
 import type { WebGLRenderer } from 'three';
-import { blurring, Marks, lasting, LastPicture, memories, viewIn } from '../../src/core/last-picture';
+import { alike, blurring, lasting, LastPicture, Marks, memories, viewIn } from '../../src/core/last-picture';
 
 describe('what a full-screen step has copied from the camera', () => {
   const at = (x: number) => { const c = new PerspectiveCamera(70, 1, 0.1, 100); c.position.set(x, 1.6, 3); c.updateMatrixWorld(); return c; };
@@ -454,6 +454,11 @@ describe('a buffer that the page adds to: frost that is wiped off a glass, print
     ['one that may ask for the camera just before it is drawn', {}, (m) => { m.onBeforeRender = () => {}; }],
   ])('%s is drawn for the other eye too', (_, given, change) => {
     expect(run([0, 1, 5], given, change)).toContain('right wipes its own');
+  });
+  it('the buffer of the headset is none of these: each eye has its place there', () => {
+    const target = new WebGLRenderTarget(64, 64), step = { target, args: [new Mesh(), eye], state: { autoClear: false }, uniforms: [], shows: [], worn: [] } as never;
+    expect(alike([step], () => undefined, () => false).size).toBe(1);
+    expect(alike([step], () => undefined, () => false, target).size).toBe(0);
   });
 });
 

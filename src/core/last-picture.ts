@@ -207,12 +207,13 @@ type Same = Pick<Call, 'target' | 'args' | 'state' | 'uniforms' | 'shows' | 'wor
  * Steps that add to a picture which is the same for both eyes: prints in the snow, frost wiped off a glass. Once more would be too much, and a buffer
  * of its own for the second eye would miss all that was there before. The page's own serves both.
  * `of`: the buffer that a texture belongs to. `apart`: does it hold what one eye sees, if nothing has been drawn there in this frame?
+ * `screen`: the headset's buffer, never one of these: each eye has its place there.
  */
-export function alike<T extends Same>(calls: readonly T[], of: (texture: unknown) => WebGLRenderTarget | undefined, apart: (texture: unknown) => boolean): Set<T> {
+export function alike<T extends Same>(calls: readonly T[], of: (texture: unknown) => WebGLRenderTarget | undefined, apart: (texture: unknown) => boolean, screen: WebGLRenderTarget | null = null): Set<T> {
   const last = new Map<WebGLRenderTarget, number>(), shared = new Set<WebGLRenderTarget>(), reads = calls.map((c) => [...c.uniforms, ...c.shows].flatMap(({ value }) => value));
   calls.forEach(({ target, args, state }, i) => {
     if (!target) return;
-    if (args && !last.has(target) && state.autoClear === false) shared.add(target); // not wiped first
+    if (args && target !== screen && !last.has(target) && state.autoClear === false) shared.add(target); // not wiped first
     last.set(target, i);
   });
   const drops = (c: T, i: number): boolean => {
@@ -540,7 +541,7 @@ export class LastPicture {
     const same = alike(calls, of, (v) => {
       const t = v as { isTexture?: boolean; isRenderTargetTexture?: boolean; isFramebufferTexture?: boolean } | null, from = of(v);
       return from ? !common.has(from) : !!t?.isTexture && !!(t.isRenderTargetTexture || t.isFramebufferTexture);
-    });
+    }, this.screen?.() ?? null);
     for (const c of same) done.add(c);
     // At most wiped in this frame: nothing there hangs on the eye.
     const kept = [...before].filter((t) => calls.every((c) => c.target !== t || (!c.args && !c.blit && !c.copy)));

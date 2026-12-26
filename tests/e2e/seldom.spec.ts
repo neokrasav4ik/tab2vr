@@ -130,7 +130,7 @@ for (const [three, mode] of [['three', 'raf'], ['three-r150', 'raf'], ['three-r1
   await page.goto(`/?three=${three}&mode=${mode}&matrices=ahead&steps=${steps}`);
   await expect.poll(() => frames(page)).toBeGreaterThan(3);
   await enterVr(page);
-  await expect.poll(() => xrFrames(page)).toBeGreaterThan(120);
+  await expect.poll(() => xrFrames(page), { timeout: 20_000 }).toBeGreaterThan(120); // a busy computer draws 60 to 110 in the usual five seconds
   const r = await page.evaluate(() => new Promise<{ off: number; evened: number; page: number }>((ok) => {
     const T = window.__tab2vr as unknown as { stats: { evened: number }; rig: { stood: { x: number } }; active: { camera: { position: { x: number } }; renderer: { xr: { getSession(): XRSession } } } };
     const session = T.active.renderer.xr.getSession(), { evened } = T.stats, at: [number, number, number][] = [];
