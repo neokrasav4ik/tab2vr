@@ -345,7 +345,7 @@ export class Tab2VR {
     this.settings = loadSettings(this.firstSettings);
     this.log.info('tab2vr ' + version + ', profile: ' + (this.own?.id ?? 'auto') + ', page state: ' + win.document.readyState);
     if (this.profile?.pageSettings) applyPageSettings(win.localStorage, this.profile.pageSettings, this.log, cardName);
-    this.frames = new FrameQueue(win, (e) => this.frameFailed(e));
+    this.frames = new FrameQueue(win, (e, stands) => this.frameFailed(e, stands));
     if (this.profile?.startsAgain) new FreshStart(win, this.profile.startsAgain, this.log, () => this.presenting, () => this.discardViews());
     this.gamepad = new VirtualGamepad(win, () => this.session, this.profile?.buttons);
     this.keys = new KeySender(win, this.profile?.keys);
@@ -1139,8 +1139,17 @@ export class Tab2VR {
   private readonly frameErrors = new FrameErrors();
 
   /** True: the page isn't to blame, or not alone, and gets another go. */
-  private frameFailed(e: unknown): boolean {
+  private frameFailed(e: unknown, stands: boolean): boolean {
     const { frameErrors: errors } = this, failed = this.eyeFrames?.failed(errors.knows(e)) ?? null;
+    // It may have taken the size of its window by itself, from its settings, say, and that one is not the eye's.
+    const go = !failed && stands && this.eyeFrames ? errors.again(this.frameStats.frames) : null;
+    if (go) {
+      if (go === 'first') {
+        this.log.error('page frame error, it is told its size again', e);
+        this.eyeFrames!.tellAgain();
+      }
+      return true;
+    }
     if (failed !== 'again' || !this.keepsSize) this.log.error('page frame error', e);
     if (failed === 'size') {
       this.log.note('sharpness: the page does not get over another size, it keeps the one it had');

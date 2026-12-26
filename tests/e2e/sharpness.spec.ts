@@ -214,6 +214,22 @@ test('a page that copies from its canvas goes on in a headset whose buffer is sm
   await goesOn(page);
 });
 
+test('a page that copies from its canvas goes on when it takes the size of its window by itself, every time', async ({ page }) => {
+  await open(page, 'limit=500&finish=canvas&copy=canvas', 'cockpit', 0.6);
+  for (let i = 0; i < 2; i++) {
+    await goesOn(page);
+    // Right after a new size it is on trial, and gives way to the old one.
+    await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { eyeFrames: { trial: object | null } }).eyeFrames.trial), { timeout: 15_000 }).toBeNull();
+    // three.js gives the canvas the size of the headset's buffer, the emulator that of the window.
+    await page.evaluate(() => {
+      Object.assign((window.__tab2vr as unknown as { eyeFrames: { renderer: { domElement: HTMLCanvasElement } } }).eyeFrames.renderer.domElement, { width: 768, height: 432 });
+      (window as unknown as { __fixture: Inside }).__fixture.cabin.fit();
+    });
+  }
+  await goesOn(page);
+  await expect.poll(async () => { const { x, y } = await sharp(page); return Math.abs(x / y - 1); }, { timeout: 8000 }).toBeLessThan(0.02);
+});
+
 test('a page whose frame fails at another size gets the old one back, keeps it, and goes on', async ({ page }) => {
   await open(page, 'limit=500&finish=canvas&copy=725');
   // The page waits for its window to come to rest. Until then its picture has the shape of the monitor, and that is not the size it gets back.

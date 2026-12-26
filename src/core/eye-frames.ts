@@ -1048,6 +1048,9 @@ export class EyeFrames {
   /** From the next frame on `detail` says how large. */
   retell(detail: Detail): void { this.detail = detail; this.sized = false; }
 
+  /** The page may have taken another size by itself. */
+  tellAgain(): void { this.sized = false; }
+
   private asEyeSized(run: () => void): void {
     const { win, renderer, density } = this;
     const [width, height] = this.told.map((n) => n / density) as [number, number];

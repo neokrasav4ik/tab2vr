@@ -38,8 +38,8 @@ export class FrameQueue {
   /** Callbacks of the page are running. */
   private running = false;
 
-  /** `onError`: true when the page isn't to blame, and its callback gets another go in the next frame. */
-  constructor(win: Window, private readonly onError: (e: unknown) => boolean | void) {
+  /** `onError`: true when the page isn't to blame, and its callback gets another go in the next frame. `stands`: it has not asked for one itself. */
+  constructor(win: Window, private readonly onError: (e: unknown, stands: boolean) => boolean | void) {
     this.nativeRAF = win.requestAnimationFrame.bind(win);
     const nativeCAF = win.cancelAnimationFrame.bind(win);
     const { performance } = win;
@@ -97,7 +97,8 @@ export class FrameQueue {
       const last = this.nextId;
       try { cb(time); } catch (e) {
         // Most pages ask for the next frame at the end of this one: after an error they would stand still for good.
-        if (this.onError(e) && this.nextId === last) this.queue.set(++this.nextId, cb);
+        const stands = this.nextId === last;
+        if (this.onError(e, stands) && stands) this.queue.set(++this.nextId, cb);
       }
     }
     return ran;
