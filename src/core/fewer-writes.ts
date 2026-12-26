@@ -98,7 +98,7 @@ export function fewerWrites(r: GpuRenderer): void {
       if (!sight) {
         const list = listOf(binding);
         if (list.first === binding && !list.shared) continue; // nobody else reads it so far
-        if (!data.buffer) continue;
+        if (typeof data.buffer?.size !== 'number') continue; // none yet, or the page keeps its numbers on the card in its own way
         list.shared = true;
         sights.set(binding, sight = { own: data.buffer, list, grouped: data.buffer, turns: 0, off: false });
         settle(binding, sight);

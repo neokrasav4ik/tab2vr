@@ -74,3 +74,19 @@ it('a thing whose list is another each time, and one that goes away', () => {
   expect(tally.destroyed[0]).toBe(own);
   expect(pass(() => c.draw())).toEqual([[2]]);
 });
+
+// A game puts the numbers of many things in one large buffer: what three.js then holds for a thing is the game's own note of a place in it.
+it('a page that keeps the numbers of its things on the card in its own way is left alone', () => {
+  const { backend, tally, thing, pass } = card(), list = new Float32Array([1]), things = Array.from({ length: 3 }, () => thing(() => list));
+  const places = things.map(({ binding }) => (backend.get(binding).buffer = { at: 0, bytes: 4, now: [1] }));
+  things.forEach((t) => { backend.updateBindings({ bindings: [t.binding] }); });
+  const { createBuffer } = backend.device;
+  backend.device.createBuffer = (d: { size?: number }) => { if (typeof d.size !== 'number') throw new TypeError('size'); return createBuffer(d); };
+  install(backend);
+  tally.groups = 0;
+  for (let i = 1; i < 4; i++) { list[0] = i; pass(() => things.forEach((t) => t.draw())); }
+  expect(things.map(({ binding }) => backend.get(binding).buffer)).toEqual(places);
+  things.forEach(({ binding }, i) => { expect(backend.get(binding).buffer).toBe(places[i]); });
+  expect(places.map((p) => p.now)).toEqual([[3], [3], [3]]);
+  expect(tally.groups).toBe(0);
+});
