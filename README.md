@@ -6,10 +6,10 @@
 
 ## Supported sites
 
-68 games and sites, by genre. Click a genre to open its list.
+70 games and sites, by genre. Click a genre to open its list.
 
 <details>
-<summary><b>Racing and rally (17)</b></summary>
+<summary><b>Racing and rally (19)</b></summary>
 
 - [Gravel Rally](https://games.deni.io/games/rally/?grade=off): rally against the clock on stages modelled on real roads, gravel and tarmac, with cars from old classics to WRC. Open it by this link: `?grade=off` turns off the game's darkened corners, which make one eye darker in VR. Press **Enter VR** in the menu or on the stage: while a stage loads, you wait in a dark room, and VR goes on when it is ready. Main menu in the pause takes you back for another stage or car, and VR goes on; All games there ends VR. Triggers: gas and brake, left stick: steer, A: handbrake, right stick: look around, Y: next view (the third one is from inside the car), X: pause, B: put the car back on the road (costs 2 seconds), grips: change gear by hand (to go back to automatic: Options in the pause)<br><br><a href="https://games.deni.io/games/rally/?grade=off"><img src="pictures/gravel-rally.jpg" width="600" alt="Gravel Rally"></a>
 - [Riffshift](https://riffshift.wasd.fly/): combat racing between the planets. Left stick: steer, right trigger: gas, left trigger: brake and reverse, right grip: boost, A: fire, B: drop a mine, left grip: handbrake, X: next camera, Y: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a frame limit in the game, tab2vr turns the limit off; it stays off when you play without a headset<br><br><a href="https://riffshift.wasd.fly/"><img src="pictures/riffshift.jpg" width="600" alt="Riffshift"></a>
@@ -28,6 +28,8 @@
 - [Rushline](https://rushline-8zv.pages.dev/) \*: street races through a neon city at sunset, on wet roads and over a red bridge. Choose a car, then **RACE**. Left stick: steer, right trigger: gas, left trigger: brake, right grip: handbrake, left grip: nitro, B: camera, hold X: back on the track, Y: pause<br><br><a href="https://rushline-8zv.pages.dev/"><img src="pictures/rushline.jpg" width="600" alt="Rushline"></a>
 - [Scandinavian Flick](https://chippingaround.itch.io/scandinavian-flick) \*: a realistic rally through snow and forest, with pace notes and a car that breaks. The game is in a frame: press **Run game** first, then see [Games inside a frame](#games-inside-a-frame). Choose **Start**, **Single stage**, **Drive this stage** and, when it is loaded, **Drive to the start**. Right trigger: gas, left trigger: brake and reverse, left stick: steer, B: handbrake, left grip + Y: next view, Y: pause<br><br><a href="https://chippingaround.itch.io/scandinavian-flick"><img src="pictures/scandinavian-flick.jpg" width="600" alt="Scandinavian Flick"></a>
 - [GNAR](https://wheeler.build/gnar) \*: stunts with a friend in a shopping cart, on a car park full of ramps, bowling pins and things to crash into. Choose **FREE ROAM**, or a run against the score. Right trigger: push, left stick: steer, left trigger: brake, right grip: jump, left grip: run, A: use, B: crouch, X: bail out, a short press of the left stick: BLOW IT! while the game shows it, Y: back to the game's menu<br><br><a href="https://wheeler.build/gnar"><img src="pictures/gnar.jpg" width="600" alt="GNAR"></a>
+- [Mini Formula](https://miniformula.com/) \*: small formula cars race through giant rooms, such as a bathroom. Press **Enter VR**, then point at **Quick Race**: the race opens on a new page, and VR goes on there. Right trigger: gas, left trigger: brake and reverse, left stick: steer, right grip: boost, A: DRS (after the first lap), B: back on the track, X: pit stop, Y: pause<br><br><a href="https://miniformula.com/"><img src="pictures/mini-formula.jpg" width="600" alt="Mini Formula"></a>
+- [Globe Prix](https://globeprix.chyuang.com/) \*: formula racing on tracks in the shape of countries. Point at **Drive**; the menu can take a minute to get ready. The lap begins at full speed: if you have hit the wall while putting on the headset, press Y and choose **Restart**. Right trigger: gas, left trigger: brake, left stick: steer, Y: pause. After some laps the full game has to be bought<br><br><a href="https://globeprix.chyuang.com/"><img src="pictures/globe-prix.jpg" width="600" alt="Globe Prix"></a>
 
 </details>
 
@@ -148,7 +150,7 @@
 
 </details>
 
-24 of them have their own settings built in. The other 44 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 46 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
