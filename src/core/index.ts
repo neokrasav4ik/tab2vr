@@ -773,7 +773,6 @@ export class Tab2VR {
     eyeFrames!.numbers?.leave(args[1] as PerspectiveCamera);
     eyeFrames!.draws(args[1] as PerspectiveCamera);
     if (main && v.depth === 1) eyeFrames!.levels.look(args[0] as Scene);
-    if (!main && !toScreen) eyeFrames!.noteReflection(args[1] as PerspectiveCamera);
     if (this.profile?.mirrors && !main) eyeFrames!.mirror(args[1] as PerspectiveCamera);
     if (this.patches && !(args[1] as PerspectiveCamera).isPerspectiveCamera) this.patches.apply(args[0] as Scene); // the page's full-screen shaders
     if (toScreen && this.headsetLayer?.isFlat && ((args[1] as PerspectiveCamera).isPerspectiveCamera || !onlyCovers(args[0] as Scene, args[1] as PerspectiveCamera))) this.needSmooth('the page draws more than its finished picture');

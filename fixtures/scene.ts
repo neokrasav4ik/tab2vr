@@ -12,7 +12,6 @@
 //                                               the picture small, smears it widely, and adds it to the buffer of the world,
 //                                               where the red at the bottom gets below zero
 //   ?hands=move                        cockpit: every other second the driver's hands move, and the page draws how fast with the camera of the car
-//   ?mirror=looks                      hdr: its player looks up, and the camera of the reflection down as steeply: it asks the player's where it looks
 //   ?bend=<n>                          cockpit: bends its finished picture like a lens
 //   ?reversed                          any: the depth buffer the other way round, as games with far views ask for
 //   ?reversed=draw                     raf, composer: the same, but the page turns it round itself, for its draws of the world only
@@ -774,17 +773,6 @@ function frame(time = 0): void {
       renderer.setRenderTarget(before);
       renderer.render(scene, camera);
       lamp.visible = true;
-    }
-    if (params.get('mirror') === 'looks') { // the water shows what a camera sees that looks up as steeply as the player's looks down
-      camera.rotation.x = 0.5;
-      camera.updateMatrixWorld();
-      const { below } = hdr, way = camera.getWorldDirection(new THREE.Vector3());
-      below.copy(camera);
-      below.position.y = -camera.position.y;
-      way.y *= -1;
-      below.lookAt(below.position.clone().add(way));
-      below.updateMatrixWorld();
-      Object.assign(state, { mirror: way.toArray() });
     }
     renderer.setRenderTarget(hdr.reflection);
     renderer.render(scene, hdr.below);

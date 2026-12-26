@@ -115,16 +115,3 @@ for (const inside of [false, true]) test(`from a menu that goes through buffers 
   expect(main.dots.length).toBeGreaterThan(5);
   expect(errors).toEqual([]);
 });
-
-for (const three of ['three', 'three-r150']) {
-  test(`${three}: what the water shows is taken from where the player looks in VR, not from where the page turns its camera`, async ({ page }) => {
-    const errors = await open(page, `/?three=${three}&mode=hdr&mirror=looks`);
-    const up = () => page.evaluate(() => (window.__fixture as never as { mirror: number[] }).mirror[1]!);
-    expect(await up(), 'on the page').toBeCloseTo(-Math.sin(0.5), 2);
-    await enterVr(page);
-    await expect.poll(up, { message: 'level, as his head is' }).toBeCloseTo(0, 1);
-    await page.evaluate(() => { (window as never as { __xrDevice: { quaternion: { set(...q: number[]): void } } }).__xrDevice.quaternion.set(Math.sin(0.15), 0, 0, Math.cos(0.15)); });
-    await expect.poll(up, { message: 'and with it' }).toBeCloseTo(-Math.sin(0.3), 1);
-    expect(errors).toEqual([]);
-  });
-}
