@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { aimAt, button, enterVr, expectReadyMenu, eyes, frames, noteShaders, pull, putCardsAway, xrFrames } from './helpers';
+import { sameSharpness, aimAt, button, enterVr, expectReadyMenu, eyes, frames, noteShaders, pull, putCardsAway, xrFrames } from './helpers';
 
 // WebGPU on the processor: works on any machine, slowly.
 test.use({ launchOptions: { args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } });
@@ -650,9 +650,11 @@ test('a page that works out by hand where each point looks to, and only knows le
 });
 
 test('steps: a page that takes another size between two frames, as for its menu, fills the eye, also right after another such change', async ({ page }) => {
+  await sameSharpness(page); // the measured sharpness would take its own size of the picture in between
   const errors = await open(page, 'mode=steps&pixels&tunes');
   await enterVr(page);
   const made = () => page.evaluate(() => (window as unknown as { __world(): number[] }).__world());
+  await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); }, { message: 'the picture is there', timeout: 20_000 }).toBeGreaterThan(1000);
   const own = await eyes(page, 'red'), [width, height] = await made();
   await page.waitForTimeout(1100); // it is told again once a second at most
   const retune = (n: number) => page.evaluate((n) => (window as unknown as { __retune(n: number): void }).__retune(n), n);
@@ -660,6 +662,7 @@ test('steps: a page that takes another size between two frames, as for its menu,
   await expect.poll(async () => Math.abs((await made())[0]! / (width! * 0.8) - 1) < 0.02, { timeout: 20_000 }).toBe(true);
   await retune(0.6);
   await expect.poll(async () => { const [w, h] = await made(); return Math.abs(w! / (width! * 0.6) - 1) < 0.02 && Math.abs(h! / (height! * 0.6) - 1) < 0.02; }, { timeout: 20_000 }).toBe(true);
+  await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); }, { message: 'the picture is back', timeout: 20_000 }).toBeGreaterThan(1000);
   const red = await eyes(page, 'red');
   for (const e of ['left', 'right'] as const) {
     expect(Math.abs(red[e].x - own[e].x), `${e}: x`).toBeLessThan(0.02);
