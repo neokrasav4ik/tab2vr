@@ -95,6 +95,7 @@ for (const three of ['three', 'three-r150']) {
 
 test('dragging a slider of the page', async ({ page }) => {
   await open(page, 'ui=form');
+  await expect.poll(() => mode(page)).toBe('menu'); // it comes to its place only then, a ray set earlier would miss the slider
   const b = (await page.locator('#volume').boundingBox())!;
   await aim(page, b.x + b.width * 0.5, b.y + b.height / 2);
   await button(page, 'trigger', 1);
