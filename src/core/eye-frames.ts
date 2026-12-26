@@ -216,6 +216,10 @@ export function roundEye(eye: EyeCamera, k: number): EyeCamera {
   return { matrixWorld: eye.matrixWorld, projectionMatrix, viewport: { x: Math.round(x - Math.max(0, mx) * z), y: Math.round(y - Math.max(0, my) * w), z: width, w: height } } as EyeCamera;
 }
 
+const FEW_SHEETS = 4;
+type Uniforms = { uniforms?: Record<string, { value: unknown }> };
+type Sheet = Object3D & { material?: Uniforms | Uniforms[] };
+
 /** 1: there, -1: at the other place, 0: right between them. */
 export const closer = (there: number, other: number): number => (there + other ? (other - there) / (other + there) : 0);
 
@@ -524,6 +528,10 @@ export class EyeFrames {
     const { numbers, index, eye } = this;
     if (!numbers || !eye || !this.applied) return draw();
     if (!index) this.saw = true;
+    // A step over the whole picture is one sheet, alone in its scene; a screen with hundreds of things in it is something else.
+    if (step && !camera?.isPerspectiveCamera && step.children.length <= FEW_SHEETS) for (const o of [step, ...step.children]) {
+      for (const m of [(o as Sheet).material ?? []].flat()) if (m.uniforms) numbers.given(m.uniforms);
+    }
     const sides = this.sides.map((s) => ({ world: this.besideEye(s), projection: eye.projectionMatrix }));
     numbers.body = this.rig.world;
     numbers.look(index, eye.matrixWorld, eye.projectionMatrix, sides);

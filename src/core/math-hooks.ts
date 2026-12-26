@@ -1,5 +1,5 @@
 // Hooks on three.js's own matrix functions: tell what a page calculates from what.
-import type { Matrix4, Vector3 } from 'three';
+import type { Camera, Matrix4, Vector3 } from 'three';
 import type { Object3D } from './three';
 
 /** Does the calculation itself, with the function it is given, and notes what it needs. */
@@ -10,6 +10,8 @@ export interface MathWatcher {
   inverse(own: Matrix4['invert'], m: Matrix4): Matrix4;
   turn(own: Matrix4['extractRotation'], to: Matrix4, from: Matrix4): Matrix4;
   placeOf(own: Vector3['setFromMatrixPosition'], to: Vector3, m: Matrix4): Vector3;
+  project(own: Vector3['project'], v: Vector3, camera: Camera): Vector3;
+  direct(own: Vector3['transformDirection'], v: Vector3, m: Matrix4): Vector3;
 }
 /** `sight`: camera → world for a ray through a place of its picture (-1..1), if that is another than the camera's own. */
 export interface MathHooks { watcher: MathWatcher | null; sight: ((camera: Object3D, x: number, y: number) => Matrix4 | null) | null }
@@ -27,7 +29,7 @@ export function hookMath(object: Pick<Object3D, 'matrixWorld' | 'position'>): Ma
   if (known) return known;
   const hooks: MathHooks = { watcher: null, sight: null };
   installed.set(matrix, hooks);
-  const { clone, copy, multiplyMatrices, invert, extractRotation } = matrix, { setFromMatrixPosition, unproject } = vector;
+  const { clone, copy, multiplyMatrices, invert, extractRotation } = matrix, { setFromMatrixPosition, unproject, project, transformDirection } = vector;
   let start: Vector3 | null = null, of: Matrix4 | null = null; // where the last ray begins
   matrix.copy = function (this: Matrix4, m) { return (hooks.watcher ? hooks.watcher.copy(copy, this, m) : copy.call(this, m)) as typeof this; };
   matrix.clone = function (this: Matrix4) { return (hooks.watcher ? hooks.watcher.clone(clone, this) : clone.call(this)) as typeof this; };
@@ -43,6 +45,8 @@ export function hookMath(object: Pick<Object3D, 'matrixWorld' | 'position'>): Ma
     if (hooks.sight) { start = this; of = m; }
     return (hooks.watcher ? hooks.watcher.placeOf(setFromMatrixPosition, this, m) : setFromMatrixPosition.call(this, m)) as typeof this;
   };
+  if (project) vector.project = function (this: Vector3, camera) { return (hooks.watcher ? hooks.watcher.project(project, this, camera) : project.call(this, camera)) as typeof this; };
+  if (transformDirection) vector.transformDirection = function (this: Vector3, m) { return (hooks.watcher ? hooks.watcher.direct(transformDirection, this, m) : transformDirection.call(this, m)) as typeof this; };
   // Raycaster.setFromCamera: the ray begins where the camera is, and then a place of its picture says where to.
   if (unproject) vector.unproject = function (this: Vector3, camera) {
     const at = hooks.sight?.(camera, this.x, this.y);
