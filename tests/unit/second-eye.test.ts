@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { Matrix4, PerspectiveCamera, Vector3 } from 'three';
-import { differing, forget, wideLens } from '../../src/core/second-eye';
+import { BufferAttribute, DynamicDrawUsage, InstancedInterleavedBuffer, InterleavedBufferAttribute, Matrix4, PerspectiveCamera, Vector3 } from 'three';
+import { alike, copyOf, differing, forget, wideLens } from '../../src/core/second-eye';
 
 const NEAR = 0.1;
 /** An eye of a headset: its lens is uneven, and it is turned outwards. */
@@ -56,4 +56,31 @@ it('numbers to set again are forgotten, but never a list of the page\'s own', ()
   expect([...buffer]).toEqual([1, 2]);
   expect([...old]).toEqual([NaN, NaN]);
   expect([...list]).toEqual([1, 2]);
+});
+
+it('compares every byte, wherever the numbers begin and end', () => {
+  const a = new Uint8Array(4099).map((_, i) => i);
+  for (const [from, to] of [[0, 4099], [0, 4096], [1, 4098], [8, 11], [0, 0]] as const) {
+    const x = a.subarray(from, to);
+    expect(alike(x, x.slice())).toBe(true);
+    expect(alike(x, a.subarray(from, to + 1 > 4099 ? to - 1 : to + 1))).toBe(false);
+    for (const at of [0, 4, to - from - 1]) if (at >= 0 && at < x.length) { const y = x.slice(); y[at]!++; expect(alike(x, y), `${from}..${to} at ${at}`).toBe(false); }
+  }
+});
+
+it('a list for the card is known by its version, one that goes there each time by its numbers', () => {
+  const attribute = new BufferAttribute(new Uint32Array(2_000_000), 1), b = { attribute, buffer: attribute.array as Uint32Array }, was = copyOf(b);
+  expect(was.length).toBe(8);
+  b.buffer[7] = 1;
+  expect(alike(was, copyOf(b)), 'the card has not got it').toBe(true);
+  attribute.needsUpdate = true;
+  expect(alike(was, copyOf(b))).toBe(false);
+  attribute.usage = DynamicDrawUsage;
+  const now = copyOf(b);
+  b.buffer[9] = 1;
+  expect(alike(now, copyOf(b))).toBe(false);
+  const data = new InstancedInterleavedBuffer(new Float32Array(8), 4), part = { attribute: new InterleavedBufferAttribute(data, 2, 0) as never, buffer: data.array as Float32Array }, before = copyOf(part);
+  data.needsUpdate = true;
+  expect(alike(before, copyOf(part)), 'part of another').toBe(false);
+  expect(copyOf({ buffer: new Float32Array(3) }).length, 'numbers of its own').toBe(12);
 });

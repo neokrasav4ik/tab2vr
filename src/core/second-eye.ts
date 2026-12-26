@@ -9,7 +9,9 @@ import type { GpuRenderer } from './webgpu';
 /** One number, vector or matrix of a shader: three.js takes it from its node, which many things may share. */
 interface Uniform { offset?: number; nodeUniform?: { node?: object }; getValue?(): unknown }
 /** `values`: what three.js compares new numbers with. `updateByType` puts one of them into the buffer, and tells whether it is a new one. */
-interface Binding { buffer?: ArrayBufferView | null; values?: number[]; uniforms?: readonly Uniform[]; updateByType?(u: Uniform): boolean; clearUpdateRanges?(): void; groupNode?: { shared?: boolean }; textureNode?: { value?: unknown } }
+interface Binding { buffer?: ArrayBufferView | null; values?: number[]; uniforms?: readonly Uniform[]; updateByType?(u: Uniform): boolean; clearUpdateRanges?(): void; groupNode?: { shared?: boolean }; attribute?: Listed | null; textureNode?: { value?: unknown } }
+/** A list that a shader reads as a whole, `data`: one that several lists share. */
+interface Listed { version: number; usage: number; data?: { version: number; usage: number } }
 interface Group { bindings: readonly Binding[] }
 /** One draw as three.js prepares it. */
 interface Drawn { pipeline?: object | null; context?: object; getBindings(): readonly Group[] }
@@ -47,10 +49,30 @@ interface Tape { target: object | null; mrt: object | null; items: Item[]; /** t
 interface Now { tape: Tape; eye: number; context: object | null; open: boolean; lens: (() => void) | null; look: Look[] | null; /** something else was drawn on the way */ busy: boolean; /** passes of three.js's own within this one */ inner: number; /** numbers that hang on the eye, as the second one has them */ seen: Map<object, number[]> }
 
 const SURE = 2, GIVE_UP = 4; // looks that found the same for both eyes, or not
-const CUSTOM_BLENDING = 5;
+const CUSTOM_BLENDING = 5, DYNAMIC_DRAW = 35048;
 
 const bytes = (v: ArrayBufferView): Uint8Array => new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
-const alike = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((n, i) => n === b[i]);
+const words = (a: Uint8Array): Uint32Array | null => a.byteOffset % 4 ? null : new Uint32Array(a.buffer, a.byteOffset, a.byteLength >> 2);
+/** Four at a time, without a call for each: a page with thousands of things of one kind has megabytes of numbers for them. */
+export function alike(a: Uint8Array, b: Uint8Array): boolean {
+  const n = a.length, v = words(a), w = words(b);
+  if (n !== b.length) return false;
+  let i = 0;
+  if (v && w) {
+    for (const k = v.length; i < k; i++) if (v[i] !== w[i]) return false;
+    i *= 4;
+  }
+  for (; i < n; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+/**
+ * What to compare of a thing's own numbers. A list goes to the card only when the page says that it is a new version; the card may fill it
+ * itself, too, and then it is only large here: the lights of each part of a picture were 8 MB, and dozens of things read them.
+ */
+export function copyOf(binding: Pick<Binding, 'buffer' | 'attribute'>): Uint8Array {
+  const { attribute, buffer } = binding, of = attribute?.data ?? attribute;
+  return of && of.usage !== DYNAMIC_DRAW && Number.isFinite(of.version) ? bytes(Float64Array.of(of.version)) : bytes(buffer!).slice();
+}
 const list = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /** The numbers in a value of three.js, or null if it is something else. */
@@ -345,7 +367,7 @@ export class SecondEye {
 
   private lookAt(drawn: Drawn): Look {
     const own = this.ownOf(drawn);
-    return { pipeline: drawn.pipeline, groups: drawn.getBindings().map((g) => this.backend.get(g).group), numbers: own.map((b) => bytes(b.buffer!).slice()), own };
+    return { pipeline: drawn.pipeline, groups: drawn.getBindings().map((g) => this.backend.get(g).group), numbers: own.map(copyOf), own };
   }
 
   private listen(): void {
