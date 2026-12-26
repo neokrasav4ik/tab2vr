@@ -33,6 +33,12 @@ describe('steps that count from the middle of the picture', () => {
       step('vec3 p = vec3((vUv * 2. - 1.) * size, -1.); vec2 q = p.xy / size * .5 + .5; gl_FragColor = texture2D(map, vUv) + texture2D(map, q);'),
     ]) expect(aboutMiddle(s)).toBe(s);
   });
+  it('functions that three.js adds and nothing calls do not count, those that are called do', () => {
+    const more = 'vec3 ray(vec2 p) { return vec3((p*2.-1.)*size, -1.); }\nvec3 packNormalToRGB( const in vec3 normal ) {\n\treturn normalize( normal ) * 0.5 + 0.5;\n}';
+    expect(aboutMiddle(step('gl_FragColor = texture2D(map, vUv) + dot(ray(vUv), sun);', more))).toContain(`(p*2.-2.0*${MIDDLE}-1.)*size`);
+    const s = step('gl_FragColor = texture2D(map, vUv) + texture2D(map, packNormalToRGB(ray(vUv)).xy);', more);
+    expect(aboutMiddle(s)).toBe(s);
+  });
   it('shaders without a place of the picture, and numbers that only look like the middle', () => {
     for (const s of ['void main() { gl_FragColor = vec4(1.); }', step('vec3 n = texture2D(map, vUv).xyz * 2. - 1.; gl_FragColor = vec4(n, 1.);'), step('gl_FragColor = texture2D(map, vUv) * (3. / vUv.x - .5);'), step('// vUv - .5\n gl_FragColor = texture2D(map, vUv);')]) expect(aboutMiddle(s)).toBe(s);
   });

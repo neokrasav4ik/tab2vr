@@ -30,6 +30,13 @@ function functions(code: string): Fn[] {
   });
 }
 
+/** What runs when `main` does: three.js puts many functions into every shader that nothing there calls. */
+function running(code: string, fns: Fn[], main: Fn): string {
+  const reached = new Set([main]);
+  for (const f of reached) for (const [, name] of code.slice(f.body, f.to).matchAll(/\b(\w+)\s*\(/g)) for (const g of fns) if (g.name === name) reached.add(g);
+  return [...reached].map((f) => code.slice(f.body, f.to)).join('\n');
+}
+
 /** The code without calls that make one number of a place: that is no place any more. */
 function placesOnly(text: string): string {
   for (let m; (m = /\b(?:length|dot|distance)\s*\(/.exec(text));) {
@@ -93,7 +100,7 @@ export function aboutMiddle(source: string): string {
     }
     found.push(...here.map(({ at, put }) => ({ at: f.body + at, put })));
   }
-  if (!found.length || (rays && new RegExp(String.raw`\*\s*0?\.50*\s*\+\s*${HALF}`).test(code))) return source; // it looks for places in the picture by itself
+  if (!found.length || (rays && new RegExp(String.raw`\*\s*0?\.50*\s*\+\s*${HALF}`).test(running(code, fns, main)))) return source; // it looks for places in the picture by itself
   const first = declared[0]!;
   let out = source;
   for (const { at, put } of [...found, { at: first.index + first[0].length, put: ` uniform highp vec2 ${MIDDLE};` }].sort((a, b) => b.at - a.at)) out = out.slice(0, at) + put + out.slice(at);
