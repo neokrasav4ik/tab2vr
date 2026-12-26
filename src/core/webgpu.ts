@@ -143,10 +143,25 @@ export function withoutHeadset(r: GpuRenderer, draw: () => void): void {
   try { draw(); } finally { r.setOutputRenderTarget(target); }
 }
 
-interface TslNode { isPassNode?: boolean; traverse?(callback: (n: TslNode) => void): void }
+interface TslNode { isPassNode?: boolean; getChildren?(): Iterable<TslNode>; traverse?(callback: (n: TslNode) => void): void }
 /** TSL pass(scene, camera): a node that draws the scene when the picture that uses it is drawn. */
 interface PassNode extends TslNode { scene: Scene; camera: PerspectiveCamera; getLayers?(): { mask: number } | null }
 export interface ScenePass { scene: Scene; camera: PerspectiveCamera; mask: number }
+
+/**
+ * Every node of a graph, once. The traverse() of older three.js goes again through a node for each way that leads to it, and a
+ * picture made in steps has very many ways: a page then stood still for seconds.
+ */
+function eachNode(first: TslNode, look: (n: TslNode) => void): void {
+  if (!first.getChildren) { first.traverse?.(look); return; }
+  const seen = new Set<TslNode>(), left = [first];
+  for (let n = left.pop(); n; n = left.pop()) {
+    if (seen.has(n)) continue;
+    seen.add(n);
+    look(n);
+    left.push(...[...n.getChildren?.() ?? []].reverse()); // in the order of traverse(): the first scene found counts
+  }
+}
 
 /** Finds the scenes that a RenderPipeline draws, from its full-screen quad. */
 export class ScenePasses {
@@ -158,7 +173,7 @@ export class ScenePasses {
     let passes = this.known.get(output);
     if (!passes) {
       const found: PassNode[] = [];
-      output.traverse?.((n) => { if (n.isPassNode && (n as PassNode).scene?.isScene) found.push(n as PassNode); });
+      eachNode(output, (n) => { if (n.isPassNode && (n as PassNode).scene?.isScene) found.push(n as PassNode); });
       this.known.set(output, passes = found);
     }
     // The page may change the camera of a pass at any time.
