@@ -6,6 +6,7 @@ import { asksName } from './name-field';
 import { denseSide, fillsOf, gradientColor, hasCut, shownPart, type Cut, type PageArt } from './page-art';
 import { paintDrawings, withAlpha, type Drawing } from './page-drawings';
 import { overlap } from './hud-pieces';
+import { hasNumber, liveNumber, tidy, type LiveNumber } from './live-numbers';
 import { isLikelyKey, keyCapOf, makeRoom, type Edit, type Hints } from './hints';
 
 export const PANEL_TAG = 'tab2vr-panel';
@@ -52,7 +53,9 @@ export interface Layout { width: number; height: number; items: TextItem[]; boxe
   /** panels over a large part of the window: a menu needs them, a HUD would only darken the game */
   wide?: Wide[];
   /** whose the texts are */
-  from?: ReadonlyMap<TextItem | Box, Element> }
+  from?: ReadonlyMap<TextItem | Box, Element>;
+  /** texts with a number in them */
+  numbers?: LiveNumber[] }
 
 /** Elements that are fading in or out are left out: they flickered. */
 const MIN_OPACITY = 0.5;
@@ -118,6 +121,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
 
   const from = new Map<TextItem | Box, Element>(), panels: Panels = [], wide: Array<[Element, Wide, Box]> = [];
   out.from = from;
+  const numbers: LiveNumber[] = out.numbers = [];
   const isUnder = (it: TextItem): boolean => { const el = from.get(it); return !!el && isHidden(win, panels, el, it); };
 
   const addText = (r: DOMRect, text: string, cs: CSSStyleDeclaration, opacity: number, own: boolean, zoom: number) => {
@@ -171,6 +175,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       const text = tidy(raw);
       addText(rects[0]!, text, cs, opacity, own, zoomOf(el));
       if (edits.length) reword(text, tidy(applyEdits(raw, edits)), cs, hints!.lists(el));
+      else if (!own && hasNumber(raw)) { const n = liveNumber(node, out.items.at(-1)!, raw, cs.textTransform === 'uppercase'); if (n) numbers.push(n); }
       together();
       return;
     }
@@ -411,7 +416,6 @@ export function joinSticks(items: TextItem[], hints: Pick<Hints, 'stick'>): Text
   return out;
 }
 
-const tidy = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 export function applyEdits(text: string, edits: Edit[]): string {
   return [...edits].reverse().reduce((s, e) => s.slice(0, e.start) + e.text + s.slice(e.end), text);

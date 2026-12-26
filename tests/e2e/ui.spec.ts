@@ -45,6 +45,36 @@ test('HUD text shows up only when turned on', async ({ page }) => {
   expect(await screen(page)).toMatchObject({ state: 'hud', texts: 1 });
 });
 
+test('a number of the HUD keeps up with a page that is slow to read', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    const seen = window as unknown as { shown: number }, { fillText } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.fillText = function (...a) { const n = /^(\d+) KM\/H$/.exec(a[0]); if (n) seen.shown = +n[1]!; return fillText.apply(this, a); };
+  });
+  await open(page, 'ui=hud');
+  await page.evaluate(() => {
+    const big = document.createElement('div'), speed = document.createElement('div');
+    big.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden';
+    big.innerHTML = '<p><b>a</b><i>b</i></p>'.repeat(1500);
+    speed.style.cssText = 'position:fixed;right:20px;bottom:20px;font:24px sans-serif;color:#fff;text-transform:uppercase';
+    document.body.append(speed, big);
+    let n = 0;
+    const next = () => { speed.textContent = `${++n} km/h`; };
+    next(); setInterval(next, 50);
+    const busy = () => { const t = performance.now(); while (performance.now() - t < 25); requestAnimationFrame(busy); };
+    busy();
+  });
+  await enterVrByKey(page);
+  await expect.poll(() => screen(page), { timeout: 15_000 }).toMatchObject({ state: 'hud' });
+  const lag = () => page.evaluate(() => (parseInt(document.body.innerText.match(/(\d+) KM\/H/)![1]!) - (window as unknown as { shown: number }).shown) * 50);
+  await page.waitForTimeout(2000);
+  const lags: number[] = [];
+  for (let i = 0; i < 25; i++) { lags.push(await lag()); await page.waitForTimeout(130); }
+  lags.sort((a, b) => a - b);
+  await info.attach('lag', { body: JSON.stringify(lags), contentType: 'application/json' });
+  expect(lags[12], 'ms, half of the time').toBeLessThan(600);
+  expect(await errors(page)).toEqual([]);
+});
+
 test('leaves out hidden, clipped and fading text', async ({ page }) => {
   await open(page, 'ui=menu');
   await page.keyboard.press('Alt+h');
