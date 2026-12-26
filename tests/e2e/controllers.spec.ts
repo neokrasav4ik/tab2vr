@@ -297,13 +297,14 @@ for (const three of ['three', 'three-r150']) {
     expect((await depth()).shift / one.shift).toBeLessThan(0.35);
     expect(await menu()).toBeCloseTo(1);
 
-    // Head movements are scaled too: half a meter towards the box is an eighth of a meter here.
+    // Head movements are scaled too: half a meter towards the box is an eighth of a meter here. Measured against the same world: at the start the menu still covers more or less of the box.
+    const far = (await depth()).size;
     await page.evaluate(() => { window.__xrDevice.position.z -= 0.5; });
     await page.waitForTimeout(300);
     const near = (await depth()).size;
     await page.evaluate(() => { window.__xrDevice.position.z += 0.5; });
-    expect(near / one.size).toBeGreaterThan(1.1);
-    expect(near / one.size).toBeLessThan(1.6);
+    expect(near / far).toBeGreaterThan(1.1);
+    expect(near / far).toBeLessThan(1.6);
 
     // The ray still works, the slider moves in both directions, and "Reset view" brings it all back.
     await openSettings(page);
