@@ -6,7 +6,7 @@ import { MenuPictures } from './menu-pictures';
 import { Hints } from './hints';
 import { HudPieces, type Placed } from './hud-pieces';
 import { renameKeyCaps } from './key-caps';
-import { anyVisible, applyEdits, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readingPictures, OwnAim, viewOf, withoutShades, withoutUnder, type Content, type Layout, type Picture, type Rect, type ScreenState } from './page-ui';
+import { anyVisible, applyEdits, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readingPictures, OwnAim, viewOf, withoutShades, withoutUnder, type Content, type Layout, type Picture, type Rect, type ScreenState, type TextItem } from './page-ui';
 import { PageArt } from './page-art';
 import { PageCanvases } from './page-canvases';
 import { PageDrawings } from './page-drawings';
@@ -16,6 +16,7 @@ import { CanvasReader } from './small-copy';
 import { PictureGate } from './picture-gate';
 import type { Profile } from './profile';
 import { ReadingPace } from './reading-pace';
+import { refresh, type LiveNumber } from './live-numbers';
 import type { Settings } from './settings';
 
 const UPDATE_MS = 200;
@@ -79,6 +80,9 @@ export class UiMirror {
   private spent = 0;
   private readonly pace = new ReadingPace();
   private again = false;
+  /** What is on the screen: its numbers, and how a few of its parts are drawn once more. */
+  private live: { numbers: LiveNumber[]; again(places: Rect[]): Generator<void, void> } | null = null;
+  private counting: Generator<void, void> | null = null;
   private readonly screens = new WeakMap<object, FlatScreen>();
   private screen: FlatScreen | null = null;
   private timer: number | null = null;
@@ -172,6 +176,7 @@ export class UiMirror {
     let half = false;
     this.timer = this.win.setInterval(() => {
       half = !half;
+      if (half) this.count();
       if (!half || (this.hole && this.now() - this.aim.shotAt < SHOOTS && this.cost < QUICK)) this.update();
     }, UPDATE_MS / 2);
   }
@@ -180,7 +185,7 @@ export class UiMirror {
     if (this.timer !== null) this.win.clearInterval(this.timer);
     if (this.soon !== null) this.win.clearTimeout(this.soon);
     if (this.step !== null) this.win.clearTimeout(this.step);
-    this.timer = this.soon = this.step = this.going = null;
+    this.timer = this.soon = this.step = this.going = this.live = this.counting = null;
     this.again = false;
     this.pointing = false;
     this.screen = null;
@@ -268,28 +273,50 @@ export class UiMirror {
     this.going = this.updating(this.screen);
     this.spent = 0;
     this.pace.ends(this.now());
-    this.goOn();
+    if (this.step === null) this.goOn();
+  }
+
+  /** The numbers that have changed since the page was read. While the page is being read they take the place of a piece of that. */
+  private count(): void {
+    if (!this.live?.numbers.length || this.counting) return;
+    this.counting = this.recount(this.live);
+    if (this.step === null) this.goOn();
+  }
+  private *recount(live: NonNullable<UiMirror['live']>): Generator<void, void> {
+    const places = refresh(live.numbers);
+    if (!places.length) return;
+    this.drawn = 'numbers'; // the next reading is compared part by part
+    yield;
+    for (const _ of live.again(places)) { yield; if (this.live !== live) return; }
   }
 
   /** Between frames of the headset there is little time, less than an update of a big page takes. */
   private goOn(): void {
     this.step = null;
     const t0 = this.now(), piece = this.pace.piece(t0);
-    let done = false, waits = false;
+    let done = false, waits = false, counted = 0;
     try {
       do {
+        if (this.counting) {
+          if (this.counting.next().done) this.counting = null;
+          counted = this.now() - t0;
+          done = !this.counting && !this.going;
+          continue;
+        }
         const step = this.going?.next();
         done = !step || !!step.done;
         waits = step?.value === true;
       } while (!done && !waits && this.now() - t0 < piece);
     } catch (e) {
       done = true;
+      this.counting = null;
       if (++this.errors <= 3) this.log.error('menu screen', e);
     }
     const now = this.now();
     this.pace.ends(now);
-    this.spent += now - t0;
+    this.spent += now - t0 - counted;
     if (!done) { this.step = this.win.setTimeout(() => this.goOn(), NEXT_STEP); return; }
+    if (!this.going) return;
     this.going = null;
     this.looks++;
     this.cost = this.cost ? this.cost * 0.8 + this.spent * 0.2 : this.spent;
@@ -299,7 +326,7 @@ export class UiMirror {
   /** Yields after each piece of work; true: there is nothing to do yet. */
   private *updating(screen: FlatScreen): Generator<boolean | void, void> {
     const { settings } = this, began = this.now();
-    if (!this.enabled()) { this.state = 'empty'; this.barShift = 0; this.far = []; this.fitter.restore(); return; }
+    if (!this.enabled()) { this.state = 'empty'; this.barShift = 0; this.far = []; this.live = null; this.fitter.restore(); return; }
     if (this.page.fitMenus) this.fitter.update(this.page.fitMenus);
     yield;
     const world = this.game && this.worldSeen ? this.drawings.overWorld() : [], names = this.game && this.labels ? yield* this.labels.finding(!this.hole) : [];
@@ -381,20 +408,29 @@ export class UiMirror {
     const visible = content.items.length > 0 || !!content.pictures?.length || !!content.drawings?.length || !!message || pointing;
     const { width, height } = layout;
     const view = viewOf(layout, settingsRect, barRoomOf(this.bar));
+    const numbers = content.state === 'hud' && !settingsOpen && layout.numbers?.length ? layout.numbers.filter((n) => content.items.includes(n.item)) : [];
+    refresh(numbers);
+    this.live = null;
     const next = visible ? sameness([width, height, view, this.size, content, message, settingsOpen, pointing]) : '';
-    if (next === this.drawn && !content.pictures?.some(unknown)) return; // what is in a canvas can't be compared
+    const same = next === this.drawn && !content.pictures?.some(unknown); // what is in a canvas can't be compared
     this.drawn = next;
     if (!visible) return;
     screen.fit(shapeOf(this.size, { width, height }, view), content.state === 'hud' ? HUD_PIXELS : undefined);
     const { pixels } = screen, backdrop = settingsOpen ? 'solid' : pointing ? 'frame' : 'none';
     const s = pixels.width / view.w;
     const on = (p: Part) => contentIn(content, { x: view.x + p.x / s, y: view.y + p.y / s, w: p.w / s, h: p.h / s });
-    yield* screen.showing((p) => {
+    const key = (p: Part) => {
       const here = on(p), middle = MESSAGE_AT * pixels.height, room = pixels.width * 0.03;
       const says = p.y < middle + room && p.y + p.h > middle - room ? message : '';
       if (here.pictures?.some(unknown)) return null;
       return here.items.length || here.boxes.length || here.wide || here.pictures || here.drawings || says || backdrop !== 'none' ? sameness([view, here, says, backdrop]) : '';
-    }, (ctx, p) => drawPageUi(ctx, view, on(p), message, backdrop, pixels, p));
+    };
+    const paint = (ctx: CanvasRenderingContext2D, p: Part) => drawPageUi(ctx, view, on(p), message, backdrop, pixels, p);
+    if (numbers.length) {
+      const near = (places: Rect[], p: Part) => contentIn({ state: 'hud', items: places as TextItem[], boxes: [] }, { x: view.x + p.x / s, y: view.y + p.y / s, w: p.w / s, h: p.h / s }).items.length > 0;
+      this.live = { numbers, again: (places) => screen.showing(key, paint, (p) => near(places, p)) };
+    }
+    if (!same) yield* screen.showing(key, paint);
   }
 
   /** The page's canvases over its game. One over the whole window is shown by what is on it, and what hangs at its edges is large enough to read. */
@@ -406,7 +442,7 @@ export class UiMirror {
       const pieces = large(p) ? yield* this.pieces.of(canvas, p, { w, h }, others) : null, a = p.h * (p.hole ?? 0);
       const back = { ...(p.back && { back: p.back }), ...(p.opacity !== undefined && { opacity: p.opacity }) }, without = a ? { without: [{ x: p.x + (p.w - a) / 2, y: p.y + (p.h - a) / 2, w: a, h: a }] } : {};
       if (pieces) for (const { from, to } of pieces) parts.push({ canvas, from, to, p: { canvas, ...to, ...back, ...without } });
-      else parts.push({ canvas, from: { x: 0, y: 0, w: canvas.width, h: canvas.height }, to: { x: p.x, y: p.y, w: p.w, h: p.h }, p });
+      else parts.push({ canvas, from: p.from ?? { x: 0, y: 0, w: canvas.width, h: canvas.height }, to: { x: p.x, y: p.y, w: p.w, h: p.h }, p });
     }
     if (!parts.length) return out;
     const sheet = yield* this.pieces.sheet(parts, HUD_PIXELS / w);

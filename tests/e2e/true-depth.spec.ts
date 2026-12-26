@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Depth, LiveDepth } from './depth-probe';
-import { enterVr as enter, frames, putCardsAway, sameSharpness } from './helpers';
+import { enterVr as enter, eyes, frames, putCardsAway, sameSharpness } from './helpers';
 
 /** The lenses of a real headset look outwards and down. With even ones, two equal pictures look like a faraway scene, not like two pictures. */
 const unevenLenses = (): void => {
@@ -53,6 +53,28 @@ for (const three of ['three', 'three-r150']) for (const [name, address] of [['on
     expect(errors).toEqual([]);
   });
 }
+
+for (const steps of [100, 0]) test(`each eye sees everything where it is at speed, too: ${steps ? 'in steps of a hundredth of a second' : 'with the clock'}`, async ({ page }) => {
+  const errors = await open(page, `/?mode=composer&matrices=ahead&pace=10&steps=${steps}`);
+  await enterVr(page);
+  await page.waitForTimeout(2500);
+  for (let k = 0; k < 2; k++) {
+    const depth = await measure(page), main = depth.worlds.find((w) => w.main)!;
+    expect(depth.worlds.filter((w) => !w.ok), JSON.stringify(main.dots)).toEqual([]);
+    expect(main.dots.length).toBeGreaterThan(5);
+    expect(main.dots.filter((d) => Math.abs(d.across) > 0.2 || d.off > 0.5).length, JSON.stringify(main.dots)).toBeLessThan(2);
+  }
+  expect(errors).toEqual([]);
+});
+
+for (const three of ['three', 'three-r150', 'three-r128']) test(`${three}: what the page draws about the middle of its picture is straight ahead of each eye, and gone from there on the page again`, async ({ page }) => {
+  const errors = await open(page, `/?three=${three}&mode=composer&spot=on`), flat = await eyes(page, 'magenta');
+  await enterVr(page);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'magenta'); return Math.min(left.count, right.count) < 100 ? 0 : +(left.x - right.x).toFixed(2); }, { timeout: 20_000 }).toBeCloseTo(0.24, 1);
+  await page.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'magenta'); return Math.abs(left.x - flat.left.x) + Math.abs(right.x - flat.right.x); }).toBeLessThan(0.02);
+  expect(errors).toEqual([]);
+});
 
 for (const [name, address] of [['a cockpit', 'mode=cockpit&hands=move'], ['a cockpit, bent like a lens', 'mode=cockpit&bend=0.17&hands=move'], ['steps on the picture', 'mode=composer']] as const) {
   test(`seen right in every frame while the head moves: ${name}`, async ({ page }) => {
@@ -115,3 +137,61 @@ for (const inside of [false, true]) test(`from a menu that goes through buffers 
   expect(main.dots.length).toBeGreaterThan(5);
   expect(errors).toEqual([]);
 });
+
+for (const [three, sun] of [['three', 'angle'], ['three', 'project'], ['three-r150', 'angle']] as const) {
+  test(`${three}: a glare that the page draws around its sun (${sun}) is where each eye has the sun`, async ({ page }) => {
+    const errors = await open(page, `/?three=${three}&mode=composer&sun=${sun}`);
+    await enterVr(page);
+    // Found out by the numbers changing: the head has to move.
+    await page.evaluate(() => { let n = 0; setInterval(() => { const a = Math.sin(n++ / 20) * 0.1; window.__xrDevice.quaternion.set(0, Math.sin(a), 0, Math.cos(a)); }, 30); });
+    await expect.poll(() => page.evaluate(() => Math.max(...(window as never as { __sunOff: number[] }).__sunOff)), { timeout: 20_000 }).toBeLessThan(0.002);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const three of ['three', 'three-r150']) {
+  test(`${three}: what the water shows is taken from where the player looks in VR, not from where the page turns its camera`, async ({ page }) => {
+    const errors = await open(page, `/?three=${three}&mode=hdr&mirror=looks`);
+    const up = () => page.evaluate(() => (window.__fixture as never as { mirror: number[] }).mirror[1]!);
+    expect(await up(), 'on the page').toBeCloseTo(-Math.sin(0.5), 2);
+    await enterVr(page);
+    await expect.poll(up, { message: 'level, as his head is' }).toBeCloseTo(0, 1);
+    await page.evaluate(() => { (window as never as { __xrDevice: { quaternion: { set(...q: number[]): void } } }).__xrDevice.quaternion.set(Math.sin(0.15), 0, 0, Math.cos(0.15)); });
+    await expect.poll(up, { message: 'and with it' }).toBeCloseTo(-Math.sin(0.3), 1);
+    // The eye sees further down than up, and at his feet the water shows what is as high above him.
+    const { lens, mirrorLens } = await page.evaluate(() => window.__fixture as never as { lens: number[]; mirrorLens: number[] });
+    const top = (m: number[]) => (1 + m[9]!) / m[5]!, bottom = (m: number[]) => (1 - m[9]!) / m[5]!;
+    expect(bottom(lens), 'uneven').toBeGreaterThan(top(lens) * 1.2);
+    expect(top(mirrorLens), 'nothing is missing at his feet').toBeGreaterThan(bottom(lens) * 0.999);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const three of ['three', 'three-r150']) {
+  test(`${three}: a page that asks where its player looks, for the water, does not turn him once more by his own turn`, async ({ page }) => {
+    const errors = await open(page, `/?three=${three}&mode=hdr&mirror=looks`);
+    const way = () => page.evaluate(() => (window.__fixture as never as { mirror: number[] }).mirror);
+    await enterVr(page);
+    await expect.poll(async () => (await way())[1]!, { message: 'the water is his by now' }).toBeCloseTo(0, 1);
+    await page.evaluate(() => {
+      const { rig } = window.__tab2vr as never as { rig: { follow(...a: unknown[]): void; world: { elements: number[] } } }, { follow } = rig, places: number[][] = [];
+      rig.follow = function (...a) { follow.apply(this, a); places.push(rig.world.elements.slice()); };
+      Object.assign(window, { __places: places });
+      const d = window.__xrDevice;
+      d.position.x += 0.3;
+      d.quaternion.set(0, Math.sin(0.15), 0, Math.cos(0.15));
+    });
+    await expect.poll(async () => (await way())[0]!, { message: 'as far as his head' }).toBeCloseTo(-Math.sin(0.3), 2);
+    // The page's camera stands still: so does the ground under him, however often he is placed on it in a frame.
+    await page.waitForFunction(() => (window as never as { __places: number[][] }).__places.length > 20);
+    const far = await page.evaluate(() => {
+      const all = (window as never as { __places: number[][] }).__places, first = all[0]!;
+      return { times: all.length, most: Math.max(...all.map((m) => Math.max(...m.map((v, i) => Math.abs(v - first[i]!))))) };
+    });
+    expect(far.times).toBeGreaterThan(10);
+    expect(far.most, 'nobody has moved the ground').toBeLessThan(0.001);
+    const ahead = await page.evaluate(() => (window.__fixture as never as { ahead: number[] }).ahead[0]!);
+    expect(ahead, 'where the page is to steer him is its own matter').toBeCloseTo(0, 3);
+    expect(errors).toEqual([]);
+  });
+}

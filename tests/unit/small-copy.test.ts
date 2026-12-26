@@ -1,23 +1,26 @@
 import { expect, it } from 'vitest';
 import { CanvasReader } from '../../src/core/small-copy';
 
-const run = (g: Generator<true, unknown>) => { let waits = 0; for (let s = g.next(); ; s = g.next()) { if (s.done) return { value: s.value, waits }; if (++waits > 5000) throw new Error('waits for ever'); } };
+const run = (g: Generator<true, unknown>) => { let waits = 0; for (let s = g.next(); ; s = g.next()) { if (s.done) return { value: s.value, waits }; if (++waits > 20000) throw new Error('waits for ever'); } };
 
 /** A window whose graphics context is ready after `after` looks. */
 function windowWith({ after = 3, fails = null as Error | null, context = true }) {
   let looks = 0, at = 0, asked2d = 0;
-  const parts: number[][] = [];
+  const parts: number[][] = [], fetched: unknown[] = [], asked: number[][] = [];
+  let bound: unknown;
   const gl = new Proxy({}, { get: (_, k) => {
     if (k === 'getSyncParameter') return () => (++looks > after ? 'SIGNALED' : 'no');
     if (k === 'isContextLost') return () => false;
     if (k === 'texImage2D') return () => { if (fails) throw fails; };
-    if (k === 'getBufferSubData') return (_t: unknown, from: number, out: Uint8ClampedArray, at: number, n: number) => { parts.push([from, at, n]); out.fill(7, at, at + n); };
+    if (k === 'bindBuffer') return (_t: unknown, b: unknown) => { bound = b; };
+    if (k === 'readPixels') return (_x: number, y: number, _w: number, h: number) => { asked.push([y, h]); };
+    if (k === 'getBufferSubData') return (_t: unknown, from: number, out: Uint8ClampedArray, at: number, n: number) => { parts.push([from, at, n]); fetched.push(bound); out.fill(7, at, at + n); };
     if (typeof k === 'string' && k === k.toUpperCase()) return k;
     return () => ({});
   } });
   const flat = { canvas: { width: 0, height: 0 }, clearRect() {}, drawImage() {}, getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4).fill(9) }) };
   const win = { performance: { now: () => (at += 1) }, OffscreenCanvas: class { getContext() { return context ? gl : null; } }, document: { createElement: () => ({ getContext: () => { asked2d++; return flat; } }) } };
-  return { win: win as unknown as Window & typeof globalThis, parts, get asked2d() { return asked2d; } };
+  return { win: win as unknown as Window & typeof globalThis, parts, fetched, asked, get asked2d() { return asked2d; } };
 }
 const canvas = { width: 200, height: 100 } as HTMLCanvasElement;
 
@@ -26,6 +29,11 @@ it('the pixels are fetched once the graphics card has them, the game goes on mea
   expect(value).toEqual(new Uint8ClampedArray(200).fill(7));
   expect(waits).toBe(3);
   expect(w.asked2d).toBe(0);
+});
+it('a card that is busy for seconds does not stop the game', () => {
+  const { value, waits } = run(new CanvasReader(windowWith({ after: 4000 }).win).part(canvas, 10, 5));
+  expect(value).toEqual(new Uint8ClampedArray(200).fill(7));
+  expect(waits).toBe(4000);
 });
 it('a card that never answers does not stop it for ever', () => {
   expect(run(new CanvasReader(windowWith({ after: Infinity }).win).small(canvas, 10, 5)).value).toEqual(new Uint8ClampedArray(200).fill(7));
@@ -44,5 +52,9 @@ it('a large one is fetched part by part, with the game in between', () => {
   expect((value as Uint8ClampedArray).length).toBe(whole);
   expect(waits).toBe(w.parts.length - 1);
   expect(w.parts.length).toBeGreaterThan(2);
-  expect(w.parts.reduce((n, [from, at, size]) => { expect([from, at]).toEqual([n, n]); return n + size!; }, 0)).toBe(whole);
+  expect(w.parts.reduce((n, [from, at, size]) => { expect([from, at]).toEqual([0, n]); return n + size!; }, 0)).toBe(whole);
+  // fetched a second time from the same one the browser asks the card again, and the page stops until it is done with the game's frame
+  expect(new Set(w.fetched).size).toBe(w.parts.length);
+  expect(w.asked.reduce((y, [from, rows]) => { expect(from).toBe(y); return y + rows!; }, 0)).toBe(300);
+  expect(w.parts.map(([, , size]) => size)).toEqual(w.asked.map(([, rows]) => rows! * 1000 * 4));
 });

@@ -9,7 +9,7 @@ const TURN = 0.95; // cosine between two frames: a wheel turns further, and only
 interface Seen { at: Float64Array; before: Float64Array; frame: number; count: number }
 
 /** How far the matrix has moved. */
-const stepOf = (a: ArrayLike<number>, b: ArrayLike<number>): number => Math.hypot(a[12]! - b[12]!, a[13]! - b[13]!, a[14]! - b[14]!);
+export const stepOf = (a: ArrayLike<number>, b: ArrayLike<number>): number => Math.hypot(a[12]! - b[12]!, a[13]! - b[13]!, a[14]! - b[14]!);
 
 /** `now` moved on by `k` steps like the one from `before`. False: it does not move. */
 export function moveOn(now: ArrayLike<number>, before: ArrayLike<number>, k: number, out: number[] | Float32Array | Float64Array): boolean {
@@ -25,7 +25,7 @@ export function moveOn(now: ArrayLike<number>, before: ArrayLike<number>, k: num
   return true;
 }
 
-interface Moved { o: Object3D; own: Matrix4['elements']; to: Matrix4['elements'] }
+export interface Moved { o: Object3D; own: Matrix4['elements']; to: Matrix4['elements'] }
 
 /** The bones of a body are placed in the world: its own place goes with them, or it would be moved on twice. */
 function bind(o: Object3D): void {
@@ -38,6 +38,33 @@ function instead<T extends object, K extends keyof T>(o: T, name: K, make: (thei
   const own = Object.getOwnPropertyDescriptor(o, name);
   Object.defineProperty(o, name, { value: make(o[name]), configurable: true, writable: true });
   return () => { if (own) Object.defineProperty(o, name, own); else delete o[name]; };
+}
+
+/** These are where they are moved on to, whenever three.js draws, until what this returns is called: then everything is where the page has put it. */
+export function holdMoved(scene: Scene, moved: readonly Moved[]): () => void {
+  // three.js places everything anew before it draws (before r152 whatever `matrixWorldAutoUpdate` says): moved on right after that
+  const place = () => { for (const { o, to } of moved) { o.matrixWorld.fromArray(to); bind(o); } };
+  const back = instead(scene, 'updateMatrixWorld', (theirs) => (force?: boolean) => { theirs.call(scene, force); place(); });
+  place();
+  return () => {
+    back();
+    for (const { o, own } of moved) { o.matrixWorld.fromArray(own); bind(o); o.matrixWorldNeedsUpdate = true; }
+  };
+}
+
+/** `draw` with these where they are moved on to, the camera too. */
+export function drawMoved(scene: Scene, camera: PerspectiveCamera, moved: readonly Moved[], draw: () => void): void {
+  const undo = holdMoved(scene, moved);
+  const back = instead(camera, 'updateWorldMatrix', () => () => { /* it is where it has to be */ });
+  try { draw(); } finally { back(); undo(); }
+}
+
+/** `run` with the camera there. */
+export function withCameraAt(camera: PerspectiveCamera, at: Moved | null, run: () => void): void {
+  if (!at) return run();
+  const back = instead(camera, 'updateWorldMatrix', () => () => { /* it is where it has to be */ });
+  camera.matrixWorld.fromArray(at.to);
+  try { run(); } finally { back(); camera.matrixWorld.fromArray(at.own); }
 }
 
 export class SkippedFrame {
@@ -86,16 +113,7 @@ export class SkippedFrame {
     };
     scene.traverseVisible(move);
     move(camera);
-    // three.js places everything anew before it draws (before r152 whatever `matrixWorldAutoUpdate` says): moved on right after that
-    const place = () => { for (const { o, to } of moved) { o.matrixWorld.fromArray(to); bind(o); } };
-    const undo = [
-      instead(scene, 'updateMatrixWorld', (theirs) => (force?: boolean) => { theirs.call(scene, force); place(); }),
-      instead(camera, 'updateWorldMatrix', () => () => { /* it is where it has to be */ }),
-    ];
-    try { place(); draw(); } finally {
-      for (const back of undo) back();
-      for (const { o, own } of moved) { o.matrixWorld.fromArray(own); bind(o); o.matrixWorldNeedsUpdate = true; }
-    }
+    drawMoved(scene, camera, moved, draw);
     return moved.length > 0;
   }
 

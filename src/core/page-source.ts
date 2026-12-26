@@ -1,6 +1,6 @@
 // What a page's own scripts say about its controls, where no text on the page does yet: the list for its help screen, and which button of a
 // gamepad does what. Only read, in small pieces between other work; nothing of it is run or kept.
-import { actOf, codesOf, onlyKeys } from './key-words';
+import { actOf, codesOf, dragsIn, onlyKeys } from './key-words';
 
 export interface Said {
   /** keys as the page writes them → what they do */
@@ -19,6 +19,30 @@ export interface Said {
   uses?: string[];
   /** The scripts name keys that usually move something. False: all of them have been read, and none does. */
   moves?: boolean;
+  /** Every key that the scripts name, where all of them have been read and they name their keys by code: another one does nothing here. */
+  reads?: string[];
+  /** with that: is there a word of a weapon anywhere in them */
+  arms?: boolean;
+  /** the view turns while the mouse drags the picture */
+  drags?: boolean;
+}
+
+/** `code === "KeyR"`, `has('Space')`. */
+const NAMED_KEY = /["'`](Key[A-Z]|Space|(?:Shift|Control|Alt)(?:Left|Right))["'`]/g;
+/** Keys by their letter, or put together: what is read cannot be told from the codes. */
+const BY_LETTER = /\.key(?:\.toLowerCase\(\))?\s*={2,3}\s*["'`][a-z]["'`]|["'`]Key["'`]\s*\+|`Key\$\{/;
+/** Not "shoot" and "recoil": plants and springs have these too. */
+const WEAPON = /\bammo(?![a-z])|[wW]eapon|[bB]ullet|[mM]uzzle|[gG]renade|[pP]rojectile/;
+/** Takes in one more piece of a script. */
+export function keysNamed(piece: string, all: { codes: Set<string>; letters: boolean; arms: boolean }): void {
+  for (const [, code] of piece.matchAll(NAMED_KEY)) all.codes.add(code!);
+  if (/\.shiftKey/.test(piece)) all.codes.add('ShiftLeft');
+  all.letters ||= BY_LETTER.test(piece);
+  all.arms ||= WEAPON.test(piece);
+}
+/** … and at the end, whether that is all that does anything. */
+export function onlyThese({ codes, letters, arms }: { codes: Set<string>; letters: boolean; arms: boolean }): Pick<Said, 'reads' | 'arms'> {
+  return !letters && ['KeyW', 'KeyA', 'KeyS', 'KeyD'].every((c) => codes.has(c)) ? { reads: [...codes], arms } : {};
 }
 
 const PIECE = 1 << 18, OVERLAP = 2000; // letters
@@ -257,25 +281,36 @@ function settingsIn(text: string): Said['pad'] {
 }
 
 const PAD_BUTTONS: Record<string, number> = { A: 0, B: 1, X: 2, Y: 3, LB: 4, L1: 4, RB: 5, R1: 5, LT: 6, L2: 6, RT: 7, R2: 7 };
-/** "Press A to pedal. Use LT for the front brake, RT for the rear or B for both." */
-const TOLD = /(?:\b(?:press|hold|use|tap|pull|squeeze)\s+(?:the\s+)?|[,;]\s+|\b(?:or|and)\s+)(A|B|X|Y|LB|RB|LT|RT|L1|R1|L2|R2)\s+(?:to|for)\s+(?:the\s+|your\s+)?([a-z][a-z' ]{1,40}?)(?=[.,;!<]|\s+(?:or|and)\s+(?:A|B|X|Y|[LR][BT12])\s|\s*$)/g;
-const SIDE = /^(?:front|rear|left|right)$/;
+/** "Press A to pedal. Use LT for the front brake, RT for the rear or B for both.", "Gamepad: triggers for throttle, bumpers for rudder, A or ✕ to jump" */
+const TOLD = /(?:\b(?:press|hold|use|tap|pull|squeeze)\s+(?:the\s+)?|[,;:]\s+(?:the\s+)?|\b(?:or|and)\s+)(A|B|X|Y|LB|RB|LT|RT|L1|R1|L2|R2|triggers|bumpers)(?:\s*(?:\/|\bor\b)\s*(A|B|X|Y|[LR][BT12]|[✕×○◯□△]))?\s+(?:to|for)\s+(?:the\s+|your\s+)?([a-z][a-z' ]{1,40}?)(?=[.,;!</]|\s+(?:or|and)\s+(?:A|B|X|Y|[LR][BT12]|the\s+(?:triggers|bumpers)|triggers|bumpers)\s|\s*$)/g;
+const SIDE = /^(?:front|rear|left|right)$/, ASKS = /\b(?:[Pp]ress|[Hh]old|[Uu]se|[Tt]ap|[Pp]ull) (?:the )?(?:A|B|X|Y|[LR][BT12]) (?:to|for)\b/, FOR_PADS = /\b(?:gamepad|controller|triggers|bumpers)\b/i;
+/** What the left and the right one of a pair do, where the page has one word for both. */
+function eachSide(does: string): [string, string] {
+  if (/^(?:throttle|speed)$/.test(does)) return ['throttle down', 'throttle up'];
+  if (/^(?:rudder|yaw|roll|turn|steer|lean)$/.test(does)) return [does + ' left', does + ' right'];
+  const two = does.split(/\s+and\s+/), brake = two.findIndex((w) => actOf(w) === 'brake');
+  return two.length === 2 && brake >= 0 ? [two[brake]!, two[1 - brake]!] : [does, does];
+}
 /** What the page says of the buttons in the sentences of its help: the surest of all, if it speaks of several. */
 export function toldIn(source: string): Said['pad'] {
   for (const [text] of source.matchAll(/[^<>`{}\\\n]{60,900}/g)) {
-    if (!/\b(?:[Pp]ress|[Hh]old|[Uu]se|[Tt]ap|[Pp]ull) (?:the )?(?:A|B|X|Y|[LR][BT12]) (?:to|for)\b/.test(text)) continue;
-    const pad: Said['pad'] = {};
+    if (!ASKS.test(text) && !FOR_PADS.test(text)) continue;
+    const pad: Said['pad'] = {}, put = (b: number | undefined, name: string) => { if (b !== undefined && !pad[b]) pad[b] = { name }; };
     let what = '';
-    for (const [, button, does] of text.matchAll(new RegExp(TOLD, 'gi'))) {
+    for (const [, button, other, does] of text.matchAll(new RegExp(TOLD, 'gi'))) {
+      const pair = /^triggers$/i.test(button!) ? 6 : /^bumpers$/i.test(button!) ? 4 : null;
+      if (pair !== null) { const [left, right] = eachSide(does!.toLowerCase()); put(pair, left); put(pair + 1, right); what = does!; continue; }
       const b = PAD_BUTTONS[button!];
       if (b === undefined || pad[b]) continue; // "a" is a word
       // "LT for the front brake, RT for the rear or B for both"
       const noun = what.split(' ').at(-1)!;
       what = SIDE.test(does!) && noun ? `${does} ${noun}` : does === 'both' && noun ? noun : does!;
-      pad[b] = { name: what };
+      put(b, what);
+      if (other) put(PAD_BUTTONS[other], what);
     }
-    const all = Object.values(pad);
-    if (all.length >= 4 && all.filter((p) => !/^(?:other|none)$/.test(actOf(p.name!))).length >= 3) return pad;
+    const all = Object.values(pad), known = all.filter((p) => !/^(?:other|none)$/.test(actOf(p.name!))).length;
+    // Where the text itself says that it is about a gamepad, five of its buttons are enough, whatever a game calls what they do.
+    if (all.length >= 4 && (known >= 3 || (known > 0 && all.length >= 5 && FOR_PADS.test(text)))) return pad;
   }
   return {};
 }
@@ -483,8 +518,10 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   const found = (p: Said['pad']) => (Object.keys(p).length ? p : null);
   let sides: Said['keys'] = [], keyed: Said['keys'] = [];
   let coded: Said['keys'] = [], dotted: Said['keys'] = [], colons: Said['keys'] = [], flips = false, escapes = false;
+  const named = { codes: new Set<string>(), letters: false, arms: false };
   const lines: string[] = [], translated = /^en/i.test(doc.documentElement.lang);
   const hear = (piece: string, first: boolean, last: boolean) => {
+    keysNamed(piece, named); // first: what breaks off further down must not make a key look unread
     if (!said.keys.length) said.keys = pairsIn(piece);
     if (!keyed.length) keyed = keyedIn(piece);
     if (!sides.length) sides = sidesIn(piece);
@@ -496,6 +533,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
     if (!dotted.length) dotted = dottedIn(piece);
     if (!colons.length) colons = colonsIn(piece);
     said.menu ||= menuIn(piece);
+    said.drags ||= dragsIn(piece);
     said.moves ||= movesIn(endsOff(piece, first, last));
     for (const [, code] of piece.matchAll(IN_CARS)) if (!said.uses?.includes(code!)) (said.uses ??= []).push(code!);
     if (!said.uses?.includes('Wheel') && wheelIn(piece)) (said.uses ??= []).push('Wheel');
@@ -526,7 +564,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   const next = async (): Promise<void> => {
     while (ahead.length < AHEAD && waits.length) ahead.push(load(waits.shift()!));
     const from = ahead.shift();
-    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (from || !whole) said.moves ||= undefined; else said.moves ??= false; if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!said.keys.length) said.keys = keyed.length ? keyed : dotted.length ? dotted : colons.length ? colons : coded; said.keys = [...said.keys, ...sides]; if (flips && !escapes) said.pause ??= 'KeyP'; if (!Object.keys(said.pad).length) said.pad = found(reads) ?? spelledIn(wordsOf(doc.body)); return done(said); }
+    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (from || !whole) said.moves ||= undefined; else { said.moves ??= false; Object.assign(said, onlyThese(named)); } if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!said.keys.length) said.keys = keyed.length ? keyed : dotted.length ? dotted : colons.length ? colons : coded; said.keys = [...said.keys, ...sides]; if (flips && !escapes) said.pause ??= 'KeyP'; if (!Object.keys(said.pad).length) said.pad = found(reads) ?? spelledIn(wordsOf(doc.body)); return done(said); }
     read(await from, 0);
   };
   void next();

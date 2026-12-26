@@ -4,7 +4,6 @@
   "autoPicture": true,
   "settings": { "levelHorizon": false, "hud": true },
   "menus": ".overlay:not(.hidden)",
-  "pictures": "#radar-canvas",
   "keys": {
     "left-stick-up": "KeyW", "left-stick-down": "KeyS", "left-stick-left": "KeyA", "left-stick-right": "KeyD",
     "right-stick-left": "KeyQ", "right-stick-right": "KeyE", "right-stick-up": "Equal", "right-stick-down": "Minus",

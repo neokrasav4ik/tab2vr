@@ -69,13 +69,18 @@ function firesOnly(words: KeyWords): boolean {
   return !words.way && words.words.some((w) => w.act === 'fire' && w.told && !w.code.startsWith('Button')) && !words.words.some((w) => /^(?:gas|brake|handbrake|gear|horn|car)$/.test(w.act));
 }
 
+/** The page says how to drive and names no shot: caught by a click, the mouse only looks around there, and the gas stays on its trigger. */
+function drivesOnly(words: KeyWords): boolean {
+  return words.drives && words.car && !words.words.some((w) => w.act === 'fire' || w.act === 'aim');
+}
+
 export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, clicks: shoots, cursor, points, words, strolls }: Style = {}): KeyMap {
   if (channel === 'gamepad' && shoots) return { [TRIGGER]: 'Button0' };
   if (!channel || channel === 'gamepad') return {};
   const mouse = channel === 'mouse', map: KeyMap = { ...WALK }, taken = new Set<string>(), acts = new Map<Control, Act>();
   // Where the cursor leads, a click is only needed if no key does the same: buttons do not change places once that is found out.
   const clicks = (button: string) => mouse || !!points || (!!cursor && !words?.either[button]);
-  const slots = flies ? FLYING : points || (mouse && !wheel) || (words && !wheel && firesOnly(words)) ? ON_FOOT : ANY;
+  const slots = flies ? FLYING : points || (mouse && !wheel && !(words && drivesOnly(words))) || (words && !wheel && firesOnly(words)) ? ON_FOOT : ANY;
   // Two or three words that nobody can place are no list of controls: they do not push out what is usual.
   const sure = !words || !!words.way || words.words.filter((w) => !/^(?:other|none|pause|again|map|items)$/.test(w.act)).length >= 3;
   const put = (control: Control, code: string, act: Act) => { map[control] = code; acts.set(control, act); taken.add(code); };

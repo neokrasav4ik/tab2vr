@@ -1,6 +1,6 @@
 // The screen with the page's menus on pages with three.js, drawn over the finished VR picture. Built from the page's own three.js classes.
 import type { BufferAttribute, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Texture, Vector3 } from 'three';
-import { CURSOR, DOT, DOWN, drawArrow, drawDot, drawRay, FlatScreen, rayStrip, tileCanvas, TILES, type Tile } from './flat-screen';
+import { CURSOR, DOT, DOWN, drawArrow, drawDot, drawRay, FlatScreen, onCpu, rayStrip, tileCanvas, TILES, type Tile } from './flat-screen';
 import { placeFar, type FarMark, type Flat, type Sight } from './far-marks';
 import type { CardPicture } from './hand-cards';
 import type { Laser } from './laser';
@@ -144,7 +144,7 @@ export class VrScreen extends FlatScreen<MeshTile> {
     const inWorld = (mesh: Mesh) => { mesh.matrixAutoUpdate = false; this.scene.add(mesh); return mesh; };
     this.sprite = (n) => {
       const image = canvas(), [mesh, texture] = quad(image, -100 + n, square);
-      return { mesh: inWorld(mesh), texture, ctx: image.getContext('2d')!, key: '' };
+      return { mesh: inWorld(mesh), texture, ctx: onCpu(image), key: '' };
     };
     [this.aimed] = quad(drawDot(canvas()), 0, square);
     inWorld(this.aimed);

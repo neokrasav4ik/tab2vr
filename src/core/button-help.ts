@@ -15,6 +15,7 @@ import { OverPictures } from './vr-screen';
 
 const RETRY_MS = 1000; // the page had nothing yet to make the pictures from
 const CHOSEN_MS = 140; // how long the page sees what was chosen from the ring
+const HELD_MS = 2200; // … and what it wants held down
 const NOW_MS = 300; // the page's hints for the moment are looked at so often
 const SOON_MS = 60; // while he takes off
 const AFTER = 1500; // the pictures stay so long after the last thing they had to say about the sticks
@@ -81,8 +82,10 @@ export class ButtonHelp {
     const { said } = this, { words } = this.on.controls;
     if (!said || !this.newKeys) return false;
     this.newKeys = false;
-    words.scripted = { ...(said.pause && { pause: said.pause }), ...(said.menu && { menu: true }), ...(said.uses && { uses: said.uses }), ...(said.moves !== undefined && { moves: said.moves }) };
-    return [words.readList(said.keys), !!said.pause, !!said.uses, 7 in this.names.pedals(words), said.moves === false].some(Boolean);
+    words.scripted = { ...(said.pause && { pause: said.pause }), ...(said.menu && { menu: true }), ...(said.uses && { uses: said.uses }), ...(said.moves !== undefined && { moves: said.moves }), ...(said.reads && { reads: said.reads, arms: said.arms }) };
+    const drags = !!said.drags && !words.dragLooks;
+    words.dragLooks ||= drags;
+    return [drags, words.readList(said.keys), !!said.pause, !!said.uses, 7 in this.names.pedals(words), said.moves === false, !!said.reads].some(Boolean);
   }
 
   /** The controls are others now, or their words. */
@@ -105,8 +108,8 @@ export class ButtonHelp {
     const { controls, gamepad, keys } = this.on, { gate } = gamepad;
     if (aims !== this.aims || looks !== this.looks) { this.aims = aims; this.looks = looks; this.stale = true; }
     const { left, right } = pads, moves = Math.hypot(left?.axes[2] ?? 0, left?.axes[3] ?? 0) > 0.3;
-    // What flies all the time is steered, and its right stick is the page's.
-    if (!plays || !aims || controls.flies || (controls.channel === 'gamepad' && this.names.flies)) { if (this.aloft.aloft) { this.aloft.forget(); this.stale = true; } }
+    // What flies all the time is steered, and its right stick is the page's. A car or a boat rolls on by itself, and is not in the air for that.
+    if (!plays || !aims || controls.flies || (controls.words.drives && controls.words.car) || (controls.channel === 'gamepad' && this.names.flies)) { if (this.aloft.aloft) { this.aloft.forget(); this.stale = true; } }
     else if (this.aloft.poll(moves, place.pos, place.pitch, now, this.hangs, place.yaw)) {
       this.stale = true;
       if (this.aloft.aloft) { this.on.note('controls: he flies, the right stick takes him up and down'); if (this.told++ < TIMES) this.cards?.watch.announce(now); }
@@ -119,10 +122,11 @@ export class ButtonHelp {
       if ([words.readNow(), this.names.readNow(), words.readOffered(this.on.win.document)].some(Boolean)) {
         this.stale = true;
         // "Fly" on a button that was "Run" a moment ago: nobody would look for it there.
-        for (const said of [...words.now, ...this.names.now, ...words.offered]) { const id = said.join(), n = this.news.get(id) ?? 0; this.news.set(id, n + 1); if (n < 2) this.fresh = true; }
+        for (const said of [...words.now, ...this.names.now, ...words.offered, ...[...this.names.asked].map(([b, a]) => [`pad${b}`, a.what])]) { const id = said.join(), n = this.news.get(id) ?? 0; this.news.set(id, n + 1); if (n < 2) this.fresh = true; }
       }
     }
-    if (this.stale) { this.stale = false; this.pedals = this.names.pedals(controls.words); this.rows = rowsOf(this.state); this.choices = choicesOf(this.state); if (this.choices.length) this.rows.push({ hand: 'right', part: 'stick', how: 'press + tilt', icon: '⭕', text: 'More' }); if (this.fresh && (this.rows.some((r) => r.now) || this.on.controls.words.offered.size)) this.cards?.watch.announce(now); this.fresh = false; }
+    // While he chooses, nothing on the ring changes its place.
+    if (this.stale && !this.ring.open) { this.stale = false; this.pedals = this.names.pedals(controls.words); this.rows = rowsOf(this.state); this.choices = choicesOf(this.state); if (this.choices.length) this.rows.push({ hand: 'right', part: 'stick', how: 'press + tilt', icon: '⭕', text: 'More' }); if (this.fresh && (this.rows.some((r) => r.now) || this.on.controls.words.offered.size || this.names.asked.size)) this.cards?.watch.announce(now); this.fresh = false; }
     // In a menu of the page A is still A.
     gamepad.pedals = plays && controls.channel === 'gamepad' ? this.pedals : {};
     const was = this.ring.open, { took } = this.ring.poll(right, controls.channel ? this.choices.length : 0, now, gate.hides('right', 3));
@@ -135,7 +139,7 @@ export class ButtonHelp {
     if (!it) return;
     const set: Set<string | number> = it.button !== undefined ? gamepad.chosen : keys.chosen, what = it.button ?? it.code!;
     set.add(what);
-    this.on.win.setTimeout(() => set.delete(what), CHOSEN_MS);
+    this.on.win.setTimeout(() => set.delete(what), it.held ? HELD_MS : CHOSEN_MS);
   }
 
   private watchStroll({ left, right }: Pads, place: { pos: Vec; dir: Vec }, on: boolean, now: number): void {

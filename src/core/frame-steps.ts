@@ -3,12 +3,13 @@
 // the first eye as the page asks for them, and for the other one after the page's frame, each with the numbers it had.
 import type { Matrix4 } from 'three';
 import { BlurWidth, type Drawing } from './blur-width';
-import { shared, unround, withAreaLimit, withoutLimits, type Detail } from './detail';
+import { Left, shared, unround, withAreaLimit, withoutLimits, type Detail } from './detail';
 import type { Eye } from './eye-pipeline';
 import { holdMatrices, withSize } from './eye-pipeline';
 import { GpuCanvas, partOf, type Part } from './gpu-canvas';
-import { evenLens, withBox, withWindow, standsWith } from './eye-frames';
+import { evenLens, boxesOf, withBox, withWindow, standsWith } from './eye-frames';
 import { EyeMemory, isSummary, type PageTexture } from './eye-memory';
+import { shiftOfLens, type LensMiddle, type Shift } from './lens-middle';
 import { eyeLens, EyeNumbers, shiftOf, type Made, type Target } from './eye-numbers';
 import { OwnPlace, type Updated } from './own-place';
 import type { Material, Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
@@ -40,6 +41,8 @@ interface Step {
   home: ArrayLike<number> | null;
   state: State;
   readings: Reading[] | null;
+  /** Its shader works with the page's camera, and is given each eye's. */
+  aware?: boolean;
   writes: PageTexture[];
   toScreen: boolean;
 }
@@ -134,7 +137,7 @@ export class FrameSteps {
   private share = 1;
   /** see `withoutLimits` */
   private readonly shares = new Map<number, number>();
-  private readonly given = new Set<number>();
+  private readonly limits = new Left();
   private retold = -Infinity;
   /** The page has to be told again. */
   private stale = false;
@@ -153,7 +156,8 @@ export class FrameSteps {
   private hasShare = false;
   /** drawn frames since the last skipped one */
   private steady = Infinity;
-  private readonly boxes: HTMLElement[];
+  private readonly before: HTMLElement[];
+  private get boxes(): HTMLElement[] { return boxesOf(this.renderer.domElement, this.before); }
   private readonly restore: Array<() => void> = [];
   private readonly canvas: GpuCanvas;
   /** The page's own lens in this frame. */
@@ -165,6 +169,7 @@ export class FrameSteps {
     private readonly camera: PerspectiveCamera, private readonly world: () => Scene | null, private readonly place: (what?: 'world' | 'again') => readonly Eye[], private readonly scale: () => number,
     /** The page's own lens, see `HeadCamera.ownLens`. */
     private readonly ownLens: () => number,
+    private readonly middle: LensMiddle,
   ) {
     this.numbers = new EyeNumbers(camera);
     this.numbers.pictures = () => this.sizes();
@@ -172,9 +177,11 @@ export class FrameSteps {
     this.canvas = new GpuCanvas(renderer, gpu);
     this.blurs = new BlurWidth(renderer.domElement.height);
     const canvas = renderer.domElement;
-    this.boxes = canvas.parentElement ? [canvas, canvas.parentElement] : [canvas];
+    this.before = canvas.parentElement ? [canvas, canvas.parentElement] : [canvas];
     this.watchBackend();
     this.watchSize();
+    middle.start();
+    this.restore.push(() => { middle.stop(); });
     this.restore.unshift(this.blurs.listen(gpu.backend as unknown as Drawing)); // the last to listen is the first to stop
   }
 
@@ -373,7 +380,7 @@ export class FrameSteps {
     this.astray = false;
     this.telling = true;
     try { withBox(this.boxes, width, height, () => withWindow(this.win, width, height, 1, () => withSize(this.renderer as never, width, height, () => {
-      if (free) withoutLimits(math, [width, height], tell, this.share, this.shares, this.given); else this.hasShare = withAreaLimit(math, width * height, null, tell, this.given) || (this.hasShare && !anew);
+      if (free) withoutLimits(math, [width, height], tell, this.share, this.shares, this.limits); else this.hasShare = withAreaLimit(math, width * height, null, tell, this.limits) || (this.hasShare && !anew);
     }))); } finally { this.telling = false; }
   }
 
@@ -477,9 +484,18 @@ export class FrameSteps {
     const eye = this.eyes[i]!, { camera } = step;
     const back = camera ? this.through(camera, eye) : null;
     const { quad: sheet, look } = step.state, quad = sheet?.material, own = quad?.vertexNode, worn = look?.object.material;
+    const draw = camera || !step.object ? step.draw : () => { this.middle.during(() => this.shiftOf(i, step), step.draw); };
     if (look) look.object.material = look.material;
     if (quad) quad.vertexNode = step.state.quad!.vertexNode;
-    try { if (step.toScreen) this.toScreen(i, step.draw, step); else if (camera) this.homes.during(camera, step.home!, () => { this.apart(step.draw); }); else this.apart(step.draw); } finally { if (quad) quad.vertexNode = own; if (look) look.object.material = worn; back?.(); }
+    try { if (step.toScreen) this.toScreen(i, draw, step); else if (camera) this.homes.during(camera, step.home!, () => { this.apart(step.draw); }); else this.apart(draw); } finally { if (quad) quad.vertexNode = own; if (look) look.object.material = worn; back?.(); }
+  }
+
+  /** For a finishing touch on the whole picture: drops, dark corners. Asked when its shader is about to run, and what it reads is known. */
+  private shiftOf(i: number, step: Step): Shift | null {
+    if (step.aware || !step.readings) return null;
+    const { target } = step.state, { width, height } = target && !step.toScreen ? target : this.painted ?? this;
+    // Pages that make a small picture and enlarge it at the end may put these on the small one.
+    return width >= 256 && Math.abs(width * this.height - height * this.width) <= this.width + this.height + width + height ? shiftOfLens(this.eyes[i]!.projectionMatrix.elements, width, height) : null;
   }
 
   /** The camera looks through an eye, with the page's depth and its shift by a part of a pixel. */
@@ -511,6 +527,9 @@ export class FrameSteps {
     }
   }
 
+  /** What the last step for the screen is drawn into: the eye itself, or a canvas as large as the page believes. */
+  private painted: { width: number; height: number } | null = null;
+
   private toScreen(i: number, draw: () => void, step?: Step): void {
     const r = this.renderer, target = this.target!, { depthBuffer } = target, previous = r.getRenderTarget();
     Object.assign(target, { samples: 0, depthBuffer: false }); // no samples until the end of the frame, as in EyePipeline
@@ -519,9 +538,9 @@ export class FrameSteps {
     const { canvas } = this, [width, height] = this.canvasSize, object = step?.object, first = object && (this.steps.find((s) => s.toScreen) ?? step) === step;
     const paint = () => { this.apart(object ? () => canvas.watch(object, draw) : draw); };
     try {
-      const part = this.even?.parts[i];
-      if (first && part) canvas.draw(target, i, width, height, paint, part);
-      else if (first && (width !== target.width || height !== target.height) && canvas.wanted(object)) canvas.draw(target, i, width, height, paint); else paint();
+      const part = first ? this.even?.parts[i] : undefined, own = !!part || (first && (width !== target.width || height !== target.height) && canvas.wanted(object));
+      this.painted = own ? { width, height } : target;
+      if (own) canvas.draw(target, i, width, height, paint, part); else paint();
     } finally {
       target.depthBuffer = depthBuffer;
       r.setRenderTarget(previous);
@@ -622,6 +641,7 @@ export class FrameSteps {
 
   private note(node: ValueNode): void {
     const { step } = this.noting!, { value } = node;
+    step.aware ||= this.numbers.owns(value) || !!this.numbers.madeOf(value);
     if (!step.readings || value === undefined || value === null || step.readings.some((r) => r.node === node)) return;
     // three.js or the page sets it for each draw (with a texture it is only how that lies)
     if ((!isTexture(value) && (node.getUpdateType?.() ?? 'none') !== 'none') || this.numbers.owns(value)) return;

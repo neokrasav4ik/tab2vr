@@ -41,7 +41,7 @@ export function opensPage(e: Pick<Navigate, 'cancelable' | 'navigationType' | 'h
 /** What the page around this one lends it, if it is one that tab2vr has opened. */
 export function lentTo(win: Win): Lent | null {
   try {
-    if (win.parent === win || win.location.href === 'about:blank') return null;
+    if (win.parent === win || /^about:/.test(win.location.href)) return null;
     return (win.parent as Win & { __tab2vr?: { nextPage?: NextPage } }).__tab2vr?.nextPage?.lend(win) ?? null;
   } catch { return null; } // a page of another site
 }
@@ -54,6 +54,8 @@ function refused(win: Win): boolean {
 
 export class NextPage {
   private frame: HTMLIFrameElement | null = null;
+  /** the address that the frame shows, or is to show */
+  private next = '';
   private leaving = false;
   /** the page is told that it is closed, and is not */
   stopping = false;
@@ -117,6 +119,7 @@ export class NextPage {
 
   private open(url: string): void {
     const { win, host } = this, { document: doc } = win;
+    this.next = url;
     this.shows = false;
     if (this.frame) { // the page in the frame sends the whole tab on
       host.pause();
@@ -128,18 +131,21 @@ export class NextPage {
     host.pause();
     const frame = this.frame = doc.createElement('iframe');
     frame.allow = 'xr-spatial-tracking; gamepad; autoplay; fullscreen; clipboard-write';
-    frame.src = url;
+    // A frame starts with an empty page, and the first real one takes its window over when somebody has looked into it, as cookie banners do:
+    // tab2vr would have started in the empty one, and not again. The page after an empty one that was loaded always gets a window of its own.
+    frame.srcdoc = '<!doctype html>';
     frame.style.cssText = 'all: initial !important; position: fixed !important; inset: 0 !important; width: 100% !important; height: 100% !important; border: 0 !important; z-index: 2147483647 !important; background: #000 !important';
-    frame.addEventListener('load', () => this.loaded(url));
+    frame.addEventListener('load', () => this.loaded());
     doc.body.replaceChildren(frame);
   }
 
-  private loaded(url: string): void {
-    const { win, frame } = this;
+  private loaded(): void {
+    const { win, frame, next: url } = this;
     let at: string | null = null;
     try { at = frame!.contentWindow!.location.href; } catch { /* the site forbids frames, or has sent us to another one */ }
     if (at === null) return this.leave(url);
-    if (at === 'about:blank') return;
+    if (at === 'about:srcdoc') return frame!.contentWindow!.location.replace(url);
+    if (/^about:/.test(at)) return;
     if (!this.shows && refused(frame!.contentWindow as Win)) return this.leave(url);
     win.history.replaceState(null, '', at); // the tab shows it, and loads it again when asked to
     win.document.title = frame!.contentDocument!.title;

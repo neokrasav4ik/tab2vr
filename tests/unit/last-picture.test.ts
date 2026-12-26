@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Color, Fog, FogExp2, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, Plane, PlaneGeometry, ShaderMaterial, Scene, Texture, Vector3, Vector4, WebGLRenderTarget } from 'three';
 import type { WebGLRenderer } from 'three';
-import { blurring, Marks, lasting, LastPicture, memories, viewIn } from '../../src/core/last-picture';
+import { alike, blurring, lasting, LastPicture, Marks, memories, viewIn } from '../../src/core/last-picture';
 
 describe('what a full-screen step has copied from the camera', () => {
   const at = (x: number) => { const c = new PerspectiveCamera(70, 1, 0.1, 100); c.position.set(x, 1.6, 3); c.updateMatrixWorld(); return c; };
@@ -116,6 +116,57 @@ describe('what need not be drawn again for the other eye', () => {
   });
   it('nor what goes straight to the screen', () => {
     expect(names(['world', null, false], ['map in the corner', null, true])).toEqual([]);
+  });
+});
+
+describe('maps of the page that are the same for both eyes', () => {
+  const above = new OrthographicCamera(), full = new OrthographicCamera();
+  above.position.set(3, 90, 4); above.updateMatrixWorld();
+  full.position.set(0, 0, 1); full.updateMatrixWorld();
+  /** A map of the ground that is new in some frames, what a step makes of it, and the world that shows that. Returns what is drawn for the second eye. */
+  function run(frames: string, more: { read?: Texture; eye?: boolean; toScreen?: boolean; early?: boolean; list?: string[] } = {}) {
+    const [map, soft, world] = ['map', 'soft', 'world'].map((name) => Object.assign(new WebGLRenderTarget(64, 64), { name })) as never as [WebGLRenderTarget, WebGLRenderTarget, WebGLRenderTarget];
+    const drawn: string[] = [], ground = { value: soft.texture as Texture }, where = { value: new Vector3(7, 8, 9) };
+    const { last, renderer, on } = noting((r) => { const to = r.getRenderTarget() as unknown as { name: string }; drawn.push(`${to?.name ?? 'its own'}${ground.value === soft.texture ? '' : ' with another map'}`); }), { camera } = last as unknown as { camera: PerspectiveCamera };
+    camera.position.set(1, 2, 3); camera.updateMatrixWorld();
+    if (more.list) Object.assign(renderer, { properties: { get: (o: { version?: number }) => ({ uniformsList: more.list!.map((id) => ({ id })), __version: o.version }) } });
+    if (more.toScreen) last.screen = () => soft;
+    if (more.eye) last.hangs = (v) => v === where.value;
+    const things = new Scene().add(new Mesh(new PlaneGeometry(), new MeshBasicMaterial()));
+    const step = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { map: { value: map.texture }, where, ...(more.read && { read: { value: more.read } }) } }));
+    const all = new Scene().add(new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { ground } })));
+    [...frames].forEach((frame, i) => {
+      last.begin(i * 14, true);
+      const maps = (): void => { on(map); last.note([things, above] as never, false); on(soft); last.note([step, full] as never, false); }, view = (): void => { on(world); last.note([all, camera] as never, true); };
+      if (more.early) view();
+      if (frame === 'm') maps();
+      if (!more.early) view();
+      last.end(true);
+      drawn.push('|');
+      last.play((_, draw) => { draw(); }, 1, true);
+    });
+    expect(renderer).toBeTruthy();
+    return drawn.join(' ').replace(/^\| ?/, '').split(' | ');
+  }
+  it('are not drawn again, and both eyes read the same one, also when it is new only now and then', () => {
+    expect(run('mww')).toEqual(['world', 'world', 'world']);
+    expect(run('wwmwmw')).toEqual(Array(6).fill('world'));
+  });
+  it('but they are when a step hands in something of the eye', () => {
+    expect(run('mm', { eye: true })[1]).toContain('soft');
+  });
+  it('or reads a picture that nobody knows', () => {
+    expect(run('mm', { read: new WebGLRenderTarget(4, 4).texture })[1]).toContain('soft');
+  });
+  it('but not when its shader never asks for that picture: pages hand all they have to every material', () => {
+    const list = { list: ['map', 'where'] };
+    expect(run('mm', { read: new WebGLRenderTarget(4, 4).texture, ...list })).toEqual(['world', 'world']);
+  });
+  it('or goes to the buffer of the headset', () => {
+    expect(run('mm', { toScreen: true })[1]).toContain('soft');
+  });
+  it('or when the world has read it before it was new: the second eye is to see the same', () => {
+    expect(run('mmm', { early: true })[2]).toBe('world with another map its own');
   });
 });
 
@@ -370,6 +421,47 @@ describe('a page that smooths its picture with the one of the frame before', () 
   });
 });
 
+describe('a buffer that the page adds to: frost that is wiped off a glass, prints in the snow', () => {
+  const eye = new OrthographicCamera();
+  /** Wiped in the frames of `wipes`, shown in all of them. What each wiping went to, and what the glass showed, the page's own frame first. */
+  function run(wipes: number[], given: object = {}, change: (m: Mesh, world: WebGLRenderTarget) => void = () => {}) {
+    const [clean, world] = [0, 1].map(() => new WebGLRenderTarget(64, 64)) as [WebGLRenderTarget, WebGLRenderTarget], shown = { value: clean.texture };
+    const hand = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { at: { value: 0.5 } } })), glass = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { shown } })), log: string[] = [];
+    change(hand, world);
+    const { last, renderer, on } = noting(() => {}, { autoClear: false, ...given }), camera = new PerspectiveCamera(), scene = new Scene().add(glass);
+    let who = 'left';
+    renderer.render = ((o: unknown) => { const page = o === hand ? renderer.getRenderTarget() === clean : shown.value === clean.texture; log.push(`${who} ${o === hand ? 'wipes' : 'sees'} ${page ? 'the page\'s' : 'its own'}`); }) as never;
+    const draw = (o: Mesh | Scene, by: object, to: WebGLRenderTarget, follows: boolean) => { on(to); last.note([o, by] as never, follows); renderer.render(o as never, by as never); };
+    for (let frame = 0; frame < 6; frame++) {
+      [who, log.length] = ['left', 0];
+      last.begin(frame, true);
+      if (wipes.includes(frame)) draw(hand, eye, clean, false);
+      draw(scene, camera, world, true);
+      last.end(true);
+      who = 'right';
+      last.play((_, d) => d(), 1, true);
+    }
+    return [...log];
+  }
+
+  it('is wiped once, and both eyes see all of it, also after a rest', () => {
+    expect(run([0, 1, 5])).toEqual(['left wipes the page\'s', 'left sees the page\'s', 'right sees the page\'s']);
+    expect(run([0, 1])).toEqual(['left sees the page\'s', 'right sees the page\'s']);
+  });
+  it.each<[string, object, (m: Mesh, world: WebGLRenderTarget) => void]>([
+    ['one that is drawn anew each time', { autoClear: true }, () => {}],
+    ['one made of what an eye sees', {}, (m, world) => { (m.material as ShaderMaterial).uniforms.at!.value = world.texture; }],
+    ['one that may ask for the camera just before it is drawn', {}, (m) => { m.onBeforeRender = () => {}; }],
+  ])('%s is drawn for the other eye too', (_, given, change) => {
+    expect(run([0, 1, 5], given, change)).toContain('right wipes its own');
+  });
+  it('the buffer of the headset is none of these: each eye has its place there', () => {
+    const target = new WebGLRenderTarget(64, 64), step = { target, args: [new Mesh(), eye], state: { autoClear: false }, uniforms: [], shows: [], worn: [] } as never;
+    expect(alike([step], () => undefined, () => false).size).toBe(1);
+    expect(alike([step], () => undefined, () => false, target).size).toBe(0);
+  });
+});
+
 describe('a page that draws every frame a part of a pixel off, for smooth edges', () => {
   /** Where the middle of the lens is while the world is drawn for the second eye, whose own is at 0.3. */
   function middleOf(moved: number): number {
@@ -535,5 +627,28 @@ describe('which steps only blur what moves', () => {
     const calls = [step(world, []), step(moves, [world], true), step(smooth, [world, moves, old])];
     const found = blurring(calls as never[], ((v: unknown) => v ?? undefined) as never, () => false, (v) => v !== moves);
     expect(calls.map((c) => found.has(c as never))).toEqual([false, true, false]);
+  });
+});
+
+describe('the colour setting of the renderer', () => {
+  /** Notes a step, lets the page change `key` after it, plays it again: what the step saw. */
+  const seenIn = (renderer: WebGLRenderer, last: LastPicture, key: string, seen: unknown[]) => {
+    const { camera } = last as unknown as { camera: PerspectiveCamera }, r = renderer as unknown as Record<string, unknown>, scene = new Scene();
+    last.begin(0); last.note([scene, camera] as never, false); last.end(true);
+    r[key] = 'later'; seen.length = 0;
+    last.play((_, draw) => draw());
+    return seen;
+  };
+  it('never by its old name where three has the new one: r152–r161 write a warning to the console each time', () => {
+    const seen: unknown[] = []; let touched = 0;
+    const { last, renderer } = noting((r) => { seen.push(r.outputColorSpace); }, { outputColorSpace: 'srgb' });
+    Object.defineProperty(renderer, 'outputEncoding', { enumerable: true, get() { touched++; return 3001; }, set() { touched++; } });
+    expect(seenIn(renderer, last, 'outputColorSpace', seen)).toEqual(['srgb']);
+    expect(touched).toBe(0);
+  });
+  it('by its old name before r152', () => {
+    const seen: unknown[] = [];
+    const { last, renderer } = noting((r) => { seen.push((r as unknown as { outputEncoding: unknown }).outputEncoding); }, { outputEncoding: 3001 });
+    expect(seenIn(renderer, last, 'outputEncoding', seen)).toEqual([3001]);
   });
 });

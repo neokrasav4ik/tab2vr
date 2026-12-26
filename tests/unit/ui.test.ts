@@ -168,6 +168,28 @@ describe('Graphics', () => {
     expect(light.shadow.mapSize.toArray()).toEqual([2048, 1024]);
     expect(material.version).toBe(2);
   });
+  it('a page that switched its shadows off keeps its shaders for as long as the shadow maps are there', () => {
+    for (const drop of [(l: THREE.DirectionalLight) => { l.shadow.map = null; }, (l: THREE.DirectionalLight) => { l.shadow.map!.dispose(); }]) {
+      const { g, scene, shadowMap, light, material } = setup(), draw = () => g.draw(9, DEFAULT_SETTINGS, () => {});
+      light.shadow.map = new THREE.WebGLRenderTarget(8, 8) as typeof light.shadow.map;
+      shadowMap.enabled = false;
+      const { version } = material;
+      g.apply(scene, DEFAULT_SETTINGS);
+      draw();
+      shadowMap.enabled = true;
+      draw();
+      shadowMap.enabled = false;
+      draw();
+      expect(material.version).toBe(version);
+      drop(light);
+      draw();
+      draw();
+      expect(material.version, 'told once').toBe(version + 1);
+      shadowMap.enabled = true;
+      draw();
+      expect(material.version, 'and when they are back').toBe(version + 2);
+    }
+  });
   it('brightness and rare shadow updates last only for the draw', () => {
     const { g, renderer, shadowMap } = setup();
     const seen: unknown[] = [];

@@ -351,6 +351,19 @@ test('the simple picture can be chosen, and is remembered', async ({ page }) => 
   expect((await report(page)).picture!.mode).toBe('simple');
 });
 
+test('a page that waits for its start and draws only a map keeps the full picture', async ({ page }) => {
+  await open(page, 'mode=composer');
+  await page.evaluate(() => { window.__fixture!.waits = true; });
+  await enterVr(page);
+  await page.waitForTimeout(6000); // longer than a full picture that never comes is waited for
+  expect((await report(page)).passes.aux, 'the page has drawn its map').toBeGreaterThan(100);
+  expect((await report(page)).picture!.mode).toBe('full');
+  await page.evaluate(() => { window.__fixture!.waits = false; });
+  await page.waitForTimeout(1000);
+  expect((await report(page)).picture!.mode).toBe('full');
+  await stereo(page);
+});
+
 test('a full picture that never comes: back to the simple one, with the reason', async ({ page }) => {
   await open(page, 'mode=composer');
   // The page takes its finished picture elsewhere: nothing of it goes to the screen.
@@ -374,6 +387,43 @@ test('a HUD with small letters, made for the shape of an eye, is shown larger an
   expect(hud!.x).toBeLessThan(60);
   expect(hud!.bottom).toBeGreaterThan(640);
   await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, 'both eyes').toBeGreaterThan(100);
+  expect(errors).toEqual([]);
+});
+
+test('a HUD that goes by the window, on a canvas made for the shape of an eye, fills the screen: its pieces are in their corners', async ({ page }) => {
+  const errors = await open(page, 'mode=composer&ui=window-hud');
+  // The window that the page is told of when it sizes its canvas. A narrower one than the real one is made as wide as that later.
+  await page.evaluate(() => addEventListener('resize', () => { document.documentElement.dataset.told = `${innerWidth / innerHeight < 1.5 ? 'eye' : 'window'}`; }));
+  await enterVr(page);
+  const shown = () => page.evaluate(() => {
+    const { pictures = [] } = (window.__tab2vr as unknown as { ui: { last?: { pictures?: Array<{ x: number; y: number; w: number; h: number }> } } }).ui.last ?? {};
+    return { told: document.documentElement.dataset.told, places: pictures.map(({ x, y, w, h }) => `${x < innerWidth * 0.2 ? 'left' : x + w > innerWidth * 0.8 ? 'right' : 'middle'} ${y < innerHeight * 0.2 ? 'top' : y + h > innerHeight * 0.8 ? 'bottom' : 'middle'} ${w < innerWidth * 0.3 ? 'small' : 'large'}`).sort() };
+  });
+  await expect.poll(shown, { timeout: 20_000 }).toEqual({ told: 'eye', places: ['left bottom small', 'right top small'] });
+  await page.waitForTimeout(1500);
+  expect(await shown(), 'it stays so').toEqual({ told: 'eye', places: ['left bottom small', 'right top small'] });
+  expect(errors).toEqual([]);
+});
+
+test('letters that show their background have no plate behind them, and a texture on a button keeps its colour', async ({ page }) => {
+  const errors = await open(page, 'mode=composer');
+  await page.evaluate(() => {
+    const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), g = c.getContext('2d')!;
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, 64, 64);
+    const art = `url(${c.toDataURL()})`;
+    document.body.insertAdjacentHTML('beforeend', `<dialog open style="position:fixed;inset:0;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;z-index:1000;background:#000c"><h1 style="position:absolute;left:300px;top:150px;font-size:60px;margin:0;color:transparent;background:#eeede3 ${art};background-clip:text">PAUSED</h1>
+      <button style="position:absolute;left:300px;top:300px;width:300px;height:80px;border:0;font-size:30px;color:#fff;background:#0ff ${art};background-blend-mode:multiply">Resume</button></dialog>`);
+  });
+  await enterVr(page);
+  const last = () => page.evaluate(() => {
+    const { items = [], pictures = [], boxes = [] } = (window.__tab2vr as unknown as { ui: { last: { items: Array<{ text: string; color: string }>; pictures?: Array<{ y: number; tint?: { blend: string } }>; boxes: Array<{ kind: string; x: number; y: number; w: number; h: number }> } | null } }).ui.last ?? {};
+    return { title: items.find((i) => i.text === 'PAUSED')?.color, pictures: pictures.map((p) => [Math.round(p.y), p.tint?.blend]), plates: boxes.filter((b) => b.kind === 'plate' && b.x >= 290 && b.y > 100 && b.y < 250 && b.w < 600).length };
+  });
+  await expect.poll(last, { timeout: 10_000 }).toEqual({ title: 'rgb(238, 237, 227)', pictures: [[300, 'multiply']], plates: 0 });
+  // The menu of the page lies over the picture of the eyes: that comes on top for the look at it, and lets the pointer through.
+  await page.evaluate(() => { let e: HTMLElement = [...document.querySelectorAll('canvas')].at(-1)!; while (e.parentElement !== document.body) e = e.parentElement!; e.style.cssText += ';z-index:2000 !important;pointer-events:none !important'; e.querySelectorAll('*').forEach((k) => { (k as HTMLElement).style.pointerEvents = 'none'; }); });
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, 'the button is not white, in both eyes').toBeGreaterThan(100);
   expect(errors).toEqual([]);
 });
 
@@ -512,6 +562,22 @@ test('a page that switches its shadows off and on again while it runs keeps its 
     await page.waitForTimeout(500);
     await expect.poll(red, name).toBeGreaterThan(100);
   }
+  expect(errors).toEqual([]);
+});
+
+test('a page that switched its shadows off before VR gets no new shaders for its world', async ({ page }) => {
+  const errors = await open(page, 'mode=raf&shadows=switch');
+  await page.waitForTimeout(500);
+  const versions = () => page.evaluate(() => {
+    const t = (window as unknown as { __tab2vr: { views: { selector: { main: { traverse(f: (o: { material?: { version: number } }) => void): void } } }[] } }).__tab2vr, all: number[] = [];
+    t.views[0].selector.main.traverse((o) => { if (o.material) all.push(o.material.version); });
+    return all;
+  });
+  const before = await versions();
+  await page.evaluate(() => dispatchEvent(new Event('shadows-rest')));
+  await enterVr(page);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'red'); return Math.min(left.count, right.count); }, 'the world is there').toBeGreaterThan(100);
+  expect((await versions()).slice(0, before.length)).toEqual(before);
   expect(errors).toEqual([]);
 });
 

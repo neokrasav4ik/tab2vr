@@ -68,6 +68,28 @@ it('finds the scenes of a pipeline, with the camera they have now', () => {
   expect(passes.of({ material: {} } as never)).toEqual([]);
 });
 
+it('looks at each node of a pipeline once, however many ways lead to it', () => {
+  const pass = { isPassNode: true, scene: { isScene: true }, camera: { isPerspectiveCamera: true, layers: { mask: 1 } }, getChildren: () => [] as object[] };
+  let looked = 0, last: { getChildren(): object[] } = pass;
+  // 40 steps, each of which uses the one before twice: 2^40 ways.
+  for (let i = 0; i < 40; i++) { const before = last; last = { getChildren: () => { looked++; return [before, before]; } }; }
+  const round = { getChildren: () => [last, round] as object[] };
+  expect(new ScenePasses().of({ material: { fragmentNode: round } } as never)).toHaveLength(1);
+  expect(looked).toBe(40);
+});
+
+it('finds the scenes of a pipeline in the order of three.js', async () => {
+  const { Node } = await import('three/webgpu');
+  const pass = (mask: number, ...inside: object[]) => Object.assign(new Node(), { isPassNode: true, scene: { isScene: true }, camera: { isPerspectiveCamera: true, layers: { mask } }, inside });
+  const node = (...inside: object[]) => Object.assign(new Node(), { inside });
+  const shared = pass(1);
+  const first = node(node(node(pass(2)), shared), pass(4, pass(8)), shared, pass(16));
+  const order: number[] = [];
+  first.traverse((n) => { const p = n as unknown as { isPassNode?: boolean; camera: { layers: { mask: number } } }; if (p.isPassNode) order.push(p.camera.layers.mask); });
+  expect(order).toEqual([2, 1, 4, 8, 16]);
+  expect(new ScenePasses().of({ material: { fragmentNode: first } } as never).map((p) => p.mask)).toEqual(order);
+});
+
 it('the renderer gets its settings back even when a draw fails', () => {
   const target = { depthBuffer: false };
   let output: unknown = target, mrt: unknown = 'several';

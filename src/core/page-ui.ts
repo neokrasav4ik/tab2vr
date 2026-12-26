@@ -3,9 +3,12 @@
 
 import type { Sight } from './freed-mouse';
 import { asksName } from './name-field';
-import { denseSide, fillsOf, gradientColor, hasCut, shownPart, type Cut, type PageArt } from './page-art';
+import { PageWalk } from './page-walk';
+import { denseSide, fillsOf, gradientColor, hasCut, inLetters, shownPart, type Art, type Cut, type PageArt } from './page-art';
 import { paintDrawings, withAlpha, type Drawing } from './page-drawings';
+import { usedOf } from './hud-extent';
 import { overlap } from './hud-pieces';
+import { hasNumber, liveNumber, tidy, type LiveNumber } from './live-numbers';
 import { isLikelyKey, keyCapOf, makeRoom, type Edit, type Hints } from './hints';
 
 export const PANEL_TAG = 'tab2vr-panel';
@@ -52,7 +55,9 @@ export interface Layout { width: number; height: number; items: TextItem[]; boxe
   /** panels over a large part of the window: a menu needs them, a HUD would only darken the game */
   wide?: Wide[];
   /** whose the texts are */
-  from?: ReadonlyMap<TextItem | Box, Element> }
+  from?: ReadonlyMap<TextItem | Box, Element>;
+  /** texts with a number in them */
+  numbers?: LiveNumber[] }
 
 /** Elements that are fading in or out are left out: they flickered. */
 const MIN_OPACITY = 0.5;
@@ -118,14 +123,15 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
 
   const from = new Map<TextItem | Box, Element>(), panels: Panels = [], wide: Array<[Element, Wide, Box]> = [];
   out.from = from;
+  const numbers: LiveNumber[] = out.numbers = [];
   const isUnder = (it: TextItem): boolean => { const el = from.get(it); return !!el && isHidden(win, panels, el, it); };
 
   const addText = (r: DOMRect, text: string, cs: CSSStyleDeclaration, opacity: number, own: boolean, zoom: number) => {
-    // Gradient text is transparent text over a background: show it white.
+    // Gradient text is transparent text that shows its background: it gets the colour of that.
     const fill = cs.getPropertyValue('-webkit-text-fill-color') || cs.color;
     out.items.push({
       ...rect(r), text: cs.textTransform === 'uppercase' ? text.toUpperCase() : text,
-      color: alphaOf(fill) < 0.1 ? '#fff' : fill,
+      color: alphaOf(fill) < 0.1 ? (inLetters(cs) && fillOf(cs)) || '#fff' : fill,
       style: cs.fontStyle, weight: cs.fontWeight, size: Math.min(parseFloat(cs.fontSize) * zoom, r.height), family: cs.fontFamily,
       spacing: (parseFloat(cs.letterSpacing) || 0) * zoom, opacity: Math.round(opacity * 10) / 10, own,
     });
@@ -171,6 +177,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       const text = tidy(raw);
       addText(rects[0]!, text, cs, opacity, own, zoomOf(el));
       if (edits.length) reword(text, tidy(applyEdits(raw, edits)), cs, hints!.lists(el));
+      else if (!own && hasNumber(raw)) { const n = liveNumber(node, out.items.at(-1)!, raw, cs.textTransform === 'uppercase'); if (n) numbers.push(n); }
       together();
       return;
     }
@@ -352,14 +359,17 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       // checkVisibility() is also false for display: contents, whose children are visible.
       return el.checkVisibility() || win.getComputedStyle(el).display === 'contents' ? FILTER_ACCEPT : FILTER_REJECT;
     });
-    for (let n: Node | null = start.nodeType === 1 ? start : walker.nextNode(); n; n = walker.nextNode()) {
+    const steps = new PageWalk(start, walker);
+    for (let n: Node | null = start.nodeType === 1 ? start : steps.next(); n; n = steps.next()) {
       yield;
+      if (!(n = steps.still(n))) return;
       if (n.nodeType === 3) { readText(n as Text, own); continue; }
       const el = n as Element;
       const texts = out.items.length, boxes = out.boxes.length;
       readElement(el, own);
       if (coloured && !own) for (const it of [...out.items.slice(texts), ...out.boxes.slice(boxes)]) from.set(it, el);
       if (el.shadowRoot) yield* walk(el.shadowRoot, own || el.localName === PANEL_TAG);
+      if (!(n = steps.still(n))) return;
     }
   }
 
@@ -411,7 +421,6 @@ export function joinSticks(items: TextItem[], hints: Pick<Hints, 'stick'>): Text
   return out;
 }
 
-const tidy = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 export function applyEdits(text: string, edits: Edit[]): string {
   return [...edits].reverse().reduce((s, e) => s.slice(0, e.start) + e.text + s.slice(e.end), text);
@@ -492,7 +501,8 @@ export function isAbove(win: Window, a: Element, b: Element): boolean {
 }
 
 /** The colour of what is behind the contents of an element. */
-function colorOf(cs: CSSStyleDeclaration): string | null {
+function colorOf(cs: CSSStyleDeclaration): string | null { return inLetters(cs) ? null : fillOf(cs); }
+function fillOf(cs: CSSStyleDeclaration): string | null {
   return alphaOf(cs.backgroundColor) > 0.1 ? cs.backgroundColor : gradientColor(fillsOf(cs));
 }
 
@@ -581,7 +591,7 @@ function quiet(color: string): string | null {
 export type ScreenState = 'menu' | 'hud' | 'empty';
 /** `clip`: the part of it that shows, when it doesn't fit its scrolling container. `src`: of an image, which looks the same until that changes.
  * `hole`: a square in the middle of a canvas that is left out, a fraction of its height. */
-export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number; /** a canvas that is the face of a button (a map to press, a card with a car): the colour of the button goes behind it */ face?: true; /** parts of the page where it is not shown */ without?: Rect[]; /** the part of the image that shows, its own pixels */ from?: Rect; /** its corners, px */ round?: number; /** a canvas that has been looked at: another number, another picture */ version?: number; /** a colour over it */ shade?: string; /** a background: under everything else */ behind?: boolean; /** the only colour of an icon */ ink?: string; /** the page's colour behind it */ back?: string; /** how much of it the page lets show, if not all */ opacity?: number }
+export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number; /** a canvas that is the face of a button (a map to press, a card with a car): the colour of the button goes behind it */ face?: true; /** parts of the page where it is not shown */ without?: Rect[]; /** the part of the image that shows, its own pixels */ from?: Rect; /** its corners, px */ round?: number; /** a canvas that has been looked at: another number, another picture */ version?: number; /** a colour over it */ shade?: string; /** the colour under it, and how the page mixes the two */ tint?: Art['tint']; /** a background: under everything else */ behind?: boolean; /** the only colour of an icon */ ink?: string; /** the page's colour behind it */ back?: string; /** how much of it the page lets show, if not all */ opacity?: number }
 export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[]; pictures?: Picture[]; drawings?: Drawing[]; /** under everything else */ wide?: Wide[] }
 
 const VIEW_PAD = 12;
@@ -696,8 +706,9 @@ function pictureOf(el: HTMLElement, doc: Document, clips: Clips, hole?: number, 
   }
   const canvas = el as HTMLCanvasElement;
   if (!canvas.width || !canvas.height) return [];
-  const own = fills(box, doc) ? unstretched(box, canvas) : null;
+  const used = usedOf(canvas), own = fills(box, doc) ? unstretched(box, used) : null;
   const picture: Picture = { canvas, ...placeOf(own ?? box), ...rounded(el, box) }, opacity = shownOf(el);
+  if (used.width < canvas.width || used.height < canvas.height) picture.from = { x: 0, y: 0, w: used.width, h: used.height };
   if (opacity < 1) picture.opacity = opacity;
   if (hole) picture.hole = hole;
   const button = own ? null : el.closest<HTMLElement>('button, [role="button"]');
@@ -758,7 +769,7 @@ export function withoutShades(canvas: HTMLCanvasElement, over = false): () => vo
   ctx.fillRect = function (x, y, w, h) {
     if (typeof this.fillStyle === 'object' && 'addColorStop' in this.fillStyle) {
       const { a, b, c, d, e, f } = this.getTransform();
-      if (Math.abs(w * a) >= canvas.width - 1) return;
+      if (Math.abs(w * a) >= usedOf(canvas).width - 1) return;
       const xs = [x, x + w].map((v) => a * v + e), ys = [y, y + h].map((v) => d * v + f);
       if (over && !b && !c && (Math.min(...xs) < -OVER || Math.min(...ys) < -OVER || Math.max(...xs) > canvas.width + OVER || Math.max(...ys) > canvas.height + OVER)) return;
     }
@@ -835,6 +846,18 @@ function picksOne(buttons: Element[], usable: (el: Element) => boolean): boolean
 const NEXT = /^\s*(?:next(?!\p{L})|след|[❯›»▶►→>]\s*$)/iu, PREVIOUS = /^\s*(?:prev|пред|[❮‹«◀◄←<]\s*$)/iu;
 const TAKE = /^\s*(?:race|drive|ride|fly|fight|launch|select|choose|confirm|гонка|ехать|выбрать|в бой)(?!\p{L})/iu;
 
+/** A title beside the game's picture: a large part of the window that keeps the mouse from the game, with the button that starts it and another as large, however they stand. */
+function isTitle(win: Window & typeof globalThis, start: Element, others: Array<{ b: Element; r: DOMRect }>, width: number, height: number): boolean {
+  const tall = (r: DOMRect): boolean => r.height >= height * LIST.tall;
+  if (!tall(start.getBoundingClientRect())) return false;
+  let card = start.parentElement;
+  while (card && !/^(?:fixed|absolute)$/.test(win.getComputedStyle(card).position)) card = card.parentElement;
+  if (!card || card === win.document.body || card.querySelector('canvas') || win.getComputedStyle(card).pointerEvents === 'none') return false;
+  const { width: w, height: h } = card.getBoundingClientRect();
+  return w * h > width * height * TITLE && others.some(({ b, r }) => card.contains(b) && tall(r));
+}
+const TITLE = 0.15; // of the window
+
 const ROWS = 0.04; // of the window: a row of small buttons at the edge of a game takes less
 const BROAD = 0.2; // of the window: two buttons as large as this leave nothing to play with, wherever they stand
 /** What lies over all of the game, seen or not, and keeps the mouse from it. */
@@ -882,6 +905,7 @@ function hasPanel(win: Window & typeof globalThis, width: number, height: number
   const large = (some: typeof list) => some.length > (some.some(({ b }) => GO.test(saysOf(b))) ? 1 : 2) && some.reduce((n, { r }) => n + r.width * r.height, 0) > width * height * ROWS;
   // Without a sheet the mouse still reaches the game between them: only what stands one below the other is a list then, and not what a finger plays with.
   if ((sheet && large(list.filter(({ b }) => sheet.contains(b)))) || list.some(({ r: { left } }) => large(list.filter(({ r }) => Math.abs(r.left - left) < 4)))) return true;
+  if (list.some(({ b }) => GO.test(saysOf(b)) && isTitle(win, b, list.filter((x) => x.b !== b), width, height))) return true;
   let settings = 0;
   for (const el of doc.querySelectorAll(SETTING)) if (usable(el) && ++settings > 2) return true;
   if (!settings) return false;
@@ -1109,8 +1133,10 @@ export function drawPageUi(
         leave(p, r);
       }
       if (p.back) { ctx.fillStyle = p.back; ctx.fillRect(p.x * s, p.y * s, p.w * s, p.h * s); }
+      if (p.tint) { ctx.fillStyle = p.tint.color; ctx.fillRect(p.x * s, p.y * s, p.w * s, p.h * s); ctx.globalCompositeOperation = p.tint.blend; }
       if (p.from) ctx.drawImage(p.canvas, p.from.x, p.from.y, p.from.w, p.from.h, p.x * s, p.y * s, p.w * s, p.h * s);
       else ctx.drawImage(p.canvas, p.x * s, p.y * s, p.w * s, p.h * s);
+      if (p.tint) ctx.globalCompositeOperation = 'source-over';
       if (p.shade) { ctx.fillStyle = p.shade; ctx.fillRect(p.x * s, p.y * s, p.w * s, p.h * s); }
       ctx.restore();
     }

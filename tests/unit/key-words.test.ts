@@ -19,6 +19,18 @@ function dom(html: string): Element {
 const read = (html: string) => { const w = new KeyWords(); w.read(dom(html)); return w; };
 const list = (html: string) => Object.fromEntries(read(html).words.map((w) => [w.code.replace(/^Key/, ''), w.act]));
 
+it('the points of a compass are no keys with a name, whatever else the page lists', () => {
+  const points = ['S', 'SW', 'W', 'NW', 'N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE', 'E', 'SE', 'S'];
+  const row = (key: string, does: string) => `<div><div><span>${key}</span></div><span>${does}</span></div>`;
+  const list = `<div>${row('Space', 'Jump')}${row('Shift', 'Sprint')}${row('F', 'Interact')}</div>`;
+  for (const gap of ['', '<div></div><div></div>', '<div>15</div>']) {
+    const w = read(`<div><div>${points.map((p) => `<div>${p}</div>`).join(gap)}</div></div>${list}`);
+    expect(w.words.map((k) => k.code), gap).toEqual(['Space', 'ShiftLeft', 'KeyF']);
+  }
+  // … and the same letters are keys where they have names.
+  expect(read(`<div>${row('N', 'Night vision')}${row('E', 'Open')}</div>${list}`).words.map((k) => k.code)).toEqual(['KeyN', 'KeyE', 'Space', 'ShiftLeft', 'KeyF']);
+});
+
 describe('what the keys of a page do, in its own words', () => {
   it('buttons that are only pictures say it in their tooltips, and the trigger fires where the page names the key for that', () => {
     const w = read('<div><button title="Open breech (E)"></button><button title="Load shell (R)"></button><button title="Fire (Space)"></button><button title="AP shell locked"></button></div>');
@@ -26,6 +38,14 @@ describe('what the keys of a page do, in its own words', () => {
     expect(w.labelOf('KeyR')).toBe('Load shell');
     expect(layoutOf('keys', { words: w })).toMatchObject({ 'right-trigger': 'Space', a: 'KeyE', 'right-grip': 'KeyR', 'left-stick-up': 'KeyW' });
     expect(layoutOf('keys', { words: read('<p>WASD drive · Space handbrake</p><button title="Fire (F)"></button>') })['right-trigger']).toBe('Button0+KeyW');
+  });
+  it('"Arrows" is the name of keys with a capital letter, too: a plane is steered, and both triggers speed it up', () => {
+    for (const name of ['Arrows', 'arrows', 'ARROWS', 'Arrow Keys', 'Стрелки']) {
+      const w = read(`<div><span><span>WASD</span> / <span>${name}</span> Fly</span><span><span>Space</span> Boost</span><span><span>C</span> Cam</span></div>`);
+      expect([w.way, w.arrows], name).toEqual(['fly', false]);
+      expect(layoutOf('keys', { words: w, flies: true }), name).toMatchObject({ 'right-trigger': 'Space', 'left-trigger': 'Space', 'left-stick-up': 'KeyW' });
+    }
+    expect(read('<div><span>Arrows</span><b>12</b></div><div><span>Health</span><b>100</b></div>').words, 'an archer has them, too').toEqual([]);
   });
   it('a key that changes how the weapon fires is not the one that fires', () => {
     const w = read('<p>WASD move · R reload · E melee · G grenade · B switch fire mode</p><p>Left click: lock target</p>');
@@ -84,6 +104,18 @@ describe('what the keys of a page do, in its own words', () => {
     expect(list('<p>WASD移动，空格键跳跃，Shift：奔跑，按E互动，R换弹</p>')).toEqual({ Space: 'jump', ShiftLeft: 'sprint', E: 'use', R: 'reload' });
     expect(read('<p>WASD 驾驶 · 空格 手刹 · H 喇叭</p>').drives).toBe(true);
     expect(read('<p>第A章 开始</p>').words).toEqual([]);
+  });
+  it('"Drag to look": the page says itself that dragging the picture turns the view', () => {
+    const says = (html: string) => read(html).dragLooks;
+    expect(says('<dl><dt>WASD / Shift / X</dt><dd>Move / Sprint / Walk</dd>\n<dt>Drag <span> / </span> Wheel</dt><dd>Look / Zoom</dd>\n<dt>Click <span> / </span> J</dt><dd>Sword combo</dd></dl>')).toBe(true);
+    expect(says('<p>WASD to walk · drag to look around · F camera</p>')).toBe(true);
+    expect(says('<li><b>Drag</b> Rotate the camera</li>')).toBe(true);
+    expect(says('<p>Drag: camera</p>')).toBe(true);
+    for (const drag of ['Drag / Wheel', 'Click and drag', 'Mouse drag', 'Right-drag']) expect(says(`<dl><dt>${drag}</dt><dd>Look</dd></dl>`), drag).toBe(true);
+    expect(says('<dl><dt>Drag</dt><dd>Throw</dd><dt>Mouse</dt><dd>Look</dd></dl>'), 'the look is the mouse').toBe(false);
+    expect(says('<p>Drag the card to turn it over</p><p>Mouse to look</p>')).toBe(false);
+    expect(says('<p>The dragon turns</p><p>Look at the view</p>')).toBe(false);
+    expect(says('<button>Drag</button><button>Look</button>')).toBe(false);
   });
   it('an arrow in front of the name of a place is a button that leads there, not a key', () => {
     for (const text of ['← 福慧 0 闲游 地图 游记', '← Menu', '→ Map', '← 离池漫步', '← К пруду']) {
@@ -444,4 +476,21 @@ describe('a city to walk in, where one can fly too', () => {
     expect(w.words.map((x) => x.code)).not.toEqual(expect.arrayContaining(['KeyY']));
     expect(w.words.some((x) => /^(?:KeyA|KeyX|KeyY|Arrow)/.test(x.code))).toBe(false);
   });
+});
+
+it('a name that is cut short leaves no word that waits for the next one', () => {
+  expect(labelFrom('Return to the first arch')).toBe('Return to first arch');
+  expect(labelFrom('Return to the first arch of the reef')).toBe('Return');
+  expect(labelFrom('moves the manta’s shelf')).toBe('Moves manta’s shelf');
+  expect(labelFrom('moves the manta’s wide shelf')).toBe('Moves');
+  expect(labelFrom('Sing to invite your companions')).toBe('Sing');
+  expect(labelFrom('Go to garage and sell the car')).toBe('Go to garage');
+  expect(labelFrom('Show or hide this long guide')).toBe('Show or hide');
+  expect(labelFrom('Flare and hold still')).toBe('Flare and hold still');
+});
+
+it('two arrows with "rise or dive" beside them are one for each', () => {
+  const swim = (does: string) => read(`<dl><dt><kbd>W</kbd></dt><dd>Swim or glide forward</dd><dt><kbd>A</kbd><kbd>D</kbd></dt><dd>Bank left or right</dd><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>${does}</dd><dt><kbd>Shift</kbd></dt><dd>Sprint</dd></dl>`);
+  expect(layoutOf('keys', { words: swim('Rise or dive') })).toMatchObject({ 'right-stick-up': 'ArrowUp', 'right-stick-down': 'ArrowDown' });
+  expect(swim('Dive or rise').words).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'ArrowUp', act: 'down' }), expect.objectContaining({ code: 'ArrowDown', act: 'up' })]));
 });

@@ -22,7 +22,9 @@ type Bytes = Uint8ClampedArray<ArrayBuffer>;
 /** True: not there yet. */
 export type Reading = Generator<true, Bytes | null>;
 
-const PATIENCE = 1000; // ms, then we wait after all
+// ms, then we wait after all. That stops the game until the card has done all it was given, on a busy one for seconds: only for a card
+// that never says it is ready.
+const PATIENCE = 10000;
 const PART = 1 << 19; // bytes that are fetched at a time: all of a HUD at once takes 1.5 ms, and that is a late frame in a game that has none to spare
 
 /** Reads canvases of the page, and our own, one after another. */
@@ -68,9 +70,10 @@ export class CanvasReader {
 class Card {
   private readonly gl: WebGL2RenderingContext;
   private readonly source: WebGLFramebuffer;
-  private readonly buffer: WebGLBuffer;
+  /** One for each part: the browser hands over without a wait only what is fetched first from a buffer, then it asks the card again. */
+  private readonly buffers: WebGLBuffer[] = [];
   private readonly steps: Array<{ frame: WebGLFramebuffer; pixels: WebGLRenderbuffer; w: number; h: number }> = [];
-  private asked: { w: number; h: number; sync: WebGLSync } | null = null;
+  private asked: { w: number; h: number; rows: number; sync: WebGLSync } | null = null;
 
   constructor(win: Window & typeof globalThis) {
     const gl = new win.OffscreenCanvas(1, 1).getContext('webgl2', { antialias: false, depth: false, powerPreference: 'high-performance' });
@@ -78,11 +81,9 @@ class Card {
     this.gl = gl;
     const texture = gl.createTexture();
     this.source = gl.createFramebuffer();
-    this.buffer = gl.createBuffer();
     gl.bindTexture(gl.TEXTURE_2D, texture); // stays bound
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.source);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.buffer);
   }
 
   /** Returns whether it is there. */
@@ -100,24 +101,31 @@ class Card {
     });
     const [w, h] = sizes.at(-1)!;
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from);
-    gl.bufferData(gl.PIXEL_PACK_BUFFER, w * h * 4, gl.STREAM_READ);
-    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+    const rows = Math.max(1, Math.floor(PART / (w * 4))), parts = Math.ceil(h / rows);
+    for (const b of this.buffers.splice(parts)) gl.deleteBuffer(b);
+    for (let i = 0; i < parts; i++) {
+      const y = i * rows, n = Math.min(rows, h - y);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, (this.buffers[i] ??= gl.createBuffer()));
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, w * n * 4, gl.STREAM_READ);
+      gl.readPixels(0, y, w, n, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+    }
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     if (!sync) throw new Error('context lost');
     gl.flush();
-    this.asked = { w, h, sync };
+    this.asked = { w, h, rows, sync };
     return () => gl.isContextLost() || this.asked?.sync !== sync || gl.getSyncParameter(sync, gl.SYNC_STATUS) === gl.SIGNALED;
   }
 
   /** A part at a time. */
   *take(): Reading {
-    const { gl, asked } = this;
+    const { gl, asked, buffers } = this;
     if (!asked) return null;
-    const pixels = new Uint8ClampedArray(asked.w * asked.h * 4);
-    for (let at = 0; at < pixels.length; at += PART) {
+    const pixels = new Uint8ClampedArray(asked.w * asked.h * 4), size = asked.w * asked.rows * 4;
+    for (let i = 0, at = 0; at < pixels.length; i++, at += size) {
       if (at) yield true;
       if (this.asked !== asked || gl.isContextLost()) return null;
-      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, at, pixels, at, Math.min(PART, pixels.length - at));
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffers[i]!);
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels, at, Math.min(size, pixels.length - at));
     }
     this.forget();
     return pixels;

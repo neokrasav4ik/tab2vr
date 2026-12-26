@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FrameStats } from '../../src/core/diag';
-import { Detail, shared, unround, withAreaLimit, withoutLimits } from '../../src/core/detail';
+import { Detail, Left, shared, unround, withAreaLimit, withoutLimits } from '../../src/core/detail';
 
 const PERIOD = 1000 / 72;
 
@@ -160,6 +160,31 @@ describe('sharpness', () => {
     for (const n of [1, 2, 3, 4, 5]) expect(sizes[n * 3000 - 1], `before the ${n}. time`).toBeGreaterThan(0.95);
   });
 
+  /** Half as sharp by itself. Frames come late for a second right after its first step up, for a reason of the page's own; `asked`: every so many frames the card tells its ms. */
+  const hitch = (asked: number, seconds: number) => {
+    const d = new Detail(() => {}), sizes: number[] = [];
+    for (let i = 0, t = 0, end = 0, was = 0; t < seconds * 1000; i++) {
+      const s = d.told.free ? d.told.scale : 0.47;
+      if (!end && s > 0.48) end = t + 1000;
+      if (i % asked === 0 && (asked < 20 || s < 0.48)) d.card(5.5);
+      t += t < end ? PERIOD * 2 : PERIOD;
+      d.frame(s, 1, PERIOD, t);
+      if (s !== was) sizes.push(was = s);
+    }
+    return { d, sizes };
+  };
+  it('does not blame a larger picture for late frames when the card is done with it in time', () => {
+    const { sizes } = hitch(4, 10);
+    expect(sizes.length).toBeGreaterThan(1);
+    expect(sizes, 'never back').toEqual([...sizes].sort((a, b) => a - b));
+    expect(sizes.at(-1)!).toBeGreaterThan(0.95);
+  });
+  it('tries again soon when the ms had promised room, and nothing else is known about the late frames', () => {
+    const { sizes, d } = hitch(20, 25);
+    expect(sizes[2], 'back first').toBeCloseTo(0.47, 2);
+    expect(d.now).toBeGreaterThan(0.48);
+  });
+
   it('waits no longer for having come down in two steps instead of one', () => {
     const { sizes } = play(usual, (i) => (i < 80 ? 21 : i < 200 ? 60 : 3), 72 * 40), low = sizes.findIndex((s) => s < 0.62);
     expect(sizes.filter((s, i) => i < low && s < 0.95).length, 'two steps').toBeGreaterThan(0);
@@ -225,6 +250,19 @@ describe('sharpness', () => {
   it('does not ask again and again for what a page does not do', () => {
     let calls = 0;
     expect(play(() => (calls++ < 700 ? 0.24 : 0.16), 5, 4000).changes).toBeLessThan(10);
+  });
+
+  /** 5.2 million pixels at most for all of it, and of these the largest share for the world that has 2.7 million at most. Three steps of ours in a row end up near where it began. */
+  const shares = (k: number, free: boolean) => {
+    const [w, h] = [2688, 2880].map((n) => Math.floor(n * k)) as [number, number], all = free ? 1 : Math.min(1, Math.sqrt(5.2e6 / (w * h)));
+    const [x, y] = [Math.floor(w * all), Math.floor(h * all)], share = [1, 0.86, 0.78, 0.7, 0.62, 0.54].find((s) => x * y * s * s <= 2.7e6) ?? 0.54;
+    return (y * share) / 2880;
+  };
+  it('gets past a page that picks a share of its window by its pixels', () => {
+    const { d, sizes, last } = play(shares, 11, 4000, undefined, true);
+    expect(sizes[0]).toBeCloseTo(0.574, 2);
+    expect(d.fixed).toBe(false);
+    expect(last).toBeGreaterThan(0.95);
   });
 
   it('lets a page alone that always draws the same size', () => {
@@ -317,12 +355,27 @@ describe('limits of a page', () => {
     expect(shared(0.7, 0.5)).toEqual({ size: 1, share: 0.7003 });
     expect(shared(0.4, 0.5)).toEqual({ size: 0.8, share: 0.5 });
   });
+  it('are known by leaving the same number of pixels at two sizes, however odd it is', () => {
+    const shares = new Map<number, number>(), left = new Left(), most = 7134217.31; // measured by the page: what this card can do
+    let scale = 1;
+    const page = (w: number, h: number) => () => { scale = Math.min(scale, Math.min(1, Math.sqrt(most / (w * h)))); };
+    withAreaLimit(Math, 2688 * 2880, null, page(2688, 2880), left);
+    expect(scale).toBeCloseTo(0.96, 3);
+    withoutLimits(Math, [2849, 3053], page(2849, 3053), 1, shares, left);
+    expect(scale).toBe(1);
+    // The same share at two sizes is no limit in pixels.
+    const own = () => { scale = Math.min(1, Math.sqrt(0.7123)); };
+    withoutLimits(Math, [2849, 3053], own, 1, shares, left);
+    withoutLimits(Math, [2689, 2881], own, 1, shares, left);
+    expect(scale).toBeCloseTo(0.844, 3);
+  });
+
   it('are lifted for a page that never goes back above what a limit once left it', () => {
-    const shares = new Map<number, number>(), given = new Set<number>();
+    const shares = new Map<number, number>(), left = new Left();
     let scale = 1;
     const page = (w: number, h: number) => () => { scale = Math.min(scale, Math.min(1, Math.sqrt(3.7e6 / (w * h)))); };
-    const tell = (w: number, h: number, share: number) => { withoutLimits(Math, [w, h], page(w, h), share, shares, given); return scale; };
-    withAreaLimit(Math, 2688 * 2880, null, page(2688, 2880), given);
+    const tell = (w: number, h: number, share: number) => { withoutLimits(Math, [w, h], page(w, h), share, shares, left); return scale; };
+    withAreaLimit(Math, 2688 * 2880, null, page(2688, 2880), left);
     const own = scale;
     expect(own).toBeCloseTo(0.691, 3);
     for (const to of [0.8, 0.9, 0.75, 1.1]) { const { share } = shared(to, own); expect(tell(W2, H2, share)).toBe(share); }

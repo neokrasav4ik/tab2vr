@@ -160,6 +160,14 @@ describe('what a page is played with', () => {
     expect(layoutOf('keys', { menu: true })['right-trigger']).toBe('Button0');
     expect(layoutOf('keys', { arrows: true })['right-trigger']).toBe('Button0+ArrowUp');
   });
+  it('a page that says how to drive keeps the gas on its trigger when a click has caught the mouse', () => {
+    const said = (list: [string, string][]) => { const w = new KeyWords(); w.readList(list.map(([keys, does]) => ({ keys, does }))); return w; };
+    const boat: [string, string][] = [['W', 'Throttle ahead'], ['S', 'Throttle astern'], ['A / D', 'Steer to port or starboard'], ['C', 'Camera'], ['R', 'Reset'], ['Mouse', 'Look around']];
+    expect(layoutOf('mouse', { words: said(boat) })).toMatchObject({ 'right-trigger': 'Button0+KeyW', 'left-trigger': 'KeyS', b: 'KeyC' });
+    expect(layoutOf('mouse', { words: said([...boat, ['Left click', 'Fire']]) })['right-trigger']).toBe('Button0'); // a tank
+    expect(layoutOf('mouse', { words: said([['WASD', 'Move'], ['Mouse', 'Look'], ['E', 'Use']]) })['right-trigger']).toBe('Button0');
+    expect(layoutOf('mouse', { words: said([['W', 'Drive forward'], ['Tab', 'Map'], ['P', 'Pause']]) })['right-trigger']).toBe('Button0'); // one word about a car is no car yet
+  });
   it('without words: what most pages take', () => {
     expect(layoutOf('mouse')).toEqual({
       'left-stick-up': 'KeyW', 'left-stick-down': 'KeyS', 'left-stick-left': 'KeyA', 'left-stick-right': 'KeyD', 'right-trigger': 'Button0', 'left-trigger': 'Button2',

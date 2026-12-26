@@ -108,6 +108,42 @@ test('a hero who hops from cover to cover with the D-pad does it with the left s
   await expect.poll(pad).toEqual({ pressed: [], axes: [0, 1] });
 });
 
+test('a button that a headset lacks is on the ring while the page asks for it, and what is to be held is held', async ({ page }) => {
+  await page.route(/\/\?/, async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, body: await r.text() + '<script>window.pad = { camera: [3], gearDown: [4], gearUp: [5], pause: [9], lights: [12], hide: [13], photo: [14] }</script><div style="position:fixed;top:40px;left:0"><div id="stuck" style="display:none"><span style="display:none"><kbd>R</kbd></span><span>Hold <kbd><svg width="9" height="9"></svg></kbd> View / Create</span>Back to the road <b>+10 s</b></div></div>' });
+  });
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=raf');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+  const ring = async () => (await buttons(page)).ring;
+  await expect.poll(async () => (await ring()).join(), { timeout: 15000 }).toContain('pad12 Lights');
+  expect((await ring()).join()).not.toContain('pad8');
+  await page.evaluate(() => { document.getElementById('stuck')!.style.display = ''; });
+  await expect.poll(async () => (await ring())[0]).toBe('pad8 Back to the road');
+  const longest = page.evaluate(() => new Promise<number>((done) => {
+    let from = 0;
+    const look = setInterval(() => {
+      const on = (window as unknown as { __fixture: { pressed: number[] } }).__fixture.pressed.includes(8);
+      if (on) from ||= performance.now(); else if (from) { clearInterval(look); done(performance.now() - from); }
+    }, 20);
+  }));
+  const tilt = (y: number) => page.evaluate((v) => window.__xrDevice.controllers.right!.updateAxes('thumbstick', 0, v), y);
+  await button(page, 'thumbstick', 1);
+  await tilt(-1);
+  await expect.poll(async () => (await buttons(page)).shown).toBe('ring');
+  // The page has nothing more to ask: under his thumb nothing moves.
+  await page.evaluate(() => { document.getElementById('stuck')!.style.display = 'none'; });
+  await page.waitForTimeout(700);
+  expect((await ring())[0]).toBe('pad8 Back to the road');
+  await button(page, 'thumbstick', 0);
+  await tilt(0);
+  expect(await longest).toBeGreaterThan(1500);
+  await expect.poll(async () => (await ring()).join()).not.toContain('pad8');
+});
+
 test("the page's own crosshair, two rings of CSS that it moves with the stick, stands out in the world and not on the HUD", async ({ page }) => {
   await page.route(/\/\?/, async (route) => {
     const r = await route.fetch();

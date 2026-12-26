@@ -40,6 +40,7 @@ function makeDot(scene: Scene): Mesh & { paint(green: boolean): void } {
   let Attribute = own.isInterleavedBufferAttribute ? null : attributeOf(own);
   if (!Attribute) scene.traverse((o) => { for (const x of Object.values((o as Mesh).geometry?.attributes ?? {})) if (!Attribute && !(x as typeof own).isInterleavedBufferAttribute) Attribute = attributeOf(x); });
   geometry.setAttribute('position', new Attribute!(new Float32Array(corners), 3));
+  geometry.computeBoundingBox(); // a page may look through its scene for what is in the way, and take the box of everything for granted
   const color = { value: [0, 1, 0] };
   Object.assign(material, {
     isShaderMaterial: true, type: 'ShaderMaterial', defines: {}, uniforms: { dotColor: color }, uniformsGroups: [], extensions: { clipCullDistance: false, multiDraw: false },
@@ -123,7 +124,10 @@ export async function measure(options: { distances?: number[]; places?: Array<[n
     l.scene.add(dot);
     try {
       for (const distance of options.distances ?? (l.main ? [1.5, 5, 50] : [0.7, 2, 8])) for (const [yaw, pitch] of options.places ?? [[0, 0], [-15, 4], [15, 4], [-28, -8], [28, -8]]) {
+        let drawn: Matrix4 | null = null; // where it stood when the first eye saw it: what draws the page may have moved it on
+        dot.onBeforeRender = () => { drawn ??= dot.matrixWorld.clone(); };
         const place = () => {
+          drawn = null;
           const m = eyeIn(l, 0), o = eyeIn(l, 1), e = m.elements, d = distance * t.rig.meter, r = d * SIZE;
           const [x, y, z] = [Math.sin(yaw / DEG) * Math.cos(pitch / DEG), Math.sin(pitch / DEG), -Math.cos(yaw / DEG) * Math.cos(pitch / DEG)];
           const middle = [12, 13, 14].map((i, k) => (e[i]! + o.elements[i]!) / 2 + (e[k]! * x + e[4 + k]! * y + e[8 + k]! * z) * d) as [number, number, number];
@@ -132,25 +136,37 @@ export async function measure(options: { distances?: number[]; places?: Array<[n
           dot.matrix.premultiply(l.scene.matrixWorld.clone().invert());
           dot.matrixWorldNeedsUpdate = true;
         };
-        const looks: Array<{ pictures: Uint8Array[]; seen: Array<{ x: number; y: number; z: number }> }> = [];
-        for (const green of [true, false, true]) { // twice: what moves in the game is not the dot
-          dot.paint(green);
-          place();
-          for (let k = 0; k < 2; k++) await atEnd(place); // pages that draw their last picture again
-          looks.push({ pictures: await shot(), seen: [0, 1].map((i) => { const p = dot.position.clone().setFromMatrixPosition(dot.matrixWorld).applyMatrix4(eyeIn(l, i).invert()); return { x: p.x, y: p.y, z: p.z }; }) });
-        }
-        const found = [0, 1].map((i) => {
-          const { viewport: v, projectionMatrix: { elements: p } } = eyes()[i]!;
-          const c = find(looks[0]!.pictures[i]!, looks[1]!.pictures[i]!, looks[2]!.pictures[i]!, v.z, v.w, (SIZE * p[5]! * v.w) / 2);
-          if (!c) return null;
-          const s = looks[0]!.seen[i]!;
-          return { x: Math.atan((c.x * 2 - 1 + p[8]!) / p[0]!) * DEG, y: Math.atan((c.y * 2 - 1 + p[9]!) / p[5]!) * DEG, wx: Math.atan2(s.x, -s.z) * DEG, wy: Math.atan2(s.y, -s.z) * DEG };
-        });
-        const [L, R] = found;
-        if (!L || !R) { unseen++; continue; }
-        const want = L.wx - R.wx, got = L.x - R.x;
-        const r2 = (n: number) => Math.round(n * 100) / 100;
-        dots.push({ distance, yaw, pitch, across: r2(got - want), up: r2(L.y - L.wy - (R.y - R.wy)), off: r2(Math.hypot(L.x + R.x - L.wx - R.wx, L.y + R.y - L.wy - R.wy) / 2), depth: want > 1 ? r2(got / want) : null });
+        const look = async (): Promise<Dot | null> => {
+          const looks: Array<{ pictures: Uint8Array[]; seen: Seen[] }> = [];
+          for (const green of [true, false, true]) { // twice: what moves in the game is not the dot
+            dot.paint(green);
+            place();
+            for (let k = 0; k < 2; k++) await atEnd(place); // pages that draw their last picture again
+            looks.push({ pictures: await shot(), seen: [0, 1].map((i) => { const p = dot.position.clone().setFromMatrixPosition(drawn ?? dot.matrixWorld).applyMatrix4(eyeIn(l, i).invert()); return { x: p.x, y: p.y, z: p.z }; }) });
+          }
+          const found = [0, 1].map((i) => {
+            const { viewport: v, projectionMatrix: { elements: p } } = eyes()[i]!;
+            const [s, other, last] = looks.map((l) => l.seen[i]!) as [Seen, Seen, Seen];
+            if (Math.max(s.z, other.z, last.z) > -0.3 * distance * t.rig.meter) return null; // the player has gone past it
+            // Beyond the edge for this eye in one of them: something else would be taken for it.
+            const beyond = (n: number, size: number, r: number) => Math.abs(n) > 1 - (2 * r) / size;
+            if (looks.some(({ seen }) => { const q = seen[i]!, r = (SIZE * p[5]! * v.w) / 2; return beyond((p[0]! * q.x) / -q.z - p[8]!, v.z, r) || beyond((p[5]! * q.y) / -q.z - p[9]!, v.w, r); })) return null;
+            // At speed no two frames go equally far: in the other pictures it stands a little beside where it stood in the first.
+            const beside = (q: Seen) => [((q.x / -q.z - s.x / -s.z) * p[0]! * v.z) / 2, ((q.y / -q.z - s.y / -s.z) * p[5]! * v.w) / 2].map(Math.round) as [number, number];
+            const c = find(looks[0]!.pictures[i]!, looks[1]!.pictures[i]!, looks[2]!.pictures[i]!, v.z, v.w, (SIZE * p[5]! * v.w) / 2, beside(other), beside(last));
+            if (!c) return null;
+            return { x: Math.atan((c.x * 2 - 1 + p[8]!) / p[0]!) * DEG, y: Math.atan((c.y * 2 - 1 + p[9]!) / p[5]!) * DEG, wx: Math.atan2(s.x, -s.z) * DEG, wy: Math.atan2(s.y, -s.z) * DEG };
+          });
+          const [L, R] = found;
+          if (!L || !R) return null;
+          const want = L.wx - R.wx, got = L.x - R.x;
+          const r2 = (n: number) => Math.round(n * 100) / 100;
+          return { distance, yaw, pitch, across: r2(got - want), up: r2(L.y - L.wy - (R.y - R.wy)), off: r2(Math.hypot(L.x + R.x - L.wx - R.wx, L.y + R.y - L.wy - R.wy) / 2), depth: want > 1 ? r2(got / want) : null };
+        };
+        // At speed the player goes past a near one, and something of the game may flash like it: what is wrong is wrong again.
+        let seen = await look();
+        for (let k = 0; k < 2 && (!seen || seen.off > 15); k++) seen = await look() ?? seen;
+        if (seen) dots.push(seen); else unseen++;
       }
     } finally {
       l.scene.remove(dot);
@@ -169,10 +185,20 @@ export async function measure(options: { distances?: number[]; places?: Array<[n
   return { ok: eyesOk && worlds.every((w) => w.ok), eyes: { apart, expected: device.ipd }, worlds };
 }
 
+interface Seen { x: number; y: number; z: number }
+
 /** The middle of what is green in `a` and `again` and purple in `b`: 0..1 of the picture, from its lower left corner. */
-function find(a: Uint8Array, b: Uint8Array, again: Uint8Array, w: number, h: number, radius: number): { x: number; y: number } | null {
-  const by1 = (p: Uint8Array, i: number) => p[i + 1]! - b[i + 1]! + (b[i]! - p[i]! + b[i + 2]! - p[i + 2]!) / 2;
-  const at = (i: number) => Math.min(by1(a, i), by1(again, i));
+function find(a: Uint8Array, b: Uint8Array, again: Uint8Array, w: number, h: number, radius: number, inB: readonly [number, number], inAgain: readonly [number, number]): { x: number; y: number } | null {
+  /** The same place beside the dot in another picture; -1: outside. The purple one left where it was would look like a second green one. */
+  const moved = (i: number, [dx, dy]: readonly [number, number]) => {
+    const x = ((i / 4) % w) + dx, y = Math.floor(i / 4 / w) + dy;
+    return x < 0 || y < 0 || x >= w || y >= h ? -1 : (y * w + x) * 4;
+  };
+  const greener = (p: Uint8Array, i: number, j: number) => p[i + 1]! - b[j + 1]! + (b[j]! - p[i]! + b[j + 2]! - p[i + 2]!) / 2;
+  const at = (i: number) => {
+    const j = moved(i, inB), k = moved(i, inAgain);
+    return j < 0 || k < 0 ? 0 : Math.min(greener(a, i, j), greener(again, k, j));
+  };
   const step = Math.max(1, Math.floor(radius / 2));
   let best = 0, bx = 0, by = 0;
   for (let y = step; y < h - step; y += step) for (let x = step; x < w - step; x += step) {

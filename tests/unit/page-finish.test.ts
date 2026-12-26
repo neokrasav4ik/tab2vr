@@ -33,10 +33,34 @@ describe('what a page does with its colours on another canvas', () => {
     expect(findFinish(page(() => [0, 0, 0].map(() => (n = (n * 16807) % 2147483647) / 2147483647)))).toBeNull();
     expect(findFinish([])).toBeNull();
   });
+  it('a few bright lamps in a dark picture get the colours of the page, though it treats the dark ones another way', () => {
+    const W = 480, H = 270, raw = new Uint8Array(W * H * 4), seen = new Uint8Array(W * H * 4), lamp = [175, 84, 31], shown = [242, 200, 149];
+    for (let i = 0; i < W * H; i++) {
+      const x = Math.floor(i % W / 3), y = Math.floor(i / W / 3), dark = [x % 24, (x + y) % 28, y % 26], lit = i % W % 120 < 7 && Math.floor(i / W) % 90 < 7;
+      raw.set(lit ? lamp : dark, i * 4);
+      seen.set(lit ? shown : dark.map((_, c) => 2.2 * (0.6 * dark[c]! + 0.4 * dark[1]!)), i * 4);
+    }
+    const f = findFinish(swatches(raw, seen, W, H))!;
+    expect(far(applyFinish(f, lamp.map((n) => n / 255)), shown.map((n) => n / 255))).toBeLessThan(0.03);
+    expect(far(applyFinish(f, [0.05, 0.05, 0.05]), [0.11, 0.11, 0.11])).toBeLessThan(0.02);
+  });
+  it('grain in the pictures does not make the dark places brighter and flat', () => {
+    const W = 480, H = 270, raw = new Uint8Array(W * H * 4), seen = new Uint8Array(W * H * 4);
+    let n = 1;
+    const some = () => (n = (n * 16807) % 2147483647) / 2147483647 - 0.5;
+    for (let i = 0; i < W * H; i++) {
+      const plain = 34 + 90 * (Math.floor(i % W / 12) / 39) ** 2;
+      raw.set([0, 0, 0].map(() => plain + 50 * some()), i * 4);
+      seen.set([0, 0, 0].map(() => plain * 1.6 - 30 + 50 * some()), i * 4);
+    }
+    const f = findFinish(swatches(raw, seen, W, H))!, at = (n: number) => applyFinish(f, [n, n, n].map((v) => v / 255))[1]! * 255;
+    expect(at(36), 'dark stays dark').toBeLessThan(33);
+    expect(at(60) - at(36), 'and what is on it can be seen').toBeGreaterThan(30);
+  });
   it('colours are taken from two pictures place by place', () => {
     const raw = new Uint8Array(6 * 6 * 4).fill(51), seen = new Uint8Array(6 * 6 * 4).fill(102), [s, ...more] = swatches(raw, seen, 6, 6);
     expect(more).toEqual([]);
-    expect([s!.raw[0], s!.seen[2], s!.count].map((v) => +v!.toFixed(3))).toEqual([0.2, 0.4, 4]);
+    expect([s!.raw[0], s!.seen[2], s!.count].map((v) => +v!.toFixed(3))).toEqual([0.2, 0.4, 2]);
     expect(distance([s!])).toBeCloseTo(0.2);
   });
 });

@@ -26,7 +26,7 @@ const LONG = Object.keys(NAMES).filter((n) => n.length > 1).sort((a, b) => b.len
 const TOGETHER = /^(?:[WASD]{4}|[ZQSD]{4}|WS|SW|AD|DA|QE|EQ|QD|ZS|RF|ZX|ZC)$/;
 /** A letter with Shift held down: "⇧T", "Shift+T". The letters for moving are not among them: "Shift + W" is to run. */
 const SHIFTED = '(?:⇧|shift ?[+] ?)[B-CE-RT-VX-Z](?![\\p{L}\\d\'’])';
-const ONE = `(?:${SHIFTED}|(?:${LONG}|arrow keys|arrows|стрелки)(?![\\p{L}\\d])|(?:[WASD]{4}|[ZQSD]{4}|WS|SW|AD|DA|QE|EQ|QD|ZS|RF|ZX|ZC|[A-Z])(?![\\p{L}\\d'’])|[↑↓←→]|⇧(?![\\p{L}\\d/+?-]))`;
+const ONE = `(?:${SHIFTED}|(?:${LONG}|[Aa]rrow [Kk]eys|[Aa]rrows|ARROW KEYS|ARROWS|[Сс]трелки|СТРЕЛКИ)(?![\\p{L}\\d])|(?:[WASD]{4}|[ZQSD]{4}|WS|SW|AD|DA|QE|EQ|QD|ZS|RF|ZX|ZC|[A-Z])(?![\\p{L}\\d'’])|[↑↓←→]|⇧(?![\\p{L}\\d/+?-]))`;
 const KEY = `(?:\\[\\s*${ONE}\\s*\\]|${ONE})`;
 const KEYS = `${KEY}(?:\\s*(?:[/,+&]|\\bor\\b|\\band\\b|\\bили\\b)?\\s*(?:(?:the|tap|hold|press)\\s+)?${KEY})*`;
 const flags = (s: string) => s.replace(new RegExp(LONG, 'g'), (n) => [...n].map((c) => (/\p{L}/u.test(c) ? `[${c}${c.toUpperCase()}]` : c)).join('')); // letters alone must be capitals, words need not
@@ -110,6 +110,18 @@ const DRIVES = /驾驶|转弯|(?<!\p{L})(?:drive|driving|steer|accelerate|gas|р
 const WALKS = /漫步|行走|走动|走路|步行|(?<!\p{L})(?:walk|stroll|wander)(?:ing)?(?!\p{L})/iu;
 /** "Radio · pause": the game stands still meanwhile, but that is not what the key is for. */
 /** A photo of the page itself is of no use in VR. One that is counted, or has to be ready first, is a part of the game. */
+const LOOK_WORD = '(?:look|turn|rotate|orbit|(?:move |turn |rotate )?(?:the )?(?:camera|view))(?![\\p{L}])';
+const LOOKS = new RegExp(`^\\W*${LOOK_WORD}`, 'iu');
+const DRAG_ALONE = /^\W*(?:(?:click|hold|mouse|left|right|lmb|rmb)[\s&+-]*(?:and\s+)?)*drag(?: (?:the )?mouse)?(?:\s*(?:[/,]|or)\s*(?:wheel|scroll|swipe|touch|arrows|arrow keys))?\W*$/i;
+/** "Drag to look around", "drag: camera". Not "drag the card to turn it over". */
+const DRAG_LOOKS = new RegExp(`(?<![\\p{L}])drag(?: (?:the )?mouse)?(?: to |\\s*[:=–—-]\\s*)${LOOK_WORD}`, 'iu');
+const DRAGS = /drag(?:ging)?(?: (?:the|your) mouse| anywhere| the (?:picture|screen))? (?:to |and )?(?:look(?! (?:for|like))|orbit(?: the (?:view|camera))?|(?:turn|rotate|move|swing) the (?:view|camera))(?!\p{L})/giu;
+const FINGERS = /touch|thumb|finger|swipe|mobile|phone|tablet/i;
+/** A script has "Drag to look around" for a hint that is not on the page now, and not only for the fingers. */
+export function dragsIn(script: string): boolean {
+  for (const { index } of script.matchAll(DRAGS)) if (!FINGERS.test(script.slice(Math.max(0, index - 60), index).split(/[.!?;"'`|\n]/).pop()!)) return true;
+  return false;
+}
 const PHOTO = /\bphotos?\b/i, PLAYS_PHOTO = /\bphotos? (?:ready|\(?\d+)|\b(?:snap|take|shoot) (?:an? |the |your )?(?:\p{L}+ )?photos?\b/iu;
 const ALSO_PAUSES = /(?<=\p{L})\s*[·•|]\s*(?:pauses?|пауза)\s*$/iu;
 const PAUSES = /pause|пауза/i, MENUS = /(?<!\p{L})(?:pause|menu|пауза|меню)(?!\p{L})/iu, LEAVES = /quit|exit|leave|main menu|title/i;
@@ -118,7 +130,7 @@ export const UNIT = /^\W*(?:km\/?h|kph|kmph|mph|m\/s|kts?|knots|rpm|fps|hp|км\
 /** "Down / up" beside two keys: one for each, in this order. */
 /** "Space up · Q down": no more than that beside one key. */
 const BARE_WAY = /^\W*(?:(up|вверх)|down|вниз)\W*$/iu;
-const UP = '(?:up|rise|ascend|surface|вверх)', DOWN = '(?:down|sink|descend|вниз)', AND = '\\s*(?:[/·•|,&+]|or|and|или|и)\\s*';
+const UP = '(?:up|rise|ascend|climb|surface|вверх)', DOWN = '(?:down|sink|descend|dive|вниз)', AND = '\\s*(?:[/·•|,&+]|or|and|или|и)\\s*';
 const UP_DOWN = new RegExp(`^\\W*${UP}${AND}${DOWN}\\W*$`, 'iu'), DOWN_UP = new RegExp(`^\\W*${DOWN}${AND}${UP}\\W*$`, 'iu');
 /** "Throttle up / down" beside two keys. */
 const THROTTLE = new RegExp(`^\\W*(?:throttle|thrust|speed|power)\\W+(?:(up|\\+)|down|[-−–])${AND}(?:up|down|[-+−–])\\W*$`, 'iu'), YAW = /(?<!\p{L})(?:yaw|rudder)(?!\p{L})/iu;
@@ -166,7 +178,7 @@ export class KeyWords {
   /** … and only a menu. */
   menus = false;
   /** What the scripts of the page say of that, where no text does. */
-  scripted: { pause?: string; menu?: boolean; uses?: readonly string[]; moves?: boolean } = {};
+  scripted: { pause?: string; menu?: boolean; uses?: readonly string[]; moves?: boolean; reads?: readonly string[]; arms?: boolean } = {};
   /** Neither the page's texts nor its scripts know a key for moving about. */
   get still(): boolean { return this.scripted.moves === false && !this.way && !this.across && !this.words.some((w) => /^(?:Key[WASD]|Arrow.*)$/.test(w.code) && w.act !== 'none'); }
   /** The page tells of somebody who punches, ducks, or jumps and reloads: on foot at times, whatever it says of cars. */
@@ -222,6 +234,10 @@ export class KeyWords {
   /** What the page calls forward and back, where that is no plain walk or drive: "[W] Flap", "[S] Brake". */
   readonly ahead: { up?: string; down?: string } = {};
   private photos = false;
+  /** The page says that dragging the picture turns the view: "Drag to look", "Drag | Look". A click may do something else there. */
+  dragLooks = false;
+  /** "Drag" was the last text, and the next one says what it does. */
+  private drags = false;
   labelOf(code: string): string | undefined { return this.labels.get(code); }
   /** "Enter  Select" is about the menu: the ray does that, and on the road the key opens what nobody asked for. */
   ofMenu(code: string): boolean { return code === 'Enter' && this.car && /^(?:select|choose|confirm|ok)$/i.test(this.labels.get(code) ?? ''); }
@@ -287,7 +303,9 @@ export class KeyWords {
   /** What the page says now; what it has said before stays. True: there is something new. */
   read(root: Element): boolean {
     const before = JSON.stringify(this), found: Array<Pair | Turns> = [];
+    this.drags = false;
     this.last(root, found);
+    this.drags = false;
     const pairs = inGame(inOrder(found), root);
     // A key alone with a word that nobody knows is only believed among others that are known.
     if (!this.photos && pairs.some((p) => !p.pressed && PLAYS_PHOTO.test(p.does))) {
@@ -347,6 +365,14 @@ export class KeyWords {
       return;
     }
     if (pair && !this.roll && YAW.test(does)) { this.roll = [keys[0]!, keys[1]!]; return; }
+    // "[↑][↓]  Rise or dive": the second one is no other key for the same.
+    if (keys.length === 2 && keys.every((k) => /^Arrow(?:Up|Down)$/.test(k)) && (UP_DOWN.test(does) || DOWN_UP.test(does))) {
+      for (const [i, code] of keys.entries()) {
+        if (!this.words.some((w) => w.code === code)) this.words.push({ code, act: (i === 0) === UP_DOWN.test(does) ? 'up' : 'down', held: true });
+        if (!this.labels.has(code)) this.labels.set(code, labelFrom(does));
+      }
+      return;
+    }
     const letters = keys.filter((k) => /^Key[WASDZ]$/.test(k)), arrows = keys.filter((k) => ARROW_KEYS.includes(k)), rolls = ['KeyQ', 'KeyE'].filter((k) => keys.includes(k));
     if (letters.length + arrows.length >= 2 && /^(?:move|gas|brake|roll|sprint|aim|other)$/.test(act)) {
       if (act === 'aim' && [...letters, ...arrows].every((k) => /^(?:Key[AD]|Arrow(?:Left|Right))$/.test(k))) {
@@ -412,6 +438,9 @@ export class KeyWords {
   /** Pairs keys with what stands beside them, in the smallest part of the page that has both. Returns what is still alone. */
   private last(el: Element, out: Array<Pair | Turns>, inside = false): Piece[] {
     if (padStrip(el)) return [null];
+    if (el.localName !== 'body' && PAD_ONLY.test(piecesOf(el))) return []; // "Hold View / Create" beside the key that does the same: no name for that key
+    const hung = el.localName === 'button' ? hungOn(el) : null;
+    if (hung) { out.push(hung); return [null]; }
     const code = el.localName === 'button' ? codeOn(el) : null;
     if (code) {
       const does = (el.getAttribute('aria-label') || el.textContent || '').trim();
@@ -437,6 +466,7 @@ export class KeyWords {
     let run: Piece[] = [], hold = false;
     const all: Piece[] = [];
     const end = () => {
+      if (compassStrip(run)) { all.push(null); run = []; return; }
       for (const told of sentences(run)) out.push({ ...told, pressed, el });
       const found = pairUp(run);
       if (found) { out.push({ ...found, pressed, el }); all.push(null); } else all.push(...run);
@@ -473,11 +503,18 @@ export class KeyWords {
     return all.length > 12 ? [null] : all;
   }
 
+  private dragged(text: string): void {
+    if (DRAG_LOOKS.test(text)) this.dragLooks = true;
+    else if (DRAG_ALONE.test(text)) this.drags = true;
+    else if (this.drags && /\p{L}/u.test(text) && !onlyKeys(text)) { this.dragLooks = LOOKS.test(text); this.drags = false; }
+  }
+
   private text(raw: string, out: Array<Pair | Turns>, pressed: boolean, el: Element): Piece[] {
     // "Shift: boost &nbsp; C: brake": a wide gap ends what the first key does.
     const plain = raw.replace(/(?:\s\u00a0|\u00a0\s)\s*(?=[^\s:]{1,10}(?: ?\/ ?[^\s:]{1,10})?: )/g, ' · ').replace(/\s+/g, ' ').trim(), text = HAN_ANY.test(plain) ? spaced(plain) : plain;
     if (!text) return [];
     if (/^(?:or|или)$/i.test(text)) return []; // between two keys
+    if (!this.dragLooks && !pressed) this.dragged(text);
     const only = KEYS_ONLY.exec(text);
     if (only) return [{ keys: codesOf(only[1]!), ...(/^\W*hold\s/i.test(text) && { held: true }), ...(/\s\/\s/.test(only[1]!) && { each: only[1]! }) }];
     if (OTHER_KEYS.test(text)) return [{ keys: [] }];
@@ -519,11 +556,27 @@ export function padStrip(el: Element): Array<{ sign: string; what: string; own: 
   let sign: Element | null = null, shoulder = false, any = 0;
   for (const c of el.children) {
     const signs = c.localName === 'kbd' ? [c] : c.childElementCount && [...c.children].every((k) => k.localName === 'kbd') ? [...c.children] : [];
-    if (!signs.length) { const what = (c.textContent ?? '').replace(/\s+/g, ' ').trim(); if (sign && what.length > 2 && what.length <= 40) out.push({ sign: sign.textContent!.trim(), what, own: sign }); sign = null; continue; }
+    if (!signs.length) { const what = sign ? (c.textContent ?? '').replace(/\s+/g, ' ').trim() : ''; if (sign && what.length > 2 && what.length <= 40) out.push({ sign: sign.textContent!.trim(), what, own: sign }); sign = null; continue; }
     for (const k of signs) { const t = (k.textContent ?? '').trim(); if (!PAD_SIGN.test(t)) return null; any++; shoulder ||= /^[LR][BT12]$/.test(t); }
     sign = signs.length === 1 && signs[0]!.textContent?.trim() ? signs[0]! : null;
   }
   return shoulder && any > 2 && out.length > 2 ? out : null;
+}
+
+/** The buttons of a gamepad that are nothing else: "X" is a key as well. */
+const PAD_NAME = '(?:[LR][BT123]|view|select|back|create|share|d-?pad (?:up|down|left|right))';
+const PAD_ONLY = new RegExp(`^(?:press|hold|tap)\\s+${PAD_NAME}(?:\\s*(?:/|\\bor\\b)\\s*${PAD_NAME})*$`, 'i');
+/** The text of a small part of the page with a space between its pieces; "" for more than a hint. `now`: only what can be seen. */
+export function piecesOf(el: Element, now = false): string {
+  if ((el.textContent ?? '').length > SPOT) return '';
+  const out: string[] = [], walk = (e: Element): void => {
+    for (const n of e.childNodes) {
+      if (n.nodeType === 3) out.push((n as Text).data);
+      else if (n.nodeType === 1 && !/^(?:script|style|svg)$/i.test((n as Element).localName) && (!now || seen(n as Element))) walk(n as Element);
+    }
+  };
+  walk(el);
+  return out.join(' ').replace(/\s+/g, ' ').trim();
 }
 
 /** Between two keys: "[Esc] menu · manual gearbox: [Q]". The first is about the key before it, and the colon hands the other to the next one.
@@ -555,6 +608,22 @@ function codeOn(el: Element): string | null {
   return null;
 }
 
+/** `#blast::before { content: "X / " }`: the key stands before the text of the button, but only in the page's style. `[X]`, `X /`, `X:`; a letter
+ *  with nothing after it may as well be a button of a gamepad, or the cross that closes a window. */
+const HUNG = /^"\s*(?:\[\s*([^\s\[\]"\\]{1,8})\s*\]|([^\s\[\]"\\]{1,8}?)\s*[/:·|–—-])\s*"$/u;
+/** Styles are slow to ask for, and what hangs on a button changes only with its class. */
+const hangs = new WeakMap<Element, { by: string; code: string | null }>();
+function hungOn(el: Element): Pair | null {
+  const view = el.ownerDocument?.defaultView, does = (el.textContent ?? '').trim();
+  if (!view || does.length > 40 || !/\p{L}{3}/u.test(does) || onlyKeys(does)) return null;
+  let known = hangs.get(el);
+  if (!known || known.by !== el.className) {
+    const m = HUNG.exec(view.getComputedStyle(el, '::before').content), key = m?.[1] ?? m?.[2] ?? '';
+    hangs.set(el, (known = { by: el.className, code: /^\p{Lu}/u.test(key) && onlyKeys(key) ? codesOf(key)[0] ?? null : null }));
+  }
+  return known.code && actOf(does) !== 'none' ? { keys: [known.code], does, el, told: true, named: true } : null;
+}
+
 /** Buttons with a key on them that the game shows at this moment: "[1] Pockets  [2] Jacket". By key, what stands beside it. */
 export function offeredIn(root: ParentNode): Map<string, string> {
   const out = new Map<string, string>();
@@ -568,6 +637,7 @@ export function offeredIn(root: ParentNode): Map<string, string> {
   return out;
 }
 
+const WHOLE = 20; // letters: as much as a sign shows in one line
 /** "Buy/interact/revive" ends with a whole word. */
 const cut = (w: string): string => w.slice(0, 19).replace(/\/[^/]*$/, '').slice(0, 18);
 
@@ -575,11 +645,15 @@ const cut = (w: string): string => w.slice(0, 19).replace(/\/[^/]*$/, '').slice(
 const PRESSED_SO = /^(?:hold|tap|press)(?: (?:it )?down)?\s*[,;]\s*(?:(?:and|then)\s+)*(?:(?:let (?:it )?go|release)(?: it)?\s+(?=to\s))?/iu;
 /** Short enough for a small sign: "Jump / double jump / drop" → "Jump". */
 export function labelFrom(does: string): string {
-  const s = does.replace(/\([^)]*(?:\)|$)/g, '').trim().replace(PRESSED_SO, '').replace(/^(?:to|for)\s+(?=\p{L}{2})/iu, '').split(/\s*(?:[·•|;:,.]|\s\/\s|\s[—–-]\s)\s*/).find((p) => /\p{L}{2}/u.test(p)) ?? '';
-  const words = s.split(/\s+/);
-  let out = '';
-  for (const w of words) { if (out && (out + ' ' + w).length > 18) break; out = out ? out + ' ' + w : w.length > 18 ? cut(w) : w; }
-  return out && out[0]!.toUpperCase() + out.slice(1).replace(/\s(?:the|a|to|on|in|of|and|or|your)$/i, '');
+  const s = does.replace(/\([^)]*(?:\)|$)/g, '').trim().replace(PRESSED_SO, '').replace(/^(?:to|for)\s+(?=\p{L}{2})/iu, '').split(/\s*(?:[·•|;:,.]|\s\/\s|\s[—–-]\s)\s*/).find((p) => /\p{L}{2}/u.test(p))?.replace(/\s+/g, ' ') ?? '';
+  const plain = s.replace(/(?<=^|\s)(?:the|an?|your)\s+(?=\S)/giu, ''), whole = [s, plain].find((t) => t.length <= (t.includes(' ') ? WHOLE : 18));
+  let out = whole ?? '';
+  if (!whole) {
+    for (const w of s.split(' ')) { if (out && (out + ' ' + w).length > 18) break; out = out ? out + ' ' + w : w.length > 18 ? cut(w) : w; }
+    // What is cut off must not leave a word that waits for the next one: "Moves manta's", "Sing to invite".
+    out = out.replace(/(?<=\S)\s+\S+['’]s$/u, '').replace(/(?<!(?:^|\s)(?:go|back|return|switch|change|jump))\s+to\s+\p{L}+$/iu, '');
+  }
+  return out && out[0]!.toUpperCase() + out.slice(1).replace(/(?:\s(?:the|an?|to|on|in|of|and|or|your|this|from|with|for|at|by))+$/i, '');
 }
 
 /** Commas are between keys as well as between what they do. */
@@ -624,6 +698,12 @@ function eachOf(keys: string, does: string): Array<{ keys: string; does: string 
   const k = keys.trim().split(/\s+\/\s+/), d = does.trim().split(/\s+\/\s+/), acts = d.map(actOf);
   if (k.length < 2 || k.length !== d.length || new Set(acts).size !== acts.length || acts.includes('none') || d.some((t) => /^(?:up|down|left|right|in|out|on|off|back)$/i.test(t))) return null;
   return k.map((one, i) => ({ keys: one, does: d[i]! }));
+}
+
+/** "S SW W NW N NE E": the points of a compass, no keys with their names. */
+function compassStrip(run: Piece[]): boolean {
+  const between = run.filter((p) => p && 'text' in p).length;
+  return between > 0 && between < run.length && run.every((p) => !p || ('text' in p ? /^(?:[NS]{1,2}|[EW][NS])[EW]$/.test(p.text) : p.keys.every((k) => /^Key[NESW]$/.test(k))));
 }
 
 function inTurn(run: Piece[]): Piece[] {

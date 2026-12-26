@@ -81,7 +81,7 @@ export class Detail {
   private last = 0;
   private lastSize = 0;
   /** The last change asked more of the card; `size` was fine. */
-  private rise: { size: number; smooth: boolean; rate: number; leap?: boolean } | null = null;
+  private rise: { size: number; smooth: boolean; rate: number; leap?: boolean; sure?: boolean } | null = null;
   /** Smooth edges have been tried once, whatever the ms promised: at worst that costs a moment, and they are worth a lot. */
   private dared = false;
   /** This card raises its clock when it gets more to do. */
@@ -106,6 +106,8 @@ export class Detail {
   private fellLate = -Infinity;
   /** The ms of the card are to be believed: frames were missing just as they said. */
   private telling = false;
+  /** Frames have come late right after a step that the ms were sure about. */
+  private doubted = false;
   /** A large step has been too much. */
   private careful = false;
   private period = 0;
@@ -184,7 +186,7 @@ export class Detail {
     this.met = true;
     if (now >= this.restUntil) this.top = this.most;
     // More than the card can do shows within moments.
-    if (this.rise && this.late > BAD_SHARE) return this.fall(now, this.rise.size, 0);
+    if (this.rise && this.late > BAD_SHARE && !this.innocent(period)) return this.fall(now, this.rise.size, 0);
     if (this.inLine && this.script < period * LATE) { // no need to miss frames for seconds first
       const ms = Math.min(...this.line.map((l) => l.ms));
       this.line = [];
@@ -231,7 +233,7 @@ export class Detail {
     const leap = !sure && this.speedsUp && !this.careful, next = Math.min(this.top, known, sure || Math.min(1, size * (leap ? LEAP : TRY)));
     if (next <= size * (1 + STEP)) return false;
     this.rose = now;
-    this.rise = { size, smooth: this.smooth, rate, leap };
+    this.rise = { size, smooth: this.smooth, rate, leap, sure: !!sure };
     return this.go(next, ms);
   }
 
@@ -241,6 +243,9 @@ export class Detail {
     if (now - turns[0]! < span * 0.9 || half <= from || end <= half) return 0;
     return Math.min((turns[half]! - turns[from]!) / (half - from), (now - turns[half]!) / (end - half)) / period;
   }
+
+  /** The card is done in time with all it has drawn at this size: a page that loads or prepares something is late, and would be with any picture. */
+  private innocent(period: number): boolean { return this.samples.length >= SKIP && Math.max(...this.samples) <= period * LATE; }
 
   /** Frames wait in line for the card: it can't keep up, whether the headset has missed one yet or not. */
   private get inLine(): boolean { return this.line.length > 1 && this.line[1]!.after > this.period * LONG_LINE; }
@@ -265,7 +270,9 @@ export class Detail {
     if (this.smooth && (rise ? !rise.smooth : this.fixed || next > size * (1 - STEP))) { this.wait(now, true); return this.edges(false, ms); }
     if (this.fixed || next > size * (1 - STEP)) return false;
     if (rise?.leap) { this.careful = true; return this.go(next, ms); } // a smaller step may do
-    this.wait(now, !rise);
+    // The ms had promised plenty of room, and nothing but late frames speaks against it: once, that may have been anything.
+    this.wait(now, !rise || (!ms && !!rise.sure && !this.doubted));
+    if (!ms && rise?.sure) this.doubted = true;
     this.top = next;
     return this.go(next, ms);
   }
@@ -311,7 +318,11 @@ export class Detail {
     }
     this.met = false;
     // The first answer may be the same size by chance: its limit is gone, but so far it was told less than it needs.
-    if (++this.tries > TRIES || (this.tries > 1 && Math.abs(now / before - 1) < 0.01)) {
+    const vain = ++this.tries > TRIES || (this.tries > 1 && Math.abs(now / before - 1) < 0.01);
+    // Some hold their world at a number of pixels, by a share of their window that they pick from a few: whatever they are told, it comes out
+    // about the same, up to a window that is too large for the least share. So it is that one before giving up.
+    const all = Math.min(WIDEST, want / this.own), widen = vain && now < want && told.scale < all * 0.99;
+    if (vain && !widen) {
       if (Math.abs(now / this.own - 1) < 0.01) {
         this.fixed = true;
         this.note(`sharpness: the page always draws ${percent(now)} of the eye`);
@@ -324,7 +335,7 @@ export class Detail {
       this.tries = 0;
       return false;
     }
-    let scale = Math.min(4, Math.max(0.25, (told.scale * want) / now));
+    let scale = widen ? all : Math.min(4, Math.max(0.25, (told.scale * want) / now));
     if (now > want && now < told.scale) scale = Math.min(scale, want); // less was not less than its limit yet
     // Everything but the world is drawn larger than that already: it is only about what is still missing in the world.
     if (told.free && want > 1 && scale > WIDEST) {
@@ -353,14 +364,35 @@ export function unround(size: number): number {
   return n;
 }
 
+/** What the limits of a page have left it. */
+export class Left {
+  readonly shares = new Set<number>();
+  /** Numbers of pixels that may be limits, each with the size of the window and the share that they were first seen with. */
+  private readonly pixels = new Map<number, { area: number; share: number; sure?: boolean }>();
+
+  /** A page may have measured what this card can do: such a limit is no round number, but it leaves as many pixels at another size. A share of its own doesn't. */
+  limits(pixels: number, area: number, share: number): boolean {
+    const key = Math.round(pixels), first = [key, key - 1, key + 1].map((k) => this.pixels.get(k)).find((p) => p);
+    if (!first) {
+      if (this.pixels.size > MANY) this.pixels.clear();
+      this.pixels.set(key, { area, share });
+      return false;
+    }
+    if (!first.sure && Math.abs(first.area / area - 1) < 0.01) return false;
+    first.sure = true;
+    this.shares.add(first.share);
+    return true;
+  }
+}
+
 /**
  * While `run` runs, a limit for the size of a picture doesn't limit what the page has just been told: `sizes` (of `unround`), at one pixel
  * to a px. The usual ways to write one: `min(1920, width)`, `min(devicePixelRatio, 2200 / width)`, `min(1, sqrt(2e6 / (width * height)))`.
  * The last one often has a least share around it, `max(0.5, sqrt(…))`, so it is already the root that doesn't tell the limit. `share`: what it tells instead.
- * `known`: the shares that this page has worked with, each with the size it was first seen at. `given`: those that a limit has left it before, or that it
+ * `known`: the shares that this page has worked with, each with the size it was first seen at. `left`: what limits have left it before, or what it
  * was told instead. Some pages never go back above what they had (`scale = min(scale, limit)`): what they had was that limit, not a wish of their own.
  */
-export function withoutLimits(math: Pick<Math, 'min' | 'sqrt'>, sizes: readonly [number, number], run: () => void, share = 1, known?: Map<number, number>, given?: Set<number>): void {
+export function withoutLimits(math: Pick<Math, 'min' | 'sqrt'>, sizes: readonly [number, number], run: () => void, share = 1, known?: Map<number, number>, left?: Left): void {
   const { min } = math, area = sizes[0] * sizes[1], told = (n: number) => sizes.some((s) => Math.abs(s - n) < 1);
   const limitsSize = (n: number) => n >= 480 && n < Math.max(...sizes) && !told(n);
   // A share that is the same at another size is the page's own idea of how much it can do. At one size in 200 it looks like a limit by chance.
@@ -370,26 +402,27 @@ export function withoutLimits(math: Pick<Math, 'min' | 'sqrt'>, sizes: readonly 
     if (!known.has(n)) known.set(n, area);
     return known.get(n) !== area;
   };
-  const limitsShare = (n: number) => n > 0.1 && n < 1 && n !== share && !chosen(n) && (given?.has(n) || !itsOwn(n) && (sizes.some((s) => n * s >= 480 && round(n * s, 10)) || round(n * n * area, 100)));
+  const limitsShare = (n: number) => n > 0.1 && n < 1 && n !== share && !chosen(n) && (left?.shares.has(n) || !itsOwn(n) && (sizes.some((s) => n * s >= 480 && round(n * s, 10)) || round(n * n * area, 100)));
   math.min = (...n) => {
     const least = min(...n);
     if (n.length < 2 || !(n.some(told) ? limitsSize(least) : limitsShare(least))) return least;
     const rest = n.some(told) ? n.filter((x) => !limitsSize(x)) : [1, ...n.filter((x) => !limitsShare(x))];
     return min(...rest);
   };
-  try { withAreaLimit(math, area, share, run, given); } finally { math.min = min; }
+  try { withAreaLimit(math, area, share, run, left); } finally { math.min = min; }
 }
 
 /** Runs `run`. True: the page has worked out in it which share of `area` a limit in pixels leaves. `share`: what it finds instead. */
-export function withAreaLimit(math: Pick<Math, 'sqrt'>, area: number, share: number | null, run: () => void, given?: Set<number>): boolean {
+export function withAreaLimit(math: Pick<Math, 'sqrt'>, area: number, share: number | null, run: () => void, left?: Left): boolean {
   const { sqrt } = math;
   let met = false;
   math.sqrt = (x) => {
     const n = sqrt(x), pixels = x * area;
-    if (!(x > 0.01 && x < 1) || chosen(x) || pixels < 480 * 270 || Math.abs(pixels - 100 * Math.round(pixels / 100)) > 1e-3) return n;
+    if (!(x > 0.01 && x < 1) || chosen(x) || pixels < 480 * 270) return n;
+    if (Math.abs(pixels - 100 * Math.round(pixels / 100)) > 1e-3 && !left?.limits(pixels, area, n)) return n;
     met = true;
     const told = share ?? n;
-    if (told < 1) given?.add(told);
+    if (told < 1) left?.shares.add(told);
     return told;
   };
   try { run(); } finally { math.sqrt = sqrt; }

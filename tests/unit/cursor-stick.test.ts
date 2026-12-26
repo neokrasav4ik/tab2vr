@@ -100,6 +100,14 @@ describe('a press where the cursor is', () => {
     expect(Math.abs(yaw)).toBeLessThan(0.05);
     expect(drag()).toBe(0);
   });
+  it('… and the camera is put back where the drag took it from', () => {
+    const { c, step } = begin(), at = c.point!;
+    let low = 0;
+    for (let i = 0; i < 120; i++) { const to = c.poll({ x: 0.5, y: Math.min(0.8, i * 0.01) }, AREA, { yaw: 0, pitch: low * 0.002 }, true, 1000 + i * 14, true); if (to) low = to.y - at.y; }
+    expect(c.swings).toBe(true);
+    expect(low).toBe(0);
+    expect(step(0.5, true)).toBe(null);
+  });
   it('a rudder is still led while the trigger is held', () => {
     const p = page(rudder);
     p.run(1000, 1); p.run(200, 0); p.run(1000, -1);
@@ -148,6 +156,27 @@ describe('the right controller as the cursor', () => {
     const { run } = held(0.004);
     run(1000, 0, 0);
     expect(run(1200, -0.4, -0.25).x, 'to the right').toBeGreaterThan(0.7);
+  });
+  it('a hand that comes back from a button at the side flies straight on, also after a while', () => {
+    for (const [side, wait] of [[0.35, 1000], [-0.4, 1000], [0.35, 9000]] as const) {
+      const { run } = held(0.004);
+      run(wait, side, -0.1);
+      run(1200, -0.1, -0.24);
+      expect(Math.hypot(run(300, -0.1, -0.24).x, run(100, -0.1, -0.24).y), `${side} ${wait}`).toBeLessThan(0.1);
+      expect(run(1500, -0.45, -0.24).x, 'from there it turns, and goes on turning').toBeGreaterThan(0.6);
+      expect(run(3000, -0.45, -0.24).x).toBeGreaterThan(0.6);
+    }
+  });
+  it('a button at the side, and the hand goes further to that side: a turn', () => {
+    const { run } = held(0.004);
+    run(1000, 0.3, -0.1);
+    expect(run(2000, 0.7, -0.1).x).toBeLessThan(-0.6);
+  });
+  it('a player who sits turned to the side has his rest there', () => {
+    const h = new CursorHand();
+    let now = 0, out: Point = { x: 0, y: 0 };
+    for (const [yaw, ms] of [[1.9, 1000], [1.5, 1500]] as const) for (const end = now + ms; now < end;) out = h.poll({ yaw, pitch: -0.2 }, 1, now += 14, 1.55);
+    expect(Math.abs(out.x)).toBeLessThan(0.05);
   });
   it('trembling and sinking slowly it still flies straight on', () => {
     const { run, most } = held(0.006);

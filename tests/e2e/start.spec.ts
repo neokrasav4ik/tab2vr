@@ -139,6 +139,18 @@ test('a game that opens another page stays in VR, with nothing pressed: also whe
   await expect.poll(() => framesInside(page)).toBeGreaterThan(10);
 });
 
+test('a page that looks into every frame as soon as it is there, as cookie banners do: the next page goes on in VR all the same', async ({ page }) => {
+  await open(page, '/');
+  await enterVr(page);
+  await page.evaluate(() => {
+    new MutationObserver(() => { for (const f of document.querySelectorAll('iframe')) void f.contentWindow!.document; }).observe(document, { childList: true, subtree: true });
+    location.href = '/?race=1';
+    void document.querySelector('iframe')?.contentWindow!.document;
+  });
+  await expect.poll(() => framesInside(page), { timeout: 20_000 }).toBeGreaterThan(10);
+  expect(page.url()).toContain('race=1');
+});
+
 test('outside VR the page changes as ever', async ({ page }) => {
   await open(page, '/');
   await page.evaluate(() => { location.href = '/?race=1'; });

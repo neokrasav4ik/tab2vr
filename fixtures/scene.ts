@@ -12,6 +12,7 @@
 //                                               the picture small, smears it widely, and adds it to the buffer of the world,
 //                                               where the red at the bottom gets below zero
 //   ?hands=move                        cockpit: every other second the driver's hands move, and the page draws how fast with the camera of the car
+//   ?mirror=looks                      hdr: its player looks up, and the camera of the reflection down as steeply: it asks the player's where it looks
 //   ?bend=<n>                          cockpit: bends its finished picture like a lens
 //   ?reversed                          any: the depth buffer the other way round, as games with far views ask for
 //   ?reversed=draw                     raf, composer: the same, but the page turns it round itself, for its draws of the world only
@@ -37,16 +38,20 @@
 //   ?size=container                   game: takes its size from the element around its canvas, and once more from the renderer before it draws;
 //                                               draws the world into a buffer with a depth texture, which its own shader reads before that
 //   ?pad=off | keys                     never asks for a gamepad; keys: asks, but its pause is only on the keyboard
+//   ?sun=angle | project                composer: draws a glare around its sun, and works out where that is on the screen by the angle of its lens, or asks three.js
 //   ?blur=on                            composer: smears its picture by how far each point has moved since the last frame
+//   ?spot=on                            composer: its last step draws a spot in the middle of the picture
 //   ?trail=on                           composer: what has been seen fades out over the next frames
 //   ?drive=walk | steps | car | plane | board | above | range     game: W, A, S and D walk, drive a car, or steer what flies by itself
 //   ?cull=own                           looks up, and leaves out the red box itself when that is not in view
 //   ?flash=on                           the red box is there in every other frame only, like the flash of a shot
 //   ?asks=eye                           before every second draw it asks the camera it gets where that looks
 //   ?leaves=<n>                         leaves out every n-th frame, as a page does that keeps to less than the screen shows
+//   ?steps=<n>                          with matrices=ahead: goes in steps, n of them in a second, as many as fit into the time gone by
+//   ?pace=<m/s>                         with matrices=ahead: how fast it goes
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
 //   ?ui=menu | hud | form | list | column | tools | named | broad | icons | result | map | canvas | eye-hud | picture | dash | beside | closed      HTML interface over the canvas
-//   ?shadows=switch                    any: a lamp with shadows; the events shadows-off and shadows-on switch them as a page does that finds itself slow
+//   ?shadows=switch                    any: a lamp with shadows; the events shadows-off and shadows-on switch them as a page does that finds itself slow, shadows-rest leaves their maps
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { AfterimagePass } from 'three/examples/jsm/postprocessing/AfterimagePass.js';
@@ -73,6 +78,9 @@ container?.append(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(finished ? 0x101828 : 0x4060a0);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 100);
+const above = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 50), aside = new THREE.WebGLRenderTarget(128, 128); // a map of the world, for a page that waits
+above.position.y = 20;
+above.lookAt(0, 0, 0);
 camera.position.set(0, 1.6, 3);
 let foot = 0.05;
 scene.add(new THREE.HemisphereLight(0xffffff, 0x404040, finished ? (mode === 'raf' && Number(THREE.REVISION) >= 152 ? 0.15 : mode === 'raf' ? 0.6 : 1) : 3)); // the others leave out the curve of the screen, which makes them darker
@@ -153,6 +161,35 @@ if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
       renderer.clear();
       renderer.render(scene, camera);
       scene.overrideMaterial = null;
+    };
+    composer.addPass(pass);
+  }
+  if (params.has('sun')) {
+    // Where the sun would have to be for the eye that is drawn is known at each draw, so it is noted how far off the page's place is.
+    const sun = new THREE.Vector3(-0.25, 0.3, -1).normalize(), uSun = { value: new THREE.Vector3() }, off: number[] = [], pass = new Pass(), flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      uniforms: { map: { value: null }, uSun }, depthTest: false,
+      vertexShader: 'varying vec2 st; void main() { st = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'uniform sampler2D map; uniform vec3 uSun; varying vec2 st; void main() { gl_FragColor = texture2D(map, st) + uSun.z * vec4(0.3, 0.25, 0.1, 0.0) * exp(-60.0 * dot(st - uSun.xy, st - uSun.xy)); }',
+    }));
+    Object.assign(window, { __sunOff: off });
+    quad.frustumCulled = false;
+    quad.onBeforeRender = () => {
+      const is = sun.clone().transformDirection(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix);
+      off.push(Math.hypot(uSun.value.x - 0.5 - is.x / 2, uSun.value.y - 0.5 - is.y / 2));
+      off.splice(0, off.length - 60);
+    };
+    pass.render = (r, write, read) => {
+      if (params.get('sun') === 'angle') {
+        const d = sun.clone().transformDirection(camera.matrixWorldInverse), up = Math.tan((camera.fov * Math.PI) / 360);
+        uSun.value.set(d.x / -d.z / up / camera.aspect / 2 + 0.5, d.y / -d.z / up / 2 + 0.5, 1);
+      } else {
+        const p = sun.clone().multiplyScalar(1e5).add(camera.position).project(camera);
+        uSun.value.set(p.x / 2 + 0.5, p.y / 2 + 0.5, 1);
+      }
+      (quad.material as THREE.ShaderMaterial).uniforms['map']!.value = read.texture;
+      r.setRenderTarget(write);
+      r.render(quad, flat);
     };
     composer.addPass(pass);
   }
@@ -237,6 +274,8 @@ if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
   }
   if (params.get('trail') === 'on') composer.addPass(new AfterimagePass(0.85));
   composer.addPass(new ShaderPass(CopyShader));
+  if (params.get('spot') === 'on') composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { vec2 r = vUv - 0.5; gl_FragColor = dot(r, r) < 0.004 ? vec4(1.0, 0.0, 1.0, 1.0) : texture2D(tDiffuse, vUv); }' }));
 }
 
 // The same grey as on the wall comes out of the page's own shaders too, which know nothing about colour spaces.
@@ -386,7 +425,7 @@ const cabin = mode === 'cockpit' ? (() => {
   }));
   quad.frustumCulled = false;
   scene.background = new THREE.Color(0x203050);
-  let waits = 0, asked = 0;
+  let waits = 0, asked = innerHeight;
   const glass = new THREE.Scene(), far = Object.assign(new THREE.FramebufferTexture(256, 256), { type: THREE.HalfFloatType }), pane = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), new THREE.MeshBasicMaterial({ map: far }));
   const late = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshBasicMaterial({ color: 0xc000c0 }));
   late.position.set(-0.5, 1.6, 1.6);
@@ -432,7 +471,8 @@ const cabin = mode === 'cockpit' ? (() => {
     // `exact`: that limits the canvas, too, and the last step wants to meet each pixel once.
     if (params.has('exact')) renderer.setSize(Math.round(innerWidth * k), Math.round(innerHeight * k), false); else renderer.setSize(innerWidth, innerHeight);
     asked = innerHeight;
-    for (const t of [outside, inside]) t.setSize(Math.round(innerWidth * k), Math.round(innerHeight * k));
+    const holder = params.has('holder') ? renderer.domElement.parentElement : null; // it asks what its canvas is in at that moment
+    for (const t of [outside, inside]) t.setSize(Math.round((holder?.clientWidth ?? innerWidth) * k), Math.round((holder?.clientHeight ?? innerHeight) * k));
     for (const c of [camera, driver]) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }
   };
   // `puts=frame`: the new size waits for the next frame, not for the window to come to rest.
@@ -706,6 +746,7 @@ if (params.has('shadows')) {
   map.type = THREE.PCFShadowMap;
   scene.add(sun);
   scene.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true; });
+  addEventListener('shadows-rest', () => { map.enabled = false; });
   for (const [name, on] of [['shadows-off', false], ['shadows-on', true]] as const) addEventListener(name, () => {
     map.enabled = on; // and tells no material
     sun.shadow.map?.dispose();
@@ -746,7 +787,10 @@ function frame(time = 0): void {
     const t = performance.now() / 1000;
     camera.position.set(4 * Math.sin(t / 2), 1.6 + 0.05 * Math.sin(t * 4 * Math.PI), 4 * Math.cos(t / 2));
   }
-  if (params.get('matrices') === 'ahead') camera.position.x = ((time / 1000) % 20) * 0.05; // slowly past the boxes, by the clock of the frame
+  if (params.get('matrices') === 'ahead') { // slowly past the boxes, by the clock of the frame
+    const n = Number(params.get('steps') ?? 0), t = time / 1000;
+    camera.position.x = ((n ? Math.floor(t * n) / n : t) % 20) * Number(params.get('pace') ?? 0.05);
+  }
   if (params.get('matrices') === 'chase') { // it asks where the camera is (what stands in its way), and then moves it a part of the way
     camera.updateMatrixWorld();
     camera.position.lerp(goal, 0.04);
@@ -759,6 +803,12 @@ function frame(time = 0): void {
   if (flash) red.visible = state.frames % 2 === 1;
   spinner.rotation.y += 0.02;
   shadows?.();
+  if (state.waits) {
+    renderer.setRenderTarget(aside);
+    renderer.render(scene, above);
+    renderer.setRenderTarget(null);
+    return;
+  }
   if (cabin) cabin.render();
   else if (engine) engine.render();
   else if (composer && (state as { race?: boolean }).race) renderer.render(scene, chase);
@@ -773,6 +823,18 @@ function frame(time = 0): void {
       renderer.setRenderTarget(before);
       renderer.render(scene, camera);
       lamp.visible = true;
+    }
+    if (params.get('mirror') === 'looks') { // the water shows what a camera sees that looks up as steeply as the player's looks down
+      const ahead = camera.getWorldDirection(new THREE.Vector3()).toArray(); // which way is the player to go? Before the camera is placed
+      camera.rotation.x = 0.5;
+      camera.updateMatrixWorld();
+      const { below } = hdr, way = camera.getWorldDirection(new THREE.Vector3());
+      below.copy(camera);
+      below.position.y = -camera.position.y;
+      way.y *= -1;
+      below.lookAt(below.position.clone().add(way));
+      below.updateMatrixWorld();
+      Object.assign(state, { ahead, mirror: way.toArray(), mirrorLens: below.projectionMatrix.elements.slice(), lens: camera.projectionMatrix.elements.slice() });
     }
     renderer.setRenderTarget(hdr.reflection);
     renderer.render(scene, hdr.below);

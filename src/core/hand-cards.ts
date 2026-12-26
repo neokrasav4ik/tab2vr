@@ -1,7 +1,7 @@
 // Pictures of the controllers in VR with what each button does written beside it, and a ring for what has no button of its own.
 // They are there when the game begins, when the buttons change (a hero takes off), and whenever the player looks at a controller.
 import type { Choice, Part, Row } from './button-labels';
-import type { Ray, Vec } from './flat-screen';
+import { onCpu, type Ray, type Vec } from './flat-screen';
 import type { Hand } from './input';
 
 const W = 640, H = 400, RING = 640;
@@ -18,7 +18,7 @@ const ORDER: Part[] = ['trigger', 'upper', 'lower', 'stick', 'grip'];
 
 export function drawCard(c: HTMLCanvasElement, hand: Hand, rows: readonly Row[], fresh: boolean): void {
   c.width = W; c.height = H;
-  const g = c.getContext('2d')!, right = hand === 'right', X = (x: number) => (right ? x : W - x);
+  const g = onCpu(c), right = hand === 'right', X = (x: number) => (right ? x : W - x);
   g.fillStyle = 'rgba(12,18,28,0.82)';
   g.beginPath(); g.roundRect(2, 2, W - 4, H - 4, 28); g.fill();
   // the controller
@@ -53,7 +53,7 @@ export function drawCard(c: HTMLCanvasElement, hand: Hand, rows: readonly Row[],
 
 export function drawRing(c: HTMLCanvasElement, choices: readonly Choice[], at: number | null): void {
   c.width = c.height = RING;
-  const g = c.getContext('2d')!, n = choices.length, m = RING / 2;
+  const g = onCpu(c), n = choices.length, m = RING / 2;
   g.textAlign = 'center'; g.textBaseline = 'middle';
   choices.forEach((it, i) => {
     const mid = (i / n) * Math.PI * 2 - Math.PI / 2, half = Math.PI / n - 0.02, on = i === at;

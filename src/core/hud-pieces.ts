@@ -2,6 +2,7 @@
 // In VR the page lays it out for the shape of an eye, thousands of pixels high, and on our screen its letters would be too small to
 // read. So what is on it is found, and each piece is shown larger, at the same edge or corner of the screen.
 import type { Rect } from './page-ui';
+import { noteUsed, usedOf } from './hud-extent';
 import { pictureOf, type CanvasReader } from './small-copy';
 
 const GRID = 96; // cells in a row, and as many rows: where there is something
@@ -166,18 +167,23 @@ interface Known { w: number; h: number; k: number; other: number; since: number 
 export class HudPieces {
   private readonly known = new WeakMap<HTMLCanvasElement, Known>();
   private letters = new Map<HTMLCanvasElement, Letters>();
+  private readonly noted = new Map<HTMLCanvasElement, () => void>();
   /** on the graphics card, and what has been brought over from there */
   private sheets: [CanvasRenderingContext2D, CanvasRenderingContext2D] | null = null;
 
   constructor(private readonly win: Window & typeof globalThis, private readonly reader: CanvasReader) {}
 
   /** Call before anything else changes how the page draws on it. */
-  watch(canvas: HTMLCanvasElement): void { if (!this.letters.has(canvas)) this.letters.set(canvas, new Letters(canvas, () => this.win.performance.now())); }
+  watch(canvas: HTMLCanvasElement): void {
+    if (this.letters.has(canvas)) return;
+    this.noted.set(canvas, noteUsed(canvas, this.win));
+    this.letters.set(canvas, new Letters(canvas, () => this.win.performance.now()));
+  }
 
   /** `shown`: where all of it would be on the page. Only what is there: the rest of it would be drawn and handed over for nothing. Null: that can't be told. */
   *of(canvas: HTMLCanvasElement, shown: Rect, page: Size, others: readonly Rect[]): Generator<true, Placed[] | null> {
-    const whole = { w: canvas.width, h: canvas.height }, now = shown.w / whole.w;
-    const all = yield* this.read(canvas);
+    const used = usedOf(canvas), whole = { w: used.width, h: used.height }, now = shown.w / whole.w;
+    const all = yield* this.read(canvas, whole);
     if (!all || all.length > MANY) return null;
     const pieces = all.filter((p) => hangs(p, whole)), middle = all.filter((p) => !pieces.includes(p)).map((from) => ({ from, to: { x: shown.x + from.x * now, y: shown.y + from.y * now, w: from.w * now, h: from.h * now } }));
     const k = this.steady(canvas, whole, enlarge(pieces, whole, page, now, this.letters.get(canvas)?.smallest ?? 0, [...middle.map((m) => m.to), ...others]));
@@ -218,6 +224,8 @@ export class HudPieces {
   release(): void {
     for (const l of this.letters.values()) l.dispose();
     this.letters.clear();
+    for (const undo of this.noted.values()) undo();
+    this.noted.clear();
   }
 
   /** A message that comes and goes must not make everything jump. */
@@ -230,16 +238,17 @@ export class HudPieces {
     return known.k;
   }
 
-  private *read(canvas: HTMLCanvasElement): Generator<true, Rect[] | null> {
+  /** `used`: beyond that is only what the page has left there. */
+  private *read(canvas: HTMLCanvasElement, used: Size): Generator<true, Rect[] | null> {
     const data = yield* this.reader.small(canvas, GRID, GRID);
     if (!data) return null;
     const filled = new Uint8Array(GRID * GRID);
-    for (let i = 0; i < filled.length; i++) filled[i] = +(data[i * 4 + 3]! > 20);
     const [kx, ky] = [canvas.width / GRID, canvas.height / GRID];
+    for (let i = 0; i < filled.length; i++) filled[i] = +(data[i * 4 + 3]! > 20 && ((i % GRID) + 1) * kx <= used.w + 1 && (Math.floor(i / GRID) + 1) * ky <= used.h + 1);
     // One cell more on each side: what fills less than a part of it is not seen.
     return joined(piecesOf(filled).map((p) => {
       const [l, t] = [Math.max(1, Math.floor((p.x - 1) * kx)), Math.max(1, Math.floor((p.y - 1) * ky))];
-      return { x: l, y: t, w: Math.min(canvas.width - 1, Math.ceil((p.x + p.w + 1) * kx)) - l, h: Math.min(canvas.height - 1, Math.ceil((p.y + p.h + 1) * ky)) - t };
+      return { x: l, y: t, w: Math.min(used.w - 1, Math.ceil((p.x + p.w + 1) * kx)) - l, h: Math.min(used.h - 1, Math.ceil((p.y + p.h + 1) * ky)) - t };
     }));
   }
 }

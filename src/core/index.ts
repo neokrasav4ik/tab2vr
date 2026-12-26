@@ -60,10 +60,11 @@ import { TouchScreen } from './touch-screen';
 import { anglesOf, anglesOfRay, MouseAim, PointerLock, Probe, StickLook, type MouseLook } from './mouse-look';
 import { AimTrace } from './aim-trace';
 import { LensMask } from './lens-mask';
+import { LensMiddle } from './lens-middle';
 import { HeadsetLayer, onlyCovers } from './headset-layer';
 import { Panel } from './panel';
 import { CameraSelector, classifyPass, isViewSized, isViewSizedIn, reflectsBelow, SceneSelector, type PassKind } from './passes';
-import { LoopWatch } from './aloft';
+import { LoopWatch, SteepRise } from './aloft';
 import { AutoWatch, choosePicture, type Choice } from './auto-mode';
 import { FinishPass, PageFinish, type Finish } from './page-finish';
 import { MenuButton } from './menu-button';
@@ -71,7 +72,8 @@ import { PauseKey, PauseWays, type Shown, type Way } from './pause';
 import type { Profile } from './profile';
 import { findProfile } from './profile';
 import { Rig } from './rig';
-import { SkippedFrame } from './skipped-frame';
+import { holdMoved, SkippedFrame, withCameraAt } from './skipped-frame';
+import { EvenSteps, updateWorld } from './even-steps';
 import { bindSession, EndListeners, Entry, ENTRY_LIMITS, keepSize, sessionOptions, stopLateStart, takeXrLoop, type XrInfo } from './session';
 import { clearSettings, loadSettings, saveSettings, type Settings } from './settings';
 import { ShaderPatches } from './shader-patches';
@@ -91,6 +93,7 @@ import type { Ray } from './flat-screen';
 import { VrScreen, type World } from './vr-screen';
 import { WorldLabels } from './world-labels';
 import { MarkPlaces, moved, over, type FarMark, type Sight } from './far-marks';
+import { fewerWrites } from './fewer-writes';
 import { holdTexture } from './headset-texture';
 import { WaitingRoom } from './waiting-room';
 import { WorldMaps, type MapCamera } from './world-maps';
@@ -192,7 +195,7 @@ export class Tab2VR {
   private drawnBefore = 0;
   /** why the full picture is not used on this page any more */
   private autoTrouble: string | null = null;
-  readonly stats = { main: 0, aux: 0, post: 0, repeated: 0, movedOn: 0 };
+  readonly stats = { main: 0, aux: 0, post: 0, repeated: 0, movedOn: 0, evened: 0 };
   frameStats = new FrameStats();
   session: XRSession | null = null;
   xrInfo: XrInfo | null = null;
@@ -271,6 +274,7 @@ export class Tab2VR {
   private lean: LeanWorld | null = null;
   private unseenShadows: UnseenShadows | null = null;
   private frameSteps: FrameSteps | null = null;
+  private readonly lensMiddle: LensMiddle;
   private readonly scenePasses = new ScenePasses();
   private readonly devices: GpuDevices;
   /** a page that draws with WebGPU itself, until three.js is found on it */
@@ -325,6 +329,10 @@ export class Tab2VR {
   private inXrFrame = false;
   private mainDrawn = false;
   private readonly skippedFrame = new SkippedFrame();
+  private readonly evenSteps = new EvenSteps();
+  private evenBack: (() => void) | null = null; // the world is moved on in this frame of the headset
+  private evenDone = false;
+  private frameTime = 0; // what the page gets as the time of this frame
   private idleFrames = 0;
   private holds: HoldButton[];
   private readonly menuPresses = new MenuPresses();
@@ -337,7 +345,7 @@ export class Tab2VR {
     this.settings = loadSettings(this.firstSettings);
     this.log.info('tab2vr ' + version + ', profile: ' + (this.own?.id ?? 'auto') + ', page state: ' + win.document.readyState);
     if (this.profile?.pageSettings) applyPageSettings(win.localStorage, this.profile.pageSettings, this.log, cardName);
-    this.frames = new FrameQueue(win, (e) => this.frameFailed(e));
+    this.frames = new FrameQueue(win, (e, stands) => this.frameFailed(e, stands));
     if (this.profile?.startsAgain) new FreshStart(win, this.profile.startsAgain, this.log, () => this.presenting, () => this.discardViews());
     this.gamepad = new VirtualGamepad(win, () => this.session, this.profile?.buttons);
     this.keys = new KeySender(win, this.profile?.keys);
@@ -385,6 +393,7 @@ export class Tab2VR {
     if (this.profile?.scripts) patchPageScripts(win, this.profile.scripts, this.log);
     if (this.profile?.picturesNear) keepPicturesNear(win, this.profile.picturesNear);
     if (GpuPage.supported(win)) this.direct = new GpuPage(win, this.log, this.profile?.gpuCamera, this.profile?.eyeHistory);
+    this.lensMiddle = new LensMiddle(win);
     installCapture({ win, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how), onScene: (scene) => { if (this.picksPicture) hookMath(scene); } });
     this.others = new OtherEngines(win);
     this.framed = new GameFrame(win, () => this.views.length > 0 || !!this.direct?.drawing, () => !!this.others.find());
@@ -421,6 +430,8 @@ export class Tab2VR {
         freed.reset();
         return looks;
       };
+    }
+    if (this.picksHud) {
       this.ui.worldSeen = true;
       this.ui.labels = new WorldLabels(win, () => this.markPlaces?.last ?? [], () => this.eyeFrames?.pictureSize ?? null);
       const by = (c: HTMLCanvasElement) => this.views.find((v) => v.renderer.domElement === c);
@@ -510,6 +521,8 @@ export class Tab2VR {
   private get mouse(): MouseLook | undefined { return this.own ? this.own.mouse : this.controls?.mouse; }
   get profile(): Profile | null { return this.both ?? this.own ?? this.auto?.profile ?? null; }
   set profile(p) { this.own = p; this.both = null; }
+  /** What of the page's HUD is shown is found out here: no profile says it. */
+  private get picksHud(): boolean { const { own } = this; return !own || !(own.pictures || own.bars || own.plates || own.marks || own.pinned); }
   /** How to get the page's picture into the headset is found out from the way it draws: no profile says it. */
   private get picksPicture(): boolean { return !this.own || !!this.own.autoPicture; }
   /** Its picture is chosen here, not by a profile. */
@@ -704,6 +717,7 @@ export class Tab2VR {
         }
       }
       const apart = this.profile?.handCamera === 'apart' && (candidate || held) && scene !== v.selector.main;
+      if (info.isMainScene && v.depth === 1 && !this.evenDone && this.eyeFrames.isFirst && scene === v.selector.main) this.evenWorld(scene, camera);
       this.drawEyeFrame(v, args, target, info.isMainScene, apart);
       return;
     }
@@ -717,7 +731,9 @@ export class Tab2VR {
       const layers = this.parts.next(camera.layers.mask);
       if (layers === null) return;
       this.pageTarget = target === this.xrTarget ? null : target;
-      this.drawXr(v, scene, camera, layers);
+      const draw = () => { this.drawXr(v, scene, camera, layers); };
+      if (this.mainDrawn || scene !== v.selector.main || this.headCamera?.applied || this.skippedFrame.active) draw();
+      else if (this.evenSteps.draw(scene, camera, this.frameTime, draw)) this.stats.evened++;
     }
     else if (kind === 'aux') {
       if (this.profile?.skipHelpers && !info.nested) return;
@@ -752,6 +768,17 @@ export class Tab2VR {
   }
 
   /** Everything the page draws for one eye. Its canvas is that eye's part of the headset's picture. */
+  /** The world of a page that moves it in steps goes on to where it would be by now, for both eyes. The rig has done so by itself. */
+  private evenWorld(scene: Scene, camera: PerspectiveCamera): void {
+    this.evenDone = true;
+    if (!this.evenSteps.active) return;
+    updateWorld(scene);
+    if (!camera.parent) camera.updateMatrixWorld();
+    const moved = this.evenSteps.things(scene, camera);
+    if (moved.length) this.evenBack = holdMoved(scene, moved);
+    if (this.evenSteps.moves) this.stats.evened++;
+  }
+
   private drawEyeFrame(v: View, args: Parameters<RenderFn>, target: WebGLRenderTarget | null, main: boolean, apart: boolean): void {
     const r = v.renderer;
     const toScreen = target === null || target === this.xrTarget;
@@ -765,7 +792,7 @@ export class Tab2VR {
       if (this.lean && !eyes && !eyeFrames!.isSecond) this.unseenShadows?.noteReuse(scene);
       const run = this.lean ? () => { this.lean!.draw(scene, v.depth === 1 ? eyeFrames!.last?.now ?? null : null, own, eyes && { camera, eyes }); } : own;
       if (this.profile?.handCamera && !main) eyeFrames!.asEye(args[1] as PerspectiveCamera, run, apart, !this.picksPicture ? null : args[0] as Scene); else run();
-    }, drawn = () => { if (v.depth === 1) eyeFrames!.withNumbers(v.selector.main, draw, args[1] as PerspectiveCamera, args[0] as Scene); else draw(); };
+    }, drawn = () => { if (v.depth === 1) eyeFrames!.withNumbers(v.selector.main, main ? draw : () => { eyeFrames!.fromMiddle(args[0] as Scene, args[1] as PerspectiveCamera, toScreen ? null : target, draw); }, args[1] as PerspectiveCamera, args[0] as Scene); else draw(); };
     this.stats[main ? 'main' : toScreen ? 'post' : 'aux']++;
     const fire = main && this.aimDepth && v.depth === 1 ? () => eyeFrames!.fire : null;
     if (main && !toScreen && !eyeFrames!.last?.isPlaying) eyeFrames!.drewWorld(target!);
@@ -773,6 +800,7 @@ export class Tab2VR {
     eyeFrames!.numbers?.leave(args[1] as PerspectiveCamera);
     eyeFrames!.draws(args[1] as PerspectiveCamera);
     if (main && v.depth === 1) eyeFrames!.levels.look(args[0] as Scene);
+    if (!main && !toScreen) eyeFrames!.noteReflection(args[1] as PerspectiveCamera);
     if (this.profile?.mirrors && !main) eyeFrames!.mirror(args[1] as PerspectiveCamera);
     if (this.patches && !(args[1] as PerspectiveCamera).isPerspectiveCamera) this.patches.apply(args[0] as Scene); // the page's full-screen shaders
     if (toScreen && this.headsetLayer?.isFlat && ((args[1] as PerspectiveCamera).isPerspectiveCamera || !onlyCovers(args[0] as Scene, args[1] as PerspectiveCamera))) this.needSmooth('the page draws more than its finished picture');
@@ -1034,6 +1062,7 @@ export class Tab2VR {
       this.autoWatch = new AutoWatch();
       this.log.info(`picture: ${this.auto!.mode}, ${this.auto!.why}`);
     }
+    if (v.gpu) fewerWrites(v.gpu);
     { const old = v.gpu ? null : modernXr(v.renderer, v.camera!), places = placeEyesInWorld(v.renderer), lens = reverseEyes(v.renderer, v.camera!), colors = v.gpu && finishColors(v.gpu, v.renderer.domElement, () => { v.render.call(v.renderer, v.selector.main!, v.camera!); }), texture = v.gpu && holdTexture(v.gpu, threeRevision(this.win)), lights = v.gpu && lightsForLenses(v.gpu); this.restoreOldXr = () => { lights?.(); texture?.(); colors?.(); lens(); places(); old?.(); }; }
     this.rig = new Rig(v.camera!, this.profile?.followPitch);
     this.rig.up = (camera) => {
@@ -1070,7 +1099,7 @@ export class Tab2VR {
         if (what === 'world') this.rig!.keep();
         v.renderer.xr.updateCamera(this.rig!.eye);
         return v.renderer.xr.getCamera().cameras;
-      }, () => this.settings.framebufferScale, () => this.ownLens(v.camera!));
+      }, () => this.settings.framebufferScale, () => this.ownLens(v.camera!), this.lensMiddle);
     }
     if (this.profile?.headCamera || this.frameSteps) this.followHead(v, v.camera!);
     if (this.profile?.eyeFrames && !v.gpu) this.useEyeFrames(v, this.profile);
@@ -1090,10 +1119,11 @@ export class Tab2VR {
     if (this.frameSteps) this.frameSteps.detail = this.detail;
     let over = false;
     const release = stopLateStart(session, () => over || ended());
+    this.frames.connecting = true;
     try {
       this.threeEnd = new EndListeners(session);
       this.xrInfo = await entry.wait(bindSession(this.win, v.renderer, session, this.settings, this.log, this.headsetLayer), limits.connect, `three.js could not connect in ${limits.connect / 1000} s`);
-    } catch (e) { over = true; throw e; } finally { this.threeEnd?.stop(); }
+    } catch (e) { over = true; throw e; } finally { this.threeEnd?.stop(); this.frames.connecting = false; }
     release();
     const { layer, width, height } = this.xrInfo;
     this.log.info('step 3/4: connected, ' + (v.gpu ? 'WebGPU ' : '') + layer + ' ' + width + 'x' + height);
@@ -1114,8 +1144,17 @@ export class Tab2VR {
   private readonly frameErrors = new FrameErrors();
 
   /** True: the page isn't to blame, or not alone, and gets another go. */
-  private frameFailed(e: unknown): boolean {
+  private frameFailed(e: unknown, stands: boolean): boolean {
     const { frameErrors: errors } = this, failed = this.eyeFrames?.failed(errors.knows(e)) ?? null;
+    // It may have taken the size of its window by itself, from its settings, say, and that one is not the eye's.
+    const go = !failed && stands && this.eyeFrames ? errors.again(this.frameStats.frames) : null;
+    if (go) {
+      if (go === 'first') {
+        this.log.error('page frame error, it is told its size again', e);
+        this.eyeFrames!.tellAgain();
+      }
+      return true;
+    }
     if (failed !== 'again' || !this.keepsSize) this.log.error('page frame error', e);
     if (failed === 'size') {
       this.log.note('sharpness: the page does not get over another size, it keeps the one it had');
@@ -1194,11 +1233,11 @@ export class Tab2VR {
       this.log.note(button === 'known' ? "controls: the page's own menu button is the pause" : "controls: nothing came of the key for a pause, the page's own menu button is pressed");
     }
     if (this.pauseWays.poll(at, this.shown, place.pos, () => this.waysToPause)) this.usePauseWay();
-    this.help?.poll(pads, { pos: place.pos, dir: place.dir, ...anglesOfRay(place.dir) }, this.playing, !!this.mouseAim && !!lock.element, !!this.stickLook || !!this.controls?.drag.works, at);
+    this.help?.poll(pads, { pos: place.pos, dir: place.dir, ...anglesOfRay(place.dir) }, this.playing, !!this.mouseAim && !!lock.element, !!this.stickLook || (!!this.controls?.drag.works || (!!this.controls?.words.dragLooks && !this.controls.drag.deaf)), at);
     const { channel, person, flies, rolls } = controls, looks = !!controls.mouse, stick = pads.left, free = !gate.all && !gate.hides('left', 'stick');
     const [x, y] = free ? [stick?.axes[2] ?? 0, stick?.axes[3] ?? 0] : [0, 0];
     const changed = controls.poll({
-      now: this.win.performance.now(), locked: !!lock.element, ownLock: lock.ownWay, wanted: lock.wanted, cares: lock.cares, touch: this.touch.there, lent: lock.lent, used: this.usedCar, padReads: this.gamepad.takeReads(), padSticks: this.gamepad.takeSticks(), menu: this.ui.menu && !lock.element,
+      now: this.win.performance.now(), locked: !!lock.element, ownLock: lock.ownWay, wanted: lock.wanted, cares: lock.cares, touch: this.touch.there, lent: lock.lent || lock.kept, used: this.usedCar, padReads: this.gamepad.takeReads(), padSticks: this.gamepad.takeSticks(), menu: this.ui.menu && !lock.element,
       ...place, yaw: anglesOfRay(place.dir).yaw, walks: Math.hypot(x, y) > 0.3, forward: y < -0.6, side: x, ahead: -y,
       fires: !gate.all && !gate.hides('right', 0) && !!pads.right?.buttons[0]?.pressed,
       drives: !gate.all && [pads.left, pads.right].some((p) => p?.buttons[0]?.pressed),
@@ -1212,7 +1251,7 @@ export class Tab2VR {
     if (this.mouseAim || this.stickLook) Object.assign((this.mouseAim ?? this.stickLook)!.options, { turn: controls.turn, keepsBack: !!(controls.keys['right-stick-up'] || controls.keys['right-stick-down']) });
     if (pads.left?.buttons[0]?.pressed || pads.right?.buttons[0]?.pressed) this.ui.aim.shotAt = at;
     if (controls.lends) lock.lend(this.ui.gameCanvas?.() ?? null);
-    else if (lock.lent && controls.deaf) lock.letGo();
+    else if ((lock.lent || lock.kept) && controls.deaf) lock.letGo();
     if (!changed) return;
     this.help?.changed();
     this.gamepad.silent = controls.channel === 'mouse' || controls.channel === 'keys';
@@ -1240,6 +1279,11 @@ export class Tab2VR {
     const { controls, cursor: sender, gamepad: { gate } } = this, pad = pads.right;
     if (!controls || !sender) return;
     if (!controls.hasCursor || gate.all) { this.endDrag(); return this.leaveCursor(); }
+    if (this.pointer.clicks !== this.clicked) {
+      // The mouse of the page is on that button now. It may have been the one that begins the game: whatever the title made of the cursor says nothing about it.
+      this.clicked = this.pointer.clicks;
+      if (controls.cursor.steers) controls.cursor.moved(); else this.leaveCursor();
+    }
     if (this.laser && this.pointer.mode === 'hud') { this.ui.pointed = false; return this.endDrag(); } // on a button of the page, not on its game
     if (controls.strolls && v.camera && this.rig && this.aimRay) {
       const dir = this.pick.steady(this.aimRay.dir, this.settings.steadyAim, this.win.performance.now());
@@ -1268,7 +1312,7 @@ export class Tab2VR {
     const drags = this.keys.holds('Button0');
     if (drags !== this.gripped && controls.keys['left-trigger'] === 'Button0') { cursor.drag(drags); if (drags) this.cursorHand.center(); }
     this.gripped = drags;
-    const ray = cursor.deaf || cursor.leans ? null : this.aimRay, hand = this.cursorHand.poll(ray && anglesOfRay(ray.dir), this.settings.steadyAim, now);
+    const ray = cursor.deaf || cursor.leans ? null : this.aimRay, hand = this.cursorHand.poll(ray && anglesOfRay(ray.dir), this.settings.steadyAim, now, this.rig?.centerYaw);
     const at = cursor.poll(
       { x: Math.max(-1, Math.min(1, hand.x + (free ? pad?.axes[2] ?? 0 : 0))), y: Math.max(-1, Math.min(1, hand.y + (free ? pad?.axes[3] ?? 0 : 0))) }, this.cursorArea.area, anglesOfRay(dir),
       Math.hypot(left?.[2] ?? 0, left?.[3] ?? 0) < 0.3, now, this.keys.holds('Button0') || this.keys.holds('Button2'),
@@ -1284,7 +1328,7 @@ export class Tab2VR {
     if (!controls || !dragger) return false;
     const { drag, cursor, words } = controls, known = drag.works, clicks = /^(?:fire|aim|melee|missile)$/;
     const may = !cursor.steers && !controls.wheel && !controls.flies && !controls.turnTaken && !gate.hides('right', 'stick') && !pad?.buttons[3]?.pressed && !keys.holds('Button0') && !keys.holds('Button2')
-      && (known || (cursor.still && !clicks.test(words.actOf('Button0') ?? '') && !clicks.test(words.actOf('Button2') ?? '')));
+      && (known || words.dragLooks || (cursor.still && !clicks.test(words.actOf('Button0') ?? '') && !clicks.test(words.actOf('Button2') ?? '')));
     const move = drag.poll(pad?.axes[2] ?? 0, anglesOfRay(dir).yaw, may, Math.hypot(left?.[2] ?? 0, left?.[3] ?? 0) < 0.3, controls.glide, this.win.performance.now());
     if (move) dragger.send(move, () => this.dragged(v));
     if (drag.works && !known) { this.log.note('controls: the page turns when the picture is dragged: the right stick does that'); controls.tell(); }
@@ -1301,6 +1345,7 @@ export class Tab2VR {
     return { el: sheet ? top! : canvas, ...at };
   }
 
+  private clicked = 0;
   /** The player holds the button of the mouse to drag with the hand. */
   private gripped = false;
   private leaveCursor(): void { this.pick.stop(); this.ui.pointed = false; if (this.gripped) { this.gripped = false; this.controls?.cursor.drag(false); } if (this.cursorArea) { this.cursorArea = null; this.controls?.cursor.begin(); this.cursorHand.begin(); this.cursorRay.begin(); } }
@@ -1364,7 +1409,7 @@ export class Tab2VR {
     if (this.savedControls.rolls || !this.settings.levelHorizon) return;
     this.change({ levelHorizon: false });
     try { safeLocalStorage()?.setItem(CONTROLS_KEY, JSON.stringify({ ...this.savedControls, rolls: true })); } catch { /* no room */ }
-    this.log.note('controls: it rolls over, the horizon goes along');
+    this.log.note('controls: it flies over or steeply up, the horizon goes along');
   }
 
   /** The page says somewhere what its keys do, often on a screen that is not shown now. */
@@ -1377,6 +1422,7 @@ export class Tab2VR {
   }
 
   private readonly loops = new LoopWatch();
+  private readonly rise = new SteepRise();
   /** Many pages list their keys only beside the button that starts the game, and take the list away with it: it is read before that press does anything. */
   private readBeforeStart(): void {
     const now = this.win.performance.now();
@@ -1399,6 +1445,9 @@ export class Tab2VR {
     before?.dispose();
     this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig!, this.settings, p.marks ?? [], p.drawsEvery, p.redraws, p.eyeLens, p.eyeTurn, p.eyeDensity);
     this.eyeFrames.whole = v.copied && !v.buffered;
+    this.eyeFrames.onward = (camera, follow) => {
+      withCameraAt(camera, this.evenSteps.see(camera, this.frameTime), follow);
+    };
     if (v.selector.main) this.eyeFrames.watchViews(v.selector.main);
     this.eyeFrames.last = new LastPicture(v.renderer, v.camera!, () => v.depth > 0);
     this.eyeFrames.last.screen = () => this.eyeFrames?.target ?? null;
@@ -1419,6 +1468,7 @@ export class Tab2VR {
       eyeFrames.last!.blurring = (on) => { numbers.blurs = on; };
       if (!v.gpu) eyeFrames.last!.heads = { blur: new HeadBlur(v.renderer, (t) => this.log.note(t)), ways: (i) => numbers.waysOf(i) };
       eyeFrames.last!.live = (value) => numbers.liveOf(value);
+      eyeFrames.last!.hangs = (value) => numbers.hasOwn(value);
       eyeFrames.last!.aside = (f) => numbers.aside(f);
       eyeFrames.last!.middle = () => eyeFrames.middle;
       this.eyeFrames.puts = true;
@@ -1447,6 +1497,7 @@ export class Tab2VR {
 
   private useEyePipeline(v: View, gpu: GpuRenderer): void {
     this.copies = new CameraCopies(v.camera!);
+    fewerWrites(gpu); // before the others that listen to three.js
     this.eyePipeline = new EyePipeline(v.renderer, gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale * (this.detail?.told.scale ?? 1), (c) => this.ownLens(c));
   }
 
@@ -1490,7 +1541,8 @@ export class Tab2VR {
   /** The full picture does not work here: the simple one from now on. */
   private watchPicture(failed: boolean): void {
     if (!this.picksPicture || !this.auto?.profile || this.autoTrouble) return;
-    const { main, aux, post } = this.stats, drawn = main + aux + post;
+    // A page that waits for its start may draw only things on the side, like a map: that says nothing about its picture.
+    const { main, aux, post } = this.stats, drawn = main + post + (this.eyeFrames ? 0 : aux);
     const trouble = this.autoWatch.frame(drawn !== this.drawnBefore, this.mainDrawn, failed, this.win.performance.now()); // a page may run and draw nothing: it is loading, or waits in a menu
     this.drawnBefore = drawn;
     if (!trouble) return;
@@ -1543,7 +1595,7 @@ export class Tab2VR {
     this.frames.redirect = true;
     this.recenterPending = true;
     this.firstPose = new FirstPose();
-    this.attempt('touch screen', () => this.touch.hide());
+    this.attempt('touch screen', () => this.touch.begin());
     this.lock?.start(this.profile?.mouse?.takes);
     this.watchdog(session);
     this.applyFrameRate();
@@ -1854,7 +1906,7 @@ export class Tab2VR {
     this.markPlaces?.dispose();
     this.markPlaces = null;
     this.attempt('mouse', () => this.lock?.stop());
-    this.attempt('touch screen', () => this.touch.show());
+    this.attempt('touch screen', () => this.touch.end());
     this.attempt('film', () => film?.dispose());
     this.attempt('head camera', () => headCamera?.dispose());
     this.attempt('maps', () => maps?.dispose());
@@ -1894,7 +1946,7 @@ export class Tab2VR {
     this.attempt('pointer', () => this.pointer.reset());
     this.attempt('keys', () => this.keys.release());
     this.attempt('mouse', () => this.lock?.stop());
-    this.attempt('touch screen', () => this.touch.show());
+    this.attempt('touch screen', () => this.touch.end());
     this.attempt('menu screen', () => this.ui.stop());
     this.attempt('buttons', () => this.help?.end());
     this.attempt('page', () => vr.leave());
@@ -1927,6 +1979,8 @@ export class Tab2VR {
     this.xrTarget = (v.renderer.getRenderTarget() as WebGLRenderTarget | null) ?? this.oldTarget(v);
     const old = this.headsetTarget; // the frame may end the session
     this.inXrFrame = true;
+    this.frameTime = time;
+    this.evenDone = false;
     this.mainDrawn = false;
     this.pipelineLayers = 0;
     const { repeated } = this.stats;
@@ -1939,6 +1993,8 @@ export class Tab2VR {
       try { this.pollLaser(v.renderer.xr.getReferenceSpace(), frame); } catch (e) { this.log.error('controller pointer', e); }
       const place = v.camera && placeOf(v.camera, this.worldUp.see(v.camera, v.selector.main));
       if (place && this.settings.levelHorizon && !this.ui.menu && this.loops.poll(place.dir, place.roll)) this.goAlong();
+      // Where the hand or the head turns the page's view, a look up is the player's own.
+      if (place && this.settings.levelHorizon && !this.ui.menu && this.controls?.channel && !this.controls.mouse && !this.help?.climbs && this.rise.poll(place.pos, place.dir, now())) this.goAlong();
       if (this.controls && place) {
         this.watchControls(place, hands);
         this.pollCursor(v, place.dir, hands);
@@ -1996,6 +2052,8 @@ export class Tab2VR {
       this.giveUp();
     } finally {
       this.inXrFrame = false;
+      this.evenBack?.();
+      this.evenBack = null;
       old?.end();
       this.headCamera?.endFrame();
       this.parts.endFrame();

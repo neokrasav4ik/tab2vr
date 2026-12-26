@@ -67,6 +67,8 @@ interface Call {
 /** What pages give their world for one draw only: other air under the water, another sky in a reflection. */
 const WORLD = ['overrideMaterial', 'background', 'backgroundBlurriness', 'backgroundIntensity', 'environment', 'environmentIntensity', 'fog'] as const;
 const STATE = ['autoClear', 'autoClearColor', 'autoClearDepth', 'autoClearStencil', 'toneMapping', 'toneMappingExposure', 'outputColorSpace', 'outputEncoding', 'sortObjects', 'clippingPlanes', 'localClippingEnabled'] as const; // planes: reflections leave out what is under the water
+/** Three r152–r161 still answers to the old name, with a console warning on every read and write: thousands a second. */
+const NEW_STATE = STATE.filter((k) => k !== 'outputEncoding');
 /** What pages hand to the shaders of their full-screen steps. */
 const VIEWS: readonly View[] = [
   (c) => c.projectionMatrixInverse, (c) => c.matrixWorld, (c) => c.projectionMatrix, (c) => c.matrixWorldInverse,
@@ -107,6 +109,15 @@ function givenTo(m: WithUniforms, renderer: WebGLRenderer): Uniform[] {
   const { properties } = renderer as unknown as { properties?: { get(o: object): { uniforms?: Record<string, Uniform> } } };
   const all = Object.hasOwn(m, 'onBeforeCompile') ? properties?.get(m).uniforms : undefined;
   return all ? [...picturesOf(m), ...Object.values(all).filter((u) => (u?.value as Texture | null)?.isTexture)] : picturesOf(m);
+}
+
+/**
+ * The names of what the shader of a material really has. Pages hand all that they have to every material, also a picture that this very step draws,
+ * and most shaders ask for a part of it. Null: it has not been drawn yet as it is now.
+ */
+function askedBy(m: Material, renderer: WebGLRenderer): Set<string> | null {
+  const { properties } = renderer as unknown as { properties?: { get(o: object): { uniformsList?: Array<{ id?: unknown }> | null; __version?: number } } }, { uniformsList: list, __version: version } = properties?.get(m) ?? {};
+  return Array.isArray(list) && version === m.version ? new Set(list.map(({ id }) => String(id))) : null;
 }
 
 /** The numbers and switches of a material. three.js gives each material its own ones: those that several have in common are the page's. */
@@ -172,16 +183,54 @@ function isStep(object: Object3D, camera: PerspectiveCamera): boolean {
   return few(object) && n > 0;
 }
 
-type Step = Pick<Call, 'target' | 'apart' | 'args'>;
-/** These need not be drawn again: they don't depend on the eye, and what they have drawn is still there. */
-export function lasting<T extends Step>(calls: readonly T[]): Set<T> {
+type Step = Pick<Call, 'target' | 'apart' | 'args'> & Partial<Pick<Call, 'blit' | 'copy'>>;
+/**
+ * These need not be drawn again: they don't depend on the eye, and what they have drawn is still there.
+ * `alike`: nothing that this draw is given hangs on the eye. `told`: hears of each buffer in turn, the ones drawn first come first.
+ */
+export function lasting<T extends Step>(calls: readonly T[], alike: (c: T) => boolean = () => false, told: (target: WebGLRenderTarget, lasts: boolean, first: number) => boolean = (_, lasts) => lasts): Set<T> {
   const found = new Set<T>();
   for (const target of new Set(calls.map((c) => c.target))) {
     const first = calls.findIndex((c) => c.target === target), there = calls.filter((c) => c.target === target);
     // One after another, and nothing else goes to the same place: later steps read it as it is now.
-    if (target && there.some((c) => c.apart) && there.every((c, i) => (c.apart || !c.args) && calls[first + i] === c)) for (const c of there) found.add(c);
+    if (!target) continue;
+    const row = there.every((c, i) => calls[first + i] === c), views = there.some((c) => c.apart);
+    const lasts = row && ((views && there.every((c) => c.apart || !c.args)) || (there.some((c) => c.args) && there.every((c) => c.apart || (c.args ? alike(c) : !c.blit && !c.copy))));
+    if (told(target, lasts, first)) for (const c of there) found.add(c);
   }
   return found;
+}
+
+const HOOKS = ['onBeforeCompile', 'onBeforeRender'];
+type Same = Pick<Call, 'target' | 'args' | 'state' | 'uniforms' | 'shows' | 'worn' | 'scene' | 'follows' | 'side' | 'shift'>;
+/**
+ * Steps that add to a picture which is the same for both eyes: prints in the snow, frost wiped off a glass. Once more would be too much, and a buffer
+ * of its own for the second eye would miss all that was there before. The page's own serves both.
+ * `of`: the buffer that a texture belongs to. `apart`: does it hold what one eye sees, if nothing has been drawn there in this frame?
+ * `screen`: the headset's buffer, never one of these: each eye has its place there.
+ */
+export function alike<T extends Same>(calls: readonly T[], of: (texture: unknown) => WebGLRenderTarget | undefined, apart: (texture: unknown) => boolean, screen: WebGLRenderTarget | null = null): Set<T> {
+  const last = new Map<WebGLRenderTarget, number>(), shared = new Set<WebGLRenderTarget>(), reads = calls.map((c) => [...c.uniforms, ...c.shows].flatMap(({ value }) => value));
+  calls.forEach(({ target, args, state }, i) => {
+    if (!target) return;
+    if (args && target !== screen && !last.has(target) && state.autoClear === false) shared.add(target); // not wiped first
+    last.set(target, i);
+  });
+  const drops = (c: T, i: number): boolean => {
+    const { target, args, uniforms, worn, scene } = c;
+    if (!target || !shared.has(target)) { // drawn again: a picture that is not has to be finished by then
+      for (const v of reads[i]!) { const t = of(v); if (t && shared.has(t) && last.get(t)! >= i) return shared.delete(t); }
+      return false;
+    }
+    if (!args) return false;
+    const world = [scene?.background, scene?.environment, scene?.overrideMaterial].some(Boolean);
+    const eyes = world || c.follows || c.side || !!c.shift || !!(args[1] as PerspectiveCamera).isPerspectiveCamera || uniforms.some((u) => !!u.live)
+      || worn.some(([mesh, m]) => [mesh, ...[m].flat()].some((o) => HOOKS.some((k) => Object.hasOwn(o, k)))) // these may read anything
+      || reads[i]!.some((v) => { const t = of(v); return t && last.has(t) ? !shared.has(t) : apart(v); });
+    return eyes && shared.delete(target);
+  };
+  while (calls.some(drops));
+  return new Set(calls.filter(({ target }) => !!target && shared.has(target)));
 }
 
 type Reads = Pick<Call, 'target' | 'uniforms' | 'shows'>;
@@ -265,6 +314,10 @@ export class LastPicture {
   private readonly owners = new WeakMap<object, WebGLRenderTarget>();
   /** Buffers with the picture of the frame before, and one like that for the second eye: smoothed with what the other eye has seen, edges would tear. */
   private readonly twins = new Map<WebGLRenderTarget, { twin: WebGLRenderTarget; drawn: boolean } | null>();
+  /** Buffers whose picture is the same for both eyes, also while nothing new is drawn there: a map of the ground from above, what steps have made of it, prints in the snow. */
+  private readonly common = new WeakSet<WebGLRenderTarget>();
+  /** Does something of ours give each eye its own value of this? */
+  hangs: ((value: unknown) => boolean) | null = null;
   private apart = false;
   /** Materials of steps that compare two views only for the blur of what moves. */
   private readonly blurs = new Marks();
@@ -379,6 +432,9 @@ export class LastPicture {
     this.noted = this.now = null;
   }
 
+  /** Who draws a step of the page. */
+  steps: ((scene: Object3D, camera: PerspectiveCamera, target: WebGLRenderTarget | null, draw: () => void) => void) | null = null;
+
   /** The same picture from where the page's camera is now. `stand`: draws with a camera put where that one is. `eye`: which one that is.
    * `apart`: this eye is always drawn like this, and the page itself draws the other one. */
   play(stand: (camera: PerspectiveCamera, draw: () => void) => void, eye = 0, apart = false): void {
@@ -387,10 +443,10 @@ export class LastPicture {
     if (!apart) this.poses.rest();
     this.playing = true;
     try {
-      const done = lasting(this.calls);
+      const done = this.finished();
       if (apart) {
         const of = (v: unknown): WebGLRenderTarget | undefined => this.owners.get(v as object);
-        for (const t of memories(this.calls, of)) if (!this.twins.has(t)) this.twins.set(t, null);
+        for (const t of memories(this.calls, of)) if (!this.twins.has(t) && !this.common.has(t)) this.twins.set(t, null);
         this.moves = new Set();
         if (this.heads) {
           let size = 0;
@@ -417,7 +473,7 @@ export class LastPicture {
         this.to = c.target;
         this.set(c);
         this.now = apart ? c : null; // else the page has gone on since
-        const draw = () => this.redo(c);
+        const again = () => this.redo(c), draw = c.args && this.steps ? () => { this.steps!(c.args![0], c.args![1] as PerspectiveCamera, c.target, again); } : again;
         if (c.follows) stand(c.args![1] as PerspectiveCamera, draw); else draw();
       }
     } finally {
@@ -428,6 +484,69 @@ export class LastPicture {
       this.set(now);
       this.turned.clear();
     }
+  }
+
+  /**
+   * What the page draws of its world from above, for a map or a shadow on the ground, and the steps that only read such maps: for the other eye
+   * there would be the same once more. Or less than that: the page may have taken its things out of that scene again by then.
+   */
+  private lasting(): Set<Call> {
+    const { calls, common } = this;
+    return lasting(calls, (c) => this.isAlike(c), (target, lasts, first) => {
+      // Read before it was drawn, it was the picture of an earlier frame, and that one is gone.
+      if (lasts) for (let i = 0; i < first && lasts; i++) { const { uniforms, shows } = calls[i]!; lasts = ![...uniforms, ...shows].some(({ value }) => this.owners.get(value as object) === target); }
+      if (!lasts) common.delete(target);
+      else if (!common.has(target)) { common.add(target); if (this.twins.get(target)) this.forget(target); }
+      return lasts;
+    });
+  }
+
+  /** Does nothing that this draw is given hang on the eye? In doubt it does. */
+  private isAlike({ args, target, follows, side, shift, uniforms, worn, scene }: Call): boolean {
+    const [object, camera] = args as [Object3D, PerspectiveCamera];
+    if (camera.isPerspectiveCamera || follows || side || shift || !worn.length || target === this.screen?.()) return false; // in the headset's buffer each eye has its place
+    const views = new Map<View, ReturnType<View>>(), kept = new Map(uniforms.map((u) => [u.uniform, u])), eyes = (v: unknown): boolean => !!this.hangs?.(v) || !!this.live?.(v) || !!viewIn(v, this.camera, views);
+    const fine = (v: unknown): boolean => {
+      if (typeof v !== 'object' || !v) return true;
+      if (Array.isArray(v)) return v.every(fine);
+      const t = v as { isTexture?: boolean; isRenderTargetTexture?: boolean; isFramebufferTexture?: boolean; isDepthTexture?: boolean };
+      if (!t.isTexture) return !eyes(v);
+      const owner = this.owners.get(v);
+      return owner ? this.common.has(owner) : !t.isRenderTargetTexture && !t.isFramebufferTexture && !t.isDepthTexture;
+    };
+    let good = true;
+    this.aside(() => {
+      if ([camera.matrixWorld, camera.projectionMatrix, camera.position].some((v) => !fine(v)) || Object.values(scene ?? {}).some((v) => !!(v as Texture | null)?.isTexture && !fine(v))) { good = false; return; }
+      const { properties } = this.renderer as unknown as { properties?: { get(o: object): { uniforms?: Record<string, Uniform> } } }, seen = new Set<Material>();
+      for (const m of [...worn.flatMap(([, w]) => w), (object as Scene).overrideMaterial, scene?.overrideMaterial as Material | null | undefined] as Array<WithUniforms | null | undefined>) {
+        if (!m || seen.has(m)) continue;
+        seen.add(m);
+        const added = Object.hasOwn(m, 'onBeforeCompile'), all = m.uniforms ?? (added ? properties?.get(m).uniforms : undefined);
+        if (added && !all) { good = false; return; }
+        const asked = all && askedBy(m, this.renderer);
+        if (!picturesOf(m).every((u) => fine(u.value)) || !Object.entries(all ?? {}).every(([name, u]) => {
+          if (!u || (asked && !asked.has(name))) return true;
+          const k = kept.get(u); // as it was for this step
+          return settable(u) && !k?.live && fine(u.value) && (!k || fine(k.value));
+        })) { good = false; return; }
+      }
+    });
+    return good;
+  }
+
+  /** What need not be drawn again: what lasts, and what the page only adds to. */
+  private finished(): Set<Call> {
+    const { calls, common } = this, before = new Set(calls.flatMap(({ target }) => (target && common.has(target) ? [target] : [])));
+    const done = this.lasting(), of = (v: unknown): WebGLRenderTarget | undefined => (v && typeof v === 'object' ? this.owners.get(v) : undefined);
+    const same = alike(calls, of, (v) => {
+      const t = v as { isTexture?: boolean; isRenderTargetTexture?: boolean; isFramebufferTexture?: boolean } | null, from = of(v);
+      return from ? !common.has(from) : !!t?.isTexture && !!(t.isRenderTargetTexture || t.isFramebufferTexture);
+    }, this.screen?.() ?? null);
+    for (const c of same) done.add(c);
+    // At most wiped in this frame: nothing there hangs on the eye.
+    const kept = [...before].filter((t) => calls.every((c) => c.target !== t || (!c.args && !c.blit && !c.copy)));
+    for (const t of new Set([...kept, ...[...same].map((c) => c.target!)])) if (!common.has(t)) { common.add(t); this.forget(t); }
+    return done;
   }
 
   private redo(c: Call): void {
@@ -525,7 +644,7 @@ export class LastPicture {
     const now = this.call(null, [], false), painted = new Set<unknown>();
     this.playing = true;
     try {
-      const done = lasting(this.calls);
+      const done = this.finished();
       for (const c of this.calls) {
         if (done.has(c)) continue;
         this.to = c.target;
@@ -592,7 +711,7 @@ export class LastPicture {
     if (target && !this.known.has(target)) { // the page has thrown this picture away, with all that was made for it
       this.known.add(target);
       if (isFlat(target)) for (const t of [...texturesOf(target), target.depthTexture]) if (t) this.owners.set(t, target);
-      target.addEventListener('dispose', () => { this.known.delete(target); this.forget(target); if (this.calls.some((c) => c.target === target)) this.calls = []; });
+      target.addEventListener('dispose', () => { this.known.delete(target); this.common.delete(target); this.forget(target); if (this.calls.some((c) => c.target === target)) this.calls = []; });
     }
     const [object, camera] = (args ?? []) as [Object3D?, PerspectiveCamera?], scene = object as Scene | undefined;
     const often = scene?.isScene && (!this.ready || this.shared.has(rootOf(scene)));
@@ -603,7 +722,7 @@ export class LastPicture {
       side, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
       shift: camera === this.camera && this.middle ? shiftFrom(this.middle(), camera!) : null,
       args, clear, blit: null, copy: null, depth: ownDepth(r, camera), follows, target, part: target && isFlat(target) && target !== this.screen?.() ? this.partOf(target) : null, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
-      state: some(own, STATE), range: this.range,
+      state: some(own, 'outputColorSpace' in own ? NEW_STATE : STATE), range: this.range,
       scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,
       hidden: often ? hiddenIn(scene) : null, worn: object && (often || step) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,
       uniforms: step ? this.uniformsOf(object!) : [],
@@ -656,13 +775,24 @@ export class LastPicture {
     turn(to, part.own); // three.js turns back to it by itself in the middle of a draw
   }
 
+  /** But for the page's own pictures that its shader never reads. */
+  private uniformsIn(m: Material, uniforms: Record<string, Uniform>): Uniform[] {
+    let asked: Set<string> | null | undefined;
+    return Object.entries(uniforms).filter(([name, u]) => {
+      const own = u && Object.getOwnPropertyDescriptor(u, 'value')?.value as unknown;
+      if (!own || typeof own !== 'object' || !this.owners.has(own)) return true;
+      asked ??= askedBy(m, this.renderer) ?? undefined;
+      return !asked || asked.has(name);
+    }).map(([, u]) => u);
+  }
+
   /** Pages use one shader for several steps, with other numbers for each. */
   private uniformsOf(object: Object3D): Kept[] {
     // The page may draw its whole world this way, for a map or a shadow: thousands of objects with a few materials between them.
     const kept: Kept[] = [], seen = new Set<Material>(), views = new Map<View, ReturnType<View>>();
     this.aside(() => object.traverseVisible((o) => {
       const { material } = o as Mesh;
-      for (const m of (material ? [material].flat() : []) as WithUniforms[]) for (const uniform of seen.has(m) ? [] : m.uniforms ? Object.values(m.uniforms) : picturesOf(m)) {
+      for (const m of (material ? [material].flat() : []) as WithUniforms[]) for (const uniform of seen.has(m) ? [] : m.uniforms ? this.uniformsIn(m, m.uniforms) : picturesOf(m)) {
         seen.add(m);
         if (!settable(uniform)) continue;
         const { value } = uniform;

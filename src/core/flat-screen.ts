@@ -109,10 +109,12 @@ export abstract class FlatScreen<T extends Tile = Tile> {
   /** `key`: what is on this part; '' for nothing, null if that can't be told. `paint`: draws it. */
   show(key: (part: Part) => string | null, paint: (ctx: CanvasRenderingContext2D, part: Part) => void): void { for (const _ of this.showing(key, paint)); }
 
-  /** The same in small steps, one after each part that is drawn: a few of them take longer than there is between two frames of the headset. */
-  *showing(key: (part: Part) => string | null, paint: (ctx: CanvasRenderingContext2D, part: Part) => void): Generator<void, void> {
+  /** `only`: the other parts, and those of which it can't be told, wait for the next time. The same in small steps, one after each part that is drawn: a few of them take longer than there is between two frames of the headset. */
+  *showing(key: (part: Part) => string | null, paint: (ctx: CanvasRenderingContext2D, part: Part) => void, only?: (part: Part) => boolean): Generator<void, void> {
     for (const t of this.tiles) {
+      if (only && !only(t.part)) continue;
       const k = key(t.part);
+      if (only && k === null) continue;
       if (k !== null && k === t.key) continue;
       t.key = k;
       if (k === '') { t.waiting = false; this.clear(t); continue; }
@@ -162,10 +164,12 @@ export abstract class FlatScreen<T extends Tile = Tile> {
   }
 }
 
-/** A part of the picture is drawn on a CPU canvas: uploading it doesn't make the page wait for another GPU context. */
+/** Whatever we draw for the graphics card is drawn on a CPU canvas: uploading it doesn't make the page wait for another GPU context, a busy one for 200 ms. */
+export const onCpu = (c: HTMLCanvasElement): CanvasRenderingContext2D => c.getContext('2d', { willReadFrequently: true })!;
+
 export function tileCanvas(doc: Document): CanvasRenderingContext2D {
   const image = doc.createElement('canvas');
-  const ctx = image.getContext('2d', { willReadFrequently: true })!;
+  const ctx = onCpu(image);
   image.width = image.height = 1;
   return ctx;
 }
@@ -185,7 +189,7 @@ const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] -
 /** Fades out towards the hand. */
 export function drawRay(c: HTMLCanvasElement): HTMLCanvasElement {
   c.width = 64; c.height = 24;
-  const g = c.getContext('2d')!;
+  const g = onCpu(c);
   const fill = g.createLinearGradient(0, 0, 64, 0);
   fill.addColorStop(0, 'rgba(120,170,255,0.1)');
   fill.addColorStop(1, 'rgba(225,235,255,0.9)');
@@ -199,7 +203,7 @@ export function drawRay(c: HTMLCanvasElement): HTMLCanvasElement {
 
 export function drawDot(c: HTMLCanvasElement): HTMLCanvasElement {
   c.width = c.height = 64;
-  const g = c.getContext('2d')!;
+  const g = onCpu(c);
   g.beginPath(); g.arc(32, 32, 26, 0, Math.PI * 2);
   g.fillStyle = '#fff'; g.fill();
   g.lineWidth = 7; g.strokeStyle = '#2a6df4'; g.stroke();
@@ -208,7 +212,7 @@ export function drawDot(c: HTMLCanvasElement): HTMLCanvasElement {
 
 export function drawArrow(c: HTMLCanvasElement): HTMLCanvasElement {
   c.width = c.height = 64;
-  const g = c.getContext('2d')!;
+  const g = onCpu(c);
   g.beginPath();
   for (const [x, y] of [[4, 4], [4, 54], [18, 41], [28, 62], [37, 58], [27, 37], [46, 37]] as const) g.lineTo(x, y);
   g.closePath();

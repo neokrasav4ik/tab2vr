@@ -29,13 +29,17 @@ const isTexture = (v: unknown): v is PageTexture => !!(v as PageTexture | null)?
 const isNumbers = (v: unknown): v is Numbers => typeof v === 'object' && !!v && !isTexture(v) && typeof (v as Numbers).toArray === 'function' && typeof (v as Numbers).fromArray === 'function';
 const same = (a: readonly number[] | undefined, b: readonly number[] | undefined): boolean => !!a && !!b && a.length === b.length && a.every((n, i) => n === b[i]);
 
-/** For each eye another object that has everything of this one: what three.js notes about it is noted for that eye. */
+/**
+ * For each eye another object that has everything of this one: what three.js notes about it is noted for that eye.
+ * Not made with `Object.create`: the browser gives every object that others inherit from a shape of its own, and with hundreds of
+ * things in a scene each with its own, all that three.js and the page do with them takes 3 to 5 times as long.
+ */
 export class StandIns {
   private readonly known = new WeakMap<object, object[]>();
   of<T extends object>(o: T, eye: number): T {
     let all = this.known.get(o);
     if (!all) this.known.set(o, all = []);
-    return (all[eye] ??= Object.create(o) as object) as T;
+    return (all[eye] ??= new Proxy(o, {})) as T;
   }
 }
 

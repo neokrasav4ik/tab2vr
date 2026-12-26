@@ -5,7 +5,8 @@ import { layoutOf } from '../../src/core/controls';
 import type { Vec } from '../../src/core/flat-screen';
 import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
-import { KeyWords } from '../../src/core/key-words';
+import { keysNamed, onlyThese } from '../../src/core/page-source';
+import { KeyWords, padStrip } from '../../src/core/key-words';
 import { codedIn, dottedIn, flipsIn, flyKeyIn, hintedIn, hintsIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readSources, readsIn, spelledIn, toldIn, unpackedIn, wheelIn, colonsIn } from '../../src/core/page-source';
 
 const LIST = "x=[['Move','W A S D'],['Sprint','SHIFT'],['Aim / discharge','RMB / LMB'],['Evade','SPACE'],['Recharge','R'],['Interact','E'],['Pulse','Q'],['Seal suit','H'],['Headlamp','F'],['Locate target','TAB'],['Free look','ALT'],['Hide HUD','V'],['Pause','ESC / P']]";
@@ -71,6 +72,10 @@ describe('flight and names of the buttons', () => {
     const rows = rowsOf(state({ channel: 'gamepad', words: new KeyWords(), pad })).map((r) => r.hand + ' ' + r.part + ' ' + r.text);
     expect(rows).toEqual(expect.arrayContaining(['right trigger Rear brake', 'left trigger Front brake', 'right lower Pedal']));
     expect(toldIn('He gave a hand to the man, or a coin for the poor, and used a rope to climb. A long story to tell, a sad one for all of them.')).toEqual({});
+    expect(toldIn('Steer with the left stick. Use the triggers for throttle, bumpers for rudder, A to start, Y for camera, X for autopilot and B to recover.')).toEqual({ 0: { name: 'start' }, 1: { name: 'recover' }, 2: { name: 'autopilot' }, 3: { name: 'camera' }, 4: { name: 'rudder left' }, 5: { name: 'rudder right' }, 6: { name: 'throttle down' }, 7: { name: 'throttle up' } });
+    expect(toldIn('Gamepad: left stick to steer, A or ✕ to jump/chute, LT/LB to close wingsuit, X/B for barrel rolls, Y to flip inverted.')).toEqual({ 0: { name: 'jump' }, 1: { name: 'barrel rolls' }, 2: { name: 'barrel rolls' }, 3: { name: 'flip inverted' }, 4: { name: 'close wingsuit' }, 6: { name: 'close wingsuit' } });
+    expect(toldIn('Controller: triggers to accelerate and brake, A to jump, B for boost, and bumpers to look around at the city.')).toMatchObject({ 6: { name: 'brake' }, 7: { name: 'accelerate' } });
+    expect(toldIn('Press a button on a gamepad to take control, with A at the bottom. Use the D-pad to move, A to select, B to go back and the right stick to scroll.')).toEqual({});
   });
   it('a game that is not packed: what the last of its three hundred scripts says is read too', async () => {
     const origin = 'https://game.test', entries = Array.from({ length: 300 }, (_, i) => ({ name: `${origin}/part${i}.js` }));
@@ -522,5 +527,85 @@ describe('a line of signs for a gamepad, each with its text after it', () => {
     expect(w.words).toEqual([]);
     const keys = new KeyWords(); keys.read(line(['Space', 'Jump'], ['R', 'Reload'], ['F', 'Use'], ['C', 'Crouch']));
     expect(keys.words.map((x) => x.code)).toEqual(['Space', 'KeyR', 'KeyF', 'KeyC']);
+  });
+  it('a text with no sign before it is not read: it may be the whole page, and the game stood still for it', () => {
+    let asked = 0;
+    const part = () => Object.defineProperty(el('div', 'Many words'), 'textContent', { get() { asked++; return 'Many words'; } });
+    const body = { localName: 'body', childElementCount: 7, children: Array.from({ length: 7 }, part) };
+    expect(padStrip(body as unknown as Element)).toBeNull();
+    expect(asked).toBe(0);
+  });
+});
+
+describe('a page that names no keys, and whose scripts have all been read', () => {
+  const keys = { a: 'KeyE', x: 'Space', b: 'KeyC', 'right-grip': 'KeyR', 'left-grip': 'ShiftLeft', 'right-trigger': 'Button0', 'left-trigger': 'Button2', 'right-stick-press': 'Wheel' };
+  const names = (scripted: KeyWords['scripted']) => { const w = new KeyWords(); w.scripted = scripted; return rowsOf(state({ words: w, keys })).map((r) => r.text); };
+  it('has no names for what does nothing there', () => {
+    expect(names({}), 'as before').toEqual(expect.arrayContaining(['Shoot', 'Aim', 'Reload', 'Run', 'Swap', 'Use', 'Jump']));
+    const walk = names({ reads: ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyR', 'KeyC', 'Space'], arms: false });
+    expect(walk).toEqual(expect.arrayContaining(['Use', 'Jump', 'Crouch']));
+    for (const no of ['Shoot', 'Aim', 'Reload', 'Run', 'Swap']) expect(walk).not.toContain(no);
+    expect(names({ reads: ['KeyW', 'KeyR', 'ShiftLeft'], arms: true })).toEqual(expect.arrayContaining(['Shoot', 'Aim', 'Reload', 'Run']));
+  });
+  it('is only believed where the keys have their codes', () => {
+    const read = (text: string) => { const all = { codes: new Set<string>(), letters: false, arms: false }; keysNamed(text, all); return onlyThese(all); };
+    const walks = `has("KeyW")-has("KeyS"),has("KeyD")-has("KeyA"),has("Space")`;
+    expect(read(walks)).toEqual({ reads: ['KeyW', 'KeyS', 'KeyD', 'KeyA', 'Space'], arms: false });
+    expect(read(walks + ';if(e.key==="r")go()')).toEqual({});
+    expect(read(walks + ';"Key"+letter')).toEqual({});
+    expect(read('has("KeyW")')).toEqual({});
+    expect(read(walks + ';this.weapon.ammo--').arms).toBe(true);
+    expect(read(walks + ';"Paper Mammoth";handle("shoot")').arms).toBe(false);
+  });
+});
+
+describe('a hint for a button that a headset lacks', () => {
+  type N = { nodeType: number; localName: string; data?: string; off?: boolean; isConnected: boolean; childNodes: N[]; parentElement?: N; children: N[]; childElementCount: number; textContent: string; checkVisibility(): boolean };
+  const el = (localName: string, ...inside: Array<N | string>): N => {
+    const childNodes = inside.map((i): N => (typeof i === 'string' ? { nodeType: 3, localName: '', data: i, textContent: i, childNodes: [], children: [], childElementCount: 0, isConnected: true, checkVisibility: () => true } : i)), children = childNodes.filter((n) => n.nodeType === 1);
+    const me: N = { nodeType: 1, localName, childNodes, children, childElementCount: children.length, isConnected: true, textContent: childNodes.map((n) => n.textContent).join(''), checkVisibility(): boolean { return !me.off && (me.parentElement?.checkVisibility() ?? true); } };
+    for (const c of children) c.parentElement = me;
+    return me;
+  };
+  const rally = () => {
+    const key = el('span', el('kbd', 'R')), ban = el('div', key, el('span', 'Hold ', el('kbd', el('svg')), ' View / Create'), 'Back to the road ', el('b', '+10 s'));
+    return { key, ban, body: el('body', el('div', ban, el('div', 'Front left wheel gone'))) as unknown as Element };
+  };
+  const pad = () => { const p = new PadNames(); p.take({ 3: { name: 'camera' }, 12: { name: 'lights' }, 13: { name: 'hide' }, 14: { name: 'photo' } }); return p; };
+  it('is first on the ring, held down, and only while the page shows it', () => {
+    const { ban, key, body } = rally(), p = pad(), ring = () => choicesOf(state({ channel: 'gamepad', words: new KeyWords(), pad: p }));
+    ban.off = key.off = true;
+    p.read(body); p.readNow();
+    expect(ring().map((c) => c.button)).toEqual([12, 13, 14]);
+    ban.off = false;
+    expect(p.readNow()).toBe(true);
+    expect(p.readNow()).toBe(false);
+    expect(ring()[0]).toEqual({ button: 8, icon: '↩️', text: 'Back to the road', held: true });
+    ban.off = true;
+    p.readNow();
+    expect(ring().map((c) => c.button)).toEqual([12, 13, 14]);
+  });
+  it('is no name for the key beside it', () => {
+    const w = new KeyWords(); w.read(rally().body);
+    expect(w.labelOf('KeyR')).toBe('Back to the road');
+    expect(w.actOf('KeyR')).toBe('respawn');
+  });
+  it('one sentence is enough; a key, an arrow and a menu are none', () => {
+    const asked = (text: string) => { const p = pad(); p.read(el('body', el('div', el('p', text))) as unknown as Element); p.readNow(); return [...p.asked]; };
+    expect(asked('Press D-pad up to call the crew')).toEqual([[12, { what: 'Call the crew', held: false }]]);
+    expect(asked('Hold SELECT: recenter')).toEqual([[8, { what: 'Recenter', held: true }]]);
+    for (const text of ['Hold R to reset', 'Press ↑ to jump', 'Hold View', 'View replay', 'Hold X to eject', 'Press on, view the map']) expect(asked(text), text).toEqual([]);
+  });
+  it('a car on a gamepad steers with the stick: the arrows leave the ring to what is on no button', () => {
+    const w = new KeyWords(); w.readList([['U', 'Customise car'], ['ArrowRight', 'Steer right'], ['ArrowLeft', 'Steer left'], ['Space', 'Drift'], ['ArrowDown', 'Brake'], ['ArrowUp', 'Gas'], ['Shift', 'Nitro'], ['C', 'Camera'], ['V', 'Chase'], ['R', 'Recover'], ['F', 'Photo']].map(([keys, does]) => ({ keys: keys!, does: does! })));
+    const codes = choicesOf(state({ channel: 'gamepad', words: w, drives: true })).map((c) => c.code).filter(Boolean);
+    expect(codes).toContain('KeyR');
+    expect(codes.join()).not.toMatch(/Arrow/);
+  });
+  it('a key that the page wants held down is held from the ring, too', () => {
+    const w = new KeyWords(); w.readList([{ keys: 'G', does: 'Grenade' }]);
+    (w as unknown as { add(p: object, list: boolean): void }).add({ keys: ['KeyT'], does: 'reset the car', held: true }, false);
+    const ring = choicesOf(state({ channel: 'keys', words: w }));
+    expect(ring.map((c) => [c.code, !!c.held])).toEqual(expect.arrayContaining([['KeyT', true], ['KeyG', false]]));
   });
 });

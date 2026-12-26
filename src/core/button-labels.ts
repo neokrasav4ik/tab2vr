@@ -2,14 +2,14 @@
 import type { AirKeys, Press } from './aloft';
 import type { Channel } from './controls';
 import type { Hand } from './input';
-import { actOf, padStrip, labelFrom, seen, type Act, type KeyWords } from './key-words';
+import { actOf, padStrip, labelFrom, piecesOf, seen, type Act, type KeyWords } from './key-words';
 import type { KeyMap, Control } from './keys';
 import type { Said } from './page-source';
 
 export type Part = 'stick' | 'trigger' | 'grip' | 'upper' | 'lower';
 export interface Row { hand: Hand; part: Part; /** how: 'hold', '↑', … */ how: string; icon: string; text: string; /** it is only so for now: while he flies */ now?: boolean }
 /** Something on the ring: a key, or a button of the page's gamepad. */
-export interface Choice { icon: string; text: string; code?: string; button?: number }
+export interface Choice { icon: string; text: string; code?: string; button?: number; /** the page wants it held down */ held?: boolean }
 
 const NAMES: Partial<Record<Act, [icon: string, text: string]>> = {
   fire: ['💥', 'Shoot'], aim: ['🎯', 'Aim'], jump: ['⤴️', 'Jump'], use: ['✋', 'Use'], reload: ['🔄', 'Reload'], sprint: ['🏃', 'Run'], crouch: ['⤵️', 'Crouch'], melee: ['👊', 'Strike'],
@@ -38,6 +38,9 @@ function usualOf(words: KeyWords, code: string, flies: boolean): Act | undefined
   if (words.walks) return undefined;
   if (words.car) return words.scripted.uses?.includes(code) ? IN_CAR[code] : undefined;
   if (flies && code !== 'Wheel') return undefined; // nobody runs or ducks in the air: no name is better than a wrong one
+  const { reads, uses, arms } = words.scripted;
+  if (reads && !(code === 'Wheel' ? uses : reads)?.includes(code)) return undefined; // the page has nothing on it
+  if (arms === false && code === 'KeyR') return undefined; // and nothing to load
   return words.words.length < 4 || (code === 'Wheel' && words.scripted.uses?.includes(code)) ? USUAL[code] : undefined;
 }
 
@@ -123,7 +126,7 @@ export function rowsOf(s: State): Row[] {
 }
 
 /** A page that lists its keys, and none of them for a weapon, has nothing to shoot with: a walk, a dive. */
-const armed = (words: KeyWords) => (words.words.length < 4 && !words.walks) || words.words.some((w) => /^(?:fire|aim|reload|melee|throw|swap|heal|missile|target|shield|items)$/.test(w.act) || /weapon|gun|ammo|grenade|bomb/i.test(words.labelOf(w.code) ?? ''));
+const armed = (words: KeyWords) => (words.words.length < 4 && !words.walks && words.scripted.arms !== false) || words.words.some((w) => /^(?:fire|aim|reload|melee|throw|swap|heal|missile|target|shield|items)$/.test(w.act) || /weapon|gun|ammo|grenade|bomb/i.test(words.labelOf(w.code) ?? ''));
 
 /** Cars: the triggers are the gas and the brake in all of them, also where the page does not say so. */
 function drivesPad({ words, pad }: State): boolean {
@@ -147,27 +150,30 @@ export function airKeys({ channel, words, pad }: Pick<State, 'channel' | 'words'
 export function choicesOf(s: State): Choice[] {
   const { words, pad } = s, out: Choice[] = [], /** the page has said nothing about them */ maybe: Choice[] = [], there = new Set(Object.values(s.keys).flatMap((c) => c.split(/[ +]/)));
   if (s.channel === 'gamepad') {
+    // First what the game asks for just now, also below.
+    for (const [b, { what, held }] of pad.asked) out.push({ button: b, icon: named(actIn(what), what)[0], text: what, ...(held && { held }) });
     for (const b of [12, 15, 13, 14, 8]) {
-      if ((b === 14 || b === 15) && pad.sideways) continue; // on the left stick
+      if (pad.asked.has(b) || ((b === 14 || b === 15) && pad.sideways)) continue; // on the left stick
       const said = pad.of(b, false, words);
       if (said || !pad.known) (said ? out : maybe).push({ button: b, icon: said?.icon ?? ({ 12: '⬆️', 13: '⬇️', 14: '⬅️', 15: '➡️', 8: '⏏️' } as Record<number, string>)[b]!, text: said?.text ?? ({ 12: 'D-pad up', 13: 'D-pad down', 14: 'D-pad left', 15: 'D-pad right', 8: 'Select' } as Record<number, string>)[b]! });
     }
     for (const c of pad.codes) there.add(c);
   }
+  const drives = s.channel === 'gamepad' && (s.drives || drivesPad(s));
   const names = new Set([...out.map((c) => c.text), ...rowsOf(s).map((r) => r.text)]);
-  // First what the game asks for just now.
   for (const [code, label] of words.offered) {
     if (there.has(code) || names.has(label)) continue;
     names.add(label);
     there.add(code);
     out.push({ code, icon: named(actIn(label), label)[0], text: label });
   }
-  for (const { code, act } of [...words.words].sort((a, b) => +(a.act === 'other') - +(b.act === 'other'))) {
+  for (const { code, act, held } of [...words.words].sort((a, b) => +(a.act === 'other') - +(b.act === 'other'))) {
+    if (drives && (/^Arrow/.test(code) || act === 'gas' || act === 'brake')) continue; // on the stick and the triggers: they took the place of what is on no button
     if (there.has(code) || words.ofMenu(code) || /^(?:none|pause)$/.test(act) || /^(?:Button|Wheel)/.test(code)) continue;
     const { icon, text } = nameOf(words, code, act, words.labelOf(code) ?? (act === 'other' ? code.replace(/^Shift:Key/, '⇧').replace(/^Key|^Digit/, '') : undefined));
     if (names.has(text)) continue;
     names.add(text);
-    out.push({ code, icon, text });
+    out.push({ code, icon, text, ...(held && { held }) });
   }
   const beside = words.besidePause;
   if (beside && !there.has(beside.code)) out.splice(MOST - 1, 0, { code: beside.code, icon: beside.menu ? '☰' : '⏸️', text: beside.menu ? 'Menu' : 'Pause' });
@@ -176,10 +182,15 @@ export function choicesOf(s: State): Choice[] {
 const MOST = 8;
 
 const BUTTON: Record<string, number> = {
-  a: 0, b: 1, x: 2, y: 3, lb: 4, l1: 4, rb: 5, r1: 5, lt: 6, l2: 6, rt: 7, r2: 7, view: 8, select: 8, back: 8, l3: 10, 'ls click': 10, r3: 11, 'rs click': 11,
+  a: 0, b: 1, x: 2, y: 3, lb: 4, l1: 4, rb: 5, r1: 5, lt: 6, l2: 6, rt: 7, r2: 7, view: 8, select: 8, back: 8, create: 8, share: 8, l3: 10, 'ls click': 10, r3: 11, 'rs click': 11,
   'd-pad up': 12, 'd-pad down': 13, 'd-pad left': 14, 'd-pad right': 15, '↑': 12, '↓': 13, '←': 14, '→': 15,
 };
-const ONE = /^(?:(tap|press|hold)\s+)?(d-?pad (?:up|down|left|right)|d-?pad [↑↓←→]|[lr]s click|[lr][bt123]|view|select|back|[abxy↑↓←→])$/i;
+const ONE = /^(?:(tap|press|hold)\s+)?(d-?pad (?:up|down|left|right)|d-?pad [↑↓←→]|[lr]s click|[lr][bt123]|view|select|back|create|share|[abxy↑↓←→])$/i;
+/** "Hold View / Create  Back to the road", "Press D-pad up to call the crew": a button that a headset lacks, and what for. An arrow alone is a key. */
+const ASKS = /(?:^|\s)(press|hold|tap)\s+(?:the\s+)?(view|select|back|create|share|d-?pad (?:up|down|left|right))(?:\s*(?:\/|\bor\b)\s*(?:view|select|back|create|share))*(?:\s+button)?(?:\s+(?:to|for)\b|\s*[:—–-])?\s+(?=[\p{L}\d])(.+)$/iu;
+const ASKS_ONLY = /^(?:press|hold|tap)\s+(?:the\s+)?(?:view|select|back|create|share|d-?pad (?:up|down|left|right))\b/i;
+const ASKING = /^\s*(?:press|hold|tap)\b/i;
+const NO_HINTS = /^(?:script|style|template|svg|canvas|textarea|select|iframe|tab2vr-panel)$/i;
 
 /** `hopL`, `lane left`, `strafe left`. A bare "left" is only what the button is called, and a dodge is not a way to walk. */
 const SIDEWAYS = /^(?:(hop|lane|step|side ?step|shuffle)|(move|walk|strafe|steer)) (l|left|r|right)$/;
@@ -246,11 +257,15 @@ export class PadNames {
   /** All that the page says beside the buttons at this moment. */
   readonly live = new Map<string, string>();
   private readonly spots = new Map<Element, string>();
+  /** Buttons that a headset lacks and the page asks for at this moment, with what they do. */
+  readonly asked = new Map<number, { what: string; held: boolean }>();
+  private readonly hints = new Set<Element>();
 
   /** Reads lists on the page: the name of a button in one element, what it does beside it. True: there is something new. */
   /** `air`: he flies, and what the page says of a button may be true only there. */
   read(root: Element, air = false): boolean {
     const all = this.find(root), before = [...this.shown].join();
+    this.findHints(root);
     // "A" and "Back" are also a key and a button of a menu: only in a list with others that nothing else is called.
     const lists = new Set(all.filter((f) => f.sure).flatMap((f) => around(f.own))), found = new Map<string, string>();
     const mine = all.filter((f) => f.sure || around(f.own).some((e) => lists.has(e)));
@@ -264,7 +279,40 @@ export class PadNames {
   }
 
   /** Looks again only at the hints that the page shows during play, and only if they have changed: often. True: `now` is another. */
-  readNow(): boolean {
+  readNow(): boolean { return [this.readHints(), this.readSpots()].some(Boolean); }
+
+  /** Hints that ask for a button, also those that the page does not show yet. */
+  private findHints(root: Element): void {
+    for (const el of this.hints) if (!el.isConnected) this.hints.delete(el);
+    // From the words up, not from the page down: the text of every part of a big page takes most of a frame to put together.
+    const climb = (from: Element): void => {
+      let hint: Element | null = null, text = '';
+      for (let el: Element | null = from; el; el = el === root ? null : el.parentElement) {
+        const all = piecesOf(el);
+        if (ASKS_ONLY.test(all)) { hint = el; text = all; } else if (hint || !ASKING.test(all)) break;
+      }
+      if (hint) this.hints.add(ASKS.test(text) || !hint.parentElement || hint.parentElement === root ? hint : hint.parentElement);
+    };
+    const walk = (el: Element): void => {
+      if (this.hints.size >= 24 || NO_HINTS.test(el.localName)) return;
+      for (const n of el.childNodes) { if (n.nodeType === 1) walk(n as Element); else if (n.nodeType === 3 && ASKING.test((n as Text).data)) climb(el); }
+    };
+    walk(root);
+  }
+  private readHints(): boolean {
+    const before = JSON.stringify([...this.asked]);
+    this.asked.clear();
+    for (const el of this.hints) {
+      if (!el.isConnected || !seen(el)) continue;
+      const m = ASKS.exec(piecesOf(el, true)), what = m && labelFrom(m[3]!.replace(/\s+[+−–-]\s?\d.*$/, '')); // "+10 s" is its price
+      if (!what) continue;
+      const b = BUTTON[m[2]!.toLowerCase().replace('dpad', 'd-pad')]!;
+      if (!this.asked.has(b)) this.asked.set(b, { what, held: /hold/i.test(m[1]!) });
+    }
+    return JSON.stringify([...this.asked]) !== before;
+  }
+
+  private readSpots(): boolean {
     let moved = false;
     for (const [el, was] of this.spots) {
       if (!el.isConnected) { this.spots.delete(el); moved = true; continue; }
@@ -302,7 +350,7 @@ export class PadNames {
         keys.forEach((k, i) => {
           const name = k![2]!.toLowerCase().replace('dpad', 'd-pad').replace(/^d-pad (?=[↑↓←→])/, ''), b = BUTTON[name], what = labelFrom(each ? parts[i]! : does.replace(/^hold /i, ''));
           // "Jump: tap A" comes before "Hover: hold A".
-          if (b !== undefined && what) found.push({ id: b + (/hold/i.test(k![1] ?? '') ? 'h' : ''), what, own, sure: !/^(?:.|view|select|back)$/.test(name) });
+          if (b !== undefined && what) found.push({ id: b + (/hold/i.test(k![1] ?? '') ? 'h' : ''), what, own, sure: !/^(?:.|view|select|back|create|share)$/.test(name) });
         });
       }
     };

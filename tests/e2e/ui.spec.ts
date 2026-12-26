@@ -1,14 +1,17 @@
 import { expect, test, type Page } from '@playwright/test';
 import { enterVr, eyes, frames } from './helpers';
 
-const screen = (page: Page) => page.evaluate(() => (window.__tab2vr.report() as { menuScreen: { state: string; texts: number } }).menuScreen);
+const screen = (page: Page) => page.evaluate(() => (window.__tab2vr.report() as { menuScreen: { state: string; texts: number; updateMs: number } }).menuScreen);
 const cyan = async (page: Page) => (await eyes(page, 'cyan')).left.count;
 const errors = (page: Page) => page.evaluate(() => window.__tab2vr.log.lines.filter((l) => /error|no menu/i.test(l) && !/GL error: 0/.test(l)));
 
-async function open(page: Page, query: string): Promise<void> {
+/** A site that has a profile, which only says that its picture is found out: the test scene stands in for it. */
+const PROFILED = 'https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/';
+
+async function open(page: Page, query: string, at = '/'): Promise<void> {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
-  await page.goto('/?' + query);
+  await page.goto(at + '?' + query);
   await expect.poll(() => frames(page)).toBeGreaterThan(5);
 }
 
@@ -37,12 +40,43 @@ test('HUD text shows up only when turned on', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('tab2vr.settings', '{"hud":false}'));
   await open(page, 'ui=hud');
   await enterVr(page);
-  // The click on "Enter VR" counts as mouse movement, which shows everything for a while.
+  // The click on "Enter VR" counts as mouse movement, which shows everything for a while. Until the page has been read there is nothing, either.
+  await expect.poll(async () => (await screen(page)).updateMs).toBeGreaterThan(0);
   await expect.poll(() => screen(page), { timeout: 10_000 }).toMatchObject({ state: 'empty', texts: 0 });
   await expect.poll(() => cyan(page), { message: 'also when that was read before the first update', timeout: 10_000 }).toBe(0);
   await page.keyboard.press('Alt+u');
   await expect.poll(() => cyan(page)).toBeGreaterThan(200);
   expect(await screen(page)).toMatchObject({ state: 'hud', texts: 1 });
+});
+
+test('a number of the HUD keeps up with a page that is slow to read', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    const seen = window as unknown as { shown: number }, { fillText } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.fillText = function (...a) { const n = /^(\d+) KM\/H$/.exec(a[0]); if (n) seen.shown = +n[1]!; return fillText.apply(this, a); };
+  });
+  await open(page, 'ui=hud');
+  await page.evaluate(() => {
+    const big = document.createElement('div'), speed = document.createElement('div');
+    big.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden';
+    big.innerHTML = '<p><b>a</b><i>b</i></p>'.repeat(1500);
+    speed.style.cssText = 'position:fixed;right:20px;bottom:20px;font:24px sans-serif;color:#fff;text-transform:uppercase';
+    document.body.append(speed, big);
+    let n = 0;
+    const next = () => { speed.textContent = `${++n} km/h`; };
+    next(); setInterval(next, 50);
+    const busy = () => { const t = performance.now(); while (performance.now() - t < 25); requestAnimationFrame(busy); };
+    busy();
+  });
+  await enterVrByKey(page);
+  await expect.poll(() => screen(page), { timeout: 15_000 }).toMatchObject({ state: 'hud' });
+  const lag = () => page.evaluate(() => (parseInt(document.body.innerText.match(/(\d+) KM\/H/)![1]!) - (window as unknown as { shown: number }).shown) * 50);
+  await page.waitForTimeout(2000);
+  const lags: number[] = [];
+  for (let i = 0; i < 25; i++) { lags.push(await lag()); await page.waitForTimeout(130); }
+  lags.sort((a, b) => a - b);
+  await info.attach('lag', { body: JSON.stringify(lags), contentType: 'application/json' });
+  expect(lags[12], 'ms, half of the time').toBeLessThan(600);
+  expect(await errors(page)).toEqual([]);
 });
 
 test('leaves out hidden, clipped and fading text', async ({ page }) => {
@@ -182,6 +216,28 @@ test('an icon from the common set of the page is in VR, too', async ({ page }) =
   expect(await errors(page)).toEqual([]);
 });
 
+for (const at of ['/', PROFILED]) test(`digits that a page draws itself, each from one outline used several times, are in VR while they change: ${at === PROFILED ? 'a profile that says nothing of the HUD' : 'no profile'}`, async ({ page, baseURL }) => {
+  await page.route(PROFILED + '**', async (route) => route.fulfill({ response: await route.fetch({ url: baseURL + '/' + route.request().url().slice(PROFILED.length) }) }));
+  await open(page, 'ui=menu', at);
+  expect(await page.evaluate(() => (window.__tab2vr as unknown as { own: unknown }).own !== null)).toBe(at === PROFILED);
+  await enterVrByKey(page);
+  await expect.poll(() => cyan(page), 'the menu').toBeGreaterThan(200);
+  await page.waitForTimeout(500);
+  const before = await cyan(page);
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<b id="speed" style="position:fixed;z-index:1;left:40px;top:300px"></b>');
+    let n = 0;
+    setInterval(() => {
+      const id = `d${++n}`; // the outline is under what it is moved by, and its colour comes from where it is used
+      document.getElementById('speed')!.innerHTML = `<svg width="200" height="200" viewBox="0 0 80 80" aria-hidden="true"><defs><path id="${id}" d="M-40 0H0V${60 + n % 20}H-40z" fill-rule="evenodd"/><linearGradient id="${id}face"><stop stop-color="#0ff"/></linearGradient></defs>
+        <g stroke-linejoin="round"><use href="#${id}" x="60" y="3" fill="#200" stroke="#100" stroke-width="5"/><use href="#${id}" x="60" fill="url(#${id}face)"/></g></svg>`;
+    }, 60);
+  });
+  await expect.poll(() => cyan(page)).toBeGreaterThan(before + 200);
+  for (let i = 0; i < 8; i++) { await page.waitForTimeout(150); expect(await cyan(page), 'and they stay').toBeGreaterThan(before + 200); }
+  expect(await errors(page)).toEqual([]);
+});
+
 test('a choice at the side is a menu, a switch of two is not', async ({ page }) => {
   await open(page, 'ui=none');
   await enterVrByKey(page);
@@ -278,6 +334,26 @@ test('two large buttons at the side are a menu if one of them starts the game', 
   expect(await errors(page)).toEqual([]);
 });
 
+test('a title at the side with two buttons in a row is a menu if one of them starts the game', async ({ page }) => {
+  await page.addInitScript(() => {
+    const button = 'style="width:180px;height:56px"';
+    addEventListener('DOMContentLoaded', () => { document.body.insertAdjacentHTML('beforeend', `
+      <div id="title" style="position:fixed;left:77px;top:250px;width:550px;height:410px;z-index:1000;font-size:24px;color:#fff"><h1>Rally</h1><div style="display:flex;gap:12px"><button id="first" ${button}>Lights</button><button ${button}>Watch a demo</button></div></div>`); });
+  });
+  await open(page, '');
+  await enterVrByKey(page);
+  await expect.poll(() => screen(page), { timeout: 10_000 }).toMatchObject({ state: 'hud' });
+  await page.evaluate(() => { document.querySelector('#first')!.textContent = 'Start the stage'; });
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  // As small as a row of tools, or a part of the HUD that lets the mouse through to the game.
+  await page.evaluate(() => { document.querySelector<HTMLElement>('#title')!.style.height = '120px'; });
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'hud' });
+  await page.evaluate(() => { document.querySelector<HTMLElement>('#title')!.style.cssText += ';height:410px;pointer-events:none'; for (const b of document.querySelectorAll<HTMLElement>('#title button')) b.style.pointerEvents = 'auto'; });
+  await page.waitForTimeout(800);
+  expect(await screen(page)).toMatchObject({ state: 'hud' });
+  expect(await errors(page)).toEqual([]);
+});
+
 test('arrows to choose with and a button that takes the choice are a menu, arrows alone are not', async ({ page }) => {
   await page.addInitScript(() => {
     addEventListener('DOMContentLoaded', () => { document.body.insertAdjacentHTML('beforeend', `
@@ -349,5 +425,30 @@ test('hints of the page name the buttons of the controllers, on the screen in VR
   expect(what!.x, 'room for the longer name').toBeGreaterThanOrEqual(name!.x + name!.w);
   await info.attach('hints', { body: await page.screenshot(), contentType: 'image/png' });
   expect(await page.locator('#hints').innerHTML()).toBe(before);
+  expect(await errors(page)).toEqual([]);
+});
+
+test('a counter that changes while the page is read, or a list written anew, does not take the rest of the page away', async ({ page }) => {
+  await open(page, 'ui=menu');
+  await page.evaluate(() => {
+    const row = (i: number) => `<div><span>row ${i} </span><b>${Math.random().toFixed(3)}</b></div>`;
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;left:0;top:0;width:300px;font:8px/9px sans-serif;color:#fff';
+    box.innerHTML = '<section id="list"></section><p id="count">0</p><p>the last words</p>';
+    document.body.append(box);
+    const write = () => { document.querySelector('#list')!.innerHTML = Array.from({ length: 60 }, (_, i) => row(i)).join(''); document.querySelector('#count')!.textContent = String(performance.now()); };
+    const { port1, port2 } = new MessageChannel(); // more often than any piece of the reading
+    port1.onmessage = () => { write(); setTimeout(() => port2.postMessage(0), 1); };
+    write(); port2.postMessage(0);
+  });
+  await enterVr(page);
+  const read = () => page.evaluate(() => {
+    const { ui } = window.__tab2vr as unknown as { ui: { looks: number; last: { items: Array<{ text: string }> } | null } }, texts = ui.last?.items.map((i) => i.text) ?? [];
+    return { looks: ui.looks, last: texts.filter((t) => t === 'the last words').length, rows: texts.filter((t) => /^row 59/.test(t)).length };
+  });
+  await expect.poll(async () => (await read()).last, { timeout: 15_000 }).toBe(1);
+  const seen = new Map<number, string>();
+  while (seen.size < 8) { const { looks, last, rows } = await read(); seen.set(looks, `${last} ${rows}`); await page.waitForTimeout(20); }
+  expect([...new Set(seen.values())], 'every look finds each of them once').toEqual(['1 1']);
   expect(await errors(page)).toEqual([]);
 });

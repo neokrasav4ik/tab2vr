@@ -251,6 +251,30 @@ test('a page that has something else on Start, and its pause on the keyboard: Y 
   expect(await page.evaluate(() => [...(window as unknown as { __seen: Set<string> }).__seen])).toEqual(['Escape']);
 });
 
+test('a car whose page catches the mouse by a click: the trigger is still the gas, and is not let go', async ({ page }) => {
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+    const list = document.createElement('div');
+    list.style.cssText = 'position:fixed;left:40px;top:40px;z-index:9;pointer-events:none';
+    list.innerHTML = [['W', 'Throttle'], ['S', 'Brake'], ['A / D', 'Steer'], ['C', 'Camera'], ['R', 'Reset car']].map(([k, d]) => `<div><kbd>${k}</kbd><span>${d}</span></div>`).join('');
+    document.body.append(list);
+    addEventListener('click', () => void document.querySelector<HTMLElement>('canvas[data-engine]')!.requestPointerLock());
+  }));
+  await open(page, 'mode=game&pad=off&drive=car');
+  await expect.poll(() => channel(page)).toBe('keys');
+  await button(page, 'trigger', 1);
+  await page.waitForTimeout(300);
+  await button(page, 'trigger', 0);
+  await expect.poll(() => channel(page)).toBe('mouse');
+  await expect.poll(async () => (await car(page)).speed).toBeLessThan(0.05);
+  await button(page, 'trigger', 1);
+  await expect.poll(async () => (await car(page)).speed).toBeGreaterThan(0.15);
+  // It rolls ahead for seconds with the sticks at rest, and is not in the air for that.
+  await page.waitForTimeout(4000);
+  expect((await car(page)).speed).toBeGreaterThan(0.15);
+  const { aloft, rows } = await page.evaluate(() => (window.__tab2vr.report() as unknown as { buttons: { aloft: boolean; rows: string[] } }).buttons);
+  expect([aloft, rows.join()]).toEqual([false, expect.not.stringContaining('Fly')]);
+});
+
 test('a list of keys that goes away when the game starts has been read by then', async ({ page }) => {
   await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
     const title = document.createElement('div'), start = document.createElement('button');
@@ -269,6 +293,25 @@ test('a list of keys that goes away when the game starts has been read by then',
   await enterVr(page);
   await expect.poll(() => channel(page)).toBe('keys');
   await expect.poll(() => report(page).then((r) => (r.controls as unknown as { keys: Record<string, string> }).keys)).toMatchObject({ 'left-stick-up': 'ArrowUp', 'left-trigger': 'KeyZ', 'left-grip': 'KeyS', 'right-stick-left': 'KeyQ' });
+});
+
+test('a key that stands on a button only in the style of the page is on the controllers, before the page has ever shown that button', async ({ page }) => {
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+    document.head.insertAdjacentHTML('beforeend', `<style>#blast::before { content: 'X / ' } #close::before { content: 'K' } </style>`);
+    document.body.insertAdjacentHTML('beforeend', '<button id="blast" hidden>BLOW IT!</button><button id="close" hidden>LEAVE NOW</button>');
+    const w = window as unknown as { __codes: string[] }; w.__codes = [];
+    addEventListener('keydown', (e) => w.__codes.push(e.code));
+  }));
+  await open(page, 'mode=game&pad=off&drive=car');
+  const rows = () => page.evaluate(() => (window.__tab2vr.report() as unknown as { buttons: { rows: string[] } }).buttons.rows.join('\n'));
+  await expect.poll(rows).toMatch(/blow it/i);
+  expect(await rows(), 'a letter alone may be anything').not.toMatch(/leave now/i);
+  const row = (await rows()).split('\n').find((r) => /blow it/i.test(r))!, [hand, part] = row.split(' ');
+  const id = ({ lower: { left: 'x-button', right: 'a-button' }, upper: { left: 'y-button', right: 'b-button' }, grip: { left: 'squeeze', right: 'squeeze' } } as Record<string, Record<string, string>>)[part!]![hand!]!;
+  await button(page, id as never, 1, hand as 'left' | 'right');
+  await page.waitForTimeout(/hold/.test(row) ? 900 : 150);
+  await button(page, id as never, 0, hand as 'left' | 'right');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __codes: string[] }).__codes), row).toContain('KeyX');
 });
 
 test('the gear beside the speed is no key', async ({ page }) => {
@@ -358,6 +401,33 @@ for (const by of [0.005, -0.012]) test(`a page that turns while the mouse drags 
   await page.evaluate(() => window.__xrDevice.controllers.left!.updateAxes('thumbstick', 0, -1));
   await rightStick(page, -1);
   await expect.poll(async () => (await dragged(page)).yaw).toBeGreaterThan(yaw + 0.5);
+  await rightStick(page, 0);
+  await expect.poll(async () => (await dragged(page)).held).toBe(false);
+});
+
+test('a click strikes and a drag looks around, as the page says itself: the right stick drags', async ({ page }) => {
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => document.body.insertAdjacentHTML('beforeend', '<dl style="position:fixed;left:0;bottom:0"><dt>WASD</dt><dd>Move</dd><dt>Click</dt><dd>Fire</dd><dt>E</dt><dd>Interact</dd><dt>R</dt><dd>Reload</dd><dt>Drag / Wheel</dt><dd>Look / Zoom</dd></dl>')));
+  await open(page, 'mode=game&pad=off&drive=drag&drag=0.005');
+  await expect.poll(() => channel(page)).toBe('keys');
+  await page.waitForTimeout(1500);
+  await rightStick(page, 1);
+  await expect.poll(async () => (await dragged(page)).yaw, { timeout: 15000 }).toBeLessThan(-1);
+  await rightStick(page, 0);
+  await expect.poll(async () => (await dragged(page)).held).toBe(false);
+});
+
+test('a click strikes, and only a script of the page says that a drag looks around: the right stick drags', async ({ page }) => {
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+    document.body.insertAdjacentHTML('beforeend', '<dl style="position:fixed;left:0;bottom:0"><dt>WASD</dt><dd>Move</dd><dt>Click</dt><dd>Fire</dd></dl>');
+    const s = document.createElement('script');
+    s.textContent = 'window.__hint = () => "Drag to look around. Hold the right mouse button to focus.";';
+    document.body.append(s);
+  }));
+  await open(page, 'mode=game&pad=off&drive=drag&drag=0.005');
+  await expect.poll(() => channel(page)).toBe('keys');
+  await page.waitForTimeout(1500);
+  await rightStick(page, 1);
+  await expect.poll(async () => (await dragged(page)).yaw, { timeout: 15000 }).toBeLessThan(-1);
   await rightStick(page, 0);
   await expect.poll(async () => (await dragged(page)).held).toBe(false);
 });
@@ -656,6 +726,34 @@ test('a page that knows no key for its menu gets a press of its own menu button 
   await expect.poll(isOpen, 'right away').toBe(false);
   await y();
   await expect.poll(isOpen, { timeout: 700 }).toBe(true);
+});
+
+test('a flight that begins with a button at the side of its title: the hand comes back from it, and it flies straight on', async ({ page }) => {
+  await open(page, 'mode=game&pad=off&drive=bird');
+  await page.evaluate(() => {
+    const b = document.body.appendChild(document.createElement('button'));
+    b.id = b.textContent = 'Explore';
+    b.style.cssText = 'position:fixed;z-index:2147483000;left:40px;top:400px;width:180px;height:60px;font:24px sans-serif';
+    // As a mouse would have, the press leaves the cursor of the page on the button.
+    b.onclick = (e) => { b.remove(); document.querySelector('canvas')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: e.clientX, clientY: e.clientY, pointerType: 'mouse' })); document.querySelector('canvas')!.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: e.clientX, clientY: e.clientY })); };
+  });
+  const cursor = () => page.evaluate(() => { const { x, y } = (window.__fixture as unknown as { cursor: { x: number; y: number } }).cursor; return Math.hypot(x, y); });
+  await expect.poll(() => channel(page)).toBe('keys');
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as { pointer: { mode: string } }).pointer.mode)).toBe('hud');
+  await page.evaluate(() => { (window.__tab2vr as unknown as { controls: { cursor: { leans: boolean } } }).controls.cursor.leans = true; }); // what the title looked like
+  await aimAt(page, page.locator('#Explore'));
+  await page.waitForTimeout(500);
+  await button(page, 'trigger', 1);
+  await page.waitForTimeout(150);
+  await button(page, 'trigger', 0);
+  await expect.poll(() => page.locator('#Explore').count()).toBe(0);
+  await page.waitForTimeout(1500); // he looks first
+  await page.evaluate(() => { const [a, b] = [-0.05, -0.12]; window.__xrDevice.controllers.right!.quaternion.set(Math.cos(a) * Math.sin(b), Math.sin(a) * Math.cos(b), -Math.sin(a) * Math.sin(b), Math.cos(a) * Math.cos(b)); });
+  await page.waitForTimeout(1500);
+  expect(await cursor()).toBeLessThan(0.05);
+  const from = (await look(page)).yaw;
+  await page.waitForTimeout(1000);
+  expect(Math.abs((await look(page)).yaw - from)).toBeLessThan(0.02);
 });
 
 test('a button that the game shows while it goes on is pressed with the ray; a hand that sweeps over it or is firing does not press it', async ({ page }) => {

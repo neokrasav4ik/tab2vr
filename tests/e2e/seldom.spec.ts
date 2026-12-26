@@ -123,3 +123,28 @@ for (const three of ['three', 'three-r150', 'three-r128']) test(`${three}: a fra
   expect(paused.movedOn, 'in a pause it stands still').toBe(0);
   expect(paused.stood).toBeGreaterThan(80);
 });
+
+for (const [three, mode] of [['three', 'raf'], ['three-r150', 'raf'], ['three-r128', 'raf'], ['three', 'composer'], ['three-r150', 'composer']] as const) for (const steps of [100, 0]) test(`${three}, ${mode}: a page that moves its world ${steps ? 'in steps of a hundredth of a second goes evenly' : 'with the clock is left alone'}`, async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto(`/?three=${three}&mode=${mode}&matrices=ahead&steps=${steps}`);
+  await expect.poll(() => frames(page)).toBeGreaterThan(3);
+  await enterVr(page);
+  await expect.poll(() => xrFrames(page), { timeout: 20_000 }).toBeGreaterThan(120); // a busy computer draws 60 to 110 in the usual five seconds
+  const r = await page.evaluate(() => new Promise<{ off: number; evened: number; page: number }>((ok) => {
+    const T = window.__tab2vr as unknown as { stats: { evened: number }; rig: { stood: { x: number } }; active: { camera: { position: { x: number } }; renderer: { xr: { getSession(): XRSession } } } };
+    const session = T.active.renderer.xr.getSession(), { evened } = T.stats, at: [number, number, number][] = [];
+    const look = (time: number) => {
+      at.push([time, T.rig.stood.x, T.active.camera.position.x]);
+      if (at.length < 90) { session.requestAnimationFrame(look); return; }
+      // How far from an even way, in steps of the page: 0.05 m/s in hundredths of a second.
+      const off = (k: 1 | 2) => { const from = at.map((a) => a[k] - a[0] * 0.00005); return (Math.max(...from) - Math.min(...from)) / 0.0005; };
+      ok({ off: off(1), evened: T.stats.evened - evened, page: off(2) });
+    };
+    session.requestAnimationFrame(look);
+  }));
+  if (!steps) { expect(r.evened).toBe(0); return; }
+  expect(r.page, 'the page itself goes in steps').toBeGreaterThan(0.7);
+  expect(r.evened).toBeGreaterThan(80);
+  expect(r.off, 'in the headset it is even').toBeLessThan(0.35);
+});

@@ -4,6 +4,7 @@
 import { hookMath, type MathHooks, type MathWatcher } from './math-hooks';
 import type { Matrix4, Vector2, Vector3 } from 'three';
 import type { Way, Ways } from './head-blur';
+import { ScreenSpots, type Spot, spotFor } from './screen-spots';
 import type { PerspectiveCamera, Scene } from './three';
 
 export const SOURCES = ['matrixWorld', 'matrixWorldInverse', 'projectionMatrix', 'projectionMatrixInverse'] as const;
@@ -26,7 +27,7 @@ interface Reach { op: 'reach'; /** 2: from edge to edge */ times: 1 | 2 }
  */
 interface Glass { op: 'glass'; right: V3; down: V3; corner: V3; size: readonly [number, number]; rest: readonly number[] }
 type V3 = readonly [number, number, number];
-type Sight = Middle | Axis | Reach | Glass;
+type Sight = Middle | Axis | Reach | Glass | Spot;
 /** What an eye sees. `sides`: through the page's other cameras. */
 export interface EyeView { world: Matrix4; projection: Matrix4; sides?: readonly EyeView[] }
 /** `cameras`: whose views the `sides` are. A recipe is asked again later on, and by then the page's picture may have other parts. */
@@ -116,6 +117,8 @@ export class EyeNumbers {
   private stands: { axes: readonly number[]; lens: readonly [number, number, number, number]; /** by its angle: we may have widened the lens with the zoom */ angle: readonly [number, number]; at: V3 } | null = null;
   /** the axes as they were marked */
   private turned: readonly number[] = [];
+  /** Where on the screen the page has put things of its world, for a step that draws over the whole picture. */
+  private readonly spots = new ScreenSpots();
   private watching = false;
   /** the camera's own matrices, in the order of SOURCES */
   private own: readonly unknown[];
@@ -231,6 +234,18 @@ export class EyeNumbers {
         this.note(to, this.recipeOf(m), true);
         return to;
       },
+      project: (own, v, camera) => {
+        const { x, y, z } = v;
+        own.call(v, camera);
+        if ((camera as unknown) === this.camera) this.spots.project(this.camera, [x, y, z], v.x, v.y);
+        return v;
+      },
+      direct: (own, v, m) => {
+        const { x, y, z } = v;
+        own.call(v, m);
+        if (m === this.camera.matrixWorldInverse) this.spots.direct(this.camera, [x, y, z], [v.x, v.y, v.z]);
+        return v;
+      },
     };
   }
 
@@ -241,6 +256,7 @@ export class EyeNumbers {
     this.searched = false;
     this.counted = drew;
     if (drew) {
+      this.spots.begin();
       this.frame++;
       this.lastFrom = this.from;
       this.from = this.frame;
@@ -378,10 +394,17 @@ export class EyeNumbers {
     return !!r && old(r);
   }
 
+  /** Each eye gets a value of its own for this. */
+  hasOwn(t: unknown): boolean { return this.notes.has(t as Target) || this.middles.has(t as Vector2) || this.sights.has(t as Target); }
+
   /** What this would be for an eye, if the page has made it of its camera's matrices. */
   liveOf(t: unknown): ((i: number) => Matrix4 | Vector3) | null {
     const recipe = this.recipeOf(t);
     if (recipe) return (i) => this.forEye(recipe, i);
+    if (this.spots.has(t)) {
+      const spot = (this.lent?.find(([held]) => held === t)?.[1].recipe as Spot | undefined) ?? this.spots.spotOf(t);
+      return spot && ((i) => { const v = t.clone(); write(v, this.valueFor({ recipe: spot, place: false }, i)); return v as Vector3; });
+    }
     const n = this.notes.get(t as Target);
     if (!n?.place && (t as Vector3 | null)?.isVector3) { // or just the place of a camera, as the page has set it
       const c = this.sides.find((c) => !c.parent && c.position.equals(t as Vector3) && c.position.lengthSq() > 0);
@@ -408,9 +431,16 @@ export class EyeNumbers {
   /** The page's shader reads this in one of the page's draws. `flat`: it draws no world, but a sheet over the picture. */
   seen(value: unknown, flat = false): void {
     if (isPair(value) && value.x === this.middle[0] && value.y === this.middle[1]) this.middles.add(value);
+    if (flat && this.spots.any && (isPair(value) || isPlace(value)) && !this.notes.has(value)) this.spots.look(value);
     if (flat && (value as { isMatrix4?: boolean } | null)?.isMatrix4 && !this.sights.has(value as Matrix4) && !this.notes.has(value as Matrix4) && this.glassOf(value as Matrix4)) this.sights.set(value as Matrix4, 'glass');
     if ((!isPair(value) && !isPlace(value)) || this.sights.has(value) || this.notes.has(value) || this.middles.has(value as Vector2)) return;
     for (const kind of ['axis', 'reach', 'shift'] as const) if (this.sightOf(value, kind)) { this.sights.set(value, kind); return; }
+  }
+
+  /** The page is about to draw a sheet over its picture, with these numbers. */
+  given(uniforms: Record<string, { value: unknown } | undefined>): void {
+    if (!this.spots.any || !this.spots.asks(uniforms)) return;
+    for (const k in uniforms) { const value = uniforms[k]?.value; if ((isPair(value) || isPlace(value)) && !this.notes.has(value)) this.spots.look(value); }
   }
 
   /** The page works out by hand where a point of its picture looks to, and only knows lenses that look straight ahead: it has nothing that says how far theirs is off. */
@@ -476,6 +506,7 @@ export class EyeNumbers {
 
   valueFor({ recipe, place }: Made, i: number): readonly number[] {
     if (recipe.op === 'glass') return EyeNumbers.glassFor(recipe, this.views[i]!.now);
+    if (recipe.op === 'spot') return spotFor(recipe, this.views[i]!.now.world, this.views[i]!.now.projection);
     if (recipe.op === 'middle' || recipe.op === 'reach' || recipe.op === 'axis') {
       const { projection: { elements: e }, world: { elements: m } } = this.views[i]!.now;
       if (recipe.op === 'reach') return [recipe.times / e[0]!, recipe.times / e[5]!];
@@ -513,6 +544,10 @@ export class EyeNumbers {
       const recipe = kind === 'shift' && !reaches ? null : this.sightOf(t, kind);
       if (recipe) made.push([t, { recipe, place: false, value: read(t) }]);
     }
+    for (const t of this.spots.places()) {
+      const spot = this.lent?.some(([held]) => held === t) ? null : this.spots.spotOf(t);
+      if (spot) made.push([t, { recipe: spot, place: false, value: read(t) }]);
+    }
     const sight = this.sight * 2 + Number(this.blurs);
     const values = made.map(([, n]) => {
       const known = n.eyes?.[i];
@@ -537,6 +572,7 @@ export class EyeNumbers {
     this.notes.clear();
     this.middles.clear();
     this.sights.clear();
+    this.spots.clear();
   }
 
   private note(target: Target, recipe: Recipe | null, place = false): void {
