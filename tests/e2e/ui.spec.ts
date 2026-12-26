@@ -401,3 +401,28 @@ test('hints of the page name the buttons of the controllers, on the screen in VR
   expect(await page.locator('#hints').innerHTML()).toBe(before);
   expect(await errors(page)).toEqual([]);
 });
+
+test('a counter that changes while the page is read, or a list written anew, does not take the rest of the page away', async ({ page }) => {
+  await open(page, 'ui=menu');
+  await page.evaluate(() => {
+    const row = (i: number) => `<div><span>row ${i} </span><b>${Math.random().toFixed(3)}</b></div>`;
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;left:0;top:0;width:300px;font:8px/9px sans-serif;color:#fff';
+    box.innerHTML = '<section id="list"></section><p id="count">0</p><p>the last words</p>';
+    document.body.append(box);
+    const write = () => { document.querySelector('#list')!.innerHTML = Array.from({ length: 60 }, (_, i) => row(i)).join(''); document.querySelector('#count')!.textContent = String(performance.now()); };
+    const { port1, port2 } = new MessageChannel(); // more often than any piece of the reading
+    port1.onmessage = () => { write(); setTimeout(() => port2.postMessage(0), 1); };
+    write(); port2.postMessage(0);
+  });
+  await enterVr(page);
+  const read = () => page.evaluate(() => {
+    const { ui } = window.__tab2vr as unknown as { ui: { looks: number; last: { items: Array<{ text: string }> } | null } }, texts = ui.last?.items.map((i) => i.text) ?? [];
+    return { looks: ui.looks, last: texts.filter((t) => t === 'the last words').length, rows: texts.filter((t) => /^row 59/.test(t)).length };
+  });
+  await expect.poll(async () => (await read()).last, { timeout: 15_000 }).toBe(1);
+  const seen = new Map<number, string>();
+  while (seen.size < 8) { const { looks, last, rows } = await read(); seen.set(looks, `${last} ${rows}`); await page.waitForTimeout(20); }
+  expect([...new Set(seen.values())], 'every look finds each of them once').toEqual(['1 1']);
+  expect(await errors(page)).toEqual([]);
+});

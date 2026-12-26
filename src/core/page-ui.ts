@@ -3,6 +3,7 @@
 
 import type { Sight } from './freed-mouse';
 import { asksName } from './name-field';
+import { PageWalk } from './page-walk';
 import { denseSide, fillsOf, gradientColor, hasCut, shownPart, type Cut, type PageArt } from './page-art';
 import { paintDrawings, withAlpha, type Drawing } from './page-drawings';
 import { overlap } from './hud-pieces';
@@ -357,14 +358,17 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       // checkVisibility() is also false for display: contents, whose children are visible.
       return el.checkVisibility() || win.getComputedStyle(el).display === 'contents' ? FILTER_ACCEPT : FILTER_REJECT;
     });
-    for (let n: Node | null = start.nodeType === 1 ? start : walker.nextNode(); n; n = walker.nextNode()) {
+    const steps = new PageWalk(start, walker);
+    for (let n: Node | null = start.nodeType === 1 ? start : steps.next(); n; n = steps.next()) {
       yield;
+      if (!(n = steps.still(n))) return;
       if (n.nodeType === 3) { readText(n as Text, own); continue; }
       const el = n as Element;
       const texts = out.items.length, boxes = out.boxes.length;
       readElement(el, own);
       if (coloured && !own) for (const it of [...out.items.slice(texts), ...out.boxes.slice(boxes)]) from.set(it, el);
       if (el.shadowRoot) yield* walk(el.shadowRoot, own || el.localName === PANEL_TAG);
+      if (!(n = steps.still(n))) return;
     }
   }
 
