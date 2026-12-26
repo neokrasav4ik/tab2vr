@@ -432,6 +432,8 @@ export class KeyWords {
   private last(el: Element, out: Array<Pair | Turns>, inside = false): Piece[] {
     if (padStrip(el)) return [null];
     if (el.localName !== 'body' && PAD_ONLY.test(piecesOf(el))) return []; // "Hold View / Create" beside the key that does the same: no name for that key
+    const hung = el.localName === 'button' ? hungOn(el) : null;
+    if (hung) { out.push(hung); return [null]; }
     const code = el.localName === 'button' ? codeOn(el) : null;
     if (code) {
       const does = (el.getAttribute('aria-label') || el.textContent || '').trim();
@@ -597,6 +599,22 @@ const CODE = /^(?:Key[A-Z]|Digit\d|Space|Enter|Tab|Escape|(?:Shift|Control|Alt)(
 function codeOn(el: Element): string | null {
   for (const { name, value } of el.attributes ?? []) if (name.startsWith('data-') && CODE.test(value)) return value;
   return null;
+}
+
+/** `#blast::before { content: "X / " }`: the key stands before the text of the button, but only in the page's style. `[X]`, `X /`, `X:`; a letter
+ *  with nothing after it may as well be a button of a gamepad, or the cross that closes a window. */
+const HUNG = /^"\s*(?:\[\s*([^\s\[\]"\\]{1,8})\s*\]|([^\s\[\]"\\]{1,8}?)\s*[/:·|–—-])\s*"$/u;
+/** Styles are slow to ask for, and what hangs on a button changes only with its class. */
+const hangs = new WeakMap<Element, { by: string; code: string | null }>();
+function hungOn(el: Element): Pair | null {
+  const view = el.ownerDocument?.defaultView, does = (el.textContent ?? '').trim();
+  if (!view || does.length > 40 || !/\p{L}{3}/u.test(does) || onlyKeys(does)) return null;
+  let known = hangs.get(el);
+  if (!known || known.by !== el.className) {
+    const m = HUNG.exec(view.getComputedStyle(el, '::before').content), key = m?.[1] ?? m?.[2] ?? '';
+    hangs.set(el, (known = { by: el.className, code: /^\p{Lu}/u.test(key) && onlyKeys(key) ? codesOf(key)[0] ?? null : null }));
+  }
+  return known.code && actOf(does) !== 'none' ? { keys: [known.code], does, el, told: true, named: true } : null;
 }
 
 /** Buttons with a key on them that the game shows at this moment: "[1] Pockets  [2] Jacket". By key, what stands beside it. */

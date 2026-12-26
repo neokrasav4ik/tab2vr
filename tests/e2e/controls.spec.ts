@@ -295,6 +295,25 @@ test('a list of keys that goes away when the game starts has been read by then',
   await expect.poll(() => report(page).then((r) => (r.controls as unknown as { keys: Record<string, string> }).keys)).toMatchObject({ 'left-stick-up': 'ArrowUp', 'left-trigger': 'KeyZ', 'left-grip': 'KeyS', 'right-stick-left': 'KeyQ' });
 });
 
+test('a key that stands on a button only in the style of the page is on the controllers, before the page has ever shown that button', async ({ page }) => {
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+    document.head.insertAdjacentHTML('beforeend', `<style>#blast::before { content: 'X / ' } #close::before { content: 'K' } </style>`);
+    document.body.insertAdjacentHTML('beforeend', '<button id="blast" hidden>BLOW IT!</button><button id="close" hidden>LEAVE NOW</button>');
+    const w = window as unknown as { __codes: string[] }; w.__codes = [];
+    addEventListener('keydown', (e) => w.__codes.push(e.code));
+  }));
+  await open(page, 'mode=game&pad=off&drive=car');
+  const rows = () => page.evaluate(() => (window.__tab2vr.report() as unknown as { buttons: { rows: string[] } }).buttons.rows.join('\n'));
+  await expect.poll(rows).toMatch(/blow it/i);
+  expect(await rows(), 'a letter alone may be anything').not.toMatch(/leave now/i);
+  const row = (await rows()).split('\n').find((r) => /blow it/i.test(r))!, [hand, part] = row.split(' ');
+  const id = ({ lower: { left: 'x-button', right: 'a-button' }, upper: { left: 'y-button', right: 'b-button' }, grip: { left: 'squeeze', right: 'squeeze' } } as Record<string, Record<string, string>>)[part!]![hand!]!;
+  await button(page, id as never, 1, hand as 'left' | 'right');
+  await page.waitForTimeout(/hold/.test(row) ? 900 : 150);
+  await button(page, id as never, 0, hand as 'left' | 'right');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __codes: string[] }).__codes), row).toContain('KeyX');
+});
+
 test('the gear beside the speed is no key', async ({ page }) => {
   await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
     const hud = document.createElement('div');
