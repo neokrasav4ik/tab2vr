@@ -5,10 +5,13 @@ const screen = (page: Page) => page.evaluate(() => (window.__tab2vr.report() as 
 const cyan = async (page: Page) => (await eyes(page, 'cyan')).left.count;
 const errors = (page: Page) => page.evaluate(() => window.__tab2vr.log.lines.filter((l) => /error|no menu/i.test(l) && !/GL error: 0/.test(l)));
 
-async function open(page: Page, query: string): Promise<void> {
+/** A site that has a profile, which only says that its picture is found out: the test scene stands in for it. */
+const PROFILED = 'https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/';
+
+async function open(page: Page, query: string, at = '/'): Promise<void> {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
-  await page.goto('/?' + query);
+  await page.goto(at + '?' + query);
   await expect.poll(() => frames(page)).toBeGreaterThan(5);
 }
 
@@ -212,8 +215,10 @@ test('an icon from the common set of the page is in VR, too', async ({ page }) =
   expect(await errors(page)).toEqual([]);
 });
 
-test('digits that a page draws itself, each from one outline used several times, are in VR while they change', async ({ page }) => {
-  await open(page, 'ui=menu');
+for (const at of ['/', PROFILED]) test(`digits that a page draws itself, each from one outline used several times, are in VR while they change: ${at === PROFILED ? 'a profile that says nothing of the HUD' : 'no profile'}`, async ({ page, baseURL }) => {
+  await page.route(PROFILED + '**', async (route) => route.fulfill({ response: await route.fetch({ url: baseURL + '/' + route.request().url().slice(PROFILED.length) }) }));
+  await open(page, 'ui=menu', at);
+  expect(await page.evaluate(() => (window.__tab2vr as unknown as { own: unknown }).own !== null)).toBe(at === PROFILED);
   await enterVrByKey(page);
   await expect.poll(() => cyan(page), 'the menu').toBeGreaterThan(200);
   await page.waitForTimeout(500);

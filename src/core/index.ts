@@ -430,6 +430,8 @@ export class Tab2VR {
         freed.reset();
         return looks;
       };
+    }
+    if (this.picksHud) {
       this.ui.worldSeen = true;
       this.ui.labels = new WorldLabels(win, () => this.markPlaces?.last ?? [], () => this.eyeFrames?.pictureSize ?? null);
       const by = (c: HTMLCanvasElement) => this.views.find((v) => v.renderer.domElement === c);
@@ -519,6 +521,8 @@ export class Tab2VR {
   private get mouse(): MouseLook | undefined { return this.own ? this.own.mouse : this.controls?.mouse; }
   get profile(): Profile | null { return this.both ?? this.own ?? this.auto?.profile ?? null; }
   set profile(p) { this.own = p; this.both = null; }
+  /** What of the page's HUD is shown is found out here: no profile says it. */
+  private get picksHud(): boolean { const { own } = this; return !own || !(own.pictures || own.bars || own.plates || own.marks || own.pinned); }
   /** How to get the page's picture into the headset is found out from the way it draws: no profile says it. */
   private get picksPicture(): boolean { return !this.own || !!this.own.autoPicture; }
   /** Its picture is chosen here, not by a profile. */
