@@ -18,6 +18,7 @@ export interface Spot { op: 'spot'; form: Form; ask: Asked | null; from: From; x
 const MOST = 64; // a page with labels asks for hundreds of places
 const EXACT = 1e-6;
 const LOOKS = 60, AGAIN = 60; // frames: a step that is never given such a place is asked so many times, and after that two times in so many
+const SOON = 10; // frames: and so long once something has come into the picture, or one place was right; then as long a rest
 const FORMS: readonly Form[] = [{ edge: true, up: 1 }, { edge: true, up: -1 }, { edge: false, up: 1 }, { edge: false, up: -1 }];
 
 const into = (n: number, edge: boolean, up = 1): number => (edge ? 0.5 + 0.5 * n * up : n * up);
@@ -35,10 +36,22 @@ export class ScreenSpots {
   private readonly steps = new WeakMap<object, number>();
   private frame = 0;
   private from: From | null = null;
+  /** How much of what the page asked about was in its picture. */
+  private inside = 0;
+  /** Until this frame each step is looked through. */
+  private until = 0;
 
   get any(): boolean { return this.asked.length > 0; }
   /** The page starts another frame. */
-  begin(): void { this.frame++; if (this.asked.length) { this.asked = []; this.next = 0; } }
+  begin(): void {
+    this.frame++;
+    let inside = 0;
+    for (const { x, y } of this.asked) if (Math.abs(x) < 1 && Math.abs(y) < 1) inside++;
+    // The sun has just come up from behind the camera, say: until its place is known, both eyes have it where the first one does.
+    if (inside > this.inside && this.frame >= this.until + SOON) this.until = this.frame + SOON;
+    this.inside = inside;
+    if (this.asked.length) { this.asked = []; this.next = 0; }
+  }
   clear(): void { this.begin(); this.known.clear(); }
   has(v: unknown): v is Place { return this.known.size > 0 && this.known.has(v as Place); }
   places(): Iterable<Place> { return this.known.keys(); }
@@ -67,7 +80,7 @@ export class ScreenSpots {
   asks(step: object): boolean {
     const n = this.steps.get(step) ?? 0;
     if (n < LOOKS) this.steps.set(step, n + 1);
-    return n < LOOKS || this.frame % AGAIN < 2;
+    return n < LOOKS || this.frame < this.until || this.frame % AGAIN < 2;
   }
 
   private note(a: Asked): void {
@@ -81,7 +94,7 @@ export class ScreenSpots {
     const was = this.maybe.get(v);
     if (was && was.x === v.x && was.y === v.y) return;
     for (const a of this.asked) for (const form of was ? [was.form] : FORMS) if (fits(v, a, form)) {
-      if (was && was.x !== v.x && was.y !== v.y) this.known.set(v, form); else this.maybe.set(v, { form, x: v.x, y: v.y });
+      if (was && was.x !== v.x && was.y !== v.y) this.known.set(v, form); else { this.maybe.set(v, { form, x: v.x, y: v.y }); this.until = Math.max(this.until, this.frame + SOON); }
       return;
     }
     if (was) this.maybe.delete(v);

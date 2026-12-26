@@ -13,7 +13,7 @@ const SUN = new Vector3(-0.5, 0.35, -1).normalize();
 
 /** A page whose camera is the first eye while it calculates. `work`: what it does with that camera. */
 function page(value: Vector2 | Vector3, work: (camera: PerspectiveCamera) => void) {
-  const camera = new PerspectiveCamera(60, 1.6, 0.1, 1000), numbers = new EyeNumbers(camera, true);
+  const camera = new PerspectiveCamera(60, 1.6, 0.1, 1000), numbers = new EyeNumbers(camera, true), uniforms = { uSun: { value } };
   return { numbers, frame(yaw: number, during: (i: number) => void) {
     const e = eyeOf(0, yaw);
     camera.matrixWorld.copy(e.world);
@@ -22,7 +22,7 @@ function page(value: Vector2 | Vector3, work: (camera: PerspectiveCamera) => voi
     Object.assign(camera, lensOf(e.projection));
     numbers.watch(true);
     work(camera);
-    numbers.given({ uSun: { value } });
+    numbers.given(uniforms);
     for (const i of [0, 1]) { const v = eyeOf(i, yaw); numbers.look(i, v.world, v.projection); }
     const own = value.clone();
     for (const i of [0, 1]) { const back = numbers.toEye(i, null); during(i); back(); expect(value.equals(own as never), 'the page finds its own again').toBe(true); }
@@ -92,4 +92,32 @@ it('a page on WebGPU keeps its own camera, and what its step is given is seen on
     numbers.pause();
   }
   numbers.dispose();
+});
+
+it('a sun that comes into the picture late is each eye’s own within a few frames', () => {
+  const uSun = new Vector3(), p = page(uSun, (c) => {
+    const d = SUN.clone().transformDirection(c.matrixWorldInverse), up = Math.tan((c.fov * Math.PI) / 360), ahead = -d.z;
+    // Behind the camera the page holds it at the edge.
+    if (ahead <= 0) uSun.set(-0.14, 0.8 + d.y / 100, 0); else uSun.set((d.x / ahead / up / c.aspect) * 0.5 + 0.5, (d.y / ahead / up) * 0.5 + 0.5, 1);
+  });
+  for (let k = 0; k < 183; k++) p.frame(Math.PI + (k % 7) / 100, () => {}); // so long that steps are seldom looked through
+  let wrong = 0;
+  for (let k = 0; k < 20; k++) {
+    const yaw = 0.1 + k / 200;
+    p.frame(yaw, (i) => { if (i && Math.abs(uSun.x - true_(SUN.clone().multiplyScalar(1e6), 1, yaw).x * 0.5 - 0.5) > 1e-3) wrong = k + 1; });
+  }
+  expect(wrong).toBeLessThan(5);
+});
+
+it('labels that come and go all the time, and numbers near them, are not taken for a sun', () => {
+  const labels = Array.from({ length: 100 }, (_, i) => new Vector3(Math.sin(i) * 9, (i % 9) - 3, Math.cos(i) * 9)), mouse = new Vector2(), wave = new Vector2(), other = { uWave: { value: wave } };
+  const p = page(mouse, (c) => {
+    const [first] = labels.map((l) => l.clone().project(c));
+    mouse.set(first!.x * 0.5 + 0.502, first!.y * 0.5 + 0.5); // beside a label, but not on it
+    wave.set(first!.x * 0.5 + 0.5, 0.25); // in one number only
+    p.numbers.given(other);
+  });
+  for (let k = 0; k < 300; k++) p.frame(k / 40, () => {});
+  const spots = (p.numbers as unknown as { spots: { places(): Iterable<unknown> } }).spots;
+  expect([...spots.places()]).toEqual([]);
 });
