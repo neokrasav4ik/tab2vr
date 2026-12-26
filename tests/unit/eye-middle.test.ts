@@ -39,6 +39,20 @@ describe('steps that count from the middle of the picture', () => {
     const s = step('gl_FragColor = texture2D(map, vUv) + texture2D(map, packNormalToRGB(ray(vUv)).xy);', more);
     expect(aboutMiddle(s)).toBe(s);
   });
+  it('a step on a smaller picture works its place out of the pixel, and asks about neighbours', () => {
+    const more = `uniform vec2 texel;
+      vec3 ray(vec2 uv) { return vec3((uv*2.-1.)*size, -1.); }
+      vec3 at(vec2 uv) { return ray(uv) * texture2D(map, uv).x; }
+      vec3 slope(vec2 uv, vec3 p) { return at(uv + vec2(texel.x, 0.)) - p; }`;
+    const s = `uniform sampler2D map;\n${more}\nvoid main() { vec2 uv = (floor(gl_FragCoord.xy)*2.+.5)*texel; gl_FragColor = vec4(slope(uv, at(uv)), 1.); }`;
+    expect(aboutMiddle(s)).toBe(s.replace('texel;', `texel; uniform highp vec2 ${MIDDLE};`).replace('uv*2.', `uv*2.-2.0*${MIDDLE}`));
+    for (const other of ['gl_FragCoord.xy / 256.', 'gl_FragCoord.xy * texel * zoom + move']) {
+      const t = s.replace('(floor(gl_FragCoord.xy)*2.+.5)*texel', other);
+      expect(aboutMiddle(t)).toBe(t);
+    }
+    const centred = s.replace('at(uv + vec2(texel.x, 0.))', 'at(uv - .5)');
+    expect(aboutMiddle(centred)).toBe(centred);
+  });
   it('shaders without a place of the picture, and numbers that only look like the middle', () => {
     for (const s of ['void main() { gl_FragColor = vec4(1.); }', step('vec3 n = texture2D(map, vUv).xyz * 2. - 1.; gl_FragColor = vec4(n, 1.);'), step('gl_FragColor = texture2D(map, vUv) * (3. / vUv.x - .5);'), step('// vUv - .5\n gl_FragColor = texture2D(map, vUv);')]) expect(aboutMiddle(s)).toBe(s);
   });

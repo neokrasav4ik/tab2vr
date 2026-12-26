@@ -30,6 +30,13 @@ function functions(code: string): Fn[] {
   });
 }
 
+/** Steps on a smaller picture often have no place handed to them, and work it out of the pixel they draw: which uniform makes a share of the picture of it. */
+function ofPixel(code: string, value: string): number | null {
+  const by = /^[\s(]*(?:floor\s*\(\s*)?gl_FragCoord\s*\.\s*xy(?:[\s\d.()+*-]|\bfloor\b|\bvec2\b)*[*/]\s*([A-Za-z_]\w*)(?:\s*\.\s*xy)?\s*$/.exec(value)?.[1];
+  const given = by && new RegExp(`\\buniform\\b[^;{}]*\\b${by}\\b[^;{}]*;`).exec(code);
+  return given ? given.index + given[0].length : null;
+}
+
 /** What runs when `main` does: three.js puts many functions into every shader that nothing there calls. */
 function running(code: string, fns: Fn[], main: Fn): string {
   const reached = new Set([main]);
@@ -52,11 +59,16 @@ export function aboutMiddle(source: string): string {
   if (source.includes(MIDDLE) || !/\btexture/.test(source)) return source;
   const code = source.replace(/\/\*[^]*?\*\/|\/\/[^\n]*/g, (c) => c.replace(/[^\n]/g, ' ')); // every letter stays where it is
   const declared = [...code.matchAll(/\b(?:varying|in)\s+(?:(?:highp|mediump|lowp)\s+)?vec2\s+(\w+)\s*;/g)], varyings = declared.map((m) => m[1]!);
-  if (!varyings.length) return source;
   const fns = functions(code), main = fns.find((f) => f.name === 'main');
   if (!main) return source;
   // The names of the pixel's place in each function.
   const names = new Map(fns.map((f) => [f, new Set(varyings.filter((v) => !f.params.includes(v)))]));
+  let declare = declared[0] && declared[0].index + declared[0][0].length;
+  for (const f of fns) for (const [, name, value] of code.slice(f.body, f.to).matchAll(/\bvec2\s+(\w+)\s*=\s*([^;]*\bgl_FragCoord\b[^;]*);/g)) {
+    const at = ofPixel(code, value!);
+    if (at !== null) { names.get(f)!.add(name!); declare ??= at; }
+  }
+  if (declare === undefined) return source;
   for (let more = true; more;) {
     more = false;
     for (const f of fns) {
@@ -65,7 +77,8 @@ export function aboutMiddle(source: string): string {
       f.params.forEach((p, i) => {
         if (!p || mine.has(p)) return;
         const calls = fns.flatMap((g) => [...code.slice(g.body, g.to).matchAll(new RegExp(`\\b${f.name}\\s*\\(`, 'g'))].map((m) => ({ g, arg: inside(code, g.body + m.index + m[0].length - 1)?.parts[i]?.trim() })));
-        if (calls.length && calls.every(({ g, arg }) => arg && names.get(g)!.has(arg))) { mine.add(p); more = true; }
+        // Its neighbours are places of the picture as well.
+        if (calls.length && calls.every(({ g, arg }) => arg && names.get(g)!.has(/^(\w+)\s*[-+]/.exec(arg)?.[1] ?? arg) && !new RegExp(`[-+]\\s*${HALF}\\s*$`).test(arg))) { mine.add(p); more = true; }
       });
     }
   }
@@ -101,9 +114,8 @@ export function aboutMiddle(source: string): string {
     found.push(...here.map(({ at, put }) => ({ at: f.body + at, put })));
   }
   if (!found.length || (rays && new RegExp(String.raw`\*\s*0?\.50*\s*\+\s*${HALF}`).test(running(code, fns, main)))) return source; // it looks for places in the picture by itself
-  const first = declared[0]!;
   let out = source;
-  for (const { at, put } of [...found, { at: first.index + first[0].length, put: ` uniform highp vec2 ${MIDDLE};` }].sort((a, b) => b.at - a.at)) out = out.slice(0, at) + put + out.slice(at);
+  for (const { at, put } of [...found, { at: declare, put: ` uniform highp vec2 ${MIDDLE};` }].sort((a, b) => b.at - a.at)) out = out.slice(0, at) + put + out.slice(at);
   return out;
 }
 
@@ -168,10 +180,16 @@ export function watchMiddles(gl: RenderingContext | null): void {
   if (gl && 'texStorage2D' in gl && !watched.has(gl)) watched.set(gl, new Middles(gl as Gl));
 }
 
+/** As large as the page's picture, or the same made smaller: glow, haze and shadows in corners are often worked out at half its size. */
+function ofPicture({ width, height }: { width: number; height: number }, [w, h]: readonly [number, number]): boolean {
+  const share = width / w;
+  return share > 0.12 && width <= w + 1 && Math.abs(height - h * share) <= 1 + h / w;
+}
+
 /** `draw` is a step of the page for an eye with this lens. `size`: of the page's picture. */
 export function aheadOf(gl: object, lens: Matrix4, size: readonly [number, number], step: { scene: Object3D; camera: FlatCamera; target: WebGLRenderTarget | null; toScreen: boolean }, draw: () => void): void {
   const m = watched.get(gl), { scene, camera, target, toScreen } = step, e = lens.elements;
-  const whole = toScreen || (!!target && Math.abs(target.width - size[0]) <= 1 && Math.abs(target.height - size[1]) <= 1);
+  const whole = toScreen || (!!target && ofPicture(target, size));
   if (!m || !whole || (!e[8] && !e[9]) || (camera as { isPerspectiveCamera?: boolean }).isPerspectiveCamera || !onlyCovers(scene, camera)) return draw();
   m.during(-e[8]! / 2, -e[9]! / 2, draw);
 }
