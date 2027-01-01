@@ -93,7 +93,7 @@ import { AutoWatch, choosePicture, type Choice } from './auto-mode';
 import { FinishPass, PageFinish, type Finish } from './page-finish';
 import { asideOf, MenuAside } from './menu-aside';
 import { MenuButton, ResumeButton } from './menu-button';
-import { PauseKey, PauseWays, type Shown, type Way } from './pause';
+import { HeldPage, OnlineWatch, PauseKey, PauseWays, type Shown, type Way } from './pause';
 import type { Profile } from './profile';
 import { findProfile } from './profile';
 import { Rig } from './rig';
@@ -146,6 +146,7 @@ const STUCK = 'The headset does not let go of the page: press Exit VR again, or 
 const CONTROLS_KEY = 'tab2vr.controls';
 /** The middle of a HUD on a canvas, a fraction of its height: what the page has there to aim with. */
 const AIM_HOLE = 0.1;
+const PAUSED = 'Paused. Y: go on';
 const WORDS_MS = 5000;
 const AGAIN_MS = 3000; // a flight is kept for the page only when it is seen again so much later
 const UPRIGHT = 0.3; // radians that the page's camera still leans to a side
@@ -295,6 +296,8 @@ export class Tab2VR {
   private cursorArea: { area: Area; until: number } | null = null;
   private readonly pauseKey = new PauseKey();
   private readonly pauseWays = new PauseWays();
+  private readonly heldPage = new HeldPage();
+  private online: OnlineWatch | null = null;
   private menuButton: MenuButton | null = null;
   private resumeButton: ResumeButton | null = null;
   private wordsAt = -Infinity;
@@ -474,17 +477,19 @@ export class Tab2VR {
       this.help = new ButtonHelp({ win, controls: this.controls, gamepad: this.gamepad, keys: this.keys, shows: () => this.settings.buttonHelp, asked: () => this.panel.settingsOpen, note: (t) => this.log.note(t), error: (w, e) => this.log.error(w, e) });
       this.gamepad.onPause = () => {
         if (this.controls?.channel !== 'gamepad') return false;
-        if (this.resumeButton!.press()) return true;
+        if (this.resumeButton!.press() || this.holdPage()) return true;
         this.resumeButton!.sent(win.performance.now(), this.shown);
         const { way } = this.pauseWays, at = win.performance.now(), other = way ? way !== 'start' : this.help!.names.startIsOther(this.controls.words);
         if (!other) this.pauseWays.pressed(at, 'start', this.shown);
         if (other || (!way && this.pauseKey.ask(at, this.gamepad.start.settle(), this.shown))) this.pressPause();
         return other;
       };
+      this.online = new OnlineWatch(win);
       this.menuButton = new MenuButton(win);
       this.resumeButton = new ResumeButton(win);
       this.keys.onTap = (control) => {
         if (control !== 'y-tap') return;
+        if (this.holdPage()) return true;
         this.resumeButton!.sent(win.performance.now(), this.shown);
         if (this.menuButton!.known) return;
         this.pauseWays.pressed(win.performance.now(), this.pauseCodeWay, this.shown);
@@ -1377,6 +1382,7 @@ export class Tab2VR {
     this.entering?.cancel('the page is closed');
     if (this.active) this.disconnect(this.active);
     this.session = null;
+    if (this.heldPage.on) this.letPageGo('VR is over');
     lent.gone();
   }
 
@@ -1582,7 +1588,10 @@ export class Tab2VR {
       if (button === 'known') { controls.words.pauseBy = 'escape'; controls.words.noPause = false; controls.learn(); }
       this.log.note(button === 'known' ? "controls: the page's own menu button is the pause" : "controls: nothing came of the key for a pause, the page's own menu button is pressed");
     }
-    if (this.pauseWays.poll(at, this.shown, place.pos, () => this.waysToPause)) this.usePauseWay();
+    const held = this.heldPage.poll(at, place.pos, this.ui.menu);
+    if (held === 'holds') this.pageHeld();
+    else if (held) this.letPageGo(this.heldPage.failed ? 'it goes on without frames' : 'it shows a menu');
+    if (!this.heldPage.on && this.pauseWays.poll(at, this.shown, place.pos, () => this.waysToPause)) this.usePauseWay();
     this.help?.poll(pads, { pos: place.pos, dir: place.dir, ...anglesOfRay(place.dir) }, this.playing, !!this.mouseAim && !!lock.element, !!this.stickLook || (!!this.controls?.drag.works || (!!this.controls?.words.dragLooks && !this.controls.drag.deaf)), at);
     const { channel, person, flies, rolls } = controls, looks = !!controls.mouse, stick = pads.left, free = !gate.all && !gate.hides('left', 'stick');
     const [x, y] = free ? [stick?.axes[2] ?? 0, stick?.axes[3] ?? 0] : [0, 0];
@@ -1772,8 +1781,30 @@ export class Tab2VR {
     words.noPause = none;
     if (news || way !== 'start') this.controls!.learn();
     if (news) this.log.note(none ? 'controls: nothing pauses this page, the hint for Y is taken away' : 'controls: the page has a pause after all');
+    if (news && none) this.holdPage(true); // it was asked for just now
     if (!way) return;
     this.log.note(`controls: ${sure ? 'the pause is' : 'no menu, and the game goes on; the next Y tries'} ${way === 'key' ? words.pauseCode : way}`);
+  }
+
+  /** Y on a page that has no pause: it stands still until the next Y. True: that was it. Otherwise the page gets its own press first, whether it is held then or not. */
+  private holdPage(atOnce = false): boolean {
+    const { heldPage, controls } = this;
+    if (heldPage.on) { this.pauseWays.drop(); this.letPageGo('Y'); return true; }
+    if (!controls?.words.noPause || heldPage.failed || this.online?.with || !this.playing) return false;
+    controls.words.held = true;
+    heldPage.hold(this.win.performance.now(), atOnce);
+    if (atOnce) this.pageHeld();
+    return false;
+  }
+  private pageHeld(): void {
+    this.ui.say(PAUSED, Infinity);
+    this.log.note('controls: the page has no pause, it is held until the next Y');
+  }
+  private letPageGo(why: string): void {
+    this.heldPage.go();
+    if (this.heldPage.failed) this.controls!.words.held = false;
+    this.ui.say('', 0);
+    this.log.note('controls: the page is no longer held: ' + why);
   }
 
   /** The page is played with a gamepad, but its pause is on the keyboard. */
@@ -2658,12 +2689,14 @@ export class Tab2VR {
       if (place && !ship && level && !this.ui.menu && this.controls?.channel && !this.controls.mouse && !this.help?.climbs && [this.rise.poll(place.pos, place.dir, now(), this.rig?.meter) && !this.swing.guesses, !this.rig?.round.on && !this.planet.guesses && this.globe.poll(place.pos, place.dir, place.up, now())].some(Boolean)) this.goAlong(false);
       if (this.controls && place) {
         this.watchControls(place, hands);
-        this.pollCursor(v, place, hands);
-        this.pollStroll(v.camera!, hands);
+        if (!this.heldPage.on) {
+          this.pollCursor(v, place, hands);
+          this.pollStroll(v.camera!, hands);
+        }
       }
       this.keys.poll(hands, this.gamepad.gate, now());
       this.gamepad.poll(hands, now());
-      this.pollMouse(v, hands.right);
+      if (!this.heldPage.on) this.pollMouse(v, hands.right);
       try { this.traceAim(v, hands.right, frame); } catch (e) { this.log.error('aim for the diagnostics', e); }
       if (v.selector.main && this.frameStats.frames % PATCH_EVERY === 0) {
         this.patches?.apply(v.selector.main);
@@ -2674,7 +2707,7 @@ export class Tab2VR {
       this.adjustPicture(v);
       if (this.eyeFrames) this.recenterIfAsked();
       this.ui.pageBegins();
-      const told = this.toldTime = this.ownLimit.next(time);
+      const told = this.toldTime = this.heldPage.on ? null : this.ownLimit.next(time);
       this.evenSteps.tell(this.ownLimit.active ? STEP : null, told ?? this.lastTold);
       if (told !== null) this.lastTold = told;
       this.pageRuns = true;
@@ -2763,7 +2796,7 @@ export class Tab2VR {
       const look = this.lookStick(hands.right);
       if (this.stickLook?.options.keepsBack && !this.own) look.y = 0; // that way it goes up and down
       this.stickLook?.poll(look, now());
-      const shown = vr.frame(pose, () => { const told = this.toldTime = this.ownLimit.next(time); return told === null ? 0 : this.inOwnTime(told, () => this.frames.flush(told)); }, () => {
+      const shown = vr.frame(pose, () => { const told = this.toldTime = this.heldPage.on ? null : this.ownLimit.next(time); return told === null ? 0 : this.inOwnTime(told, () => this.frames.flush(told)); }, () => {
         const over: GpuOver[] = [];
         if (pose) this.ui.draw<GpuScreen>({
           owner: vr.device, from: vr.device, make: () => new GpuScreen(win.document, vr.device),

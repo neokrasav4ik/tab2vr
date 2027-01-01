@@ -131,3 +131,66 @@ export class PauseWays {
     return other || this.none !== none;
   }
 }
+
+const OFTEN = 5, LATELY = 3000; // so many messages in so many ms: others are in this game, or it is run elsewhere
+
+/** Does the page play with somebody over the net? A world that others go on with can't be stopped here. */
+export class OnlineWatch {
+  private readonly came: number[] = [];
+  private readonly calls = new Set<{ connectionState?: string }>();
+
+  constructor(private readonly win: Window & typeof globalThis) {
+    this.noting('WebSocket', (s) => { s.addEventListener('message', () => { this.heard(); }); });
+    this.noting('RTCPeerConnection', (c) => { this.calls.add(c as unknown as { connectionState?: string }); });
+  }
+
+  heard(): void { this.came.push(this.win.performance.now()); if (this.came.length > OFTEN) this.came.shift(); }
+
+  get with(): boolean {
+    for (const c of this.calls) if (c.connectionState === 'closed') this.calls.delete(c);
+    return [...this.calls].some((c) => c.connectionState === 'connected') || (this.came.length === OFTEN && this.win.performance.now() - this.came[0]! < LATELY);
+  }
+
+  private noting(name: 'WebSocket' | 'RTCPeerConnection', made: (one: EventTarget) => void): void {
+    const Own = this.win[name] as (new (...args: never[]) => EventTarget) | undefined;
+    if (!Own) return;
+    (this.win as unknown as Record<string, unknown>)[name] = new Proxy(Own, {
+      construct: (target, args, as) => { const one = Reflect.construct(target, args, as) as EventTarget; try { made(one); } catch { /* the page has its own all the same */ } return one; },
+    });
+  }
+}
+
+const TRIES = 300; // ms: the page gets its key or its button all the same, and the frames to see it. It may have a pause by now
+const GOES = 500; // ms: what was under way when it was stopped has come to its end by then
+
+/**
+ * A pause for a page that has none: it gets no frames, as in a tab that nobody looks at, which every page has to live with. Its world is drawn on from where
+ * the head is. One that moves its world by a timer goes on all the same: that is no pause, and it gets its frames back.
+ */
+export class HeldPage {
+  /** Since when, ms, or from when on; null: it runs. */
+  private since: number | null = null;
+  private held = false;
+  private place: readonly number[] | null = null;
+  /** It went on without frames. */
+  failed = false;
+
+  get on(): boolean { return this.held; }
+  hold(now: number, atOnce = false): void { this.since = atOnce ? now : now + TRIES; this.held = atOnce; this.place = null; }
+  go(): void { this.since = this.place = null; this.held = false; }
+
+  /** `pos`: where the game has its camera. 'holds' once: from now on. 'goes' once: it has not stopped, or shows a menu that has to work. */
+  poll(now: number, pos: readonly number[], menu: boolean): 'holds' | 'goes' | null {
+    if (this.since === null) return null;
+    if (!menu) {
+      if (!this.held && now >= this.since) { this.held = true; return 'holds'; }
+      if (now - this.since < GOES) return null;
+      this.place ??= [...pos];
+      if (!pos.some((v, i) => Math.abs(v - this.place![i]!) > STEP)) return null;
+      this.failed = true;
+    }
+    const was = this.held;
+    this.go();
+    return was ? 'goes' : null;
+  }
+}

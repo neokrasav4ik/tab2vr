@@ -109,12 +109,12 @@ export function rowsOf(s: State): Row[] {
       const said = !held && s.aloft && s.fly === button && !known?.now ? inAir : known ?? (usual && { icon: usual[0], text: usual[1] });
       if (said) rows.push({ hand, part, how: held ? 'hold' : how, ...said });
     }
-    if (!words.noPause) rows.push({ hand: 'left', part: 'upper', how: '', icon: '⏸️', text: 'Pause' });
+    if (!words.noPause || words.held) rows.push({ hand: 'left', part: 'upper', how: '', icon: '⏸️', text: 'Pause' });
   } else for (const [control, codes] of Object.entries(keys) as Array<[Control, string]>) {
     const at = PLACES.find(([r]) => r.test(control))!, hand = at[1] ?? (control.startsWith('left') ? 'left' : 'right');
     const way = /-stick-(up|down|left|right)$/.exec(control)?.[1];
     if (way && hand === 'left') continue;
-    if (control === 'y-tap' && words.noPause) continue;
+    if (control === 'y-tap' && words.noPause && !words.held) continue;
     const own = control === 'a' && words.asks ? { icon: words.skips ? '⏭️' : '▶️', text: words.skips ? 'Skip' : 'Start', now: true } : /^(?:left|right)-trigger$/.test(control) && words.sides?.left && words.sides.right && codes === words.sides[hand] ? { icon: '👆', text: `${hand === 'left' ? 'Left' : 'Right'} ${words.sides.name}` } : null;
     if (own) { rows.push({ hand, part: at[2], how: '', ...own }); continue; }
     const code = codes.split(/[ +]/)[0]!, act = words.actOf(code) ?? usualOf(words, code, s.flies), drives = code === 'Button0' && /Key|Arrow/.test(codes);

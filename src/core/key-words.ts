@@ -226,6 +226,8 @@ export class KeyWords {
   pauseBy: 'escape' | 'key' | null = null;
   /** Nothing has paused the page: it is not to be called a pause then. */
   noPause = false;
+  /** … but we can stop it ourselves. */
+  held = false;
   /** The key that the page names for it, beside Escape or not. */
   get pauseCode(): string | null { return this.codeOf('pause') ?? this.scripted.pause ?? null; }
   /** The page shows a button for its menu, and Y presses that where no key brings one. */

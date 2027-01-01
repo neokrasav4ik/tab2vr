@@ -303,7 +303,7 @@ test('no menu after Y and the game goes on: the next Y takes the other key that 
   await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as unknown as { menuScreen: { state: string } }).menuScreen.state)).toBe('menu');
 });
 
-test('nothing pauses the page: the hint for Y goes away, and comes back when a menu does', async ({ page }) => {
+test('nothing pauses the page: Y holds it and lets it go, and is the page\'s own again when that brings a menu', async ({ page }) => {
   await open(page, 'mode=game&drive=walk&pad=keys');
   await expect.poll(() => channel(page)).toBe('gamepad');
   await page.waitForTimeout(1500); // its texts are read
@@ -314,10 +314,30 @@ test('nothing pauses the page: the hint for Y goes away, and comes back when a m
   await tap();
   await page.waitForTimeout(4500);
   expect(await hints(), 'one press is not enough').toContain('Pause');
-  await expect.poll(async () => { await tap(); await page.waitForTimeout(4500); return hints(); }, { timeout: 25_000 }).not.toContain('Pause');
-  await page.evaluate(() => addEventListener('keydown', (e) => { if (e.code === 'Escape' && !document.getElementById('paused')) document.body.insertAdjacentHTML('beforeend', '<div id="paused" style="position:fixed;inset:0;z-index:1000;background:#102030"><h1>Paused</h1><button>Resume</button><button>Restart</button><button>Settings</button></div>'); }));
+  const noted = (text: string) => page.evaluate((t) => JSON.stringify(window.__tab2vr.report()).includes(t), text);
+  await expect.poll(async () => { await tap(); await page.waitForTimeout(4500); return noted('it is held until the next Y'); }, { timeout: 25_000 }).toBe(true);
+  await page.evaluate(() => { const w = window as unknown as { __n: number }; w.__n = 0; const count = () => { w.__n++; requestAnimationFrame(count); }; requestAnimationFrame(count); });
+  const frames = () => page.evaluate(() => (window as unknown as { __n: number }).__n);
+  await page.waitForTimeout(1500);
+  expect(await frames(), 'it stands still').toBe(0);
+  expect(await page.evaluate(() => (window.__tab2vr as unknown as { mainDrawn: boolean }).mainDrawn), 'and is seen all the same').toBe(true);
+  expect(await hints()).toContain('Pause');
   await tap();
-  await expect.poll(hints, { timeout: 8000 }).toContain('Pause');
+  await expect.poll(frames, 'it goes on').toBeGreaterThan(5);
+  await tap();
+  await page.waitForTimeout(1000);
+  const held = await frames();
+  await page.waitForTimeout(700);
+  expect(await frames(), 'one press is enough from now on').toBe(held);
+  await tap();
+  await page.evaluate(() => addEventListener('keydown', (e) => { if (e.code === 'Escape' && !document.getElementById('paused')) document.body.insertAdjacentHTML('beforeend', '<div id="paused" style="position:fixed;inset:0;z-index:1000;background:#102030"><h1>Paused</h1><button>Resume</button><button>Restart</button><button>Settings</button></div>'); }));
+  await page.waitForTimeout(300);
+  await tap(); // its own key comes first
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as unknown as { menuScreen: { state: string } }).menuScreen.state)).toBe('menu');
+  const shown = await frames();
+  await page.waitForTimeout(700);
+  expect(await frames(), 'its menu has to work').toBeGreaterThan(shown);
+  expect(await page.evaluate(() => (window.__tab2vr as unknown as { controls: { words: { noPause: boolean } } }).controls.words.noPause)).toBe(false);
 });
 
 test('a page that has something else on Start, and its pause on the keyboard: Y presses only the key', async ({ page }) => {

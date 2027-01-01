@@ -61,7 +61,8 @@ export class KeySender {
   /** The page hears of a button of the mouse: there may be something to prepare for that. */
   around: (tell: () => void) => void = (tell) => tell();
   /** A short press of a button is over. */
-  onTap: ((control: string) => void) | null = null;
+  /** True: it has been seen to, and the page gets no key. */
+  onTap: ((control: string) => boolean | void) | null = null;
   /** Lets go of the mouse, if the page has it. */
   unlock: (() => boolean) | null = null;
   /** The last key that was pressed for the page, and when. */
@@ -159,7 +160,7 @@ export class KeySender {
     }
     this.since.delete(control);
     // Not when the button is only hidden from the page: it was meant for something else.
-    if (tap && since && since.ms < HOLD_MS && !gate.all) { this.tapped.set(control, now + TAP_MS); this.onTap?.(control); }
+    if (tap && since && since.ms < HOLD_MS && !gate.all) { if (!this.onTap?.(control)) this.tapped.set(control, now + TAP_MS); }
     return now < (this.tapped.get(control) ?? -Infinity);
   }
 
