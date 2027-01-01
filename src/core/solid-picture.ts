@@ -1,7 +1,8 @@
 // WebGPU: three.js multiplies the finished picture by its transparency, and the headset has nothing behind it: such places turn black.
 // Pages use transparency for marks of their own (fire that must not be smoothed), and their pipeline puts it right at the end.
 // When VR draws the bare scene, the last thing in it makes the whole picture solid and leaves the colours alone.
-import type { Matrix4 } from 'three';
+import type { Material, Matrix4 } from 'three';
+import { ownNodes } from './own-shader';
 import { baseCtor, type Mesh, type PerspectiveCamera, type Scene } from './three';
 
 // three.js constants
@@ -26,6 +27,7 @@ export class SolidPicture {
       transparent: true, depthTest: false, depthWrite: false, side: DOUBLE_SIDE, toneMapped: false, fog: false,
       blending: CUSTOM_BLENDING, blendEquation: ADD, blendSrc: ZERO, blendDst: ONE, blendEquationAlpha: ADD, blendSrcAlpha: ONE, blendDstAlpha: ZERO,
     });
+    ownNodes(cover.material as Material); // WebGL takes no notice of it
     Object.assign(cover, { frustumCulled: false, renderOrder: LAST, matrixAutoUpdate: false });
     return new SolidPicture(cover);
   }

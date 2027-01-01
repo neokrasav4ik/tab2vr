@@ -79,6 +79,10 @@ if (params.has('hardware')) {
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 }
 if (params.get('lights') === 'clustered') (renderer as unknown as { lighting: object }).lighting = new ClusteredLighting();
+if (params.has('taught')) { // what lets light through gives no more than how it looks to, for the effects added later; and so every material of the page, ours as well
+  const { setup } = THREE.NodeMaterial.prototype, seen = mrt({ normal: vec4(0) });
+  THREE.NodeMaterial.prototype.setup = function (builder) { if (this.transparent) this.mrtNode ??= seen; return setup.call(this, builder); };
+}
 renderer.shadowMap.enabled = true;
 document.body.append(renderer.domElement);
 

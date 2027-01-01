@@ -1678,6 +1678,16 @@ test('the first menu in VR needs no new shader', async ({ page }) => {
   await expectReadyMenu(page);
 });
 
+test('a page that teaches all its materials to draw more than colours: our menu is seen all the same', async ({ page }) => {
+  await noteShaders(page);
+  const errors = await open(page, 'taught', true, 'webgpu-r185'); // r188 mends such a material by itself
+  await enterVr(page);
+  await expectReadyMenu(page);
+  const from = (await xrFrames(page)) + 5;
+  await expect.poll(() => xrFrames(page)).toBeGreaterThan(from);
+  expect(errors).toEqual([]);
+});
+
 test('steps: a drop on the glass, in the middle of the page\'s pixels, is straight ahead of each eye, and the world stays where it was', async ({ context }) => {
   const seen: Array<Awaited<ReturnType<typeof eyes>>> = [];
   for (const drop of ['', '&drop']) {

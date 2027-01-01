@@ -9,7 +9,7 @@ import type { Laser } from './laser';
 import { domeOf, type Backdrop } from './page-behind';
 import { paintMark } from './page-drawings';
 import { plainTexture } from './old-three';
-import { ownShader } from './own-shader';
+import { ownNodes, ownShader } from './own-shader';
 import type { Rig } from './rig';
 import { baseCtor, type Object3D, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 import { asGpu, withPlainOutput } from './webgpu';
@@ -61,7 +61,7 @@ export function borrow(renderer: WebGLRenderer, render: WebGLRenderer['render'],
     texture.minFilter = LINEAR_FILTER;
     texture.needsUpdate = true;
     Object.assign(mesh.material, { map: texture, transparent: true, depthTest: false, depthWrite: false, side: DOUBLE_SIDE, forceSinglePass: true, toneMapped: false, fog: false });
-    if (!asGpu(renderer)) ownShader(mesh.material as MeshBasicMaterial);
+    (asGpu(renderer) ? ownNodes : ownShader)(mesh.material as MeshBasicMaterial);
     mesh.frustumCulled = false;
     mesh.renderOrder = order;
     return [mesh, texture];
