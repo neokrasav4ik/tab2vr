@@ -1,6 +1,7 @@
 // WebGL pages that finish their picture themselves (sky, clouds, haze, glow, colours): the page's whole frame runs
 // once for each eye, straight into that eye's half of the headset's picture. The page's own camera stands in for the eye.
 // Both runs get the same time, so the second one moves nothing: the page must count its steps from the time of the frame.
+import { Upright } from './upright';
 import { narrowSpots } from './blur-width';
 import type { DirectionalLight, Frustum, Matrix4, Object3D, Quaternion, Vector2, Vector3 } from 'three';
 import { Left, unround, withAreaLimit, withoutLimits, type Detail, type Told } from './detail';
@@ -389,7 +390,9 @@ export class EyeFrames {
     private readonly tries = 1, private readonly redraws = false, private readonly lens: boolean | 'exact' = false,
     turns = false,
     private readonly density = 1,
+    before?: EyeFrames | null,
   ) {
+    this.upright = before?.upright ?? new Upright(camera.fov);
     const canvas = renderer.domElement; // before the session: an emulator takes the canvas away from its place
     this.before = canvas.parentElement ? [canvas, canvas.parentElement] : [canvas];
     this.pos = camera.position.clone();
@@ -405,7 +408,7 @@ export class EyeFrames {
     this.own = ['updateMatrixWorld', 'updateWorldMatrix', 'updateProjectionMatrix'].map((k) => [k, Object.getOwnPropertyDescriptor(camera, k)]);
     this.update = camera.updateMatrixWorld;
     this.project = camera.updateProjectionMatrix;
-    this.aspect = new FlatAspect(camera, win, () => this.told[0] / this.told[1]);
+    this.aspect = new FlatAspect(camera, win, () => this.told[0] / this.told[1], () => (this.upright.on ? this.width / this.height : NaN));
     const self = this;
     // The page has just placed its camera: from here to the end of the frame it is the eye.
     camera.updateMatrixWorld = function (this: PerspectiveCamera, force?: boolean) {
@@ -724,7 +727,7 @@ export class EyeFrames {
   get pictureSize(): { w: number; h: number } { const [w, h] = this.told; return { w: w / this.density, h: h / this.density }; }
 
   /** The shapes that a camera of the page may have now: of an eye's picture, and of its lens. */
-  get shapes(): number[] { return [this.width / this.height, ...(this.eye ? [lensOf(this.eye.projectionMatrix, 1).aspect] : [])]; }
+  get shapes(): number[] { return [this.width / this.height, ...(this.upright.on ? [1] : []), ...(this.eye ? [lensOf(this.eye.projectionMatrix, 1).aspect] : [])]; }
 
   isSide(camera: PerspectiveCamera): boolean { return this.sides.some((s) => s.camera === camera); }
 
@@ -1235,10 +1238,13 @@ export class EyeFrames {
     trial.fails = 0;
   }
 
+  /** A page that would take an eye for a phone. The same one for the whole session. */
+  readonly upright: Upright;
+
   /** Pixels that the page is to draw for an eye. */
   private get told(): [number, number] {
     const { scale = 1, free = false } = (this.whole ? null : this.detail?.told) ?? {}, size = [this.width * scale, this.height * scale] as const;
-    return size.map(free ? unround : Math.round) as [number, number];
+    return (this.upright?.shape(...size) ?? size).map(free ? unround : Math.round) as [number, number];
   }
 
   /** `before`: what drew for the eyes until now, and has heard the page ask for a size. */
@@ -1268,7 +1274,8 @@ export class EyeFrames {
       this.sized = false;
       return;
     }
-    if (this.detail?.frame(Math.sqrt((w * h) / (this.width * this.height)), h && (w / h) * (this.height / this.width), period, now)) this.sized = false;
+    if (this.detail?.frame(Math.sqrt((w * h) / (this.width * this.height)), h && (w / h) * (this.told[1] / this.told[0]), period, now)) this.sized = false;
+    if (this.sized && this.upright.see(this.lenses?.own.fov ?? this.camera.fov, this.width / this.height)) this.sized = false;
   }
 
   /** For pages without a profile: what the page takes from the size of its canvas. */

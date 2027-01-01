@@ -23,8 +23,8 @@ export class FlatAspect {
   private own: number;
   private readonly on: boolean;
 
-  /** `eye`: the shape that the page has been told, NaN: it has not been told any. */
-  constructor(private readonly camera: PerspectiveCamera, private readonly win: Pick<Window, 'innerWidth' | 'innerHeight'>, private readonly eye: () => number) {
+  /** `eye`: the shape that the page has been told, NaN: it has not been told any. `lens`: of the eye itself, where that is another one. */
+  constructor(private readonly camera: PerspectiveCamera, private readonly win: Pick<Window, 'innerWidth' | 'innerHeight'>, private readonly eye: () => number, private readonly lens: () => number = () => NaN) {
     this.own = camera.aspect;
     const d = Object.getOwnPropertyDescriptor(camera, 'aspect');
     this.on = !!d && 'value' in d && !!d.configurable && !ofCamera.has(camera);
@@ -42,7 +42,7 @@ export class FlatAspect {
     });
   }
 
-  private get isEyes(): boolean { told = this.eye() || told; return like(this.own, told); }
+  private get isEyes(): boolean { told = this.eye() || told; return like(this.own, told) || like(this.own, this.lens()); }
 
   /** The page's own shape, if what it has now is only that of an eye. */
   get flat(): number { return this.isEyes ? onMonitor.get(this.camera) ?? this.win.innerWidth / this.win.innerHeight : this.own; }

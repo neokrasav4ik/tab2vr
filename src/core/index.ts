@@ -1916,7 +1916,7 @@ export class Tab2VR {
     this.maps?.dispose(); // the last to change the renderer is the first to give it back
     const before = this.eyeFrames, bend = before?.bend;
     before?.dispose();
-    this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig!, this.settings, p.marks ?? [], p.drawsEvery, p.redraws, p.eyeLens, p.eyeTurn, p.eyeDensity);
+    this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig!, this.settings, p.marks ?? [], p.drawsEvery, p.redraws, p.eyeLens, p.eyeTurn, p.eyeDensity, before);
     this.eyeFrames.whole = v.copied && !v.buffered;
     this.eyeFrames.onward = (camera, follow) => {
       withCameraAt(camera, this.evenSteps.see(camera, this.frameTime) ?? this.goesOn(v, camera), follow); // one of the two: both would leave things where only the headset has them
