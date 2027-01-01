@@ -8,7 +8,7 @@ import type { Log } from './log';
 import { MenuFitter } from './fit-menus';
 import { MenuPictures } from './menu-pictures';
 import { Hints, withAside } from './hints';
-import { HudPieces, type Placed } from './hud-pieces';
+import { HudPieces, type Placed, type Trials } from './hud-pieces';
 import { renameKeyCaps } from './key-caps';
 import { anyVisible, applyEdits, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readingPictures, OwnAim, viewOf, withoutShades, withoutUnder, type Content, type Layout, type Picture, type Rect, type ScreenState, type TextItem } from './page-ui';
 import { PageArt } from './page-art';
@@ -172,8 +172,8 @@ export class UiMirror {
   private glass: GlassCanvas | null = null;
   /** What the page looks through now. */
   set through(f: () => Through | null) { this.canvases.through = f; }
-  /** The marks on a canvas of the page have been looked at. */
-  set looked(f: (trial: boolean, moved: boolean | null) => void) { this.pieces.looked = f; }
+  /** Who of the page places marks on its canvas. */
+  set trials(f: () => Trials | null) { this.pieces.trials = f; }
   /** Names are shown out there now. */
   private naming = false;
   /** What each of them was when it was last looked at on its own, and when that was, and since when it is that. */

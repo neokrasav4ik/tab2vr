@@ -580,10 +580,10 @@ export class Tab2VR {
         const c = this.active?.camera, h = this.headCamera, readers = h?.applied && h.camera === c ? h.readers : null;
         return c ? { world: [...c.matrixWorld.elements], own: this.ownLens(c), ...(readers && !readers.failed ? readers.lens : { lens: [...c.projectionMatrix.elements] }) } : null;
       };
-      this.ui.looked = (trial, moved) => {
+      this.ui.trials = () => {
         const h = this.headCamera;
         if (h && !h.readers && h.widened > 1.1) h.readers = new LensReaders(h.camera, win, (n) => { this.log.info(`menu screen: who places the marks has been found (${n}), they go by the lens of the monitor now`); });
-        h?.readers?.looked(trial, moved);
+        return h?.readers?.wanted ? h.readers : null;
       };
       this.ui.worldOn = () => this.canvasCopies?.shownOn ?? null;
       this.ui.gameCanvas = () => { const c = this.active?.renderer.domElement; return c?.isConnected ? c : win.document.querySelector('canvas'); }; // some show their finished picture on another one

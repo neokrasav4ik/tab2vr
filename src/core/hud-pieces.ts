@@ -18,6 +18,10 @@ const WORTH = 1.1; // times: less is no difference
 const STEPS = 12;
 const MOST_MARKS = 12;
 const MOSTLY = 0.8;
+const GROWN = 0.3;
+const TRIALS = 4; // in a reading
+const TRIAL_MS = 400; // the page may have stopped
+const SMALL = 64; // cells: a mark, and not a larger panel
 const AIM = 6; // cells from the middle
 const MANY = 24; // pieces: it is something else than a HUD, or all of it is full
 const ON_CARD = { w: 512, h: 256 }; // pixels: browsers keep smaller canvases off the graphics card, and to draw on them they would wait for it
@@ -121,6 +125,27 @@ function joined(list: Rect[]): Rect[] {
 
 const aims = (p: Rect): boolean => Math.abs(p.x + p.w / 2 - GRID / 2) <= AIM && Math.abs(p.y + p.h / 2 - GRID / 2) <= AIM && p.w <= AIM * 2 && p.h <= AIM * 2;
 const inside = (x: number, y: number, r: Rect): boolean => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+
+const cellsIn = (p: Rect, of: ArrayLike<number>): number => { let n = 0; for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) n += +!!of[y * GRID + x]; return n; };
+export interface Trials { ask(on: boolean): void; judge(moved: boolean | null): void }
+export type Stood = Rect & { cells: number };
+
+/**
+ * Makes one thing of what is one: `steady` has the cells of `filled` that stay in their place, `found` the pieces of that. The view may have turned by less than a name
+ * is wide: some of it seems to stay, and it is a mark all the same. What hangs on an edge and has become larger is still one thing. And what has stood by itself before
+ * (`stood`) stays when a mark comes so near that they are one piece. Gives those that stand now.
+ */
+export function keepWhole(steady: Uint8Array, filled: ArrayLike<number>, found: readonly Rect[], stood: readonly Stood[]): Stood[] {
+  const stand: Stood[] = [];
+  for (const p of found) {
+    const all = cellsIn(p, filled), share = cellsIn(p, steady) / Math.max(1, all), known = stood.filter((s) => overlap(s, p));
+    if (share >= MOSTLY) { stand.push({ ...p, cells: all }); continue; }
+    if (hangs(p, { w: GRID, h: GRID }) && share >= GROWN && !(known.length && all - known.reduce((n, k) => n + k.cells, 0) <= SMALL)) { for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) steady[y * GRID + x] = +!!filled[y * GRID + x]; continue; }
+    stand.push(...known);
+    for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) if (!known.some((s) => inside(x, y, s))) steady[y * GRID + x] = 0;
+  }
+  return stand;
+}
 
 /** Which edge it hangs on: -1 the first one, 1 the other one, 0 none, or both. */
 function side(at: number, long: number, whole: number): number {
@@ -241,9 +266,9 @@ export class HudPieces {
   constructor(private readonly win: Window & typeof globalThis, private readonly reader: CanvasReader, private readonly through: (c: HTMLCanvasElement) => Through | null = () => null, found: () => void = () => {}) { this.tied = new TiedCanvases(GRID, found); }
 
   private readonly hanging = new WeakMap<HTMLCanvasElement, readonly Rect[]>();
-  /** The marks have been looked at, in a trial or not; and have they moved with its lens? */
-  looked: ((trial: boolean, moved: boolean | null) => void) | null = null;
-  private readonly plain = new WeakMap<HTMLCanvasElement, { through: Through; pieces: readonly Rect[] }>();
+  /** Who of the page places the marks: gives what finds that out, as long as nobody knows. */
+  trials: (() => Trials | null) | null = null;
+  private readonly stood = new WeakMap<HTMLCanvasElement, readonly Stood[]>();
   private readonly marked = new WeakMap<HTMLCanvasElement, Marks>();
   /** Where its marks on things of the world are. */
   marksOn(canvas: HTMLCanvasElement): Marks | null { return this.marked.get(canvas) ?? null; }
@@ -319,13 +344,32 @@ export class HudPieces {
     return known.k;
   }
 
+  /** For a frame some of the page get another lens: do the marks move? `ours`: what stays in its place. */
+  private *tryOut(canvas: HTMLCanvasElement, before: { through: Through; pieces: readonly Rect[] }, ours: readonly Rect[], used: Size): Generator<true, void> {
+    const { performance } = this.win;
+    for (let i = 0; i < TRIALS; i++) {
+      const trials = this.trials?.(), from = performance.now();
+      if (!trials) return;
+      let through: Through | null = null;
+      trials.ask(true);
+      try { while (!(through = this.through(canvas))?.trial) { if (performance.now() - from > TRIAL_MS) return; yield true; } } finally { trials.ask(false); }
+      const data = yield* this.reader.small(canvas, GRID, GRID);
+      if (!data) return;
+      const filled = this.filled(canvas, data, used), loose = filled.map((f, k) => +(!!f && !ours.some((p) => inside(k % GRID, Math.floor(k / GRID), p))));
+      trials.judge(this.tied.moved(before, through, piecesOf(loose).filter((p) => p.w * p.h > 1)));
+    }
+  }
+
+  private filled(canvas: HTMLCanvasElement, data: ArrayLike<number>, used: Size): Uint8Array<ArrayBuffer> {
+    const [kx, ky] = [canvas.width / GRID, canvas.height / GRID];
+    return Uint8Array.from({ length: GRID * GRID }, (_, i) => +(data[i * 4 + 3]! > 20 && ((i % GRID) + 1) * kx <= used.w + 1 && (Math.floor(i / GRID) + 1) * ky <= used.h + 1));
+  }
+
   /** `used`: beyond that is only what the page has left there. */
   private *read(canvas: HTMLCanvasElement, used: Size): Generator<true, { pieces: Rect[]; glows: Glow[] } | null> {
     const through = this.through(canvas), data = yield* this.reader.small(canvas, GRID, GRID);
     if (!data) return null;
-    const filled = new Uint8Array(GRID * GRID);
-    const [kx, ky] = [canvas.width / GRID, canvas.height / GRID];
-    for (let i = 0; i < filled.length; i++) filled[i] = +(data[i * 4 + 3]! > 20 && ((i % GRID) + 1) * kx <= used.w + 1 && (Math.floor(i / GRID) + 1) * ky <= used.h + 1);
+    const filled = this.filled(canvas, data, used), [kx, ky] = [canvas.width / GRID, canvas.height / GRID];
     const [w, h] = [Math.min(GRID, Math.floor((used.w + 1) / kx)), Math.min(GRID, Math.floor((used.h + 1) / ky))];
     const glows = glowsOf((x, y) => data[(y * GRID + x) * 4 + 3]!, w, h).map(({ side, at, end }) => { const k = side === 'left' || side === 'right' ? ky : kx; return { side, at: (at - 1) * k, end: (end + 1) * k }; });
     // One cell more on each side: what fills less than a part of it is not seen.
@@ -337,14 +381,13 @@ export class HudPieces {
     };
     if (!through || !this.tied.is(canvas)) return { pieces: joined(found.map(inPixels)), glows };
     // What stays in the very middle is what the player aims with: it belongs out there, too.
-    const steady = this.tied.steady(canvas, filled), cells = (p: Rect, of: ArrayLike<number>) => { let n = 0; for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) n += +!!of[y * GRID + x]; return n; };
-    // The view has turned by less than a name is wide: some of it seems to stay, and it is a mark all the same.
-    for (const p of found) if (!hangs(p, { w: GRID, h: GRID }) && cells(p, steady) < cells(p, filled) * MOSTLY) for (let y = p.y; y < p.y + p.h; y++) steady.fill(0, y * GRID + p.x, y * GRID + p.x + p.w);
+    const steady = this.tied.steady(canvas, filled);
+    const stood = (this.stood.get(canvas) ?? []).filter((p) => cellsIn(p, steady) * 2 > p.cells);
+    this.stood.set(canvas, keepWhole(steady, filled, found, stood));
     const ours = piecesOf(steady).filter((p) => !aims(p)), loose = filled.map((f, i) => +(!!f && !ours.some((p) => inside(i % GRID, Math.floor(i / GRID), p))));
-    const marks = piecesOf(loose).filter((p) => p.w * p.h > 1), plain = this.plain.get(canvas);
-    this.looked?.(!!through.trial, through.trial && plain ? this.tied.moved(plain, through, marks) : null);
-    if (!through.trial) this.plain.set(canvas, { through, pieces: marks });
-    this.marked.set(canvas, { at: marks.slice(0, MOST_MARKS).map(inPixels), through });
+    const marks = piecesOf(loose).filter((p) => p.w * p.h > 1);
+    if (!through.trial) this.marked.set(canvas, { at: marks.slice(0, MOST_MARKS).map(inPixels), through });
+    if (marks.length && !through.trial) yield* this.tryOut(canvas, { through, pieces: marks }, ours, used);
     return { pieces: joined(ours.map(inPixels)), glows };
   }
 }

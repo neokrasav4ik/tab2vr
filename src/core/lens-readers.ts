@@ -78,7 +78,7 @@ export class LensReaders {
   private given: { to: number[]; site: string } | null = null;
   private k = 1;
   private sieve: Sieve | null = null;
-  private rests = true;
+  private asked = false;
   private readonly undo: () => void;
 
   constructor(private readonly camera: PerspectiveCamera, private readonly win: Window & typeof globalThis, private readonly told: (n: number) => void) {
@@ -112,15 +112,22 @@ export class LensReaders {
     return this.trying ? { lens: this.wide.slice(), trial: true } : { lens: this.real.slice(), trial: false };
   }
 
-  /** The marks have been looked at. `moved`: in a trial, null: that can't be told from what is there. */
-  looked(trial: boolean, moved: boolean | null): void {
-    if (this.failed || this.sieve?.done) return;
-    if (!trial) { this.rests = false; if (this.sites.size) this.sieve ??= new Sieve(this.sites); return; }
-    this.rests = true; // a look at how it is without it
-    if (moved === null || !this.sieve) return;
-    this.sieve.take(moved);
-    if (this.sieve.done) this.told(this.sieve.done.size);
-    else if (this.sieve.failed) { this.failed = true; this.dispose(); }
+  /** The marks have been looked at, and it is still not known who places them: shall there be a trial? */
+  get wanted(): boolean {
+    if (this.failed || this.sieve?.done) return false;
+    if (this.sites.size) this.sieve ??= new Sieve(this.sites);
+    return !!this.sieve;
+  }
+  /** From the next frame on it is one, or no longer. Call it between frames. */
+  ask(on: boolean): void { this.asked = on; }
+  /** The marks of a trial have been looked at. Null: whether they have moved can't be told from what is there. */
+  judge(moved: boolean | null): void {
+    const { sieve } = this;
+    if (moved === null || this.failed || !sieve || !this.wanted) return;
+    sieve.take(moved);
+    const { done, failed } = sieve;
+    if (done) this.told(done.size);
+    else if (failed) { this.failed = true; this.dispose(); }
   }
 
   dispose(): void { this.end(); this.undo(); }
@@ -142,7 +149,7 @@ export class LensReaders {
 
   private give(to: number[], site: string): number[] { this.measure(); this.given = { to, site }; return to; }
 
-  private get trying(): boolean { return !!this.sieve && !this.sieve.done && !this.rests; }
+  private get trying(): boolean { return !!this.sieve && !this.sieve.done && this.asked; }
 
   private forReader(): number[] {
     const { sieve } = this, site = this.siteNow();

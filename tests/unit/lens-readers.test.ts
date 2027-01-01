@@ -35,7 +35,8 @@ describe('who reads the lens', () => {
       const [mark] = page.frame();
       const { trial } = readers.lens;
       readers.end();
-      readers.looked(trial, trial ? mark !== real : null);
+      if (trial) readers.judge(mark !== real);
+      readers.ask(readers.wanted && i % 2 === 0);
     }
     readers.begin(3);
     const [mark, cull] = page.frame();
@@ -49,7 +50,7 @@ describe('who reads the lens', () => {
     const camera = new PerspectiveCamera(50, 1, 0.1, 100), readers = new LensReaders(camera, globalThis as never, () => {}), real = camera.projectionMatrix.elements[5]!;
     const sets = () => { camera.updateProjectionMatrix(); }, marks = () => camera.projectionMatrix.elements[5]!, frame = () => { sets(); return marks(); };
     let mark = 0;
-    const play = (n: number) => { for (let i = 0; i < n; i++) { readers.begin(3); mark = frame(); const { trial } = readers.lens; readers.end(); readers.looked(trial, trial ? mark !== camera.projectionMatrix.elements[5] : null); } };
+    const play = (n: number) => { for (let i = 0; i < n; i++) { readers.begin(3); mark = frame(); const { trial } = readers.lens; readers.end(); if (trial) readers.judge(mark !== camera.projectionMatrix.elements[5]); readers.ask(readers.wanted && i % 2 === 0); } };
     play(60);
     expect(mark).toBeCloseTo(real * 3);
     expect(camera.projectionMatrix.elements[5]).toBe(real);

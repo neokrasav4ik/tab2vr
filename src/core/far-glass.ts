@@ -31,6 +31,7 @@ export function markNow(r: Rect, then: Through, now: Through, w: number, h: numb
 
 export class FarGlass {
   private shown = '';
+  private drew = false;
   private whole: Pane | null = null;
   private readonly each: Pane[] = [];
 
@@ -38,7 +39,9 @@ export class FarGlass {
 
   /** `far`: units of the page. */
   draw(glass: Glass | null, far: number, put: (mesh: Mesh, to: number[]) => void): void {
+    if (glass?.through.trial && this.drew) return; // its marks are elsewhere for this frame: what was there stays
     for (const p of [this.whole, ...this.each]) if (p) p.mesh.visible = false;
+    this.drew = !!glass;
     if (!glass) return;
     const { canvas, without, marks, opacity, through } = glass, { world, lens, own } = through;
     if (own && marks && lens[5]! < own * WIDER) { this.drawEach(glass, marks, own, far, put); return; }
