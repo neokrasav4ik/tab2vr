@@ -1688,6 +1688,18 @@ test('a page that teaches all its materials to draw more than colours: our menu 
   expect(errors).toEqual([]);
 });
 
+for (const mode of ['pipeline', 'raf', 'steps']) test(`${mode}: what the page lays over its finished picture with WebGPU itself, such as its instruments, is there in VR, and on its canvas again after it`, async ({ page }) => {
+  const errors = await open(page, `mode=${mode}&instruments`), canvases = () => page.evaluate(() => document.querySelectorAll('canvas').length), before = await canvases();
+  await enterVr(page);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'magenta', true); return Math.min(left.count, right.count); }, { timeout: 40_000 }).toBeGreaterThan(50);
+  await page.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(canvases).toBe(before);
+  const shown = await xrFrames(page);
+  await page.waitForTimeout(500);
+  expect(await xrFrames(page)).toBe(shown);
+  expect(errors).toEqual([]);
+});
+
 test('a page that darkens one side of its picture, as behind a list of results: what stands there is as bright for one eye as for the other', async ({ page }) => {
   const errors = await open(page, 'mode=pipeline&dusk'), said = async () => (await report(page)).log.join();
   await headsetLenses(page);

@@ -29,6 +29,7 @@ import { placeOf, WorldUp, type Place } from './world-up';
 import { turnedMirrors } from './gpu-mirrors';
 import { canLearn, eyeByEye, OldGpu } from './old-gpu';
 import { GpuPage, type GpuPageInVr } from './gpu-page';
+import { OverPicture } from './over-picture';
 import { type GpuOver, GpuScreen } from './gpu-screen';
 import { Graphics } from './graphics';
 import { HeadBlur } from './head-blur';
@@ -434,6 +435,7 @@ export class Tab2VR {
   private headsetLayer: HeadsetLayer | null = null;
   private inXrFrame = false;
   private mainDrawn = false;
+  private overPicture: OverPicture | null = null;
   private readonly worldSettings = new WorldSettings();
   private unwatchClears: (() => void) | null = null;
   private wholeEye: { w: number; h: number } | null = null; // the page has filled this eye's picture, of that size: what comes in a corner is no part of a picture that it finishes in strips
@@ -1438,6 +1440,7 @@ export class Tab2VR {
     if (v.gpu && CanvasCopies.supported(v.gpu)) this.canvasCopies = new CanvasCopies(this.win, v.renderer, v.gpu, v.render, canvas, (x) => this.log.error('a copy of the canvas', x));
     this.active = v;
     v.graphics.apply(v.selector.main!, this.settings);
+    if (v.gpu && this.picksHud) this.seeOver(v, v.gpu);
     if (v.gpu && this.profile?.eyePipeline) this.useEyePipeline(v, v.gpu);
     if (v.gpu && this.profile?.frameSteps) {
       this.useFrameSteps(v, v.gpu);
@@ -2016,6 +2019,12 @@ export class Tab2VR {
   }
 
   private noteBent(k: number): void { this.log.note(k ? `picture: the page bends it like a lens${k === 1 ? ' or darkens one side of it' : ''}, x${k.toFixed(3)}: both eyes get even lenses` : 'picture: the page does not bend it any more'); }
+
+  /** What the page lays over its finished picture without three.js. */
+  private seeOver(v: View, gpu: GpuRenderer): void {
+    if (!gpu.backend.isWebGPUBackend || this.overPicture) return;
+    this.overPicture = new OverPicture(this.win, v.renderer, () => gpu.backend.device as unknown as GPUDevice | undefined, () => this.inXrFrame && (this.mainDrawn || !!this.frameSteps?.drawn) && !v.depth && this.active === v);
+  }
 
   private lateThings(gpu: GpuRenderer): void {
     this.late ??= new LateThings(gpu.backend as unknown as LateBuilder, gpu as unknown as LateRenderer, () => this.inXrFrame, () => this.win.performance.now(), () => this.frameStats.frames);
@@ -2603,6 +2612,7 @@ export class Tab2VR {
     this.attempt('solid picture', () => solid?.dispose());
     this.attempt('behind the canvas', () => { this.behind?.under?.dispose(); this.behind = null; });
     if (!v.pageLoop) this.attempt('last picture', () => { const left = eyePipeline?.leave(); if (left) { this.dropStill(v); v.still = left; } });
+    this.attempt('over the picture', () => { this.overPicture?.dispose(); this.overPicture = null; });
     this.attempt('late things', () => { if (this.late?.told.late) this.log.info(`${this.late.told.late} new materials were built aside, ${this.late.told.longest} ms at most`); this.late?.dispose(); this.late = null; });
     this.attempt('eye pipeline', () => eyePipeline?.dispose());
     this.attempt('frame steps', () => frameSteps?.dispose());

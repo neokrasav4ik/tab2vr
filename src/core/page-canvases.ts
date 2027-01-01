@@ -7,10 +7,13 @@ import { forget, isKept, keep, type CanvasReader } from './small-copy';
 const flat = new WeakSet<HTMLCanvasElement>();
 /** Those with WebGL: the page may draw on them without three.js, such as the pictures of a story before the game. */
 const bare3d = new WeakMap<HTMLCanvasElement, Drawing>();
+/** Those with WebGPU: a page may draw its instruments on one without three.js. */
+const onCard = new WeakMap<HTMLCanvasElement, GPUCanvasContext>();
 export function noteCanvas(canvas: HTMLCanvasElement, type: string, context: unknown): void {
   if (!context) return;
   if (type === '2d') flat.add(canvas);
   else if (type === 'webgl' || type === 'webgl2') bare3d.set(canvas, context as Drawing);
+  else if (type === 'webgpu') onCard.set(canvas, context as GPUCanvasContext);
 }
 
 /** The page draws on it with 2D commands. */
@@ -110,6 +113,16 @@ export function watchDraws(gl: Drawing, drawn: () => void): () => void {
   return () => { for (const u of undo) u(); };
 }
 
+/** The same for WebGPU: who asks for the canvas's texture draws on it. */
+export function watchTextures(context: Pick<GPUCanvasContext, 'getCurrentTexture'>, drawn: () => void): () => void {
+  const before = context.getCurrentTexture, own = Object.hasOwn(context, 'getCurrentTexture');
+  const mine = context.getCurrentTexture = function () { const texture = before.call(context); drawn(); return texture; };
+  return () => {
+    if (context.getCurrentTexture !== mine) return;
+    if (own) context.getCurrentTexture = before; else delete (context as Partial<GPUCanvasContext>).getCurrentTexture;
+  };
+}
+
 const W = 160, H = 90; // pixels to look at
 const AGAIN = 3000; // ms until one that had nothing to show is looked at again
 const SMALL = 24; // px
@@ -184,12 +197,13 @@ export class PageCanvases {
     this.sheet = yield* this.findSheet(skip);
     if (this.sheet) return [this.sheet];
     for (const c of win.document.querySelectorAll('canvas')) {
-      const other = this.other(c);
+      const card = onCard.get(c), other = this.other(c) || !!card;
       if (!(flat.has(c) || other) || skip(c) || !c.width || !c.height || !c.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
       const { width, height } = c.getBoundingClientRect();
       if (width < SMALL || height < SMALL || shownOf(c) < FAINT) continue;
       const known = this.seen.get(c), now = win.performance.now(), told = known && now < known.until;
       if (told && known.look !== 'hud') continue;
+      if (card && !this.watched.has(c)) this.watched.set(c, watchTextures(card, () => this.drew(c)));
       if (other) { this.wanted.add(c); if (!isKept(c)) continue; }
       if (told) { out.push(c); continue; }
       yield;

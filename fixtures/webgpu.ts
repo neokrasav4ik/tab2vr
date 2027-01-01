@@ -43,6 +43,7 @@
 //   ?aside=always                       the same, with a builder of its own that waits whatever it is told
 //   ?listed                             the page puts its own method over the renderer's to list what it draws, then deletes it; with animloop
 //                                       `__fixture.pauseLoop()` stops its loop and gives the renderer back the one it had
+//   ?instruments                        a magenta bar is drawn over the finished picture with WebGPU itself, on the same canvas
 //   ?dusk                               with pipeline: it darkens the left side of its picture, until `__dusk(0)`
 //   ?rebuilds                           with pipeline: drawn by setAnimationLoop, `__fixture.rebuild(true)` stops it and leaves a half-built pipeline and
 //                                       world behind, `false` puts back what was there and goes on
@@ -606,6 +607,22 @@ state.worlds = 0;
 scene.onBeforeRender = () => { state.worlds!++; };
 state.prepare = () => { pipeline?.render(); };
 state.trail = (much: number) => { trail.value = much; };
+/** A magenta bar over the finished picture, drawn without three.js. */
+let bar: GPURenderPipeline | null = null;
+function instruments(): void {
+  const { device, context } = renderer.backend as unknown as { device: GPUDevice; context: GPUCanvasContext };
+  if (!bar) {
+    const module = device.createShaderModule({ code: `@vertex fn at(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i & 1u) * 0.4 - 0.2, 0.3 + f32(i >> 1u) * 0.2, 0.0, 1.0); }
+      @fragment fn colour() -> @location(0) vec4f { return vec4f(1.0, 0.0, 1.0, 1.0); }` });
+    bar = device.createRenderPipeline({ layout: 'auto', vertex: { module, entryPoint: 'at' }, fragment: { module, entryPoint: 'colour', targets: [{ format: navigator.gpu.getPreferredCanvasFormat() }] }, primitive: { topology: 'triangle-strip' } });
+  }
+  const encoder = device.createCommandEncoder(), pass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: 'load', storeOp: 'store' }] });
+  pass.setPipeline(bar);
+  pass.draw(4);
+  pass.end();
+  device.queue.submit([encoder.finish()]);
+}
+
 function frame(time?: number): void {
   state.frames++;
   if (typeof time !== 'number') state.events.push('a frame without a time');
@@ -649,6 +666,7 @@ function frame(time?: number): void {
   else if (pipeline) { early?.(); pipeline.render(); }
   else if (steps) steps();
   else renderer.render(scene, slant ?? camera);
+  if (params.has('instruments')) instruments();
   if (studio) { const to = studio.getContext('2d')!; to.clearRect(0, 0, studio.width, studio.height); to.drawImage(renderer.domElement, 0, 0, studio.width, studio.height); }
 }
 
