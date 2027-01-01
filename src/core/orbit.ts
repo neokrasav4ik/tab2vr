@@ -73,6 +73,8 @@ export class Orbit {
   private base: { pos: V3; axes: [V3, V3, V3]; at: number } | null = null;
   private pace: V3 = [0, 0, 0];
   private out: V3 | null = null;
+  /** how far up the page's camera has looked from behind its hero */
+  private highest = -Infinity;
 
   /** It is known that the page shows no hero: a scene that it plays with another camera must not teach us one. */
   off = false;
@@ -114,7 +116,8 @@ export class Orbit {
     }
     const { offset } = this.arm, { radius } = this;
     if (!radius) { this.last = { pos, axes, at: now }; this.out = null; return pos; }
-    const ahead = axesOf({ yaw: heading, pitch: Math.max(LOWEST, Math.min(HIGHEST, level)) });
+    this.highest = Math.max(this.highest, view.pitch);
+    const ahead = this.ahead(heading, level);
     const to = add(add(pos, turned(ahead, offset)), turned(axes, offset), -1);
     if (last && dt > 0) {
       // The hero's own pace: what the hand does to the camera is taken out.
@@ -128,7 +131,10 @@ export class Orbit {
   }
 
   /** From the hero to where the player stands, and which way he points. */
-  private stand(heading: number, level: number): V3 { return turned(axesOf({ yaw: heading, pitch: Math.max(LOWEST, Math.min(HIGHEST, level)) }), this.arm.offset); }
+  private stand(heading: number, level: number): V3 { return turned(this.ahead(heading, level), this.arm.offset); }
+
+  /** Who looks up from behind a hero stands lower. A page keeps its camera over the ground, and we don't know where that is: no lower than it has been itself. */
+  private ahead(heading: number, level: number): [V3, V3, V3] { return axesOf({ yaw: heading, pitch: Math.max(LOWEST, Math.min(HIGHEST, level, this.highest)) }); }
 
   /** How far the player's hand points past the hero: whatever is nearer than that on its line may be the hero himself. */
   past(hand: Angles, heading: number, level: number): number {

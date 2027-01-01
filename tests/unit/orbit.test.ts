@@ -27,6 +27,13 @@ describe('Orbit', () => {
     play(o, 4);
     expect(play(o, 3, [0, 0, -4], HAND, 5, false)).toBeLessThan(0.1);
   });
+  it('the player stands no lower than the page\'s camera has been: under that may be the ground', () => {
+    const o = new Orbit(), arm: V3 = [0, 1, 8], look = (i: number) => ({ yaw: 0.5 * Math.sin(i / 36), pitch: -0.15 + 0.05 * Math.sin(i / 23) });
+    let low = Infinity, at: V3 = [0, 0, 0];
+    for (let i = 0; i < 400; i++) { const view = look(i), pos = camera([0, 1, 0], view, arm); low = Math.min(low, pos[1]); at = o.place(pos, view, 0, 0.09, true, 1000 + i * FRAME); }
+    expect(o.radius).toBeGreaterThan(6);
+    expect(at[1]).toBeGreaterThan(low - 0.1);
+  });
   it('is nothing in the first person', () => {
     const o = new Orbit();
     expect(play(o, 3, [0, 0, 0], [0, 0.05, 0.1])).toBeLessThan(0.15);
