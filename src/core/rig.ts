@@ -37,6 +37,8 @@ export class Rig {
   above: ((pos: Vector3, down: number, ahead: { x: number; z: number }, meter: number, view: { far: number; layers: number; lens?: number }) => void) | null = null;
   /** A page that looks up at a thing, with nothing else in its world: the player looks along with its camera. Null: he does not. */
   below: ((cam: PerspectiveCamera) => Along | null) | null = null;
+  /** A page that goes along beside somebody who runs: how much nearer than its camera the player stands, scene units. */
+  beside: ((cam: PerspectiveCamera, meter: number) => number) | null = null;
   /** The page's world has z up. Everything here is worked out with y up, only the body is put into the page's world as that is. */
   zUp = false;
   /** The page's world is a small planet: everything here is worked out as if it was flat, and only the body is put on it as it is. */
@@ -131,6 +133,8 @@ export class Rig {
       if (below) { this.pos.add(this.gap.set(...below.by).applyQuaternion(this.quat).multiplyScalar(below.share)); near = below.near; along = below.share; }
       this.keepYaw(this.ship === 'tilts' ? 1 : below?.share ?? this.pitch);
       if (!below && !this.pitch && this.ship === 'level' && !s.chase && !this.zUp) this.above?.(this.pos, down, { x: -Math.sin(this.eul.y), z: -Math.cos(this.eul.y) }, this.meter, { far: cam.far, layers: cam.layers.mask, ...(cam.fov > 0 && { lens: Math.tan((cam.fov * Math.PI) / 360) / (cam.zoom || 1) }) });
+      const nearer = !below && !this.pitch && this.ship === 'level' && !s.chase && !this.zUp && this.round.plain ? this.beside?.(cam, this.meter) ?? 0 : 0;
+      if (nearer) this.pos.add(this.gap.set(0, 0, -nearer).applyQuaternion(this.looked));
     }
     this.ease(level ? this.ship : 'along', performance.now());
     const rest = this.rest(), yaw = this.goneYaw + (this.left?.yaw ?? 0) * rest + this.aside * (1 - along); // who looks along has the thing at its place on the page already

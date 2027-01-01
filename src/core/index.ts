@@ -39,6 +39,7 @@ import { ControlChoice, type Vec } from './controls';
 import { AimDepth } from './aim-depth';
 import { endsBelow, FarSky } from './far-sky';
 import { FromAbove, liftedBy } from './from-above';
+import { FromBeside } from './from-beside';
 import { FromBelow, type Pane } from './from-below';
 import { WorldSize } from './world-size';
 import { Orbit } from './orbit';
@@ -1412,6 +1413,12 @@ export class Tab2VR {
       const was = above.found;
       above.place(pos, down, ahead, meter, view, this.win.performance.now());
       if (above.found && above.found !== was) this.log.note(`the page looks down at ${Math.round(down * 57.3)}°, ${above.found.far.toFixed(1)} away: the player sees that at ${Math.round(above.found.angle * 57.3)}° from ${above.found.reach.toFixed(1)}`);
+    };
+    const beside = new FromBeside(() => v.selector.main, () => !this.lock?.element && !above.found && !!this.controls?.channel && !this.controls.mouse && !this.controls.flies && !this.controls.rolls, v.camera!.position.constructor as never);
+    this.rig.beside = (camera, meter) => {
+      const was = beside.found, nearer = beside.poll(camera, meter, this.win.performance.now()), { found } = beside;
+      if (found && found !== was) this.log.note(`the page goes along beside somebody ${found.far.toFixed(1)} away, with a narrow lens: the player stands ${found.reach.toFixed(1)} from him`);
+      return nearer;
     };
     const below = this.below = new FromBelow(() => v.selector.main, () => !this.lock?.element && !(this.controls && (this.controls.mouse || this.controls.flies || this.controls.rolls || this.controls.wheel)), () => this.windowBefore(v), v.camera!.position.constructor as never);
     this.rig.below = (camera) => {
