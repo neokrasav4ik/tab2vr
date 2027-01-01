@@ -168,6 +168,9 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
     else if (second) put(timed(second, second === 'left-stick-press' ? 'tap' : 'hold'), w.code, w.act);
     else { const last = instead(); if (last) put(last, w.code, w.act); }
   }
+  // All that the page has is a jump: then everybody tries the button under the thumb, where only a guess is so far.
+  const only = (late ?? words)?.words.filter((w) => !/^(?:none|pause|again)$/.test(w.act) && !(late ?? words)!.ofMenu(w.code) && !/^(?:Button|Wheel)/.test(w.code)) ?? [];
+  if (slots === ANY && only.length === 1 && only[0]!.act === 'jump' && map.a !== only[0]!.code && !(late ?? words)!.actOf(map.a ?? '')) { map.a = only[0]!.code; acts.set('a', 'jump'); }
   if (strolls) {
     // Its scripts may still not have said all: the page hears of the sticks and buttons as any other does, and only the clicks stay free of keys.
     for (const [way, letter] of [['up', 'W'], ['down', 'S'], ['left', 'A'], ['right', 'D']] as const) map[`left-stick-${way}`] = `Key${letter}+${ARROWS[`Key${letter}`]}`;

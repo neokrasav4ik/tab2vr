@@ -311,6 +311,13 @@ describe('what a page is played with', () => {
     expect(of(skis)).toBe('sides');
     expect([of([...skis, ['KeyF', 'car']]), of([...skis, ['KeyC', 'crouch']]), of([['KeyT', 'gas'], ['ArrowDown', 'brake']])]).toEqual(['none', 'none', 'none']);
   });
+  it('a page that has nothing but a jump has it under the thumb, too; any other key it names keeps A as it was', () => {
+    const of = (...pairs: Array<[string, Act]>) => layoutOf('keys', { words: Object.assign(new KeyWords(), { words: pairs.map(([code, act]) => ({ code, act })) }) });
+    expect([of(['Space', 'jump']).a, of(['Space', 'jump'])['right-grip']]).toEqual(['Space', 'Space']);
+    expect(of(['ArrowUp', 'jump']).a).toBe('ArrowUp');
+    expect(of(['Space', 'jump'], ['KeyP', 'pause']).a, 'a pause is no other use').toBe('Space');
+    expect([of(['Space', 'jump'], ['KeyE', 'use']).a, of(['Space', 'jump'], ['KeyF', 'fire']).a, of(['Space', 'handbrake']).a, of().a]).not.toContain('Space');
+  });
   it('a click in a menu, the gas in play', () => {
     expect(layoutOf('keys', { menu: true })['right-trigger']).toBe('Button0');
     expect(layoutOf('keys', { arrows: true })['right-trigger']).toBe('Button0+ArrowUp');
