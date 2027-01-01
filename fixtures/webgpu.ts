@@ -43,6 +43,7 @@
 //   ?aside=always                       the same, with a builder of its own that waits whatever it is told
 //   ?listed                             the page puts its own method over the renderer's to list what it draws, then deletes it; with animloop
 //                                       `__fixture.pauseLoop()` stops its loop and gives the renderer back the one it had
+//   ?dusk                               with pipeline: it darkens the left side of its picture, until `__dusk(0)`
 //   ?rebuilds                           with pipeline: drawn by setAnimationLoop, `__fixture.rebuild(true)` stops it and leaves a half-built pipeline and
 //                                       world behind, `false` puts back what was there and goes on
 //   ?loads=stars | nothing              no mesh in its world, only points or nothing at all, until START in its title is pressed
@@ -316,6 +317,10 @@ if (mode === 'pipeline' || mode === 'closed') {
     })() }));
     early = () => { renderer.setRenderTarget(sky); quad.render(renderer); renderer.setRenderTarget(null); };
     pipeline = new THREE.RenderPipeline(renderer, texture(sky.texture, screenUV).r.greaterThan(0.5).select(vec4(0.8, 0, 0.8, 1), world));
+  } else if (params.has('dusk')) { // its left side is dark, as behind a list of results, until `__dusk(0)`
+    const dusk = uniform(1);
+    (window as unknown as { __dusk: (v: number) => void }).__dusk = (v) => { dusk.value = v; };
+    pipeline = new THREE.RenderPipeline(renderer, vec4(picture.rgb.mul(float(1).sub(float(1).sub(smoothstep(0.3, 0.6, screenUV.x)).mul(0.93).mul(dusk))), 1));
   } else pipeline = new THREE.RenderPipeline(renderer, mode === 'closed' ? Fn(() => vec4(picture.rgb, world.a))() : picture);
 }
 const trail = uniform(0.98);

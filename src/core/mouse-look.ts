@@ -220,6 +220,8 @@ export class MouseAim {
   private again = 0;
   /** The mouse is in use for something else: nothing is sent, and what the page's view does meanwhile says nothing. The hand's way is made up for after it. */
   waits = false;
+  /** The body turns after a view that turns by itself. Not where the page is known to show its player's own eyes: there that is a blow or a look that it forces. */
+  follows = false;
   /** The body has just turned about. */
   onAbout: (() => void) | null = null;
 
@@ -252,7 +254,7 @@ export class MouseAim {
     const to = bend({ yaw: this.heading + held.yaw, pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, held.pitch)) }, this.heading, this.level);
     const from = this.hand ?? to;
     this.hand = to;
-    if (this.options.glide && !sight) {
+    if (this.follows && !sight) {
       const turn = this.own.poll(view.yaw, to.yaw, sent, now, Math.min(LONGEST, dt));
       if (turn) { this.heading = wrap(this.heading + turn); this.hand = { yaw: to.yaw + turn, pitch: to.pitch }; } // the page is there already: no move of the mouse for that
     }

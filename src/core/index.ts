@@ -2015,7 +2015,7 @@ export class Tab2VR {
     if (v.still) { this.eyePipeline.begin(v.still); v.still = null; }
   }
 
-  private noteBent(k: number): void { this.log.note(k ? `picture: the page bends it like a lens, x${k.toFixed(3)}: both eyes get even lenses` : 'picture: the page does not bend it any more'); }
+  private noteBent(k: number): void { this.log.note(k ? `picture: the page bends it like a lens${k === 1 ? ' or darkens one side of it' : ''}, x${k.toFixed(3)}: both eyes get even lenses` : 'picture: the page does not bend it any more'); }
 
   private lateThings(gpu: GpuRenderer): void {
     this.late ??= new LateThings(gpu.backend as unknown as LateBuilder, gpu as unknown as LateRenderer, () => this.inXrFrame, () => this.win.performance.now(), () => this.frameStats.frames);
@@ -2478,6 +2478,7 @@ export class Tab2VR {
     this.probe.onDone ??= (sure, ms) => this.log.note(`controls: the page has looked around for ${ms} ms: ${sure ? `it shows the ${this.controls!.person} person` : 'nobody can tell yet whose eyes it shows'}`);
     if (this.controls) this.controls.swings = !!probe && !this.probe.rests;
     aim.waits = !!this.controls?.asks;
+    aim.follows = !!this.controls && !probe && !this.orbit.off;
     aim.poll(
       view, probe ?? (ray && free ? { yaw: ray.yaw - rig.centerYaw, pitch: this.help?.pitch(ray.pitch, stick, this.win.performance.now()) ?? ray.pitch } : null), this.help?.takesStick ? { x: stick.x, y: 0 } : stick, playing,
       this.win.performance.now(), this.settings.steadyAim, sighting,

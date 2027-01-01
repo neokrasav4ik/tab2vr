@@ -133,26 +133,27 @@ describe('MouseAim', () => {
 
 describe('a camera behind a hero that turns by itself', () => {
   /** `own`: where the page turns its view to, whatever the mouse does; null: the mouse turns it, up to `most`. */
-  function behind(own: ((t: number) => number) | null, glide: number | undefined, most = Infinity, gain = 1) {
-    const view = { yaw: 0, pitch: 0 }, aim = new MouseAim({ turn: 0.002, ...(glide && { glide }) }, (x) => { if (!own) view.yaw = Math.max(-most, Math.min(most, view.yaw - x * 0.002 * gain)); });
+  function behind(own: ((t: number) => number) | null, follows: boolean, most = Infinity, gain = 1) {
+    const view = { yaw: 0, pitch: 0 }, aim = new MouseAim({ turn: 0.002 }, (x) => { if (!own) view.yaw = Math.max(-most, Math.min(most, view.yaw - x * 0.002 * gain)); });
+    aim.follows = follows;
     let now = 1000;
     return { view, aim, run: (frames: number, yaw: number | ((i: number) => number)) => { for (let i = 0; i < frames; i++) { now += 1000 / 72; if (own) view.yaw += wrap(own(now - 1000) - view.yaw) * 0.08; aim.poll({ ...view }, { yaw: typeof yaw === 'number' ? yaw : yaw(i), pitch: 0 }, { x: 0, y: 0 }, true, now); } } };
   }
   it('takes the body with it, all the way and all round', () => {
-    const g = behind((t) => (t < 1000 ? 0 : wrap((t - 1000) / 1500)), 2);
+    const g = behind((t) => (t < 1000 ? 0 : wrap((t - 1000) / 1500)), true);
     g.run(60, 0);
     expect(g.aim.heading).toBe(0);
     for (let k = 0; k < 20; k++) { g.run(72, 0.1); if (k > 1) expect(Math.abs(wrap(g.aim.heading! - g.view.yaw)), `after ${k} s`).toBeLessThan(0.6); }
   });
   it('and where it stops, the hand points at what it looks at', () => {
-    const g = behind((t) => (t < 1000 ? 0 : 2.5), 2);
+    const g = behind((t) => (t < 1000 ? 0 : 2.5), true);
     g.run(60, 0); g.run(300, 0.2);
     expect(Math.abs(wrap(g.aim.heading! + 0.2 - g.view.yaw))).toBeLessThan(0.06);
   });
   it('a camera that the mouse turns leaves the body alone: also a slow one, one with an end to its way, and the first person', () => {
     const swings = (i: number) => 1.2 * Math.sin(i / 25);
-    for (const g of [behind(null, 2), behind(null, 2, Infinity, 0.4), behind(null, 2, 0.5)]) { g.run(400, swings); g.run(100, 1.2); g.run(200, -1.2); expect(g.aim.heading).toBe(0); }
-    const first = behind((t) => (t < 1000 ? 0 : 2), undefined);
+    for (const g of [behind(null, true), behind(null, true, Infinity, 0.4), behind(null, true, 0.5)]) { g.run(400, swings); g.run(100, 1.2); g.run(200, -1.2); expect(g.aim.heading).toBe(0); }
+    const first = behind((t) => (t < 1000 ? 0 : 2), false);
     first.run(300, 0);
     expect(first.aim.heading).toBe(0);
   });

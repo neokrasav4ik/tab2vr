@@ -2,6 +2,7 @@
 // the middle of the picture, and for the uneven lenses of a headset that is another direction for each eye. Everything, near or far, is
 // seen double then. So white spots go through the page's pipeline in the place of its world, and where they come out tells how it bends them.
 // If it does, the page gets lenses that look straight ahead, and its picture is made straight again on its way into the eye.
+// The same goes for a page that darkens one side of its picture, as behind a list of results: what is at the edge of that would be dark for one eye and bright for the other.
 import { evenLens } from './eye-frames';
 import type { Backend } from './gpu-canvas';
 import { type Lens, lensIn, SPOTS, SPOT } from './lens-check';
@@ -15,6 +16,10 @@ const SOON = 3, LATER = 12, LONG = 1500; // frames
 const ALIKE = 0.03; // two looks one after another that differ less show the same lens: a blow that shakes the picture is gone in the next
 const LEAST = 0.01; // a smaller change is no reason to make all pictures anew
 const WIDEST = 0.4; // of the page's lens
+const SHADED = 0.6; // as bright as this or less on one side, next to the other
+const SHADE_AGAIN = 360; // frames until a shade is looked at again
+const FADES = 72; // and after a menu has come, whose shade may come slowly
+const EVEN: Bend = { a: 1, x: 0, y: 0 };
 const LARGEST = 8192; // pixels: any card can have such a picture
 
 const CODE = `
@@ -47,6 +52,23 @@ export function growOf(eyes: readonly Eye[], k: number, width: number, height: n
   return [most(8, width), most(9, height)];
 }
 
+/**
+ * Is one side of the picture darker than the other, steadily from edge to edge? `lit` and `dark`: RGBA with and without the spots. Something in front of a spot, like a
+ * hand, takes away only that one; dark corners are the same on both sides.
+ */
+export function shaded(lit: ArrayLike<number>, dark: ArrayLike<number>, side = SIDE): boolean {
+  const light = ([x, y]: readonly [number, number]) => {
+    const all: number[] = [], [i0, j0] = [Math.round(((x + 1) / 2) * side), Math.round(((y + 1) / 2) * side)], r = Math.round((SPOT * side) / 4);
+    for (let j = j0 - r; j < j0 + r; j++) for (let i = i0 - r; i < i0 + r; i++) { const k = (j * side + i) * 4; all.push(lit[k]! + lit[k + 1]! + lit[k + 2]! - dark[k]! - dark[k + 1]! - dark[k + 2]!); }
+    return all.sort((p, q) => p - q)[all.length >> 1]!;
+  };
+  const row = SPOTS.filter(([, y]) => !y).sort(([p], [q]) => p - q).map(light), middle = SPOTS.filter(([x]) => !x).map(light);
+  if (row[0]! > row.at(-1)!) row.reverse();
+  const most = Math.max(...row), near = most * 0.05;
+  return most > 60 && row[0]! > most * 0.03 && row[0]! < row.at(-1)! * SHADED && row.every((v, i) => !i || v > row[i - 1]! - near) && row[1]! < most * 0.97
+    && middle.some((v) => v > row[1]! - near * 2 && v < row[2]! + near * 2);
+}
+
 /** What the looks have shown so far. */
 export class LensNews {
   /** Null: the page leaves its picture as it is. */
@@ -58,6 +80,9 @@ export class LensNews {
   private rests = false;
   private reason = false;
 
+  /** Looks that are left after the page's menu has come or gone. */
+  private more = 0;
+
   /** A frame has been drawn. Is it time for a look? */
   due(): boolean { return --this.waits <= 0 && (!this.rests || this.reason); }
 
@@ -65,20 +90,27 @@ export class LensNews {
   changed(): void { this.reason = true; }
 
   /** Something may be different now: the page's menu was open, or its picture has another shape. */
-  again(waits = LATER): void { this.waits = Math.min(Math.max(this.waits, 1), waits); this.vain = 0; this.rests = false; }
+  again(waits = LATER): void { this.waits = Math.min(Math.max(this.waits, 1), waits); this.vain = 0; this.rests = false; this.more = 2; }
 
   /** On its way: no other one until it is here. */
   sent(): void { this.waits = Infinity; this.reason = false; }
 
-  /** Null: no spots to be seen, something was in the way. Returns whether another lens is known now. */
-  take(lens: Lens | null): boolean {
+  /** Null: no spots to be seen, something was in the way. `shade`: one side is darker. Returns whether another lens is known now. */
+  take(lens: Lens | null, shade = false): boolean {
+    if (shade) lens = { strength: lens?.strength || 1, bend: lens?.strength ? lens.bend : EVEN };
     if (!lens) { this.waits = Math.min(LONG, LATER * 2 ** ++this.vain); this.rests = this.waits === LONG; return false; }
     this.vain = 0;
     this.rests = false;
     const known = this.doubt;
     this.doubt = lens;
     const now = lens.strength ? lens.bend : null;
-    if (!differ(now, this.bend, LEAST)) { this.doubt = null; this.waits = LONG; this.rests = !this.bend; return false; }
+    if (!differ(now, this.bend, LEAST)) {
+      this.doubt = null;
+      this.waits = this.more ? FADES : shade ? SHADE_AGAIN : LONG;
+      this.rests = !this.bend && !this.more;
+      if (this.more) this.more--;
+      return false;
+    }
     if (!known || differ(now, known.strength ? known.bend : null, ALIKE)) { this.waits = LATER; return false; }
     this.doubt = null;
     this.bend = now;
@@ -126,9 +158,9 @@ export class GpuLens {
     device.queue.submit([encoder.finish()]);
     for (const t of small) t.destroy();
     buffer.mapAsync(0x1).then(() => {
-      const all = new Uint8Array(buffer.getMappedRange()), lens = this.closed ? null : lensIn(all.subarray(0, ROW * SIDE), all.subarray(ROW * SIDE), SIDE);
+      const all = new Uint8Array(buffer.getMappedRange()), [lit, dark] = [all.subarray(0, ROW * SIDE), all.subarray(ROW * SIDE)], lens = this.closed ? null : lensIn(lit, dark, SIDE), shade = !this.closed && shaded(lit, dark);
       buffer.destroy();
-      if (!this.closed && news.take(lens)) this.found(news.bend);
+      if (!this.closed && news.take(lens, shade)) this.found(news.bend);
     }, () => { news.take(null); }); // the card is gone, or the session is over
   }
 

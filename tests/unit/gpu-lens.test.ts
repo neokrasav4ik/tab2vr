@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Matrix4 } from 'three';
-import { growOf, LensNews, reachOf, straightAhead } from '../../src/core/gpu-lens';
+import { growOf, LensNews, reachOf, shaded, straightAhead } from '../../src/core/gpu-lens';
 import { partOf } from '../../src/core/gpu-canvas';
+import { SPOTS } from '../../src/core/lens-check';
 
 const eye = (m: number) => { const p = new Matrix4().makePerspective(-1, 1, 1, -1, 0.1, 100); p.elements[8] = m; p.elements[9] = -0.2; return { matrixWorld: new Matrix4(), projectionMatrix: p }; };
 const bulge = { strength: 1.4, bend: { a: 0.7, x: 0.2, y: 0.1 } }, none = { strength: 0, bend: { a: 1, x: 0, y: 0 } };
@@ -53,12 +54,41 @@ describe('a page on WebGPU that bends its picture', () => {
     expect(looks(10_000, none)).toBe(1);
     news.changed();
     expect(looks(10_000, none)).toBe(1);
-    news.again(); // its menu has been open
-    expect(looks(10_000, none)).toBe(1);
+    news.again(); // its menu has been open: what comes with one may come slowly
+    expect(looks(10_000, none)).toBe(3);
     news.again();
     expect(looks(100_000, null)).toBeLessThan(9);
     news.again();
-    expect(looks(100, bulge)).toBe(3); // two to believe it, and one with the new lenses
+    expect(looks(100, bulge)).toBe(4); // two to believe it, one with the new lenses, and one for what comes slowly
     expect(looks(10_000, bulge)).toBeGreaterThan(3); // the page may set it otherwise
+  });
+
+  it('a page that darkens one side of its picture gets even lenses too, as long as it does', () => {
+    const news = new LensNews();
+    expect([news.take(none, true), news.take(null, true)]).toEqual([false, true]);
+    expect([news.bend, reachOf(news.bend!)]).toEqual([{ a: 1, x: 0, y: 0 }, 1]);
+    expect(news.take(none, true)).toBe(false);
+    expect([news.take(none), news.take(none), news.bend]).toEqual([false, true, null]);
+    news.take(bulge, true); news.take(bulge, true);
+    expect(news.bend, 'a lens stays one').toEqual(bulge.bend);
+  });
+
+  it('one side is darker: steadily across the picture, and not by a hand, a glow or dark corners', () => {
+    const side = 256, dark = new Uint8Array(side * side * 4).fill(10);
+    const see = (light: (x: number, y: number) => number) => {
+      const lit = dark.slice();
+      for (const [x, y] of SPOTS) for (let j = -4; j < 4; j++) for (let i = -4; i < 4; i++) {
+        const k = ((Math.round((y + 1) * side / 2) + j) * side + Math.round((x + 1) * side / 2) + i) * 4;
+        lit.fill(10 + 240 * light(x, y), k, k + 3);
+      }
+      return shaded(lit, dark);
+    };
+    expect(see((x) => Math.min(1, 0.15 + Math.max(0, x + 0.6) * 1.2)), 'from the left').toBe(true);
+    expect(see((x) => Math.min(1, 0.15 + Math.max(0, 0.6 - x) * 1.2)), 'from the right').toBe(true);
+    expect(see(() => 1)).toBe(false);
+    expect(see((x, y) => 1 / (1 + x * x + y * y) ** 2), 'corners').toBe(false);
+    expect(see((x) => (x < -0.5 ? 0.1 : 1)), 'a hand').toBe(false);
+    expect(see((x) => 0.9 + x * 0.1), 'hardly').toBe(false);
+    expect(see(() => 0), 'nothing to be seen').toBe(false);
   });
 });
