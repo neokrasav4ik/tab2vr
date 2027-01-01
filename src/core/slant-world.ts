@@ -50,15 +50,15 @@ export function groundOf(met: readonly Met[], was = Infinity, about = 0): Ground
  * up: there it would be upside down, or look up. */
 export function tallOf({ up, matrixWorld: { elements: e } }: Pick<Flat, 'up' | 'matrixWorld'>): 1 | 2 { return up && isZ({ up }) && e[6]! > 0 && e[10]! > LEAST ? 2 : 1; }
 
-/** Null: this camera shows no world at a slant, or not one for a picture of these `shapes`, as a lamp's view of its shadows. */
-export function standOf(camera: Flat, shapes: readonly number[], ground: Ground = { level: 0, top: 0 }): Stand | null {
+/** Null: this camera shows no world at a slant, or not one for a picture of these `shapes`, as a lamp's view of its shadows. `closer`: see `Known`. */
+export function standOf(camera: Flat, shapes: readonly number[], ground: Ground = { level: 0, top: 0 }, closer = 1): Stand | null {
   const e = camera.matrixWorld.elements, p = camera.projectionMatrix.elements, tall = tallOf(camera), down = e[8 + tall]!;
   if (p[15] !== 1 || !(down > LEAST && down < MOST) || e[4 + tall]! <= 0) return null;
   const width = 2 / p[0]!, height = 2 / p[5]!;
   if (!(width > 0 && height > 0) || !shapes.some((s) => Math.abs(width / height / s - 1) <= 0.02)) return null;
   const from = placeIn(camera, 0, 0), way = (from[tall] - ground.level) / down;
   const far = way > camera.near && way < camera.far ? way : Math.max(camera.near, 0) + height * GUESS;
-  return { middle: from.map((v, k) => v - e[8 + k]! * far) as V3, away: Math.max(height / 2 / HALF, (ground.top - ground.level) / down / ROOM), width, height };
+  return { middle: from.map((v, k) => v - e[8 + k]! * far) as V3, away: Math.max((height * closer) / 2 / HALF, (ground.top - ground.level) / down / ROOM), width, height };
 }
 
 /** Where the camera's plane is that a spot of its picture, -1..1, looks from. */
@@ -67,7 +67,12 @@ function placeIn(camera: Flat, x: number, y: number): V3 {
   return [0, 1, 2].map((k) => e[12 + k]! + e[k]! * right + e[4 + k]! * up) as V3;
 }
 
-interface Known { own: PerspectiveCamera; stand: Stand | null; scene: Scene | null; ground: Ground | null; next: Ground | null;
+interface Known {
+  /** What the camera showed the last time; and, while the picture is narrower than it was, what it showed right before that: a page that wants as much
+   * beside the middle as on a wide window shows more above and below it instead. To the player, who can look around, all would only be further away than
+   * on the flat screen, so he stands `closer` by as much. */
+  saw: { shape: number; height: number } | null; wide: { shape: number; height: number } | null; closer: number;
+  own: PerspectiveCamera; stand: Stand | null; scene: Scene | null; ground: Ground | null; next: Ground | null;
   /** Which way the last looks say that all has gone, and how many of them; how high the page's camera was when the ground was found, and where at the last look. */
   way: number; looks: number; high: number; last: V3 | null;
   job: Generator<void, Met[]> | null; seen: number; at: number; bite: number }
@@ -119,13 +124,14 @@ export class SlantWorlds {
     if (!known) {
       const C = this.Camera ??= this.find(camera);
       if (!C) return null;
-      known = { own: new C(), stand: null, scene: null, ground: null, next: null, way: 0, looks: 0, high: 0, last: null, job: null, seen: 0, at: -Infinity, bite: -Infinity };
+      known = { saw: null, wide: null, closer: 1, own: new C(), stand: null, scene: null, ground: null, next: null, way: 0, looks: 0, high: 0, last: null, job: null, seen: 0, at: -Infinity, bite: -Infinity };
       this.made.set(camera, known);
       this.ours.set(known.own, camera);
     }
     if (known.scene !== scene) Object.assign(known, { scene, ground: null, next: null, job: null, seen: 0, at: -Infinity });
     this.look(known, scene, camera);
-    const { own } = known, stand = standOf(camera, shapes, known.ground ?? undefined)!;
+    reshaped(known, camera);
+    const { own } = known, stand = standOf(camera, shapes, known.ground ?? undefined, known.closer)!;
     known.stand = stand;
     const { middle, away, width, height } = stand, e = camera.matrixWorld.elements;
     camera.matrixWorld.decompose(own.position, own.quaternion, own.scale);
@@ -188,6 +194,17 @@ export class SlantWorlds {
       return C && new C().isPerspectiveCamera ? C : null;
     } catch { return null; }
   }
+}
+
+/** Only what changes together with the shape of the picture is due to it: later the player may go nearer and further as he likes. */
+export function reshaped(known: Pick<Known, 'saw' | 'wide' | 'closer'>, camera: Pick<Flat, 'projectionMatrix'>): void {
+  const p = camera.projectionMatrix.elements, { saw } = known, now = known.saw = { shape: p[5]! / p[0]!, height: 2 / p[5]! };
+  if (!saw || Math.abs(now.shape / saw.shape - 1) < 0.01) return;
+  if (now.shape < saw.shape) known.wide ??= saw;
+  const { wide } = known;
+  if (!wide) return;
+  if (now.shape > wide.shape * 0.99) { known.wide = null; known.closer = 1; return; }
+  known.closer = Math.min(1, known.closer * (saw.height / now.height));
 }
 
 function* heights(scene: Scene, camera: OrthographicCamera): Generator<void, Met[]> {

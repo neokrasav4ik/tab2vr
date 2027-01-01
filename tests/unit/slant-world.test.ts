@@ -1,6 +1,6 @@
 import { BoxGeometry, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { groundOf, SlantWorlds, standOf } from '../../src/core/slant-world';
+import { groundOf, SlantWorlds, standOf, reshaped } from '../../src/core/slant-world';
 import { WorldUp } from '../../src/core/world-up';
 
 const slanted = (from: [number, number, number], at: [number, number, number], high = 10, shape = 16 / 9) => {
@@ -44,6 +44,17 @@ describe('standOf', () => {
     expect(standOf(eye, [16 / 9])).toBeNull();
     for (const c of [wide, eye]) expect(standOf(c, shapes)!.away).toBeCloseTo(standOf(wide, [16 / 9])!.away, 5);
     expect(standOf(slanted([40, 30, 45], [10, 0, 15], 10, 1.2), shapes)).toBeNull();
+  });
+  it('is no further away when the page shows more above and below in a narrow picture, and the zoom still counts', () => {
+    const known: Parameters<typeof reshaped>[0] = { saw: null, wide: null, closer: 1 }, see = (high: number, shape: number) => { reshaped(known, slanted([0, 10, 10], [0, 0, 0], high, shape)); return known.closer * high; };
+    expect(see(10, 16 / 9)).toBeCloseTo(10);
+    expect(see(8, 16 / 9)).toBeCloseTo(8);
+    expect(see(12, 0.93)).toBeCloseTo(8);
+    expect(see(6, 0.93)).toBeCloseTo(4);
+    expect(see(4, 16 / 9)).toBeCloseTo(4);
+    expect(see(4, 0.93)).toBeCloseTo(4); // one that only gets narrower
+    const camera = slanted([0, 10, 10], [0, 0, 0], 12, 0.93);
+    expect(standOf(camera, [0.93], undefined, 2 / 3)!.away).toBeCloseTo(standOf(slanted([0, 10, 10], [0, 0, 0], 8, 0.93), [0.93])!.away);
   });
   it('is not for gauges, a map from above, a lamp, or a camera with perspective', () => {
     expect(standOf(slanted([0, 5, 20], [0, 5, 0]), [16 / 9])).toBeNull();
