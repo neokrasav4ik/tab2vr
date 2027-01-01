@@ -51,12 +51,14 @@ const sharp = (page: Page) => page.evaluate(() => {
   return { x: width / eye.width, y: height / eye.height };
 });
 
+/** For its first 150 frames a page whose lens has changed may be told a square, to see whether it takes an eye for a phone held upright. */
+const expectShape = (page: Page) => expect.poll(async () => { const { x, y } = await sharp(page); return Math.abs(x / y - 1); }, { message: 'the shape of the eye', timeout: 20_000 }).toBeLessThan(0.02);
+
 for (const [puts, what] of [['frame', 'only in the next frame'], ['note', 'in its own next frame, of which nobody hears when it is told']] as const) test(`a page that takes the size of its window ${what} gets that of the eye, too`, async ({ page }) => {
   await open(page, `limit=500&puts=${puts}`);
   await card(page, 2);
   await expect.poll(async () => (await sharp(page)).y, { timeout: 12_000 }).toBeGreaterThan(1.1);
-  const { x, y } = await sharp(page);
-  expect(Math.abs(x / y - 1), 'the shape of the eye').toBeLessThan(0.02);
+  await expectShape(page);
   const { left, right } = await eyes(page, 'red');
   expect(Math.min(left.count, right.count)).toBeGreaterThan(100);
   await page.evaluate(() => window.__tab2vr.exit());
@@ -68,8 +70,7 @@ test('a page that asks for its window in every frame and never hears of a new on
   await open(page, 'puts=always');
   await card(page, 2);
   await expect.poll(async () => (await sharp(page)).y, { timeout: 30_000 }).toBeGreaterThan(1.1);
-  const { x, y } = await sharp(page);
-  expect(Math.abs(x / y - 1), 'the shape of the eye').toBeLessThan(0.02);
+  await expectShape(page);
   const { left, right } = await eyes(page, 'red');
   expect(Math.min(left.count, right.count)).toBeGreaterThan(100);
   expect(await page.evaluate(() => document.querySelector<HTMLElement>('i[data-at]')!.dataset['at']), 'the window for all the rest').toBe('640 360');
@@ -109,8 +110,7 @@ test('a page that takes the size of what its canvas is in just now gets that of 
     box.append(canvas);
   });
   await expect.poll(async () => (await sharp(page)).y, { timeout: 20_000 }).toBeGreaterThan(1.1);
-  const { x, y } = await sharp(page);
-  expect(Math.abs(x / y - 1), 'the shape of the eye').toBeLessThan(0.02);
+  await expectShape(page);
 });
 
 for (const [query, what] of [['', ''], ['&kept', ', also when it has kept a function of Math since its start']] as const) test(`a page with a limit for a monitor draws as sharp as the eye when the card is quick${what}`, async ({ page }) => {
@@ -119,8 +119,7 @@ for (const [query, what] of [['', ''], ['&kept', ', also when it has kept a func
   expect((await sharp(page)).y).toBeLessThan(0.75);
   await card(page, 2);
   await expect.poll(async () => (await sharp(page)).y, { timeout: 12_000 }).toBeGreaterThan(1.1);
-  const { x, y } = await sharp(page);
-  expect(Math.abs(x / y - 1), 'the shape of the eye').toBeLessThan(0.02);
+  await expectShape(page);
   const { left, right } = await eyes(page, 'red');
   expect(Math.min(left.count, right.count)).toBeGreaterThan(100);
   await expect.poll(() => page.evaluate(() => (window as unknown as { __fixture: Inside }).__fixture.cabin.outside.samples), { message: 'smooth edges', timeout: 12_000 }).toBe(4);
