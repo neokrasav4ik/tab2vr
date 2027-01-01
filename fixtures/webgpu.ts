@@ -319,9 +319,9 @@ if (mode === 'pipeline' || mode === 'closed') {
     early = () => { renderer.setRenderTarget(sky); quad.render(renderer); renderer.setRenderTarget(null); };
     pipeline = new THREE.RenderPipeline(renderer, texture(sky.texture, screenUV).r.greaterThan(0.5).select(vec4(0.8, 0, 0.8, 1), world));
   } else if (params.has('dusk')) { // its left side is dark, as behind a list of results, until `__dusk(0)`
-    const dusk = uniform(1);
+    const dusk = uniform(1), gain = uniform(Number(params.get('dusk') || 1)); // `&dusk=40`: a page with a strong exposure, where white stays white in the shade
     (window as unknown as { __dusk: (v: number) => void }).__dusk = (v) => { dusk.value = v; };
-    pipeline = new THREE.RenderPipeline(renderer, vec4(picture.rgb.mul(float(1).sub(float(1).sub(smoothstep(0.3, 0.6, screenUV.x)).mul(0.93).mul(dusk))), 1));
+    pipeline = new THREE.RenderPipeline(renderer, vec4(picture.rgb.mul(gain).mul(float(1).sub(float(1).sub(smoothstep(0.3, 0.6, screenUV.x)).mul(0.93).mul(dusk))).div(gain.sub(1).mul(0.2).add(1)), 1));
   } else pipeline = new THREE.RenderPipeline(renderer, mode === 'closed' ? Fn(() => vec4(picture.rgb, world.a))() : picture);
 }
 const trail = uniform(0.98);

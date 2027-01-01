@@ -79,7 +79,7 @@ describe('a page on WebGPU that bends its picture', () => {
       const lit = dark.slice();
       for (const [x, y] of SPOTS) for (let j = -4; j < 4; j++) for (let i = -4; i < 4; i++) {
         const k = ((Math.round((y + 1) * side / 2) + j) * side + Math.round((x + 1) * side / 2) + i) * 4;
-        lit.fill(10 + 240 * light(x, y), k, k + 3);
+        lit.fill(10 + 200 * light(x, y), k, k + 3);
       }
       return shaded(lit, dark);
     };
@@ -89,6 +89,7 @@ describe('a page on WebGPU that bends its picture', () => {
     expect(see((x, y) => 1 / (1 + x * x + y * y) ** 2), 'corners').toBe(false);
     expect(see((x) => (x < -0.5 ? 0.1 : 1)), 'a hand').toBe(false);
     expect(see((x) => 0.9 + x * 0.1), 'hardly').toBe(false);
-    expect(see(() => 0), 'nothing to be seen').toBe(false);
+    expect(see(() => 0), 'nothing to be seen: brighter').toBe(4);
+    expect(see(() => 1.2), 'white, whatever the shade: darker').toBe(0.25);
   });
 });

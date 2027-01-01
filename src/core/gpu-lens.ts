@@ -19,14 +19,17 @@ const WIDEST = 0.4; // of the page's lens
 const SHADED = 0.6; // as bright as this or less on one side, next to the other
 const SHADE_AGAIN = 360; // frames until a shade is looked at again
 const FADES = 72; // and after a menu has come, whose shade may come slowly
+const WHITE = 700, BLACK = 200; // of 765: brighter or darker spots don't tell how much of them a shade takes
+const DIMMER = 4; // times, until they do
+const DIM_TRIES = 6, DIM_LEAST = 1 / 4096;
 const EVEN: Bend = { a: 1, x: 0, y: 0 };
 const LARGEST = 8192; // pixels: any card can have such a picture
 
 const CODE = `
-@group(0) @binding(0) var<uniform> spots: array<vec4f, ${SPOTS.length}>;
+@group(0) @binding(0) var<uniform> spots: array<vec4f, ${SPOTS.length + 1}>;
 @vertex fn whole(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0); }
 @fragment fn dots(@builtin(position) at: vec4f) -> @location(0) vec4f {
-  for (var i = 0u; i < ${SPOTS.length}u; i++) { let s = spots[i]; if (all(at.xy >= s.xy) && all(at.xy < s.zw)) { return vec4f(1.0); } }
+  for (var i = 0u; i < ${SPOTS.length}u; i++) { let s = spots[i]; if (all(at.xy >= s.xy) && all(at.xy < s.zw)) { return vec4f(spots[${SPOTS.length}].xxx, 1.0); } }
   return vec4f(0.0, 0.0, 0.0, 1.0);
 }
 @group(0) @binding(0) var picture: texture_2d<f32>;
@@ -54,9 +57,9 @@ export function growOf(eyes: readonly Eye[], k: number, width: number, height: n
 
 /**
  * Is one side of the picture darker than the other, steadily from edge to edge? `lit` and `dark`: RGBA with and without the spots. Something in front of a spot, like a
- * hand, takes away only that one; dark corners are the same on both sides.
+ * hand, takes away only that one; dark corners are the same on both sides. Spots that are white even in the shade show nothing: a number, how many times as bright they have to be.
  */
-export function shaded(lit: ArrayLike<number>, dark: ArrayLike<number>, side = SIDE): boolean {
+export function shaded(lit: ArrayLike<number>, dark: ArrayLike<number>, side = SIDE): boolean | number {
   const light = ([x, y]: readonly [number, number]) => {
     const all: number[] = [], [i0, j0] = [Math.round(((x + 1) / 2) * side), Math.round(((y + 1) / 2) * side)], r = Math.round((SPOT * side) / 4);
     for (let j = j0 - r; j < j0 + r; j++) for (let i = i0 - r; i < i0 + r; i++) { const k = (j * side + i) * 4; all.push(lit[k]! + lit[k + 1]! + lit[k + 2]! - dark[k]! - dark[k + 1]! - dark[k + 2]!); }
@@ -65,7 +68,9 @@ export function shaded(lit: ArrayLike<number>, dark: ArrayLike<number>, side = S
   const row = SPOTS.filter(([, y]) => !y).sort(([p], [q]) => p - q).map(light), middle = SPOTS.filter(([x]) => !x).map(light);
   if (row[0]! > row.at(-1)!) row.reverse();
   const most = Math.max(...row), near = most * 0.05;
-  return most > 60 && row[0]! > most * 0.03 && row[0]! < row.at(-1)! * SHADED && row.every((v, i) => !i || v > row[i - 1]! - near) && row[1]! < most * 0.97
+  if (most > WHITE) return 1 / DIMMER;
+  if (most < BLACK) return DIMMER;
+  return row[0]! > most * 0.03 && row[0]! < row.at(-1)! * SHADED && row.every((v, i) => !i || v > row[i - 1]! - near) && row[1]! < most * 0.97
     && middle.some((v) => v > row[1]! - near * 2 && v < row[2]! + near * 2);
 }
 
@@ -80,6 +85,11 @@ export class LensNews {
   private rests = false;
   private reason = false;
 
+  private dims = 0;
+
+  /** The spots were too bright or too dark to show a shade: they are another time. */
+  dimmed(): void { if (this.dims++ < DIM_TRIES) { this.waits = LATER; this.rests = false; } }
+
   /** Looks that are left after the page's menu has come or gone. */
   private more = 0;
 
@@ -90,7 +100,7 @@ export class LensNews {
   changed(): void { this.reason = true; }
 
   /** Something may be different now: the page's menu was open, or its picture has another shape. */
-  again(waits = LATER): void { this.waits = Math.min(Math.max(this.waits, 1), waits); this.vain = 0; this.rests = false; this.more = 2; }
+  again(waits = LATER): void { this.waits = Math.min(Math.max(this.waits, 1), waits); this.vain = 0; this.rests = false; this.more = 2; this.dims = 0; }
 
   /** On its way: no other one until it is here. */
   sent(): void { this.waits = Infinity; this.reason = false; }
@@ -125,7 +135,9 @@ const differ = (a: Bend | null, b: Bend | null, by: number): boolean => (!a || !
 export class GpuLens {
   readonly news = new LensNews();
   /** While the page's pipeline runs for a look. */
-  private spots: boolean | null = null;
+  private spots: number | null = null;
+  /** How bright those are that look for a shade. */
+  private dim = 0.25;
   private painted = false;
   private readonly dots = new Map<GPUTextureFormat, GPURenderPipeline>();
   private shrink: GPURenderPipeline | null = null;
@@ -145,22 +157,24 @@ export class GpuLens {
     const small: GPUTexture[] = [];
     this.painted = false;
     try {
-      for (const spots of [true, false]) {
+      for (const spots of [1, 0, this.dim]) {
         this.spots = spots;
         const picture = run();
         if (!this.painted || !picture) break;
         small.push(this.shrunk(device, picture));
       }
     } finally { this.spots = null; }
-    if (small.length < 2) { for (const t of small) t.destroy(); news.take(null); return; }
-    const buffer = device.createBuffer({ size: ROW * SIDE * 2, usage: 0x1 | 0x8 }), encoder = device.createCommandEncoder(); // MAP_READ | COPY_DST
+    if (small.length < 3) { for (const t of small) t.destroy(); news.take(null); return; }
+    const buffer = device.createBuffer({ size: ROW * SIDE * 3, usage: 0x1 | 0x8 }), encoder = device.createCommandEncoder(); // MAP_READ | COPY_DST
     small.forEach((texture, i) => { encoder.copyTextureToBuffer({ texture }, { buffer, offset: i * ROW * SIDE, bytesPerRow: ROW }, [SIDE, SIDE]); });
     device.queue.submit([encoder.finish()]);
     for (const t of small) t.destroy();
     buffer.mapAsync(0x1).then(() => {
-      const all = new Uint8Array(buffer.getMappedRange()), [lit, dark] = [all.subarray(0, ROW * SIDE), all.subarray(ROW * SIDE)], lens = this.closed ? null : lensIn(lit, dark, SIDE), shade = !this.closed && shaded(lit, dark);
+      const all = new Uint8Array(buffer.getMappedRange()), [lit, dark, dim] = [0, 1, 2].map((i) => all.subarray(i * ROW * SIDE, (i + 1) * ROW * SIDE)) as [Uint8Array, Uint8Array, Uint8Array];
+      const lens = this.closed ? null : lensIn(lit, dark, SIDE), shade = !this.closed && shaded(dim, dark);
       buffer.destroy();
-      if (!this.closed && news.take(lens, shade)) this.found(news.bend);
+      if (!this.closed && news.take(lens, shade === true)) this.found(news.bend);
+      if (typeof shade === 'number' && lens) { const to = Math.min(1, Math.max(DIM_LEAST, this.dim * shade)); if (to !== this.dim) { this.dim = to; news.dimmed(); } }
     }, () => { news.take(null); }); // the card is gone, or the session is over
   }
 
@@ -174,8 +188,8 @@ export class GpuLens {
     const pass = encoder.beginRenderPass({ colorAttachments: [{ view: flat(first), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
     if (this.spots) {
       const pipeline = this.dotsFor(device, first.format), at = (n: number, size: number) => Math.round(((n + 1) / 2) * size);
-      const buffer = device.createBuffer({ size: SPOTS.length * 16, usage: 0x40 | 0x8 }); // UNIFORM | COPY_DST
-      device.queue.writeBuffer(buffer, 0, new Float32Array(SPOTS.flatMap(([x, y]) => [at(x - SPOT, width), at(y - SPOT, height), at(x + SPOT, width), at(y + SPOT, height)])));
+      const buffer = device.createBuffer({ size: (SPOTS.length + 1) * 16, usage: 0x40 | 0x8 }); // UNIFORM | COPY_DST
+      device.queue.writeBuffer(buffer, 0, new Float32Array(SPOTS.flatMap(([x, y]) => [at(x - SPOT, width), at(y - SPOT, height), at(x + SPOT, width), at(y + SPOT, height)]).concat(this.spots, 0, 0, 0)));
       this.mine.push(buffer);
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer } }] }));

@@ -1700,17 +1700,19 @@ for (const mode of ['pipeline', 'raf', 'steps']) test(`${mode}: what the page la
   expect(errors).toEqual([]);
 });
 
-test('a page that darkens one side of its picture, as behind a list of results: what stands there is as bright for one eye as for the other', async ({ page }) => {
-  const errors = await open(page, 'mode=pipeline&dusk'), said = async () => (await report(page)).log.join();
+for (const gain of ['1', '40']) test(`a page that darkens one side of its picture, as behind a list of results: what stands there is as bright for one eye as for the other, exposure ${gain}`, async ({ page }) => {
+  const errors = await open(page, `mode=pipeline&dusk=${gain}`), said = async () => (await report(page)).log.join();
   await headsetLenses(page);
   await enterVr(page);
   await zeroSettled(page);
   await expect.poll(said, { timeout: 40_000 }).toContain('darkens one side of it');
   const before = await xrFrames(page);
   await expect.poll(() => xrFrames(page), { timeout: 20_000 }).toBeGreaterThan(before + 3);
-  const { left, right } = await eyes(page, 'red');
-  expect(Math.min(left.count, right.count)).toBeGreaterThan(50);
-  expect(Math.max(left.count, right.count) / Math.min(left.count, right.count), 'the box').toBeLessThan(1.25);
+  if (gain === '1') { // with the strong exposure the box is white, not red
+    const { left, right } = await eyes(page, 'red');
+    expect(Math.min(left.count, right.count)).toBeGreaterThan(50);
+    expect(Math.max(left.count, right.count) / Math.min(left.count, right.count), 'the box').toBeLessThan(1.25);
+  }
   await page.evaluate(() => {
     (window as unknown as { __dusk: (v: number) => void }).__dusk(0);
     (window.__tab2vr as unknown as { eyePipeline: { lensAgain(): void } }).eyePipeline.lensAgain(); // the menu has gone
