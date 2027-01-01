@@ -51,6 +51,31 @@ describe('a page that goes along beside somebody who runs', () => {
     expect(high.run(6000, high.along)).toBe(0);
   });
 
+  it('does not go back and forth when the page widens its lens a little with the speed', () => {
+    const s = stage(33); let t = 0;
+    const off = s.run(6000, s.along);
+    expect(off).toBeGreaterThan(4);
+    const sway = (dt: number) => { s.along(dt); s.cam.fov = 35 + 3 * Math.sin((t += dt) * 2); s.cam.updateProjectionMatrix(); };
+    for (let i = 0; i < 300; i++) expect(Math.abs(s.run(14, sway) - off)).toBeLessThan(0.01);
+    s.cam.fov = 50; s.cam.updateProjectionMatrix();
+    expect(s.run(2000)).toBe(0);
+  });
+
+  it('keeps his share of the way when the camera comes nearer and goes away again, without a jump', () => {
+    const s = stage(); let was = s.run(6000, s.along), most = 0;
+    const share = was / 15;
+    for (let i = 0; i < 200; i++) { const off = s.run(14, (dt) => { s.along(dt); if (s.cam.position.z > 6) s.cam.position.z -= 5 * dt; }); most = Math.max(most, Math.abs(off - was)); was = off; }
+    expect(was / s.cam.position.z).toBeCloseTo(share, 1);
+    expect(s.cam.position.z - was, 'not into him').toBeGreaterThan(3);
+    expect(most).toBeLessThan(0.1);
+  });
+
+  it('goes by the lens of the page, also where the matrix of its camera is that of an eye', () => {
+    const s = stage();
+    const off = s.run(6000, (dt) => { s.along(dt); s.cam.projectionMatrix.makePerspective(-0.1, 0.1, 0.1, -0.1, 0.1, 300); });
+    expect(off).toBeGreaterThan(5);
+  });
+
   it('does not put him into a wall on the way', () => {
     const s = stage(), wall = box(400, 8, 0.5, 0, 2, 10);
     s.scene.add(wall);
