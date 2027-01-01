@@ -33,6 +33,7 @@ import { OverPicture } from './over-picture';
 import { type GpuOver, GpuScreen } from './gpu-screen';
 import { Graphics } from './graphics';
 import { HeadBlur } from './head-blur';
+import { LensReaders } from './lens-readers';
 import { HeadCamera } from './head-camera';
 import { CAREFUL_NAMES, pedalNames, HoldButton, MenuPresses, readHands, VirtualGamepad, type Hand } from './input';
 import { ButtonHelp } from './button-help';
@@ -575,7 +576,15 @@ export class Tab2VR {
       this.ui.unreached = () => !!this.controls && !this.pressesHud;
       const by = (c: HTMLCanvasElement) => this.views.find((v) => v.renderer.domElement === c);
       this.ui.other = (c) => { const v = by(c); return !!v && !!this.active && v !== this.active; };
-      this.ui.through = () => { const c = this.active?.camera; return c ? { world: [...c.matrixWorld.elements], lens: [...c.projectionMatrix.elements] } : null; };
+      this.ui.through = () => {
+        const c = this.active?.camera, h = this.headCamera, readers = h?.applied && h.camera === c ? h.readers : null;
+        return c ? { world: [...c.matrixWorld.elements], own: this.ownLens(c), ...(readers && !readers.failed ? readers.lens : { lens: [...c.projectionMatrix.elements] }) } : null;
+      };
+      this.ui.looked = (trial, moved) => {
+        const h = this.headCamera;
+        if (h && !h.readers && h.widened > 1.1) h.readers = new LensReaders(h.camera, win, (n) => { this.log.info(`menu screen: who places the marks has been found (${n}), they go by the lens of the monitor now`); });
+        h?.readers?.looked(trial, moved);
+      };
       this.ui.worldOn = () => this.canvasCopies?.shownOn ?? null;
       this.ui.gameCanvas = () => { const c = this.active?.renderer.domElement; return c?.isConnected ? c : win.document.querySelector('canvas'); }; // some show their finished picture on another one
       this.ui.solid = (c) => { const v = by(c); return !!v && (!seesThrough(v) || v.renderer.getContext?.()?.getContextAttributes?.()?.alpha === false || (v === this.active && !!this.behind?.page.shown)); };
@@ -782,7 +791,7 @@ export class Tab2VR {
       const scenes = (args[0] as Scene)?.isScene ? 1 : 0;
       v.depth++;
       v.scenes += scenes;
-      try { if (self.quiet && self.active === v) self.quiet.draw(() => self.onRender(v, args)); else self.onRender(v, args); } finally { v.depth--; v.scenes -= scenes; }
+      try { const { quiet, headCamera } = self, draw = () => { self.onRender(v, args); }, shown = quiet && self.active === v ? () => { quiet.draw(draw); } : draw; if (headCamera?.readers) headCamera.readers.aside(shown); else shown(); } finally { v.depth--; v.scenes -= scenes; }
       if (self.active && self.active !== v && !v.depth) self.ui.drewBeside(renderer.domElement);
       if (!v.depth && !self.eyeFrames?.last?.isPlaying) { v.usedAt = win.performance.now(); if (self.session && self.active !== v) self.seeNext(v); }
     };

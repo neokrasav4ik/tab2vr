@@ -37,4 +37,10 @@ describe('a canvas with marks on things of the world', () => {
     expect(steady[82 * SIZE + 8]).toBe(1);
     expect(steady[41 * SIZE + 3]).toBe(0);
   });
+  it('a wider lens for those who place the marks shows in how far they go to the side', () => {
+    const t = new TiedCanvases(SIZE), wide = { ...turned(0), lens: LENS.map((v, i) => (i === 0 || i === 5 ? v / 2 : v)) }, before = { through: turned(0), pieces: [{ x: 64, y: 56, w: 8, h: 4 }] };
+    expect(t.moved(before, wide, [{ x: 54, y: 56, w: 8, h: 4 }])).toBe(true); // a name below its thing: that one is as high as the middle
+    expect(t.moved(before, wide, before.pieces)).toBe(false);
+    expect(t.moved({ ...before, pieces: [{ x: 45, y: 56, w: 8, h: 4 }] }, wide, [{ x: 45, y: 56, w: 8, h: 4 }])).toBeNull(); // it would not go to the side anyway
+  });
 });

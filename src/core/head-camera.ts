@@ -2,6 +2,7 @@
 // For pages that draw only what their camera sees (trees, grass, reflections): turning the head would show holes.
 // The page finds its camera as it left it: the head is added when it updates the camera's matrix, and taken away after the frame.
 import type { Matrix4 } from 'three';
+import type { LensReaders } from './lens-readers';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
 import type { PerspectiveCamera } from './three';
@@ -38,6 +39,10 @@ export class HeadCamera {
    * taken for the page's own view. From then on only the camera's matrices have the head, and the page finds its own place in the camera at any time.
    */
   apart = false;
+  /** Who of the page reads the wide lens and needs its own. */
+  readers: LensReaders | null = null;
+  /** So many times longer is the page's own lens than the one it had in its last frame. */
+  widened = 1;
   /** The last places of the head, each with the page's own. */
   private readonly heads: number[][] = [];
 
@@ -65,6 +70,7 @@ export class HeadCamera {
 
   endFrame(): void {
     this.armed = false;
+    this.readers?.end();
     if (!this.applied) return;
     this.applied = false;
     const { camera: c, saved } = this;
@@ -77,6 +83,8 @@ export class HeadCamera {
 
   dispose(): void {
     this.endFrame();
+    this.readers?.dispose();
+    this.readers = null;
     if (this.own) this.camera.updateMatrixWorld = this.update;
     else delete (this.camera as Partial<PerspectiveCamera>).updateMatrixWorld;
   }
@@ -96,6 +104,7 @@ export class HeadCamera {
     saved.pos.copy(c.position);
     saved.quat.copy(c.quaternion);
     if (!this.applied) saved.zoom = c.zoom;
+    this.readers?.end();
     rig.follow(c, this.settings);
     this.applied = true;
     rig.headInPage(c.position, c.quaternion);
@@ -115,6 +124,8 @@ export class HeadCamera {
     c.updateProjectionMatrix();
     this.update.call(c, true);
     this.viewProjection.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
+    this.widened = saved.zoom / c.zoom;
+    this.readers?.begin(this.widened);
     if (!this.apart) return;
     c.position.copy(saved.pos);
     c.quaternion.copy(saved.quat);

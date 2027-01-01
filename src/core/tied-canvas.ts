@@ -3,8 +3,8 @@
 // double with it. What the canvas shows tells them apart: when the view turns, a mark goes the other way, exactly as far as the world behind it.
 import { type Rect } from './page-ui';
 
-/** Through what the page looked when it drew: matrices of three.js. */
-export interface Through { world: ArrayLike<number>; lens: ArrayLike<number> }
+/** Through what the page looked when it drew: matrices of three.js. `own`: the fifth number of its lens as the page has it on a monitor, if it is another one now. */
+export interface Through { world: readonly number[]; lens: readonly number[]; own?: number; /** One with which the page does not draw otherwise: to see who of it places the marks. */ trial?: boolean }
 type At = readonly [x: number, y: number];
 
 const TURNED = 3; // cells that the world has gone: less may be a thing of its own
@@ -12,6 +12,7 @@ const NEAR = 1.25; // cells
 const ALIKE = 2; // cells: its size may change by this much
 const AGO = 20000, MANY = 8; // ms, readings: a busy graphics card may take seconds for one
 const SURE = 4; // readings
+const PLAIN = 2; // cells between the two places that a trial tells apart
 const DOUBT = 0.25; // of a reading: one in which nothing has gone with the world
 const QUICK = 0.35, STAYS = 0.6; // how soon a cell is known, and from when on what is in it stays there
 
@@ -33,6 +34,24 @@ export class TiedCanvases {
   constructor(private readonly size: number, private readonly found: () => void = () => {}) {}
 
   is(canvas: HTMLCanvasElement): boolean { return !!this.known.get(canvas)?.tied; }
+
+  /**
+   * In a trial the lens is wider: have the marks moved as they should? `before`, `now`: what does not stay in its place, in cells. Null: that can't be told.
+   * A name keeps its distance from its thing, mostly below it or above: only how far it goes to the side tells.
+   */
+  moved(before: { through: Through; pieces: readonly Rect[] }, through: Through, now: readonly Rect[]): boolean | null {
+    const { size } = this, { lens, world } = through, same = { world, lens: before.through.lens }, mid = (r: Rect): At => [r.x + r.w / 2, r.y + r.h / 2];
+    let votes = 0;
+    for (const b of before.pieces) {
+      const from = mid(b).map((v) => v / size) as [number, number], [still, gone] = [same, { world, lens }].map((t) => wentTo(from, before.through, t)?.map((v) => v * size));
+      if (!still || !gone || Math.abs(still[0]! - gone[0]!) < PLAIN) continue;
+      const [top, bottom] = [Math.min(still[1]!, gone[1]!) - NEAR * 2, Math.max(still[1]!, gone[1]!) + NEAR * 2];
+      const near = now.filter((p) => Math.abs(p.w - b.w) <= ALIKE && Math.abs(p.h - b.h) <= ALIKE && mid(p)[1] >= top && mid(p)[1] <= bottom)
+        .map((p) => [Math.abs(mid(p)[0] - still[0]!), Math.abs(mid(p)[0] - gone[0]!)] as const).filter((d) => Math.min(...d) <= NEAR * 1.5).sort((p, q) => Math.min(...p) - Math.min(...q))[0];
+      if (near) votes += near[1] < near[0] ? 1 : -1;
+    }
+    return votes ? votes > 0 : null;
+  }
 
   /** What is on it now. `pieces`: in cells. */
   note(canvas: HTMLCanvasElement, filled: ArrayLike<number>, pieces: readonly Rect[], through: Through, now: number): void {

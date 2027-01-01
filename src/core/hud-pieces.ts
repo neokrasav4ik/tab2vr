@@ -4,6 +4,7 @@
 import type { Rect } from './page-ui';
 import { noteUsed, usedOf } from './hud-extent';
 import { pictureOf, type CanvasReader } from './small-copy';
+import type { Marks } from './far-glass';
 import { TiedCanvases, type Through } from './tied-canvas';
 
 const GRID = 96; // cells in a row, and as many rows: where there is something
@@ -15,6 +16,9 @@ const BLIND = 2; // times larger at most, when it is not known how large the let
 const LARGEST = { w: 0.36, h: 0.5, across: 0.92 }; // parts of the screen: a piece at one side, or one in the middle of an edge
 const WORTH = 1.1; // times: less is no difference
 const STEPS = 12;
+const MOST_MARKS = 12;
+const MOSTLY = 0.8;
+const AIM = 6; // cells from the middle
 const MANY = 24; // pieces: it is something else than a HUD, or all of it is full
 const ON_CARD = { w: 512, h: 256 }; // pixels: browsers keep smaller canvases off the graphics card, and to draw on them they would wait for it
 const AT_A_TIME = 1 << 18; // pixels: a menu has two million, and all of them at once take a fifth of a frame
@@ -114,6 +118,9 @@ function joined(list: Rect[]): Rect[] {
   }
   return out;
 }
+
+const aims = (p: Rect): boolean => Math.abs(p.x + p.w / 2 - GRID / 2) <= AIM && Math.abs(p.y + p.h / 2 - GRID / 2) <= AIM && p.w <= AIM * 2 && p.h <= AIM * 2;
+const inside = (x: number, y: number, r: Rect): boolean => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 
 /** Which edge it hangs on: -1 the first one, 1 the other one, 0 none, or both. */
 function side(at: number, long: number, whole: number): number {
@@ -234,7 +241,14 @@ export class HudPieces {
   constructor(private readonly win: Window & typeof globalThis, private readonly reader: CanvasReader, private readonly through: (c: HTMLCanvasElement) => Through | null = () => null, found: () => void = () => {}) { this.tied = new TiedCanvases(GRID, found); }
 
   private readonly hanging = new WeakMap<HTMLCanvasElement, readonly Rect[]>();
-  /** What hangs at the edges of it, pixels of the canvas. */
+  /** The marks have been looked at, in a trial or not; and have they moved with its lens? */
+  looked: ((trial: boolean, moved: boolean | null) => void) | null = null;
+  private readonly plain = new WeakMap<HTMLCanvasElement, { through: Through; pieces: readonly Rect[] }>();
+  private readonly marked = new WeakMap<HTMLCanvasElement, Marks>();
+  /** Where its marks on things of the world are. */
+  marksOn(canvas: HTMLCanvasElement): Marks | null { return this.marked.get(canvas) ?? null; }
+
+  /** What is on our screen of a canvas with marks, pixels of it. */
   hung(canvas: HTMLCanvasElement): readonly Rect[] { return this.hanging.get(canvas) ?? []; }
 
   /** Call before anything else changes how the page draws on it. */
@@ -248,11 +262,11 @@ export class HudPieces {
   *of(canvas: HTMLCanvasElement, shown: Rect, page: Size, others: readonly Rect[]): Generator<true, Piece[] | null> {
     const used = usedOf(canvas), whole = { w: used.width, h: used.height }, now = shown.w / whole.w;
     const seen = yield* this.read(canvas, whole), all = seen?.pieces, tied = this.tied.is(canvas);
-    if (!all || (all.length > MANY && !tied)) return null;
+    if (!all || all.length > MANY) return null;
     const { glows } = seen!;
-    const pieces = all.filter((p) => hangs(p, whole)).slice(0, MANY), middle = (tied ? [] : all.filter((p) => !pieces.includes(p))).map((from) => ({ from, glows, to: { x: shown.x + from.x * now, y: shown.y + from.y * now, w: from.w * now, h: from.h * now } }));
+    const pieces = all.filter((p) => hangs(p, whole)), middle = all.filter((p) => !pieces.includes(p)).map((from) => ({ from, glows, to: { x: shown.x + from.x * now, y: shown.y + from.y * now, w: from.w * now, h: from.h * now } }));
     const k = this.steady(canvas, whole, enlarge(pieces, whole, page, now, this.letters.get(canvas)?.smallest ?? 0, [...middle.map((m) => m.to), ...others]));
-    this.hanging.set(canvas, pieces);
+    if (tied) this.hanging.set(canvas, all);
     return [...middle, ...pieces.map((from) => ({ from, glows, to: k === 1 ? { x: shown.x + from.x * now, y: shown.y + from.y * now, w: from.w * now, h: from.h * now } : place(from, whole, page, now * k) }))];
   }
 
@@ -309,19 +323,28 @@ export class HudPieces {
   private *read(canvas: HTMLCanvasElement, used: Size): Generator<true, { pieces: Rect[]; glows: Glow[] } | null> {
     const through = this.through(canvas), data = yield* this.reader.small(canvas, GRID, GRID);
     if (!data) return null;
-    let filled = new Uint8Array(GRID * GRID);
+    const filled = new Uint8Array(GRID * GRID);
     const [kx, ky] = [canvas.width / GRID, canvas.height / GRID];
     for (let i = 0; i < filled.length; i++) filled[i] = +(data[i * 4 + 3]! > 20 && ((i % GRID) + 1) * kx <= used.w + 1 && (Math.floor(i / GRID) + 1) * ky <= used.h + 1);
     const [w, h] = [Math.min(GRID, Math.floor((used.w + 1) / kx)), Math.min(GRID, Math.floor((used.h + 1) / ky))];
     const glows = glowsOf((x, y) => data[(y * GRID + x) * 4 + 3]!, w, h).map(({ side, at, end }) => { const k = side === 'left' || side === 'right' ? ky : kx; return { side, at: (at - 1) * k, end: (end + 1) * k }; });
     // One cell more on each side: what fills less than a part of it is not seen.
     const found = piecesOf(filled);
-    if (through) this.tied.note(canvas, filled, found, through, this.win.performance.now());
-    if (this.tied.is(canvas)) filled = this.tied.steady(canvas, filled);
-    const pieces = joined((this.tied.is(canvas) ? piecesOf(filled) : found).map((p) => {
+    if (through && !through.trial) this.tied.note(canvas, filled, found, through, this.win.performance.now());
+    const inPixels = (p: Rect): Rect => {
       const [l, t] = [Math.max(1, Math.floor((p.x - 1) * kx)), Math.max(1, Math.floor((p.y - 1) * ky))];
       return { x: l, y: t, w: Math.min(used.w - 1, Math.ceil((p.x + p.w + 1) * kx)) - l, h: Math.min(used.h - 1, Math.ceil((p.y + p.h + 1) * ky)) - t };
-    }));
-    return { pieces, glows };
+    };
+    if (!through || !this.tied.is(canvas)) return { pieces: joined(found.map(inPixels)), glows };
+    // What stays in the very middle is what the player aims with: it belongs out there, too.
+    const steady = this.tied.steady(canvas, filled), cells = (p: Rect, of: ArrayLike<number>) => { let n = 0; for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) n += +!!of[y * GRID + x]; return n; };
+    // The view has turned by less than a name is wide: some of it seems to stay, and it is a mark all the same.
+    for (const p of found) if (!hangs(p, { w: GRID, h: GRID }) && cells(p, steady) < cells(p, filled) * MOSTLY) for (let y = p.y; y < p.y + p.h; y++) steady.fill(0, y * GRID + p.x, y * GRID + p.x + p.w);
+    const ours = piecesOf(steady).filter((p) => !aims(p)), loose = filled.map((f, i) => +(!!f && !ours.some((p) => inside(i % GRID, Math.floor(i / GRID), p))));
+    const marks = piecesOf(loose).filter((p) => p.w * p.h > 1), plain = this.plain.get(canvas);
+    this.looked?.(!!through.trial, through.trial && plain ? this.tied.moved(plain, through, marks) : null);
+    if (!through.trial) this.plain.set(canvas, { through, pieces: marks });
+    this.marked.set(canvas, { at: marks.slice(0, MOST_MARKS).map(inPixels), through });
+    return { pieces: joined(ours.map(inPixels)), glows };
   }
 }

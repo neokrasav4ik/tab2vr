@@ -3,7 +3,7 @@ import type { Hung } from './flat-world';
 import type { BufferAttribute, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Texture, Vector3 } from 'three';
 import { meshesOf } from './any-mesh';
 import { CURSOR, DOT, DOWN, drawArrow, drawDot, drawRay, FlatScreen, onCpu, rayStrip, tileCanvas, TILES, type Tile } from './flat-screen';
-import { FarGlass, type Glass } from './far-glass';
+import { FarGlass, type Glass, type Pane } from './far-glass';
 import { placeFar, placeName, type FarMark, type Flat, type Sight } from './far-marks';
 import type { CardPicture } from './hand-cards';
 import type { Laser } from './laser';
@@ -194,7 +194,7 @@ export class VrScreen extends FlatScreen<MeshTile> {
   private readonly sprite: (n: number) => Sprite;
   /** Made when a page needs it: as large as its window. */
   private glass: FarGlass | null = null;
-  private readonly newGlass: () => FarGlass;
+  private readonly newGlass: () => Pane;
 
   /** Throws if the page has nothing to take the classes from yet. */
   constructor(private readonly win: Window & typeof globalThis, private readonly renderer: WebGLRenderer, render: WebGLRenderer['render'], pageScene: Scene, target: WebGLRenderTarget | null) {
@@ -229,7 +229,7 @@ export class VrScreen extends FlatScreen<MeshTile> {
       const image = canvas(), [mesh, texture] = quad(image, ORDER + n, square);
       return { mesh: inWorld(mesh), texture, ctx: onCpu(image), key: '' };
     };
-    this.newGlass = () => { const image = canvas(), [mesh, texture] = quad(image, ORDER - 1, square); return new FarGlass(inWorld(mesh), texture, image.getContext('2d')!); };
+    this.newGlass = () => { const image = canvas(), [mesh, texture] = quad(image, ORDER - 1, square); return { mesh: inWorld(mesh), texture, ctx: image.getContext('2d')! }; };
     [this.aimed] = quad(drawDot(canvas()), 0, square);
     [this.takes] = quad(drawDot(canvas(), true), 0, square);
     [this.beam] = quad(drawRay(canvas(), true), -1, unit);
@@ -291,7 +291,7 @@ export class VrScreen extends FlatScreen<MeshTile> {
   private drawWorld(world: World | null, rig: Rig): void {
     const { eye, meter } = rig, inside = (d: number) => Math.min(Math.max(d, eye.near * 1.2), eye.far * 0.9), distance = inside(FAR * meter), { win } = this;
     const size = { w: win.innerWidth, h: win.innerHeight }, marks = world?.marks ?? [];
-    if (world?.glass) this.glass ??= this.newGlass();
+    if (world?.glass) this.glass ??= new FarGlass(this.newGlass);
     this.glass?.draw(world?.glass ?? null, inside(OUT * meter), (mesh, to) => this.put(mesh, to));
     let spent = 0;
     marks.forEach((mark, i) => {

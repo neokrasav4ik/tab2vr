@@ -172,6 +172,8 @@ export class UiMirror {
   private glass: GlassCanvas | null = null;
   /** What the page looks through now. */
   set through(f: () => Through | null) { this.canvases.through = f; }
+  /** The marks on a canvas of the page have been looked at. */
+  set looked(f: (trial: boolean, moved: boolean | null) => void) { this.pieces.looked = f; }
   /** Names are shown out there now. */
   private naming = false;
   /** What each of them was when it was last looked at on its own, and when that was, and since when it is that. */
@@ -630,7 +632,7 @@ export class UiMirror {
   /** The one whose marks are out in the world. What hangs at its edges is on our screen, and not there as well. */
   private glassOf(pictures: readonly Picture[]): GlassCanvas | null {
     const p = pictures.find(({ canvas }) => 'getContext' in canvas && this.pieces.tied.is(canvas));
-    return p ? { canvas: p.canvas as HTMLCanvasElement, without: this.pieces.hung(p.canvas as HTMLCanvasElement), opacity: p.opacity ?? 1 } : null;
+    return p ? { canvas: p.canvas as HTMLCanvasElement, without: this.pieces.hung(p.canvas as HTMLCanvasElement), marks: this.pieces.marksOn(p.canvas as HTMLCanvasElement), opacity: p.opacity ?? 1 } : null;
   }
 
   /** The page's canvases over its game. One over the whole window is shown by what is on it, and what hangs at its edges is large enough to read. */
