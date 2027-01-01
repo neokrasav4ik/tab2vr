@@ -575,6 +575,7 @@ export class Tab2VR {
       this.ui.unreached = () => !!this.controls && !this.pressesHud;
       const by = (c: HTMLCanvasElement) => this.views.find((v) => v.renderer.domElement === c);
       this.ui.other = (c) => { const v = by(c); return !!v && !!this.active && v !== this.active; };
+      this.ui.through = () => { const c = this.active?.camera; return c ? { world: [...c.matrixWorld.elements], lens: [...c.projectionMatrix.elements] } : null; };
       this.ui.worldOn = () => this.canvasCopies?.shownOn ?? null;
       this.ui.gameCanvas = () => { const c = this.active?.renderer.domElement; return c?.isConnected ? c : win.document.querySelector('canvas'); }; // some show their finished picture on another one
       this.ui.solid = (c) => { const v = by(c); return !!v && (!seesThrough(v) || v.renderer.getContext?.()?.getContextAttributes?.()?.alpha === false || (v === this.active && !!this.behind?.page.shown)); };
@@ -3142,7 +3143,7 @@ export class Tab2VR {
     try {
       const host = {
         owner: r, from: main, make: () => { const s = new VrScreen(win, r, v.render, main, target); s.prepare(v.render, rig); return s; },
-        draw: (screen, cursor, marks, shown) => { screen.draw(v.render, rig, cursor, laser, v.camera && (marks.length || this.ui.pointed) ? this.worldOf(v.camera, marks) : null, shown); },
+        draw: (screen, cursor, marks, shown, glass) => { screen.draw(v.render, rig, cursor, laser, v.camera && (marks.length || this.ui.pointed || glass) ? { ...this.worldOf(v.camera, marks), glass } : null, shown); },
       } satisfies ScreenHost<VrScreen>;
       this.follow(v);
       this.showHud(r, host, rig);

@@ -4,6 +4,7 @@
 import type { Rect } from './page-ui';
 import { noteUsed, usedOf } from './hud-extent';
 import { pictureOf, type CanvasReader } from './small-copy';
+import { TiedCanvases, type Through } from './tied-canvas';
 
 const GRID = 96; // cells in a row, and as many rows: where there is something
 const GAP = 3; // cells: what is closer than this belongs together
@@ -226,7 +227,15 @@ export class HudPieces {
   /** on the graphics card, and what has been brought over from there */
   private sheets: [CanvasRenderingContext2D, CanvasRenderingContext2D] | null = null;
 
-  constructor(private readonly win: Window & typeof globalThis, private readonly reader: CanvasReader) {}
+  /** Canvases with marks on things of the world: only what stays in its place is for our screen. */
+  readonly tied: TiedCanvases;
+
+  /** `through`: what the page looked through when it drew what can be read of a canvas now. */
+  constructor(private readonly win: Window & typeof globalThis, private readonly reader: CanvasReader, private readonly through: (c: HTMLCanvasElement) => Through | null = () => null, found: () => void = () => {}) { this.tied = new TiedCanvases(GRID, found); }
+
+  private readonly hanging = new WeakMap<HTMLCanvasElement, readonly Rect[]>();
+  /** What hangs at the edges of it, pixels of the canvas. */
+  hung(canvas: HTMLCanvasElement): readonly Rect[] { return this.hanging.get(canvas) ?? []; }
 
   /** Call before anything else changes how the page draws on it. */
   watch(canvas: HTMLCanvasElement): void {
@@ -238,11 +247,12 @@ export class HudPieces {
   /** `shown`: where all of it would be on the page. Only what is there: the rest of it would be drawn and handed over for nothing. Null: that can't be told. */
   *of(canvas: HTMLCanvasElement, shown: Rect, page: Size, others: readonly Rect[]): Generator<true, Piece[] | null> {
     const used = usedOf(canvas), whole = { w: used.width, h: used.height }, now = shown.w / whole.w;
-    const seen = yield* this.read(canvas, whole), all = seen?.pieces;
-    if (!all || all.length > MANY) return null;
+    const seen = yield* this.read(canvas, whole), all = seen?.pieces, tied = this.tied.is(canvas);
+    if (!all || (all.length > MANY && !tied)) return null;
     const { glows } = seen!;
-    const pieces = all.filter((p) => hangs(p, whole)), middle = all.filter((p) => !pieces.includes(p)).map((from) => ({ from, glows, to: { x: shown.x + from.x * now, y: shown.y + from.y * now, w: from.w * now, h: from.h * now } }));
+    const pieces = all.filter((p) => hangs(p, whole)).slice(0, MANY), middle = (tied ? [] : all.filter((p) => !pieces.includes(p))).map((from) => ({ from, glows, to: { x: shown.x + from.x * now, y: shown.y + from.y * now, w: from.w * now, h: from.h * now } }));
     const k = this.steady(canvas, whole, enlarge(pieces, whole, page, now, this.letters.get(canvas)?.smallest ?? 0, [...middle.map((m) => m.to), ...others]));
+    this.hanging.set(canvas, pieces);
     return [...middle, ...pieces.map((from) => ({ from, glows, to: k === 1 ? { x: shown.x + from.x * now, y: shown.y + from.y * now, w: from.w * now, h: from.h * now } : place(from, whole, page, now * k) }))];
   }
 
@@ -297,15 +307,18 @@ export class HudPieces {
 
   /** `used`: beyond that is only what the page has left there. */
   private *read(canvas: HTMLCanvasElement, used: Size): Generator<true, { pieces: Rect[]; glows: Glow[] } | null> {
-    const data = yield* this.reader.small(canvas, GRID, GRID);
+    const through = this.through(canvas), data = yield* this.reader.small(canvas, GRID, GRID);
     if (!data) return null;
-    const filled = new Uint8Array(GRID * GRID);
+    let filled = new Uint8Array(GRID * GRID);
     const [kx, ky] = [canvas.width / GRID, canvas.height / GRID];
     for (let i = 0; i < filled.length; i++) filled[i] = +(data[i * 4 + 3]! > 20 && ((i % GRID) + 1) * kx <= used.w + 1 && (Math.floor(i / GRID) + 1) * ky <= used.h + 1);
     const [w, h] = [Math.min(GRID, Math.floor((used.w + 1) / kx)), Math.min(GRID, Math.floor((used.h + 1) / ky))];
     const glows = glowsOf((x, y) => data[(y * GRID + x) * 4 + 3]!, w, h).map(({ side, at, end }) => { const k = side === 'left' || side === 'right' ? ky : kx; return { side, at: (at - 1) * k, end: (end + 1) * k }; });
     // One cell more on each side: what fills less than a part of it is not seen.
-    const pieces = joined(piecesOf(filled).map((p) => {
+    const found = piecesOf(filled);
+    if (through) this.tied.note(canvas, filled, found, through, this.win.performance.now());
+    if (this.tied.is(canvas)) filled = this.tied.steady(canvas, filled);
+    const pieces = joined((this.tied.is(canvas) ? piecesOf(filled) : found).map((p) => {
       const [l, t] = [Math.max(1, Math.floor((p.x - 1) * kx)), Math.max(1, Math.floor((p.y - 1) * ky))];
       return { x: l, y: t, w: Math.min(used.w - 1, Math.ceil((p.x + p.w + 1) * kx)) - l, h: Math.min(used.h - 1, Math.ceil((p.y + p.h + 1) * ky)) - t };
     }));

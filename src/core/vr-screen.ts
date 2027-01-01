@@ -3,6 +3,7 @@ import type { Hung } from './flat-world';
 import type { BufferAttribute, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Texture, Vector3 } from 'three';
 import { meshesOf } from './any-mesh';
 import { CURSOR, DOT, DOWN, drawArrow, drawDot, drawRay, FlatScreen, onCpu, rayStrip, tileCanvas, TILES, type Tile } from './flat-screen';
+import { FarGlass, type Glass } from './far-glass';
 import { placeFar, placeName, type FarMark, type Flat, type Sight } from './far-marks';
 import type { CardPicture } from './hand-cards';
 import type { Laser } from './laser';
@@ -17,6 +18,7 @@ import { asGpu, withPlainOutput } from './webgpu';
 const LINEAR_FILTER = 1006, SRGB_ENCODING = 3001, DOUBLE_SIDE = 2;
 
 const FAR = 30; // meters: marks of the world are at least this far for the eyes, as most of what they are on
+const OUT = 300; // meters: marks on a canvas, whose things may be anywhere; beyond that both eyes see the same
 const POINT = 0.024; // meters at a distance of 1 m
 const BEAM = 5, BEAM_WIDTH = 0.006; // meters
 const PAST_NEAR = 1.5; // from the eyes: the near plane is flat, and to the sides it is further away
@@ -27,7 +29,7 @@ interface Sprite { mesh: Mesh; texture: Texture; ctx: CanvasRenderingContext2D; 
 const ORDER = -100; // the first of them, under all of ours
 const PAINTING = 2; // ms of a frame: two dozen screens of a cockpit change at once, and all of them in one frame would make it late
 /** What is shown out in the world. `marks`: at `places`, `far` away (0: nobody knows), seen through `sight`; `point`: where the page's cursor is, px of the window, seen through the page's own lens. */
-export interface World { marks: readonly FarMark[]; places: readonly Flat[]; far: readonly number[]; sight: Sight; point: WorldPoint | null; page: Sight }
+export interface World { marks: readonly FarMark[]; places: readonly Flat[]; far: readonly number[]; sight: Sight; point: WorldPoint | null; page: Sight; glass?: Glass | null }
 /** `takes`: a click does something there; `hand`: where the hand is that points at it, in the world. */
 export interface WorldPoint { x: number; y: number; far?: number | null; takes?: boolean; pressed?: boolean; hand?: [number, number, number] | null }
 
@@ -190,6 +192,9 @@ export class VrScreen extends FlatScreen<MeshTile> {
   private readonly takes: Mesh;
   private readonly beam: Mesh;
   private readonly sprite: (n: number) => Sprite;
+  /** Made when a page needs it: as large as its window. */
+  private glass: FarGlass | null = null;
+  private readonly newGlass: () => FarGlass;
 
   /** Throws if the page has nothing to take the classes from yet. */
   constructor(private readonly win: Window & typeof globalThis, private readonly renderer: WebGLRenderer, render: WebGLRenderer['render'], pageScene: Scene, target: WebGLRenderTarget | null) {
@@ -224,6 +229,7 @@ export class VrScreen extends FlatScreen<MeshTile> {
       const image = canvas(), [mesh, texture] = quad(image, ORDER + n, square);
       return { mesh: inWorld(mesh), texture, ctx: onCpu(image), key: '' };
     };
+    this.newGlass = () => { const image = canvas(), [mesh, texture] = quad(image, ORDER - 1, square); return new FarGlass(inWorld(mesh), texture, image.getContext('2d')!); };
     [this.aimed] = quad(drawDot(canvas()), 0, square);
     [this.takes] = quad(drawDot(canvas(), true), 0, square);
     [this.beam] = quad(drawRay(canvas(), true), -1, unit);
@@ -285,6 +291,8 @@ export class VrScreen extends FlatScreen<MeshTile> {
   private drawWorld(world: World | null, rig: Rig): void {
     const { eye, meter } = rig, inside = (d: number) => Math.min(Math.max(d, eye.near * 1.2), eye.far * 0.9), distance = inside(FAR * meter), { win } = this;
     const size = { w: win.innerWidth, h: win.innerHeight }, marks = world?.marks ?? [];
+    if (world?.glass) this.glass ??= this.newGlass();
+    this.glass?.draw(world?.glass ?? null, inside(OUT * meter), (mesh, to) => this.put(mesh, to));
     let spent = 0;
     marks.forEach((mark, i) => {
       // One that comes or goes before it is no reason to paint it again.

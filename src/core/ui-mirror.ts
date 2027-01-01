@@ -15,6 +15,8 @@ import { PageArt } from './page-art';
 import { PageCanvases } from './page-canvases';
 import { PageDrawings } from './page-drawings';
 import type { FarMark } from './far-marks';
+import type { Glass, GlassCanvas } from './far-glass';
+import type { Through } from './tied-canvas';
 import type { WorldLabels } from './world-labels';
 import { CanvasReader } from './small-copy';
 import { PictureGate } from './picture-gate';
@@ -54,7 +56,7 @@ export interface ScreenHost<S extends FlatScreen> {
   make(): S;
   /** `cursor`: mouse position as fractions of the page. */
   /** `far`: drawings that mark things in the world. `shown`: there is something on the screen itself. */
-  draw(screen: S, cursor: { x: number; y: number } | null, far: readonly FarMark[], shown: boolean): void;
+  draw(screen: S, cursor: { x: number; y: number } | null, far: readonly FarMark[], shown: boolean, glass?: Glass | null): void;
 }
 
 /** Nobody knows what is on it now. */
@@ -166,6 +168,10 @@ export class UiMirror {
   /** The laser does not reach what can be pressed in the HUD. */
   unreached: (() => boolean) | null = null;
   private far: readonly FarMark[] = [];
+  /** A canvas of the page with marks on things of its world. */
+  private glass: GlassCanvas | null = null;
+  /** What the page looks through now. */
+  set through(f: () => Through | null) { this.canvases.through = f; }
   /** Names are shown out there now. */
   private naming = false;
   /** What each of them was when it was last looked at on its own, and when that was, and since when it is that. */
@@ -185,7 +191,8 @@ export class UiMirror {
     this.reader = new CanvasReader(win);
     this.drawings = new PageDrawings(win, this.art, (text) => applyEdits(text, this.hints.edits(text)));
     this.canvases = new PageCanvases(win, this.reader, (c) => !!this.other?.(c));
-    this.pieces = new HudPieces(win, this.reader);
+    this.pieces = new HudPieces(win, this.reader, (c) => this.canvases.throughOf(c), () => this.log.info('menu screen: the page marks things of its world on a canvas, they are shown out there'));
+    this.canvases.always = (c) => this.pieces.tied.is(c);
     this.ofMenus = new MenuPictures(win, (c) => !!this.solid?.(c));
     this.fitter = new MenuFitter(win);
     // Trusted: not the events our own pointer sends.
@@ -244,6 +251,7 @@ export class UiMirror {
     this.failed = null;
     this.size = { width: 0, distance: 0 };
     this.far = [];
+    this.glass = null;
     this.pointed = false;
     this.state = 'empty';
     this.menu = false;
@@ -315,12 +323,12 @@ export class UiMirror {
   /** Call once per headset frame, after the scene has been drawn. */
   draw<S extends FlatScreen>(host: ScreenHost<S>): void {
     this.screen ??= this.create(host);
-    const screen = this.enabled() ? this.screen : null, shown = !!this.drawn, far = this.enabled() ? this.far : [];
-    if (!screen || (!shown && !far.length && !this.pointed)) return;
+    const screen = this.enabled() ? this.screen : null, shown = !!this.drawn, far = this.enabled() ? this.far : [], through = this.enabled() && this.glass ? this.canvases.throughOf(this.glass.canvas) : null;
+    if (!screen || (!shown && !far.length && !this.pointed && !through)) return;
     const { bar, mouse } = this;
     const x = mouse.x / this.win.innerWidth, y = mouse.y / this.win.innerHeight;
     const cursor = this.mouseActive() && !this.outside && x >= 0 && y >= 0 && x <= 1 && y <= 1 ? { x, y: cursorY(mouse, bar, this.barShift) / this.win.innerHeight } : null;
-    host.draw(screen as S, cursor, far, shown);
+    host.draw(screen as S, cursor, far, shown, through && { ...this.glass!, through });
   }
 
   private create({ owner, from, make }: ScreenHost<FlatScreen>): FlatScreen | null {
@@ -475,7 +483,7 @@ export class UiMirror {
   private *updating(screen: FlatScreen): Generator<boolean | void, void> {
     const { settings } = this, began = this.now(), was = this.state;
     this.same = true;
-    if (!this.enabled()) { this.state = 'empty'; this.barShift = 0; this.far = []; this.live = null; this.fitter.restore(); return; }
+    if (!this.enabled()) { this.state = 'empty'; this.barShift = 0; this.far = []; this.glass = null; this.live = null; this.fitter.restore(); return; }
     if (this.page.fitMenus) this.fitter.update(this.page.fitMenus);
     yield;
     const world = this.game && this.worldSeen ? this.drawings.overWorld() : [], apart = this.state !== 'menu' && !!this.unreached?.();
@@ -506,7 +514,7 @@ export class UiMirror {
     if (!this.size.width || !this.adjusting()) this.size = { width: settingsOpen ? settings.settingsWidth : settings.menuWidth, distance: settings.menuDistance };
     const large = ({ canvas }: Picture) => { if (!('getBoundingClientRect' in canvas)) return false; const { width, height } = canvas.getBoundingClientRect(); return this.canvases.isLarge(width, height); }; // as it is on the page: here it may be narrower
     const choose = () => chooseContent(layout, { hud: settings.hud, settingsOpen, mouseActive: this.mouseActive() || this.pointing, menu, pictures });
-    let content = choose();
+    let content = choose(), glass: GlassCanvas | null = null;
     if (content.state === 'menu' && !shaped && !settingsOpen) { // or it would stand there upright first
       shaped = true;
       layout = yield* read();
@@ -532,6 +540,7 @@ export class UiMirror {
       yield;
       const { items, pictures: all } = content; // a laser needs everything in its place, but only a menu is pressed
       content.pictures = (yield* this.inTime('pieces', () => this.inPieces(all, large, layout, items))) ?? undefined;
+      glass = this.glassOf(all.filter(large));
     }
     if (this.game && content.state === 'menu' && content.pictures) {
       yield;
@@ -568,6 +577,7 @@ export class UiMirror {
     this.naming = far && !!this.game;
     const marks = [...(far && world.length ? yield* this.drawings.marks(world) : []), ...(far && names.length ? yield* this.drawings.labels(names, (el) => this.labels!.isMiddle(el), (el) => this.labels!.fitOf(el)) : [])];
     this.far = this.naming ? this.withComers(marks) : marks;
+    this.glass = far && content.pictures ? glass : null;
     if (content.pictures && this.far.some((m) => m.pictures?.length)) content.pictures = content.pictures.filter((p) => !this.far.some((m) => m.pictures?.some((q) => q.canvas === p.canvas)));
     if (this.page.picturesRedrawn) {
       for (const { canvas } of content.pictures ?? []) if ('getContext' in canvas) this.gate.hold(canvas);
@@ -615,6 +625,12 @@ export class UiMirror {
     }
     const fresh = (content.state === 'menu' || was === 'menu') && (was !== this.state || this.pace.hurried(this.now()));
     if (!same) yield* screen.showing(key, paint, undefined, fresh);
+  }
+
+  /** The one whose marks are out in the world. What hangs at its edges is on our screen, and not there as well. */
+  private glassOf(pictures: readonly Picture[]): GlassCanvas | null {
+    const p = pictures.find(({ canvas }) => 'getContext' in canvas && this.pieces.tied.is(canvas));
+    return p ? { canvas: p.canvas as HTMLCanvasElement, without: this.pieces.hung(p.canvas as HTMLCanvasElement), opacity: p.opacity ?? 1 } : null;
   }
 
   /** The page's canvases over its game. One over the whole window is shown by what is on it, and what hangs at its edges is large enough to read. */

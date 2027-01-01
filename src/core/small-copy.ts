@@ -6,6 +6,9 @@
 
 /** What the page draws with a graphics context is gone from its canvas once the frame is over: this is what was on it then. */
 const kept = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+/** How often it has been put aside. */
+const times = new WeakMap<HTMLCanvasElement, number>();
+export const timesKept = (canvas: HTMLCanvasElement): number => times.get(canvas) ?? 0;
 /** Where the picture of this canvas can be read. */
 export const pictureOf = (canvas: HTMLCanvasElement): HTMLCanvasElement => kept.get(canvas) ?? canvas;
 export const isKept = (canvas: HTMLCanvasElement): boolean => kept.has(canvas);
@@ -18,6 +21,7 @@ export function keep(canvas: HTMLCanvasElement): void {
   if (copy.width !== width || copy.height !== height) { copy.width = width; copy.height = height; } else ctx.clearRect(0, 0, width, height);
   ctx.drawImage(canvas, 0, 0);
   kept.set(canvas, copy);
+  times.set(canvas, timesKept(canvas) + 1);
 }
 
 type Bytes = Uint8ClampedArray<ArrayBuffer>;
