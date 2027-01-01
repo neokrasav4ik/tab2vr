@@ -6,6 +6,8 @@ import type { Rig } from './rig';
 import type { Settings } from './settings';
 import type { PerspectiveCamera } from './three';
 
+const KEPT = 12; // places of the head: a page may move its camera in several short steps a frame
+const TURN = 1e-5; // the head is not where the page's camera is
 const MARGIN = 1.15; // for tilting the head and moving it between frames
 
 /** tan of the half-angles that hold everything these projections show. */
@@ -31,6 +33,13 @@ export class HeadCamera {
   private readonly saved;
   /** Where the head has been put. */
   private readonly placed;
+  /**
+   * The page notes where its camera is after it has updated its matrix, and puts it there again later: that was the head, which would be added to itself and be
+   * taken for the page's own view. From then on only the camera's matrices have the head, and the page finds its own place in the camera at any time.
+   */
+  apart = false;
+  /** The last places of the head, each with the page's own. */
+  private readonly heads: number[][] = [];
 
   constructor(readonly camera: PerspectiveCamera, private readonly rig: Rig, private readonly settings: Settings, private readonly projections: () => readonly Matrix4[]) {
     this.viewProjection = camera.matrixWorld.clone();
@@ -41,7 +50,8 @@ export class HeadCamera {
     this.update = camera.updateMatrixWorld;
     const self = this;
     camera.updateMatrixWorld = function (this: PerspectiveCamera, force?: boolean) {
-      if (self.armed && (!self.applied || self.setAnew())) self.apply();
+      if (self.armed && (self.apart || !self.applied || self.setAnew())) self.apply();
+      if (self.armed && self.apart) return; // it is done, and the page has its own place again
       self.update.call(this, force);
     };
   }
@@ -82,6 +92,7 @@ export class HeadCamera {
 
   private apply(): void {
     const { camera: c, saved, rig } = this;
+    if (!this.apart) this.takeBack();
     saved.pos.copy(c.position);
     saved.quat.copy(c.quaternion);
     if (!this.applied) saved.zoom = c.zoom;
@@ -94,11 +105,29 @@ export class HeadCamera {
     }
     this.placed.pos.copy(c.position);
     this.placed.quat.copy(c.quaternion);
+    if (!this.apart && c.quaternion.angleTo(saved.quat) > TURN) {
+      this.heads.push([...c.position.toArray(), ...c.quaternion.toArray(), ...saved.pos.toArray(), ...saved.quat.toArray()] as number[]);
+      if (this.heads.length > KEPT) this.heads.shift();
+    }
     const { x, y } = coverage(this.projections());
     const tan = Math.max(y, x / c.aspect) * MARGIN;
     if (tan > 0 && Number.isFinite(tan)) c.zoom = Math.tan((c.fov * Math.PI) / 360) / tan;
     c.updateProjectionMatrix();
     this.update.call(c, true);
     this.viewProjection.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
+    if (!this.apart) return;
+    c.position.copy(saved.pos);
+    c.quaternion.copy(saved.quat);
+  }
+
+  /** Has the page set its camera to where the head was? Then that is undone. */
+  private takeBack(): void {
+    const { position: p, quaternion: q } = this.camera;
+    const was = this.heads.find((h) => h[0] === p.x && h[1] === p.y && h[2] === p.z && h[3] === q.x && h[4] === q.y && h[5] === q.z && h[6] === q.w);
+    if (!was) return;
+    p.fromArray(was, 7);
+    q.fromArray(was, 10);
+    this.apart = true;
+    this.heads.length = 0;
   }
 }
