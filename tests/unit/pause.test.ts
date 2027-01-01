@@ -68,8 +68,12 @@ it('a page without a pause: every way was tried, and the game went on each time'
   expect(w.none, 'one is left').toBe(false);
   expect(after(w, 'key', same, go)).toEqual(['start', false, 1]);
   expect(w.none).toBe(true);
-  expect(after(w, 'start', () => ({ menu: true, texts: 9 }), go), 'it has one after all').toEqual(['start', true, 1]);
+  expect(after(w, 'start', () => ({ menu: true, texts: 9 }), go), 'it has one after all, or its game has just ended').toEqual(['start', false, 1]);
   expect(w.none).toBe(false);
+  const ended = Object.assign(new PauseWays(), w, { tried: new Set((w as unknown as { tried: Set<string> }).tried) });
+  after(ended, 'start', same, go);
+  expect(ended.none, 'that was the end, and one press tells').toBe(true);
+  expect(after(w, 'start', () => ({ menu: true, texts: 9 }), go)).toEqual(['start', true, 0]);
 });
 it('one press is not enough for that, also where there is only one way', () => {
   const go = (t: number) => t / 100, w = new PauseWays();

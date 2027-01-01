@@ -100,7 +100,12 @@ export class PauseWays {
     this.place = [...pos];
     const { asked } = this;
     if (!asked) return false;
-    if (shown.menu) { this.asked = null; this.sure = true; const other = this.way !== asked.by; this.way = asked.by; const back = this.none; this.none = false; return other || back; }
+    if (shown.menu) {
+      // Where nothing has paused it before, it may as well be the end of the game that came just then: only a second time is sure.
+      const other = this.way !== asked.by, back = this.none;
+      this.asked = null; this.sure = !back; this.way = asked.by; this.none = false;
+      return other || back;
+    }
     if (asked.by === 'start' && asked.shown.caught && !shown.caught) asked.lets = true;
     if (now - asked.at < WAIT || (shown.looks ?? LOOKS) - (asked.shown.looks ?? 0) < LOOKS) return false;
     if (asked.from !== null) {
