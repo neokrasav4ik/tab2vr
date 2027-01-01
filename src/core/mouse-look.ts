@@ -159,6 +159,45 @@ function pullsAnew(): { yaw: PagePull; pitch: PagePull } {
   return { yaw, pitch };
 }
 
+const ASTRAY = 0.45, ASTRAY_MS = 400; // the page's view is so far from where the hand asks for, for so long: it goes its own way
+const ALONG = 4, THERE = 0.05; // the body turns after it, in a second e to the power of that nearer, until it is there
+const LATELY = 0.4; // seconds: who has turned away
+
+/**
+ * Some cameras behind a hero turn by themselves, whatever the mouse does: to the enemy in a fight. A body that stays would look past all of it while the sticks
+ * go by that camera. So it turns after such a view, until that is where the hand points again. A view that only can't come along with the hand is not followed.
+ */
+export class OwnTurn {
+  private since: number | null = null;
+  private goes = false;
+  private before: { view: number; to: number } | null = null;
+  /** how fast each of them has turned away from the other lately */
+  private speeds = { view: 0, to: 0 };
+
+  reset(): void { this.since = this.before = null; this.goes = false; this.speeds = { view: 0, to: 0 }; }
+
+  /** `view`: where the page looks, `to`: where it is asked to, `sent`: how far the mouse was to turn it since the last time. Returns how far the body turns now. */
+  poll(view: number, to: number, sent: number, now: number, dt: number): number {
+    const { before, speeds } = this, off = wrap(view - to), part = Math.min(1, dt / LATELY);
+    this.before = { view, to };
+    if (before) { // only what has brought them apart
+      const side = Math.sign(off);
+      const went = wrap(view - before.view) * side;
+      speeds.view += (Math.max(0, Math.min(went, went - sent * side)) - speeds.view) * part;
+      speeds.to += (Math.max(0, -wrap(to - before.to) * side) - speeds.to) * part;
+    }
+    if (this.goes) this.goes = Math.abs(off) > THERE;
+    else if (Math.abs(off) < ASTRAY) this.since = null;
+    else if (this.since === null) { if (speeds.view > speeds.to) this.since = now; }
+    else this.goes = now - this.since >= ASTRAY_MS;
+    if (!this.goes) return 0;
+    this.since = null;
+    const turn = off * (1 - Math.exp(-ALONG * dt));
+    this.before.to += turn; // that is not the hand
+    return turn;
+  }
+}
+
 export class MouseAim {
   /** Where the player's body faces in the scene, radians; null: where the page's camera does. */
   heading: number | null = null;
@@ -176,6 +215,7 @@ export class MouseAim {
   private pulls = pullsAnew();
   /** where the page's view is, without full turns: for `pulls` */
   private round = 0;
+  private readonly own = new OwnTurn();
   private armed = false;
   private again = 0;
   /** The mouse is in use for something else: nothing is sent, and what the page's view does meanwhile says nothing. The hand's way is made up for after it. */
@@ -204,7 +244,7 @@ export class MouseAim {
     this.level ??= view.pitch;
     this.round += wrap(view.yaw - this.last);
     this.last = view.yaw;
-    const aimed = this.aimed(view, now, sight);
+    const sent = this.sent.yaw, aimed = this.aimed(view, now, sight);
     this.turn(stick, now, Math.min(LONGEST, dt));
     if (!ray) return this.letGo();
     if (this.waits) { this.pulls = pullsAnew(); this.pulls.yaw.trust(); this.pulls.pitch.trust(); return; }
@@ -212,6 +252,10 @@ export class MouseAim {
     const to = bend({ yaw: this.heading + held.yaw, pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, held.pitch)) }, this.heading, this.level);
     const from = this.hand ?? to;
     this.hand = to;
+    if (this.options.glide && !sight) {
+      const turn = this.own.poll(view.yaw, to.yaw, sent, now, Math.min(LONGEST, dt));
+      if (turn) { this.heading = wrap(this.heading + turn); this.hand = { yaw: to.yaw + turn, pitch: to.pitch }; } // the page is there already: no move of the mouse for that
+    }
     const k = (way: PagePull) => (way.held ? PULLED_CORRECT : sight ? SIGHT_CORRECT : CORRECT);
     // The view is of the page's last frame: it is held against where the hand was then, or each move would go too far by a share of it, and
     // come back only slowly. A page that turns less while the player takes aim needs that much more.
@@ -230,6 +274,7 @@ export class MouseAim {
 
   private letGo(): void {
     this.hand = null;
+    this.own.reset();
     this.steady.reset();
     this.pulls.yaw.reset();
     this.pulls.pitch.reset();

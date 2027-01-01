@@ -70,7 +70,7 @@ it('a page without a pause: every way was tried, and the game went on each time'
   expect(w.none).toBe(true);
   expect(after(w, 'start', () => ({ menu: true, texts: 9 }), go), 'it has one after all, or its game has just ended').toEqual(['start', false, 1]);
   expect(w.none).toBe(false);
-  const ended = Object.assign(new PauseWays(), w, { tried: new Set((w as unknown as { tried: Set<string> }).tried) });
+  const ended: PauseWays = Object.assign(new PauseWays(), w, { tried: new Set(Reflect.get(w, 'tried') as Set<string>) } as object);
   after(ended, 'start', same, go);
   expect(ended.none, 'that was the end, and one press tells').toBe(true);
   expect(after(w, 'start', () => ({ menu: true, texts: 9 }), go)).toEqual(['start', true, 0]);
