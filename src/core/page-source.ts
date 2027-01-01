@@ -306,7 +306,7 @@ export function padIn(text: string): Said['pad'] {
     }
     if (!twice && all >= 6 && known >= 4 && !isCounted(pad)) return pad;
   }
-  for (const found of [eachIn, actionsIn]) { const pad = found(text); if (Object.keys(pad).length) return pad; }
+  for (const found of [eachIn, actionsIn, boundIn]) { const pad = found(text); if (Object.keys(pad).length) return pad; }
   return settingsIn(text);
 }
 
@@ -323,6 +323,31 @@ function eachIn(text: string): Said['pad'] {
     pad[button] = { name: button === 6 || button === 7 ? ({ increase: 'throttle up', decrease: 'throttle down' }[name] ?? name) : name };
   }
   return enough() ? pad : {};
+}
+
+/**
+ * `{dodge:["ShiftLeft","Pad1"],sight:["KeyV","Pad12"],phone:["Tab","Pad8"],menuUp:["ArrowUp","Pad12"]}`: all that does a thing, the keys and the buttons of a
+ * gamepad alike, in one list. What is for the menus comes on buttons that do something else in the game, or nothing.
+ */
+const BOUND = /[{,]\s*["']?([A-Za-z_]\w{1,24})["']?\s*:\s*\[((?:\s*(["'`])[\w+-]{1,24}\3\s*,?){1,6})\s*\](?=\s*[,}])/g, BOUND_BUTTON = /^(?:game)?pad[_-]?(?:button)?[_-]?(\d{1,2})$/i;
+const OF_MENU = /^(?:menu|tab|ui|nav|page|list|confirm|cancel|accept|select|navigate|browse|scroll)(?: |$)/;
+function boundIn(text: string): Said['pad'] {
+  let pad: Said['pad'] = {}, end = 0;
+  const enough = () => { const all = Object.values(pad); return all.length >= 5 && all.filter((p) => p.code || !/^(?:other|none|move)$/.test(actOf(p.name!))).length >= 4; };
+  for (const m of text.matchAll(BOUND)) {
+    if (m.index - end > 60) { if (enough()) break; pad = {}; } // another table
+    end = m.index + m[0].length;
+    const on = [...m[2]!.matchAll(/[\w+-]+/g)].map(([w]) => w), name = spoken(m[1]!), key = on.find((w) => CODE.test(w)), click = /^Mouse([02])$/.exec(on.find((w) => /^Mouse[02]$/.test(w)) ?? '')?.[1];
+    if (OF_MENU.test(name)) continue;
+    for (const w of on) {
+      const b = BOUND_BUTTON.exec(w)?.[1], code = click ? `Button${click}` : key;
+      if (b !== undefined && Number(b) <= 17 && !pad[Number(b)]) pad[Number(b)] = { ...(code && { code }), name };
+    }
+  }
+  if (!enough()) return {};
+  const all = Object.values(pad), blow = (name: string) => all.find((p) => p.name === name), [light, heavy] = [blow('light'), blow('heavy')];
+  if (light && heavy) { light.name = 'light attack'; heavy.name = 'heavy attack'; } // no lamp
+  return pad;
 }
 
 /** {mode:'auto',stick:9,hand:5,wipe:1,pause:9,restart:3}: the buttons that a player may choose, among other settings. The pause is where every gamepad has it. */
