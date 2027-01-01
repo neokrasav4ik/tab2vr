@@ -168,13 +168,16 @@ class Aside {
     const { small, waiting } = this, { gl, canvas: own } = small, [w, h] = sizes.at(-1)!, answer: Answer = {};
     if (this.dead || gl.isContextLost()) return { pixels: null };
     small.shrink(canvas, sizes, whole);
-    if (own.width !== w || own.height !== h) { own.width = w; own.height = h; }
+    // Another size waits for the card, 70 to 150 ms on a busy one, and a HUD is read in two sizes in turn: so it only grows, and what is read is in its top left corner.
+    if (own.width < w) own.width = w;
+    if (own.height < h) own.height = h;
+    const top = own.height;
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-    gl.blitFramebuffer(0, 0, w, h, 0, h, w, 0, gl.COLOR_BUFFER_BIT, gl.NEAREST); // a canvas has its first row at the bottom
+    gl.blitFramebuffer(0, 0, w, h, 0, top, w, top - h, gl.COLOR_BUFFER_BIT, gl.NEAREST); // a canvas has its first row at the bottom
     const picture = own.transferToImageBitmap(), id = ++this.asked;
     waiting.clear(); // nobody waits for an earlier one any more
     waiting.set(id, answer);
-    this.worker.postMessage({ id, picture }, [picture]);
+    this.worker.postMessage({ id, picture, w, h }, [picture]);
     return answer;
   }
 
@@ -206,8 +209,8 @@ function fetching(): void {
     g.bindBuffer(g.PIXEL_PACK_BUFFER, g.createBuffer());
     return g;
   };
-  const read = async (picture: ImageBitmap): Promise<Uint8ClampedArray<ArrayBuffer> | null> => {
-    const g = (gl ??= start()), { width: w, height: h } = picture;
+  const read = async (picture: ImageBitmap, w: number, h: number): Promise<Uint8ClampedArray<ArrayBuffer> | null> => {
+    const g = (gl ??= start());
     if (!g) return null;
     g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, picture);
     picture.close();
@@ -226,8 +229,8 @@ function fetching(): void {
     g.getBufferSubData(g.PIXEL_PACK_BUFFER, 0, pixels);
     return pixels;
   };
-  scope.onmessage = ({ data: { id, picture } }: MessageEvent<{ id: number; picture: ImageBitmap }>) => {
-    last = last.then(() => read(picture)).catch(() => null).then((pixels) => { scope.postMessage({ id, pixels }, pixels ? [pixels.buffer] : []); });
+  scope.onmessage = ({ data: { id, picture, w, h } }: MessageEvent<{ id: number; picture: ImageBitmap; w: number; h: number }>) => {
+    last = last.then(() => read(picture, w, h)).catch(() => null).then((pixels) => { scope.postMessage({ id, pixels }, pixels ? [pixels.buffer] : []); });
   };
 }
 
