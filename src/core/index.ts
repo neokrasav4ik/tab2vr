@@ -258,6 +258,8 @@ export class Tab2VR {
   /** Without one: how the page gets its picture into the headset, while it is there. */
   private auto: Choice | null = null;
   private autoWatch = new AutoWatch();
+  /** The graphics card has refused something since the last frame. One thing that is wrong with a new part of the world is told ten times over, a picture that fails does so in every frame. */
+  private cardRefused = false;
   /** what the page had drawn by the end of its last frame */
   private drawnBefore = 0;
   /** why the full picture is not used on this page any more */
@@ -811,7 +813,7 @@ export class Tab2VR {
       const { error } = e as Event & { error?: Error };
       if (++errors <= 5) this.log.error('WebGPU error', error?.message);
       if (isOutOfMemory(error)) this.setTrouble(OUT_OF_MEMORY);
-      if (inVr()) this.watchPicture(true);
+      if (inVr()) this.cardRefused = true;
     });
     void device.lost.then(({ reason, message }) => {
       onLost();
@@ -2729,7 +2731,8 @@ export class Tab2VR {
       this.copies?.pause();
       if (told !== null) this.quiet?.frame(ran);
       this.ownLimit.done(time, ran > 0, this.eyeFrames ? this.eyeFrames.fresh : this.mainDrawn, v.camera ? (this.eyeFrames?.pageAt ?? v.camera.matrixWorld).elements : undefined);
-      this.watchPicture(false);
+      this.watchPicture(this.cardRefused);
+      this.cardRefused = false;
       this.idleFrames = ran || told === null ? 0 : this.idleFrames + 1;
       if (this.idleFrames === 120) this.log.info('the page has stopped drawing frames: it is loading, or it started before tab2vr');
       this.headCamera?.endFrame();

@@ -99,7 +99,7 @@ it('the text of the thread needs nothing from outside of it, and it fetches only
   const scope = { onmessage: null as ((e: unknown) => void) | null, postMessage: (m: { id: number; pixels: Uint8ClampedArray }) => { sent.push(m); } };
   const G = new Proxy(inside.win.OffscreenCanvas, {});
   new Function('globalThis', 'OffscreenCanvas', w.texts[0]!)(scope, G);
-  for (const id of [1, 2]) scope.onmessage!({ data: { id, picture: { width: 10, height: 5, close() {} } } });
+  for (const id of [1, 2]) scope.onmessage!({ data: { id, w: 10, h: 5, picture: { width: 20, height: 9, close() {} } } });
   await expect.poll(() => sent.map((m) => m.id)).toEqual([1, 2]);
   expect(sent[0]!.pixels.length).toBe(200);
   expect(inside.parts.length).toBe(2);

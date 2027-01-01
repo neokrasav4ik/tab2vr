@@ -1700,6 +1700,26 @@ for (const [mode, sent] of [['pipeline', ''], ['pipeline', 'late'], ['raf', ''],
   expect(errors).toEqual([]);
 });
 
+for (const often of [false, true]) test(`the graphics card refuses ${often ? 'something in every frame: the simple picture' : 'much at once, as when a new part of the world comes: the full picture stays'}`, async ({ page }) => {
+  await page.addInitScript(() => {
+    const ask = GPUAdapter.prototype.requestDevice;
+    GPUAdapter.prototype.requestDevice = async function (...a) { return ((window as unknown as { __device: GPUDevice }).__device = await ask.apply(this, a)); };
+  });
+  await open(page, 'mode=pipeline');
+  await enterVr(page);
+  const mode = async () => (await report(page) as Report & { picture: { mode: string } }).picture.mode;
+  expect(await mode()).toBe('full');
+  await page.evaluate((often) => {
+    const { __device } = window as unknown as { __device: GPUDevice }, wrong = () => __device.createBuffer({ size: 4, usage: 0 });
+    if (often) setInterval(wrong, 20); else for (let i = 0; i < 60; i++) wrong();
+  }, often);
+  if (often) { await expect.poll(mode, { timeout: 60_000 }).toBe('simple'); return; }
+  const before = await xrFrames(page);
+  await expect.poll(() => xrFrames(page), { timeout: 30_000 }).toBeGreaterThan(before + 10);
+  await expect.poll(async () => (await report(page)).log.join()).toContain('WebGPU error');
+  expect(await mode()).toBe('full');
+});
+
 for (const gain of ['1', '40']) test(`a page that darkens one side of its picture, as behind a list of results: what stands there is as bright for one eye as for the other, exposure ${gain}`, async ({ page }) => {
   const errors = await open(page, `mode=pipeline&dusk=${gain}`), said = async () => (await report(page)).log.join();
   await headsetLenses(page);
