@@ -355,6 +355,8 @@ export class DeafWatch {
   private way = 0;
   private uses = 0;
   constructor(private readonly patience: number) {}
+  /** Something has moved as the player asked. */
+  get works(): boolean { return this.heard; }
   /** True once, when that has gone on for too long. `used`: the page has taken in what the player asks for. */
   poll(asks: boolean, pos: Vec, dt: number, used = false): boolean {
     if (!asks || this.heard) { this.from = this.last = null; return false; } // the time of several tries adds up
@@ -738,6 +740,8 @@ export class ControlChoice {
   private readonly nose = new NoseWatch();
   private readonly noWalk = new DeafWatch(1500);
   private readonly noPad = new DeafWatch(6000);
+  /** what the gamepad moves: the gas of a plane or a car */
+  private readonly gas = new RollWatch();
   private padDeaf = false;
   /** The page reads a gamepad, and shoots where the mouse is as well: the hand points better than a stick. */
   private aimed = false;
@@ -959,6 +963,7 @@ export class ControlChoice {
     if (this.channel === 'keys' && !f.menu && !this.flies && !this.points) this.side.poll(f.side, !f.fires && !f.drives && Math.abs(f.ahead) < 0.3, f.pos, f.dir, f.now);
     if (this.channel === 'keys' && !f.menu && !this.flies && !this.points) this.roll.poll(f.ahead > 0.6 || f.drives, f.walks || f.drives || f.fires, f.pos, f.now);
     if (this.channel === 'keys' && !f.menu && !this.flies && !this.points) this.carry.poll(f.side, f.walks || f.drives || f.fires, f.pos, f.yaw, f.now);
+    if (this.channel === 'gamepad' && !f.menu) this.gas.poll(f.ahead > 0.6 || f.drives, f.walks || f.drives || f.fires, f.pos, f.now);
     const plays = !f.menu && (this.channel === 'keys' || (this.channel === 'mouse' && f.locked));
     if (this.noWalk.poll(plays && !this.flies && f.forward, f.pos, dt)) this.arrows = !this.arrows;
     const changed = news || before !== state();
@@ -971,6 +976,15 @@ export class ControlChoice {
 
   /** A board, a car: by its own words it is steered, and nobody shoots. The mouse only looks around there. */
   private get rides(): boolean { return this.known.way === 'drive' && !this.known.words.some((w) => /^(?:fire|aim|missile|reload|melee)$/.test(w.act)); }
+
+  /**
+   * The gamepad has moved the player, and nobody is to aim: the page names keys, but no weapon, or what moves is a plane or a car, which gets faster under
+   * the gas and goes on without it. Our click has only caught its mouse. To give it the keys now would take the throttle and the stick from who flies.
+   */
+  private get keepsPad(): boolean {
+    const { words } = this.known;
+    return this.gas.rolls || (this.noPad.works && words.length >= 3 && !words.some((w) => /^(?:fire|aim|missile|reload|melee)$/.test(w.act)));
+  }
 
   /**
    * It names a button of the mouse for a weapon and no way to walk, drive or fly, and it does not catch the mouse: it shoots where the cursor is.
@@ -1011,6 +1025,7 @@ export class ControlChoice {
     // In the first person the hand has to aim, also on pages that could be played with a gamepad. From behind a hero a gamepad is better.
     if (pad && (this.person === 'third' || this.flies) && (f.locked || this.channel === 'mouse')) return set('gamepad', 'the page reads a gamepad and shows its hero');
     if (pad && this.rides && (f.locked || this.channel === 'mouse')) return set('gamepad', 'the page reads a gamepad, and there is nothing to aim at');
+    if (pad && f.locked && (this.hadPad || this.channel === 'gamepad') && this.keepsPad) return set('gamepad', 'the page reads a gamepad that moves the player, and there is nothing to aim at');
     if (f.locked && (this.channel !== 'gamepad' || (this.person === 'first' && !this.flies))) return set('mouse', 'the page has caught the mouse');
     // Out of the car it had the mouse, at the wheel it has let go of it.
     this.freeFor = this.channel === 'mouse' && !f.locked && !f.menu ? this.freeFor + dt : 0;

@@ -375,6 +375,25 @@ describe('the person', () => {
     ship.run(5, { locked: true, menu: false });
     expect(ship.c.channel, 'and goes on').toBe('gamepad');
   });
+  it('a plane that the gamepad flies keeps it when our click has caught the mouse; who shoots on foot aims with the hand', () => {
+    const play = (words: [string, string][], moved: 'walks' | 'flies' | 'not') => {
+      const { c, run } = game();
+      c.words.readList(words.map(([keys, does]) => ({ keys, does })));
+      run(120, { padReads: 1, padSticks: true, cares: true });
+      let z = 0, v = 0;
+      if (moved === 'walks') run(72, { walks: true, forward: true, ahead: 1 }, () => ({ pos: [0, 1.6, (z -= 0.05)] }));
+      if (moved === 'flies') run(330, { drives: true, fires: true }, () => ({ pos: [0, 1.6, (z -= (v += 0.002))] }));
+      run(1, { walks: false, forward: false, ahead: 0, drives: false, fires: false });
+      run(30, { locked: true });
+      return c.channel;
+    };
+    const city: [string, string][] = [['F', 'Use'], ['H', 'Horn'], ['N', 'Night'], ['L', 'Lights']], war: [string, string][] = [...city, ['R', 'Reload'], ['Left click', 'Fire']];
+    expect(play(city, 'walks')).toBe('gamepad');
+    expect(play(war, 'flies'), 'a plane with guns').toBe('gamepad');
+    expect(play(war, 'walks')).toBe('mouse');
+    expect(play(city, 'not'), 'the gamepad has done nothing yet').toBe('mouse');
+    expect(play([], 'walks'), 'nobody knows what there is to do').toBe('mouse');
+  });
   it('a page that waits for fingers gets the mouse after a click, unless it asks itself', () => {
     const click = { cares: true, fires: true }, phone = game(), desk = game(), asks = game();
     for (const g of [phone, desk, asks]) { g.run(120, { cares: true }); expect(g.c.channel).toBe('keys'); }
