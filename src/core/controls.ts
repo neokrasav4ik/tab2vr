@@ -258,7 +258,8 @@ export class PersonWatch {
     const way = Math.hypot(...moved), near = -dot(moved, turned) / (long * long), round = near > 0.7 && near * long > way * 0.8;
     if (!byMouse || this.sure) return round || way <= long * 0.5 ? this.vote(round ? 1 : -1, answers, now) : null;
     this.steps = [...this.steps.slice(1 - STEPS), { turned, moved, ms }];
-    if (way <= long * 0.5) return this.vote(-1, answers, now);
+    const against = Math.abs(yaw) >= 0.08 && Math.abs(asked) >= 0.08 && yaw * asked < 0; // whoever has turned it so, it was not the hand
+    if (way <= long * 0.5 && !against) return this.vote(-1, answers, now);
     if (!(yaw / asked > 0.2 && yaw / asked < 5)) { this.forget(); return null; } // the page turns it
     const radius = radiusOf(this.steps);
     if (radius === null) { this.maybe = near > 0.7 ? this.maybe + 1 : 0; return null; }

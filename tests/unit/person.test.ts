@@ -56,3 +56,8 @@ it('a push between two looks around says nothing about who looks', () => {
   expect(said).toContain('first');
   expect(said).not.toContain('third');
 });
+it('a view that hops the other way than the hand, where it stands, is not the first person', () => {
+  const w = new PersonWatch(), said: Array<string | null> = [];
+  for (let i = 0; i < 40; i++) { const yaw = i % 2 ? 0.208 : 0; w.ask(i % 2 ? -0.3 : 0.3); said.push(w.poll([0, 1.6, 0], [-Math.sin(yaw), 0, -Math.cos(yaw)], true, i * 150)); }
+  expect(said.filter(Boolean)).toEqual([]);
+});
