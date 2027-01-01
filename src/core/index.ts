@@ -1426,7 +1426,7 @@ export class Tab2VR {
       return place;
     };
     if (this.controls) this.rig.stand = (pos, look) => {
-      if (this.mouseAim) pos.set(...this.orbit.place([pos.x, pos.y, pos.z], anglesOf(look), this.rig!.heading!, this.mouseAim.level ?? 0, !!this.controls?.stands, this.win.performance.now()));
+      if (this.mouseAim) pos.set(...this.orbit.place([pos.x, pos.y, pos.z], anglesOf(look), this.rig!.heading!, this.mouseAim.level ?? 0, !!this.controls?.stands && this.mouseAim.led, this.win.performance.now()));
     };
     const stats = this.frameStats = new FrameStats();
     const card = (ms: number, menu: boolean, after = 0, handing = 0) => { stats.card(ms, menu); if ((!menu || this.played) && this.detail) { this.detail.script = stats.js; this.detail.card(ms, after, handing); } if (!v.gpu) this.sharpen(v, ms); };

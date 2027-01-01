@@ -4,7 +4,7 @@ import { cutsAway, eyeApart, sightAt, smaller, standsWith } from '../../src/core
 import { aimPoint } from '../../src/core/marks';
 import { withLateClock } from '../../src/core/loop';
 import { ControlChoice, type Vec } from '../../src/core/controls';
-import { anglesOf, anglesOfRay, MouseAim, Probe, SteadyHand, StickLook, wrap } from '../../src/core/mouse-look';
+import { anglesOf, anglesOfRay, Led, MouseAim, Probe, SteadyHand, StickLook, wrap } from '../../src/core/mouse-look';
 
 /** A game that turns its view by the mouse, a little late. `gain`: how far its real sensitivity is from the profile's. */
 function game(yaw = 0, gain = 1, sight = false) {
@@ -156,6 +156,27 @@ describe('a camera behind a hero that turns by itself', () => {
     const first = behind((t) => (t < 1000 ? 0 : 2), false);
     first.run(300, 0);
     expect(first.aim.heading).toBe(0);
+  });
+});
+
+describe('Led', () => {
+  /** How much of the time the hand is said to turn the view, which comes after it with `late` seconds and turns by `own` itself. */
+  const share = (hand: (t: number) => number, late: number, own: (t: number) => number = () => 0) => {
+    const led = new Led();
+    let view = 0, mouse = 0, n = 0;
+    for (let i = 1; i < 720; i++) {
+      const t = i / 72, sent = hand(t) - hand(t - 1 / 72);
+      mouse += sent;
+      view += (mouse - view) * (late ? 1 - Math.exp(-1 / 72 / late) : 1);
+      if (led.poll({ yaw: view + own(t), pitch: 0 }, { yaw: sent, pitch: 0 }, 1 / 72)) n++;
+    }
+    return n / 720;
+  };
+  it('knows a hand that looks around, also where the camera comes late', () => {
+    for (const late of [0, 0.05, 0.15]) expect(share((t) => 0.5 * Math.sin(t * 2), late), `${late} s`).toBeGreaterThan(0.5);
+  });
+  it('and a camera that goes its own way, with the hand at rest, trembling or against it', () => {
+    for (const hand of [() => 0, (t: number) => 0.002 * Math.sin(t * 50), (t: number) => -0.1 * t]) expect(share(hand, 0, (t) => 0.4 * t)).toBe(0);
   });
 });
 

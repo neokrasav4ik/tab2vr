@@ -162,6 +162,7 @@ function pullsAnew(): { yaw: PagePull; pitch: PagePull } {
 const ASTRAY = 0.45, ASTRAY_MS = 400; // the page's view is so far from where the hand asks for, for so long: it goes its own way
 const ALONG = 4, THERE = 0.05; // the body turns after it, in a second e to the power of that nearer, until it is there
 const LATELY = 0.4; // seconds: who has turned away
+const LED = 0.01; // radians lately: less is only a hand that trembles
 
 /**
  * Some cameras behind a hero turn by themselves, whatever the mouse does: to the enemy in a fight. A body that stays would look past all of it while the sticks
@@ -198,6 +199,28 @@ export class OwnTurn {
   }
 }
 
+/**
+ * Is it the hand that turns the page's view? How a camera hangs on its hero is seen from that only: in a scene that the page plays, or in a fight, it goes its own
+ * way while it turns, and would seem to hang on a pole fifty metres long.
+ */
+export class Led {
+  private asked: Angles = { yaw: 0, pitch: 0 };
+  private went: Angles = { yaw: 0, pitch: 0 };
+  private last: Angles | null = null;
+
+  reset(): void { this.last = null; this.asked = { yaw: 0, pitch: 0 }; this.went = { yaw: 0, pitch: 0 }; }
+
+  /** `sent`: how far the mouse was to turn the view since the last time. */
+  poll(view: Angles, sent: Angles, dt: number): boolean {
+    const { asked, went, last } = this, k = Math.exp(-dt / LATELY);
+    this.last = { ...view };
+    asked.yaw = asked.yaw * k + sent.yaw; asked.pitch = asked.pitch * k + sent.pitch;
+    went.yaw = went.yaw * k + (last ? wrap(view.yaw - last.yaw) : 0); went.pitch = went.pitch * k + (last ? view.pitch - last.pitch : 0);
+    const a = Math.hypot(asked.yaw, asked.pitch), w = Math.hypot(went.yaw, went.pitch);
+    return a > LED && Math.hypot(asked.yaw - went.yaw, asked.pitch - went.pitch) < Math.max(a, w) / 2;
+  }
+}
+
 export class MouseAim {
   /** Where the player's body faces in the scene, radians; null: where the page's camera does. */
   heading: number | null = null;
@@ -216,6 +239,9 @@ export class MouseAim {
   /** where the page's view is, without full turns: for `pulls` */
   private round = 0;
   private readonly own = new OwnTurn();
+  private readonly hands = new Led();
+  /** The page's view turns because the hand does. */
+  led = false;
   private armed = false;
   private again = 0;
   /** The mouse is in use for something else: nothing is sent, and what the page's view does meanwhile says nothing. The hand's way is made up for after it. */
@@ -237,6 +263,8 @@ export class MouseAim {
     this.time = now;
     if (!locked) {
       this.frames = 0;
+      this.led = false;
+      this.hands.reset();
       this.letGo();
       if (this.heading !== null && Math.abs(wrap(view.yaw - this.last)) > DRIFT) this.heading = null; // a menu with a view of its own
       return;
@@ -246,6 +274,7 @@ export class MouseAim {
     this.level ??= view.pitch;
     this.round += wrap(view.yaw - this.last);
     this.last = view.yaw;
+    this.led = this.hands.poll(view, this.sent, Math.min(LONGEST, dt));
     const sent = this.sent.yaw, aimed = this.aimed(view, now, sight);
     this.turn(stick, now, Math.min(LONGEST, dt));
     if (!ray) return this.letGo();
