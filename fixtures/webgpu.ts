@@ -43,7 +43,8 @@
 //   ?aside=always                       the same, with a builder of its own that waits whatever it is told
 //   ?listed                             the page puts its own method over the renderer's to list what it draws, then deletes it; with animloop
 //                                       `__fixture.pauseLoop()` stops its loop and gives the renderer back the one it had
-//   ?instruments                        a magenta bar is drawn over the finished picture with WebGPU itself, on the same canvas; `=late`: sent to the card only when the page's script is done
+//   ?instruments                        a magenta bar is drawn over the finished picture with WebGPU itself, on the same canvas; `=late`: sent to the card only when the page's script is done;
+//                                       `=mark`: a red thing stands far away, a magenta mark on it, and a cyan bar at the edge; the view turns to and fro until `__still()`
 //   ?dusk                               with pipeline: it darkens the left side of its picture, until `__dusk(0)`
 //   ?rebuilds                           with pipeline: drawn by setAnimationLoop, `__fixture.rebuild(true)` stops it and leaves a half-built pipeline and
 //                                       world behind, `false` puts back what was there and goes on
@@ -607,6 +608,27 @@ state.worlds = 0;
 scene.onBeforeRender = () => { state.worlds!++; };
 state.prepare = () => { pipeline?.render(); };
 state.trail = (much: number) => { trail.value = much; };
+/** A mark on the red thing, where the page's own camera sees it, and a bar that stays in its place. */
+const target = params.get('instruments') === 'mark' ? box(0xc00000, 0, 1.6, -60) : null;
+let signs: GPURenderPipeline[] | null = null, turns = !!target;
+if (target) { scene.remove(red, spinner); target.scale.setScalar(12); Object.assign(window, { __still: () => { turns = false; } }); }
+function marks(at: THREE.Vector3): void {
+  const { device, context } = renderer.backend as unknown as { device: GPUDevice; context: GPUCanvasContext };
+  if (!signs) {
+    const module = device.createShaderModule({ code: `@vertex fn at(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i & 1u) * 2.0 - 1.0, f32(i >> 1u) * 2.0 - 1.0, 0.0, 1.0); }
+      @fragment fn mark() -> @location(0) vec4f { return vec4f(1.0, 0.0, 1.0, 1.0); }
+      @fragment fn bar() -> @location(0) vec4f { return vec4f(0.0, 1.0, 1.0, 1.0); }` });
+    signs = ['mark', 'bar'].map((entryPoint) => device.createRenderPipeline({ layout: 'auto', vertex: { module, entryPoint: 'at' }, fragment: { module, entryPoint, targets: [{ format: navigator.gpu.getPreferredCanvasFormat() }] }, primitive: { topology: 'triangle-strip' } }));
+  }
+  const surface = context.getCurrentTexture(), { width: w, height: h } = surface, encoder = device.createCommandEncoder();
+  const draw = encoder.beginRenderPass({ colorAttachments: [{ view: surface.createView(), loadOp: 'load', storeOp: 'store' }] }), size = h * 0.03, p = at.clone().project(camera);
+  const put = (i: number, x: number, y: number, a: number, b: number) => { if (x < 0 || y < 0 || x + a > w || y + b > h) return; draw.setViewport(x, y, a, b, 0, 1); draw.setPipeline(signs![i]!); draw.draw(4); };
+  put(0, ((p.x + 1) / 2) * w - size / 2, ((1 - p.y) / 2) * h - size / 2, size, size);
+  put(1, w * 0.02, h * 0.8, w * 0.1, h * 0.08);
+  draw.end();
+  const commands = [encoder.finish()];
+  queueMicrotask(() => device.queue.submit(commands));
+}
 /** A magenta bar over the finished picture, drawn without three.js. */
 let bar: GPURenderPipeline | null = null;
 function instruments(): void {
@@ -630,6 +652,7 @@ function frame(time?: number): void {
   if (params.get('pad') !== 'off') readPad(state);
   if (state.loading) return;
   spinner.rotation.y += 0.02;
+  if (turns) camera.rotation.y = 0.22 * Math.sin(performance.now() / 700);
   if (director) camera.copy(director, false);
   camera.updateMatrixWorld();
   fromCamera.value.copy(sunny).sub(camera.getWorldPosition(new THREE.Vector3()));
@@ -667,7 +690,7 @@ function frame(time?: number): void {
   else if (pipeline) { early?.(); pipeline.render(); }
   else if (steps) steps();
   else renderer.render(scene, slant ?? camera);
-  if (params.has('instruments')) instruments();
+  if (target) marks(target.position); else if (params.has('instruments')) instruments();
   if (studio) { const to = studio.getContext('2d')!; to.clearRect(0, 0, studio.width, studio.height); to.drawImage(renderer.domElement, 0, 0, studio.width, studio.height); }
 }
 

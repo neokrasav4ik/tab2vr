@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bands, enlarge, glowsOf, hangs, Letters, onSheet, overlap, piecesOf, place, soften, sumOf } from '../../src/core/hud-pieces';
+import { bands, enlarge, glowsOf, hangs, Letters, onSheet, overlap, piecesOf, place, soften, sumOf, keepWhole } from '../../src/core/hud-pieces';
 import { halves } from '../../src/core/small-copy';
 import { sameness } from '../../src/core/ui-mirror';
 
@@ -126,5 +126,27 @@ describe('a light that shines in over the edge of the canvas', () => {
     expect([alpha(50, 60), alpha(20, 10), alpha(19, 60), alpha(21, 50)]).toEqual([150, 150, 150, 255]);
     expect(pixels[(60 * w + 20) * 4]).toBe(150);
     for (let y = 1; y < 100; y++) expect(Math.abs(alpha(20, y)! - alpha(20, y - 1)!)).toBeLessThan(25); // no line where it begins
+  });
+});
+
+describe('a canvas with marks on things of the world', () => {
+  const GRID = 96, cells = (...rects: Array<[number, number, number, number]>) => { const c = new Uint8Array(GRID * GRID); for (const [x, y, w, h] of rects) for (let v = y; v < y + h; v++) c.fill(1, v * GRID + x, v * GRID + x + w); return c; };
+  const box: [number, number, number, number] = [60, 42, 12, 8], mark: [number, number, number, number] = [73, 44, 6, 6];
+  const count = (c: Uint8Array) => c.reduce((n, v) => n + v, 0);
+  it('a readout stays when a mark comes up to it', () => {
+    const alone = cells(box), stood = keepWhole(alone.slice(), alone, [{ x: 60, y: 42, w: 12, h: 8 }], []), steady = cells(box);
+    expect(stood).toHaveLength(1);
+    expect(keepWhole(steady, cells(box, mark), [{ x: 60, y: 42, w: 19, h: 8 }], stood)).toEqual(stood);
+    expect(steady).toEqual(cells(box));
+  });
+  it('a name that has gone less far than it is wide is a mark, all of it', () => {
+    const steady = cells([48, 58, 3, 6]);
+    expect(keepWhole(steady, cells([45, 58, 6, 6]), [{ x: 45, y: 58, w: 6, h: 6 }], [])).toEqual([]);
+    expect(count(steady)).toBe(0);
+  });
+  it('a panel on the edge that gets larger stays one', () => {
+    const steady = cells([1, 2, 20, 20]), now = cells([1, 2, 30, 25]);
+    keepWhole(steady, now, [{ x: 1, y: 2, w: 30, h: 25 }], []);
+    expect(steady).toEqual(now);
   });
 });

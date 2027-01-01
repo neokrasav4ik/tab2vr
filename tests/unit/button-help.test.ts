@@ -64,6 +64,14 @@ describe('flight and names of the buttons', () => {
     expect(words().words.map((w) => w.code)).toEqual(['ShiftLeft', 'Button2', 'Space', 'KeyR', 'KeyE', 'KeyQ', 'KeyH', 'KeyF', 'Tab', 'KeyV', 'KeyP']);
     expect(padIn(PAD)).toMatchObject({ 0: { code: 'Space' }, 2: { name: 'reload or swap' }, 10: { code: 'ShiftLeft' }, 13: { code: 'KeyG' } });
     expect(padIn('{aaa:0,bbb:1,ccc:2,ddd:3,eee:4,fff:5,ggg:6}')).toEqual({});
+    // keys and buttons of a gamepad in one list for each thing; what is for the menus is none of the game's
+    const bound = 'Y={forward:[`KeyW`,`Axis1-`],jump:[`Space`,`Pad0`],dodge:[`ShiftLeft`,`Pad1`],light:[`Mouse0`,`Pad2`],heavy:[`Mouse2`,`Pad3`],skills:[`Pad5`],sight:[`KeyV`,`Pad12`],laptop:[`KeyX`,`Pad13`,`Pad10+Pad11`],phone:[`Tab`,`Pad8`],pause:[`Escape`,`Pad9`],menuUp:[`ArrowUp`,`Pad12`],menuLeft:[`ArrowLeft`,`Pad14`]}';
+    expect(padIn(bound)).toEqual({
+      0: { code: 'Space', name: 'jump' }, 1: { code: 'ShiftLeft', name: 'dodge' }, 2: { code: 'Button0', name: 'light attack' }, 3: { code: 'Button2', name: 'heavy attack' }, 5: { name: 'skills' },
+      8: { code: 'Tab', name: 'phone' }, 9: { code: 'Escape', name: 'pause' }, 12: { code: 'KeyV', name: 'sight' }, 13: { code: 'KeyX', name: 'laptop' },
+    });
+    const ring = new PadNames(); ring.take(padIn(bound));
+    expect(choicesOf({ channel: 'gamepad', keys: {}, words: new KeyWords(), pad: ring, aims: false, looks: true, aloft: false, drives: false, flies: false }).map((c) => [c.button, c.text])).toEqual([[12, 'Sight'], [13, 'Laptop'], [8, 'Phone']]);
   });
   it('the buttons of a gamepad in a list of all that the player can do', () => {
     const list = 'var P=Object.freeze({A:0,B:1,X:2,Y:3,LB:4,RB:5,LT:6,RT:7,BACK:8,START:9,L3:10,R3:11,UP:12,DOWN:13,LEFT:14,RIGHT:15}),L=[{id:`aim`,label:`Steer: it goes where you point`,kind:`axis`,pad:`LS`},' +

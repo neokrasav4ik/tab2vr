@@ -1,6 +1,7 @@
 // Pages without a profile: many draw their HUD (map, speed, ammunition) on a 2D canvas of their own. The headset shows only the picture of
 // three.js, so these go to the screen in VR together with the texts. Which ones is seen from what is on them.
 import { alphaOf, shownOf } from './page-ui';
+import type { Through } from './tied-canvas';
 import { forget, isKept, keep, type CanvasReader } from './small-copy';
 
 /** 2D canvases that the page has asked for since it began. To ask a canvas itself would give it a context that the page may not want. */
@@ -152,6 +153,12 @@ export class PageCanvases {
   private readonly copied = new Set<HTMLCanvasElement>();
   private readonly watched = new Map<HTMLCanvasElement, () => void>();
   private readonly drawnAt = new WeakMap<HTMLCanvasElement, number>(); // ms
+  /** Through what the page looked when it drew what we have of a canvas, and when it last drew on it. */
+  private readonly sights = new WeakMap<HTMLCanvasElement, { kept: Through | null; drawn: Through | null }>();
+  /** What the page looks through now. */
+  through: (() => Through | null) | null = null;
+  /** With marks of the world on it: wanted in every frame. */
+  always: ((c: HTMLCanvasElement) => boolean) | null = null;
 
   constructor(private readonly win: Window & typeof globalThis, private readonly reader: CanvasReader, private readonly other: (c: HTMLCanvasElement) => boolean = () => false) {}
 
@@ -162,20 +169,26 @@ export class PageCanvases {
   drew(c: HTMLCanvasElement, every = false): void {
     const now = this.win.performance.now(), before = this.drawnAt.get(c) ?? -Infinity;
     this.drawnAt.set(c, now);
-    if (this.fresh.has(c) || !(this.wanted.has(c) || (c.isConnected && (every || now - before > ALONE)))) return;
+    if (this.fresh.has(c) || !(this.wanted.has(c) || this.always?.(c) || (c.isConnected && (every || now - before > ALONE)))) return;
     this.fresh.add(c);
+    const sight = this.through?.() ?? null, known = this.sights.get(c);
+    if (known) known.drawn = sight; else this.sights.set(c, { kept: null, drawn: sight });
     // Drawn when something had been loaded, between two frames: the browser wipes it before the next one.
     if (this.fresh.size === 1) this.win.queueMicrotask(() => { this.frameEnds(); });
   }
 
   /** The page's frame is over, and what it has drawn is still there. */
   frameEnds(): void {
+    const put = (c: HTMLCanvasElement) => { keep(c); this.copied.add(c); const s = this.sights.get(c); if (s) s.kept = s.drawn; };
     const late: HTMLCanvasElement[] = [];
-    for (const c of this.fresh) { this.wanted.delete(c); if (onCard.has(c)) late.push(c); else { keep(c); this.copied.add(c); } }
+    for (const c of this.fresh) { this.wanted.delete(c); if (onCard.has(c)) late.push(c); else put(c); }
     this.fresh.clear();
     // Some pages collect what they tell the card, and send it all when their script is done: until then there is nothing on the canvas, and after this task nothing any more.
-    if (late.length) this.win.queueMicrotask(() => { for (const c of late) { keep(c); this.copied.add(c); } });
+    if (late.length) this.win.queueMicrotask(() => { for (const c of late) put(c); });
   }
+
+  /** Through what the page looked when it drew what can be read of this canvas now. */
+  throughOf(c: HTMLCanvasElement): Through | null { return isKept(c) ? this.sights.get(c)?.kept ?? null : this.through?.() ?? null; }
 
   release(): void {
     for (const stop of this.watched.values()) stop();

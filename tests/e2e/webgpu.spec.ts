@@ -1688,6 +1688,24 @@ test('a page that teaches all its materials to draw more than colours: our menu 
   expect(errors).toEqual([]);
 });
 
+test('a mark that the page draws on a far thing with WebGPU itself stands on that thing for both eyes, and an instrument at the edge stays on the screen', async ({ page }) => {
+  test.setTimeout(180_000); // on the processor a canvas takes seconds to read
+  const errors = await open(page, 'mode=raf&instruments=mark');
+  await enterVr(page);
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.log.lines.some((l: string) => l.includes('marks things of its world'))), { timeout: 120_000 }).toBe(true);
+  await page.evaluate(() => (window as unknown as { __still(): void }).__still());
+  await page.waitForTimeout(20_000);
+  const thing = await eyes(page, 'red', true), mark = await eyes(page, 'magenta', true), bar = await eyes(page, 'cyan', true);
+  for (const eye of ['left', 'right'] as const) {
+    expect(thing[eye].count).toBeGreaterThan(50);
+    expect(mark[eye].count).toBeGreaterThan(5);
+    expect(Math.abs(mark[eye].x - thing[eye].x)).toBeLessThan(0.006);
+    expect(Math.abs(mark[eye].y - thing[eye].y)).toBeLessThan(0.006);
+    expect(bar[eye].count).toBeGreaterThan(20);
+  }
+  expect(errors).toEqual([]);
+});
+
 for (const [mode, sent] of [['pipeline', ''], ['pipeline', 'late'], ['raf', ''], ['steps', '']]) test(`${mode}: what the page lays over its finished picture with WebGPU itself, such as its instruments, is there in VR, and on its canvas again after it${sent && ', sent late'}`, async ({ page }) => {
   const errors = await open(page, `mode=${mode}&instruments=${sent}`), canvases = () => page.evaluate(() => document.querySelectorAll('canvas').length), before = await canvases();
   await enterVr(page);
