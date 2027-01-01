@@ -43,7 +43,7 @@
 //   ?aside=always                       the same, with a builder of its own that waits whatever it is told
 //   ?listed                             the page puts its own method over the renderer's to list what it draws, then deletes it; with animloop
 //                                       `__fixture.pauseLoop()` stops its loop and gives the renderer back the one it had
-//   ?instruments                        a magenta bar is drawn over the finished picture with WebGPU itself, on the same canvas
+//   ?instruments                        a magenta bar is drawn over the finished picture with WebGPU itself, on the same canvas; `=late`: sent to the card only when the page's script is done
 //   ?dusk                               with pipeline: it darkens the left side of its picture, until `__dusk(0)`
 //   ?rebuilds                           with pipeline: drawn by setAnimationLoop, `__fixture.rebuild(true)` stops it and leaves a half-built pipeline and
 //                                       world behind, `false` puts back what was there and goes on
@@ -620,7 +620,8 @@ function instruments(): void {
   pass.setPipeline(bar);
   pass.draw(4);
   pass.end();
-  device.queue.submit([encoder.finish()]);
+  const commands = [encoder.finish()];
+  if (params.get('instruments') === 'late') queueMicrotask(() => device.queue.submit(commands)); else device.queue.submit(commands);
 }
 
 function frame(time?: number): void {

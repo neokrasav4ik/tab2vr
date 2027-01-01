@@ -1688,8 +1688,8 @@ test('a page that teaches all its materials to draw more than colours: our menu 
   expect(errors).toEqual([]);
 });
 
-for (const mode of ['pipeline', 'raf', 'steps']) test(`${mode}: what the page lays over its finished picture with WebGPU itself, such as its instruments, is there in VR, and on its canvas again after it`, async ({ page }) => {
-  const errors = await open(page, `mode=${mode}&instruments`), canvases = () => page.evaluate(() => document.querySelectorAll('canvas').length), before = await canvases();
+for (const [mode, sent] of [['pipeline', ''], ['pipeline', 'late'], ['raf', ''], ['steps', '']]) test(`${mode}: what the page lays over its finished picture with WebGPU itself, such as its instruments, is there in VR, and on its canvas again after it${sent && ', sent late'}`, async ({ page }) => {
+  const errors = await open(page, `mode=${mode}&instruments=${sent}`), canvases = () => page.evaluate(() => document.querySelectorAll('canvas').length), before = await canvases();
   await enterVr(page);
   await expect.poll(async () => { const { left, right } = await eyes(page, 'magenta', true); return Math.min(left.count, right.count); }, { timeout: 40_000 }).toBeGreaterThan(50);
   await page.evaluate(() => window.__tab2vr.exit());

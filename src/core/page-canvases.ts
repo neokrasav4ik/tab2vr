@@ -170,8 +170,11 @@ export class PageCanvases {
 
   /** The page's frame is over, and what it has drawn is still there. */
   frameEnds(): void {
-    for (const c of this.fresh) { keep(c); this.copied.add(c); this.wanted.delete(c); }
+    const late: HTMLCanvasElement[] = [];
+    for (const c of this.fresh) { this.wanted.delete(c); if (onCard.has(c)) late.push(c); else { keep(c); this.copied.add(c); } }
     this.fresh.clear();
+    // Some pages collect what they tell the card, and send it all when their script is done: until then there is nothing on the canvas, and after this task nothing any more.
+    if (late.length) this.win.queueMicrotask(() => { for (const c of late) { keep(c); this.copied.add(c); } });
   }
 
   release(): void {
