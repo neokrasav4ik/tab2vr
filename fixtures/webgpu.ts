@@ -60,7 +60,7 @@
 //                                       made from the place, the turn and the angle of the page's
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
-import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionGeometry, positionView, positionWorld, reflector, rtt, sampler, screenCoordinate, screenSize, screenUV, select, smoothstep, texture, uniform, uv, vec2, vec3, vec4, wgslFn } from 'three/tsl';
+import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionGeometry, positionView, positionWorld, reflector, rtt, sampler, screenCoordinate, screenSize, screenUV, select, smoothstep, texture, uniform, uv, vec2, vec3, vec4, wgslFn, viewportSharedTexture } from 'three/tsl';
 import { afterImage } from 'three/examples/jsm/tsl/display/AfterImageNode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { gaussianBlur } from 'three/examples/jsm/tsl/display/GaussianBlurNode.js';
@@ -112,6 +112,41 @@ if (params.has('fire')) {
     blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
   });
 }
+if (params.has('through')) { // a pane that shows what is drawn behind it so far
+  const pane = box(0, 1, 1.6, 1.5), behind = Object.assign(new THREE.MeshBasicNodeMaterial(), { backdropNode: viewportSharedTexture().rgb.mul(0.8), transparent: true });
+  pane.material = behind as unknown as typeof pane.material;
+}
+// What the card is told about the red one is recorded once, and played again in every other picture: by three.js, or by the page with its tools.
+if (params.get('recorded') === 'group') {
+  const still = new THREE.BundleGroup();
+  scene.add(still);
+  still.add(red);
+}
+if (params.get('recorded') === 'page') void renderer.init().then(() => {
+  interface Drawn { object: object; pipeline: object; context: object; getDrawParameters(): object; getBindings(): object[]; getVertexBuffers(): object[] }
+  interface Held { currentPass: GPURenderPassEncoder; currentSets: object; pipeline: object; waiting?: GPURenderBundle[] }
+  const backend = renderer.backend as unknown as { get(o: object): Held; draw(o: Drawn, info: object): void; finishRender(context: object): void; _draw(...args: unknown[]): void; pipelineUtils: { createBundleEncoder(context: object): GPURenderBundleEncoder } };
+  const { draw, finishRender } = backend, kept = new WeakMap<Drawn, { count: number; bundle?: GPURenderBundle }>(), sets = () => ({ attributes: {}, bindingGroups: [], pipeline: null, index: null });
+  const play = (context: object) => {
+    const held = backend.get(context), { waiting } = held;
+    if (!waiting?.length) return;
+    held.currentPass.executeBundles(waiting);
+    waiting.length = 0;
+    held.currentSets = sets();
+  };
+  backend.draw = (o, info) => {
+    const held = backend.get(o.context), known = kept.get(o) ?? { count: 0 };
+    kept.set(o, known);
+    if (o.object !== red || known.count++ < 3) { play(o.context); return draw.call(backend, o, info); }
+    if (!known.bundle) {
+      const encoder = backend.pipelineUtils.createBundleEncoder(o.context);
+      backend._draw(o, { update() {} }, held, backend.get(o.pipeline).pipeline, o.getBindings(), o.getVertexBuffers(), o.getDrawParameters(), encoder, sets());
+      known.bundle = encoder.finish();
+    }
+    (held.waiting ??= []).push(known.bundle);
+  };
+  backend.finishRender = (context) => { play(context); finishRender.call(backend, context); };
+});
 // A page's own answer to "is it in the picture?", from the planes. The purple one is always beside it.
 if (params.has('planes')) {
   const own = (m: THREE.Mesh) => {

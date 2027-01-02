@@ -131,6 +131,7 @@ import { WorldLabels } from './world-labels';
 import { FollowedThings } from './followed-things';
 import { markPlace, MarkPlaces, type FarMark, type Sight } from './far-marks';
 import { fewerWrites } from './fewer-writes';
+import { pageBundles } from './page-bundles';
 import { holdTexture } from './headset-texture';
 import { WaitingRoom } from './waiting-room';
 import { WorldMaps, type MapCamera } from './world-maps';
@@ -1416,7 +1417,7 @@ export class Tab2VR {
       this.autoWatch = new AutoWatch();
       this.log.info(`picture: ${this.auto!.mode}, ${this.auto!.why}`);
     }
-    if (v.gpu) fewerWrites(v.gpu);
+    if (v.gpu) { fewerWrites(v.gpu); pageBundles(v.gpu); }
     { const old = v.gpu ? null : modernXr(v.renderer, v.camera!), past = v.gpu ? null : colorsPastShaders(v.renderer), places = placeEyesInWorld(v.renderer), lens = reverseEyes(v.renderer, v.camera!), colors = v.gpu && finishColors(v.gpu, v.renderer.domElement, () => { v.render.call(v.renderer, v.selector.main!, v.camera!); }), texture = v.gpu && holdTexture(v.gpu, threeRevision(this.win)), lights = v.gpu && lightsForLenses(v.gpu); this.restoreOldXr = () => { lights?.(); texture?.(); colors?.(); lens(); places(); past?.(); old?.(); }; }
     this.rig = new Rig(v.camera!, this.profile?.followPitch);
     this.menuAside = new MenuAside();

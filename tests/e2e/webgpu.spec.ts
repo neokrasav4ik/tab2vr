@@ -1695,6 +1695,24 @@ for (const three of ['webgpu', 'webgpu-r185']) test(`a shader that asks where th
   expect(errors).toEqual([]);
 });
 
+for (const three of ['webgpu', 'webgpu-r185']) for (const by of ['group', 'page']) test(`a still thing that is recorded once and played again is there for both eyes (${three}, by ${by === 'group' ? 'three.js' : 'the page itself'})`, async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem('tab2vr.settings', JSON.stringify({ fullPicture: false })); });
+  const errors = await open(page, `mode=animloop&recorded=${by}&through`, true, three);
+  await enterVr(page);
+  const from = (await xrFrames(page)) + 10;
+  await expect.poll(() => xrFrames(page), { timeout: 20_000 }).toBeGreaterThan(from);
+  const red = await eyes(page, 'red');
+  expect(red.left.count).toBeGreaterThan(100);
+  expect(red.right.count).toBeGreaterThan(100);
+  expect(red.left.x - red.right.x, 'a near object is further right for the left eye').toBeGreaterThan(0.01);
+  await page.evaluate(() => { window.__xrDevice.position.set(0.3, 1.6, 0); });
+  await expect.poll(async () => (await eyes(page, 'red')).left.x, 'the head moves the camera').toBeLessThan(red.left.x - 0.05);
+  const r = await report(page);
+  expect(r.log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(r.passes['repeated']).toBeLessThanOrEqual(1);
+  expect(errors).toEqual([]);
+});
+
 test('a page that teaches all its materials to draw more than colours: our menu is seen all the same', async ({ page }) => {
   await noteShaders(page);
   const errors = await open(page, 'taught', true, 'webgpu-r185'); // r188 mends such a material by itself
