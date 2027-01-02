@@ -1678,6 +1678,23 @@ test('the first menu in VR needs no new shader', async ({ page }) => {
   await expectReadyMenu(page);
 });
 
+for (const three of ['webgpu', 'webgpu-r185']) test(`a shader that asks where the camera is gets the place of each eye (${three})`, async ({ page }, info) => {
+  const errors = await open(page, 'placed', true, three); // r185 breaks by itself there
+  for (const time of ['first', 'second']) {
+    await enterVr(page);
+    const from = (await xrFrames(page)) + 5;
+    await expect.poll(() => xrFrames(page)).toBeGreaterThan(from);
+    await info.attach(time, { body: await page.screenshot(), contentType: 'image/png' });
+    const [left, right] = await colorsAt(page, [{ x: 0.25, y: 0.3 }, { x: 0.75, y: 0.3 }]);
+    expect(left![2]! - left![0]!, `the left eye, ${time} time`).toBeGreaterThan(100);
+    expect(right![0]! - right![2]!, `the right eye, ${time} time`).toBeGreaterThan(100);
+    expect(right![1]!, `the right eye, ${time} time`).toBeGreaterThan(100);
+    await page.getByRole('button', { name: 'Exit VR' }).click();
+    await expect(enter(page)).toBeVisible();
+  }
+  expect(errors).toEqual([]);
+});
+
 test('a page that teaches all its materials to draw more than colours: our menu is seen all the same', async ({ page }) => {
   await noteShaders(page);
   const errors = await open(page, 'taught', true, 'webgpu-r185'); // r188 mends such a material by itself

@@ -46,6 +46,7 @@ import { FromBelow, type Pane } from './from-below';
 import { WorldSize } from './world-size';
 import { Orbit } from './orbit';
 import { CullPlanes } from './cull-planes';
+import { fillPositions } from './eye-position';
 import { HandPick } from './hand-pick';
 import { Stroll } from './stroll';
 import { CursorHand, CursorRay, CursorSender, Stroke, type Area } from './cursor-stick';
@@ -2996,6 +2997,7 @@ export class Tab2VR {
         if (only) return only();
         if (!v.gpu) return film ? draw() : keepPlaces(r, this.xrTarget, draw);
         this.solid ??= SolidPicture.for(scene);
+        if (v.gpu.contextNode) fillPositions(v.gpu.contextNode);
         const all = () => this.cullPlanes.draw(scene, () => r.xr.getCamera(), layers, draw);
         const through = !this.pipelineLayers && !!this.behind?.page.shown; // straight to the page's screen: what it lets through there is meant to be seen
         withOnePicture(v.gpu, () => { if (this.solid && !through) this.solid.draw(scene, rig.eye, layers, rig.meter, all); else all(); });

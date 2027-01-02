@@ -151,6 +151,11 @@ if (params.has('far')) {
   scene.add(backdrop);
 }
 if (params.has('behind')) box(0x000020, 0, 1.6, 0.2).scale.set(8, 8, 1); // a dark wall behind the red one
+if (params.has('placed')) { // a wall that takes its colour from where the camera is: blue for the left eye, yellow for the right one, red for no place at all
+  const wall = box(0, 0, 1.6, 0.2), colour = select(cameraPosition.y.lessThan(1), vec3(1, 0, 0), select(cameraPosition.x.lessThan(0.016), vec3(0, 0, 1), vec3(1, 1, 0)));
+  wall.scale.set(8, 8, 1);
+  wall.material = Object.assign(new THREE.MeshBasicNodeMaterial(), { colorNode: colour }) as unknown as typeof wall.material;
+}
 const spinner = box(0x00c000, -1.5, 1.6, 0);
 spinner.castShadow = true;
 // Yellow is behind the player: visible only after turning the head.

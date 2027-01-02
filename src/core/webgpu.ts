@@ -1,5 +1,6 @@
 // Pages that draw with three.js's WebGPURenderer: what is different from WebGL.
 // The browser shows WebGPU in a headset only through XRGPUBinding, which is behind a flag in Chrome.
+import type { ThreeNode } from './eye-position';
 import type { Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 import type { Log } from './log';
 
@@ -11,6 +12,8 @@ const LINEAR = 'srgb-linear';
 export interface GpuRenderer {
   isWebGPURenderer: true;
   backend: { isWebGPUBackend?: boolean; /** it draws with WebGL 2 all the same, see gl-card.ts */ isWebGLBackend?: boolean; device?: GpuDevice; getDrawingBufferSize?(): { width: number; height: number; x: number; y: number } };
+  /** r185 and newer: a node of three.js's own that every renderer has. */
+  contextNode?: ThreeNode;
   toneMapping: number;
   outputColorSpace: string;
   dithering?: boolean;
