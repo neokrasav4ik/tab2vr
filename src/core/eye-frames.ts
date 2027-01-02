@@ -1,6 +1,7 @@
 // WebGL pages that finish their picture themselves (sky, clouds, haze, glow, colours): the page's whole frame runs
 // once for each eye, straight into that eye's half of the headset's picture. The page's own camera stands in for the eye.
 // Both runs get the same time, so the second one moves nothing: the page must count its steps from the time of the frame.
+import { PageRatio } from './page-ratio';
 import { Upright } from './upright';
 import { narrowSpots } from './blur-width';
 import type { DirectionalLight, Frustum, Matrix4, Object3D, Quaternion, Vector2, Vector3 } from 'three';
@@ -389,10 +390,11 @@ export class EyeFrames {
     private readonly rig: Rig, private readonly settings: Settings, private readonly marks: readonly Mark[],
     private readonly tries = 1, private readonly redraws = false, private readonly lens: boolean | 'exact' = false,
     turns = false,
-    private readonly density = 1,
+    private readonly profileDensity = 1,
     before?: EyeFrames | null,
   ) {
     this.upright = before?.upright ?? new Upright(camera.fov);
+    this.ratio = before?.ratio ?? new PageRatio(win, renderer.domElement);
     const canvas = renderer.domElement; // before the session: an emulator takes the canvas away from its place
     this.before = canvas.parentElement ? [canvas, canvas.parentElement] : [canvas];
     this.pos = camera.position.clone();
@@ -963,6 +965,7 @@ export class EyeFrames {
     this.finish?.dispose();
     this.ownSize?.canvas.dispose();
     this.lateSize?.dispose();
+    this.ratio.dispose();
     this.reads?.dispose();
     this.numbers?.dispose();
     this.unturn?.();
@@ -1224,6 +1227,7 @@ export class EyeFrames {
     trial.back = true;
     trial.frames = 0;
     if (trial.canvas) this.canvasSize?.giveUp();
+    this.ratio.giveUp();
     detail.stay(trial.before);
     this.sized = false;
     return 'size';
@@ -1240,6 +1244,11 @@ export class EyeFrames {
 
   /** A page that would take an eye for a phone. The same one for the whole session. */
   readonly upright: Upright;
+
+  /** Pixels to a px, for a page with a HUD of its own. The same one for the whole session. */
+  readonly ratio: PageRatio;
+  /** Pixels that the page is to draw for each px that it is told. */
+  private get density(): number { return this.profileDensity === 1 ? this.ratio.of(this.told) : this.profileDensity; }
 
   /** Pixels that the page is to draw for an eye. */
   private get told(): [number, number] {
@@ -1274,6 +1283,12 @@ export class EyeFrames {
       this.sized = false;
       return;
     }
+    const answer = this.profileDensity === 1 ? this.ratio.see(this.world, this.told, now) : null;
+    if (answer === 'wait') return;
+    if (answer) {
+      this.sized = false;
+      if (this.ratio.isVain) return this.detail?.anew('the world of the page does not go by the pixels of a px, its HUD stays as it is');
+    }
     if (this.detail?.frame(Math.sqrt((w * h) / (this.width * this.height)), h && (w / h) * (this.told[1] / this.told[0]), period, now)) this.sized = false;
     if (this.sized && this.upright.see(this.lenses?.own.fov ?? this.camera.fov, this.width / this.height)) this.sized = false;
   }
@@ -1292,7 +1307,7 @@ export class EyeFrames {
     this.searches++;
     this.monitors = 0;
     this.reads?.dispose();
-    this.reads = new SizeReads(this.win, this.boxes, () => this.told.map((n) => n / this.density) as [number, number]);
+    this.reads = new SizeReads(this.win, this.boxes, () => this.told.map((n) => n / this.density) as [number, number], () => this.seenRatio);
   }
 
   /** From the next frame on `detail` says how large. */
@@ -1301,17 +1316,21 @@ export class EyeFrames {
   /** The page may have taken another size by itself. */
   tellAgain(): void { this.sized = false; }
 
+  /** What the page reads as the pixels to a px of its window. A profile has its own idea of that. */
+  private get seenRatio(): number { return this.profileDensity === 1 ? this.density : 1; }
+
   private asEyeSized(run: () => void): void {
-    const { win, renderer, density } = this;
+    const { win, renderer, density, seenRatio: ratio } = this;
     const [width, height] = this.told.map((n) => n / density) as [number, number];
     const { getSize, getPixelRatio } = renderer; // of withSize
     if (density !== 1) {
       renderer.getSize = (size) => size.set(width, height);
       renderer.getPixelRatio = () => density;
     }
-    const limited = this.detail?.told.free ? () => withoutLimits(win.Math, [width, height], run, 1, this.shares, this.limits) : () => { withAreaLimit(win.Math, width * height, null, run, this.limits); };
-    const tell = () => { withWindow(win, width, height, 1, () => withBox(this.boxes, width, height, limited)); }, { canvasSize } = this;
-    const all = () => { if (canvasSize) canvasSize.during(this.told, tell); else tell(); }; // many ask their canvas as soon as the window has changed, and never again
+    const limited = this.detail?.told.free ? () => withoutLimits(win.Math, [width, height], run, 1, this.shares, this.limits, ratio) : () => { withAreaLimit(win.Math, width * height, null, run, this.limits); };
+    const tell = () => { withWindow(win, width, height, ratio, () => withBox(this.boxes, width, height, limited)); }, { canvasSize } = this;
+    const fine = () => { this.ratio.during(this.told, ratio, tell); };
+    const all = () => { if (canvasSize) canvasSize.during(this.told, fine); else fine(); }; // many ask their canvas as soon as the window has changed, and never again
     try { this.aspect.whole(() => { if (this.lateSize) this.lateSize.tell(all); else all(); }); } finally {
       Object.assign(renderer, { getSize, getPixelRatio });
     }

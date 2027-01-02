@@ -503,9 +503,9 @@ export function openMin(math: Pick<Math, 'min'>): void {
  * to a px. The usual ways to write one: `min(1920, width)`, `min(devicePixelRatio, 2200 / width)`, `min(1, sqrt(2e6 / (width * height)))`.
  * The last one often has a least share around it, `max(0.5, sqrt(…))`, so it is already the root that doesn't tell the limit. `share`: what it tells instead.
  * `known`: the shares that this page has worked with, each with the size it was first seen at. `left`: what limits have left it before, or what it
- * was told instead. Some pages never go back above what they had (`scale = min(scale, limit)`): what they had was that limit, not a wish of their own.
+ * was told instead. `ratio`: the pixels to a px that the page is told. Some pages never go back above what they had (`scale = min(scale, limit)`): what they had was that limit, not a wish of their own.
  */
-export function withoutLimits(math: Pick<Math, 'min' | 'sqrt'>, sizes: readonly [number, number], run: () => void, share = 1, known?: Map<number, number>, left?: Left): void {
+export function withoutLimits(math: Pick<Math, 'min' | 'sqrt'>, sizes: readonly [number, number], run: () => void, share = 1, known?: Map<number, number>, left?: Left, ratio = 1): void {
   const now = math.min, standIn = standIns.get(now), min = standIn?.own ?? now, area = sizes[0] * sizes[1], told = (n: number) => sizes.some((s) => Math.abs(s - n) < 1);
   const limitsSize = (n: number) => n >= 480 && n < Math.max(...sizes) && !told(n);
   // A share that is the same at another size is the page's own idea of how much it can do. At one size in 200 it looks like a limit by chance.
@@ -515,7 +515,7 @@ export function withoutLimits(math: Pick<Math, 'min' | 'sqrt'>, sizes: readonly 
     if (!known.has(n)) known.set(n, area);
     return known.get(n) !== area;
   };
-  const limitsShare = (n: number) => n > 0.1 && n < 1 && n !== share && !chosen(n) && (left?.shares.has(n) || !itsOwn(n) && (sizes.some((s) => n * s >= 480 && round(n * s, 10)) || round(n * n * area, 100)));
+  const limitsShare = (n: number) => n > 0.1 && n < 1 && n !== share && n !== ratio && !chosen(n) && (left?.shares.has(n) || !itsOwn(n) && (sizes.some((s) => n * s >= 480 && round(n * s, 10)) || round(n * n * area, 100)));
   const answer: Min = (...n) => {
     const least = min(...n);
     if (n.length < 2 || !(n.some(told) ? limitsSize(least) : limitsShare(least))) return least;

@@ -816,7 +816,7 @@ const cabin = mode === 'cockpit' ? (() => {
       asked = height;
       return;
     }
-    const long = Math.max(innerWidth, innerHeight), k = (limit ? (params.has('kept') ? kept : Math.min)(limit, long) : long) / long;
+    const long = Math.max(innerWidth, innerHeight), k = ((limit ? (params.has('kept') ? kept : Math.min)(limit, long) : long) / long) * (params.has('dpr') ? Math.min(devicePixelRatio, 2) : 1);
     // `exact`: that limits the canvas, too, and the last step wants to meet each pixel once.
     if (params.has('exact')) renderer.setSize(Math.round(innerWidth * k), Math.round(innerHeight * k), false); else renderer.setSize(innerWidth, innerHeight);
     asked = innerHeight;

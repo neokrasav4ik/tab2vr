@@ -331,6 +331,27 @@ test('a slow card gets a smaller picture', async ({ page }) => {
   expect((await sharp(page)).y).toBeGreaterThan(0.55);
 });
 
+for (const fine of [true, false]) test(`a slow card: the page's HUD on a canvas ${fine ? 'stays as large and as clear as in its window' : 'of a page that knows no pixels of a px is left alone, and the world gets smaller'}`, async ({ page }) => {
+  test.setTimeout(60_000);
+  await open(page, `ui=eye-hud${fine ? '&dpr' : ''}`);
+  // How large the canvas is, and the block of 60 x 30 px that the page draws on it.
+  const hud = () => page.evaluate(() => {
+    const c = document.querySelector<HTMLCanvasElement>('#eye-hud')!, { width, height } = c, { data } = c.getContext('2d')!.getImageData(0, 0, width, height);
+    let [l, r] = [width, 0];
+    for (let y = height - 50; y < height - 22; y++) for (let x = 0; x < width; x++) if (data[(y * width + x) * 4 + 3]! > 200) { l = Math.min(l, x); r = Math.max(r, x + 1); }
+    return { width, height, wide: r - l, window: innerHeight };
+  });
+  await card(page, 120);
+  await expect.poll(async () => (await sharp(page)).y, { timeout: 30_000 }).toBeLessThan(0.65);
+  await page.waitForTimeout(4000);
+  const { y } = await sharp(page), now = await hud();
+  expect(y).toBeLessThan(0.65);
+  expect(y).toBeGreaterThan(0.55);
+  if (!fine) return expect(now.height).toBeLessThan(now.window * 0.65);
+  expect(now.height).toBeGreaterThan(now.window * 0.97);
+  expect(Math.abs(now.wide - 60)).toBeLessThanOrEqual(1);
+});
+
 test('a page that takes the size of its window by itself in the middle of the game gets the eye\'s again', async ({ page }) => {
   await open(page, '');
   await card(page, 9);

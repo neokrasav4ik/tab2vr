@@ -48,18 +48,20 @@ export function mountPage(params: URLSearchParams): PageState {
   }
   if (params.get('ui') === 'eye-hud') {
     // It is made as large as the window is said to be, and its letters are not.
-    const c = document.createElement('canvas'), ctx = c.getContext('2d')!;
+    const c = document.createElement('canvas'), ctx = c.getContext('2d')!, fine = params.has('dpr');
+    let [w, h, k] = [0, 0, 1];
     c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1';
-    const size = () => Object.assign(c, { width: innerWidth, height: innerHeight });
+    const size = () => { [w, h, k] = [innerWidth, innerHeight, fine ? Math.min(devicePixelRatio, 2) : 1]; Object.assign(c, { id: 'eye-hud', width: Math.round(w * k), height: Math.round(h * k) }); };
     size();
     addEventListener('resize', size);
     const draw = () => {
       requestAnimationFrame(draw);
-      ctx.clearRect(0, 0, c.width, c.height);
+      if (fine) ctx.setTransform(k, 0, 0, k, 0, 0);
+      ctx.clearRect(0, 0, w, h);
       ctx.fillStyle = '#0ff';
-      ctx.fillRect(20, c.height - 50, 60, 30);
+      ctx.fillRect(20, h - 50, 60, 30);
       ctx.font = '6px monospace';
-      ctx.fillText('SPEED', 20, c.height - 52);
+      ctx.fillText('SPEED', 20, h - 52);
     };
     draw();
     document.body.append(c);

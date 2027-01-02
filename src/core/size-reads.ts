@@ -22,12 +22,12 @@ export class SizeReads {
   /** null: not known yet. */
   found: boolean | null = null;
 
-  /** `size`: what the right one is to see, in px. `boxes`: the canvas, and what it is in. */
-  constructor(private readonly win: Window, boxes: readonly HTMLElement[], private readonly size: () => readonly [number, number]) {
+  /** `size`: what the right one is to see, in px. `boxes`: the canvas, and what it is in. `ratio`: pixels to a px. */
+  constructor(private readonly win: Window, boxes: readonly HTMLElement[], private readonly size: () => readonly [number, number], ratio: () => number = () => 1) {
     this.ours = file(this.calls(null, 1)[0]);
     this.watch(win, 'innerWidth', () => this.size()[0]);
     this.watch(win, 'innerHeight', () => this.size()[1]);
-    this.watch(win, 'devicePixelRatio', () => 1);
+    this.watch(win, 'devicePixelRatio', ratio);
     for (const el of boxes) for (const [k, i] of [['clientWidth', 0], ['offsetWidth', 0], ['clientHeight', 1], ['offsetHeight', 1]] as const) this.watch(el, k, () => this.size()[i]);
   }
 
