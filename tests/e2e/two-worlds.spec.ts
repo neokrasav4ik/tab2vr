@@ -43,3 +43,18 @@ for (const three of ['three', 'three-r150']) for (const how of ['hide', 'take', 
   }
   expect(errors).toEqual([]);
 });
+
+for (const three of ['three', 'three-r150']) test(`${three}: a sky that the page paints behind one of two worlds, by where its camera looks, is the right way up for both eyes`, async ({ page }, info) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await sameSharpness(page);
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto(`/?three=${three}&mode=two&how=sky&hud=off`);
+  await expect.poll(() => frames(page)).toBeGreaterThan(20);
+  await enterVr(page);
+  await page.evaluate(() => { window.__xrDevice.quaternion.set(0, Math.sin(0.01), 0, Math.cos(0.01)); });
+  await page.waitForTimeout(1500);
+  await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
+  const colors = await colorsAt(page, [0.45, 0.95].flatMap((x) => [{ x, y: 0.3 }, { x, y: 0.85 }])) as number[][];
+  const way = colors.map((c) => (c[2]! > c[1]! ? 'sky' : 'ground'));
+  expect(way, JSON.stringify(colors)).toEqual(['sky', 'ground', 'sky', 'ground']);
+});

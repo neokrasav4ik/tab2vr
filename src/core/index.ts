@@ -1087,6 +1087,7 @@ export class Tab2VR {
     if (!toScreen && v.depth === 1) eyeFrames!.noteDraw(target!, main);
     eyeFrames!.numbers?.leave(args[1] as PerspectiveCamera);
     eyeFrames!.draws(args[1] as PerspectiveCamera);
+    if (v.depth === 1) eyeFrames!.last?.placed();
     if (main && v.depth === 1) eyeFrames!.levels.look(args[0] as Scene);
     if (!main && !toScreen) eyeFrames!.noteReflection(args[1] as PerspectiveCamera);
     if (this.profile?.mirrors && !main) eyeFrames!.mirror(args[1] as PerspectiveCamera);

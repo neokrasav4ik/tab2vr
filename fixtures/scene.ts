@@ -1224,7 +1224,8 @@ if (params.has('loads')) {
 }
 // Like a game that draws only when something changes: its race stands still until the gas is pressed.
 const two = mode === 'two' ? (() => {
-  const how = params.get('how') ?? 'hide', apart = how === 'camera' ? 50 : how === 'over' ? 60 : 0;
+  const sky = params.get('how') === 'sky', how = sky ? 'over' : params.get('how') ?? 'hide', // sky: over, and behind the near world a sky by where the camera looks: green below the horizon, blue above it
+     apart = how === 'camera' ? 50 : how === 'over' ? 60 : 0;
   const box = (color: number, x: number, y = 0) => {
     const material = how === 'number' ? new THREE.ShaderMaterial({
       uniforms: { which: shown, mine: { value: x < 0 ? 1 : 0 }, color: { value: new THREE.Color(color) } },
@@ -1246,9 +1247,12 @@ const two = mode === 'two' ? (() => {
   const first = how === 'scenes' || how === 'cameras' ? own : scene;
   scene.add(near); first.add(far);
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-    uniforms: { map: { value: world.texture }, more: { value: how === 'turns' ? kept.texture : null } },
+    uniforms: { map: { value: world.texture }, more: { value: how === 'turns' ? kept.texture : null }, cw: { value: new THREE.Matrix4() }, ip: { value: new THREE.Matrix4() }, sky: { value: sky ? 1 : 0 } },
     vertexShader: 'varying vec2 st; void main() { st = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: 'uniform sampler2D map, more; varying vec2 st; void main() { gl_FragColor = vec4(max(texture2D(map, st).rgb, texture2D(more, st).rgb), 1.0); }',
+    fragmentShader: `uniform sampler2D map, more; uniform mat4 cw, ip; uniform float sky; varying vec2 st; void main() {
+      vec4 v = ip * vec4(st * 2.0 - 1.0, 0.0, 1.0); vec3 c = max(texture2D(map, st).rgb, texture2D(more, st).rgb);
+      if (sky > 0.5 && max(c.r, c.g) < 0.3) c = (mat3(cw) * (v.xyz / v.w)).y < 0.0 ? vec3(0.0, 0.4, 0.0) : vec3(0.0, 0.0, 0.6);
+      gl_FragColor = vec4(c, 1.0); }`,
     depthTest: false,
   }));
   quad.frustumCulled = false;
@@ -1259,7 +1263,7 @@ const two = mode === 'two' ? (() => {
     if (how === 'take') { scene.remove(hide); scene.add(show); }
     if (how === 'move') { show.position.y = 0; hide.position.y = 1000; }
     if (how === 'camera') camera.position.y = lift + (n ? 0 : apart);
-    if (how === 'over') { camera.position.y = lift + (n ? 0 : apart); camera.rotation.set(0, 0, n ? 0 : Math.PI); camera.updateMatrixWorld(); }
+    if (how === 'over') { camera.position.y = lift + (n ? 0 : apart); camera.rotation.set(0, 0, n ? 0 : Math.PI); if (!sky || !n) camera.updateMatrixWorld(); }
     if (how === 'count') { (show.children[0] as InstanceType<typeof THREE.InstancedMesh>).count = 1; (hide.children[0] as InstanceType<typeof THREE.InstancedMesh>).count = 0; }
     if (how === 'clip') renderer.clippingPlanes = planes[1 - n]!;
     shown.value = n;
@@ -1278,6 +1282,7 @@ const two = mode === 'two' ? (() => {
     renderer.clearDepth();
     turn(1);
     renderer.render(scene, camera);
+    if (sky) { quad.material.uniforms['cw']!.value.copy(camera.matrixWorld); quad.material.uniforms['ip']!.value.copy(camera.projectionMatrixInverse); }
     renderer.clippingPlanes = [];
     renderer.setRenderTarget(null);
     renderer.autoClear = true;

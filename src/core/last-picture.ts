@@ -563,6 +563,15 @@ export class LastPicture {
     if (this.always && call.apart && call.target && isFlat(call.target)) this.aside(() => this.noteMirror(call, call.target!));
   }
 
+  /**
+   * Only now the page's camera is where the draw that was noted last wants it. Until then the way was still the one of the world drawn before, and a
+   * sky painted over the picture of this one from the camera's matrices hung upside down for the second eye.
+   */
+  placed(): void {
+    const call = this.now as Call | null;
+    if (call && !this.playing && this.worlds) call.way = this.worlds.now();
+  }
+
   private noteMirror(call: Call, target: WebGLRenderTarget): void {
     const [world, camera] = call.args as unknown as [Scene, PerspectiveCamera];
     if (!camera.parent && camera.matrixWorldAutoUpdate !== false) camera.updateMatrixWorld(); // three.js is about to do it
