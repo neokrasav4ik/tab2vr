@@ -3,11 +3,13 @@
 // canvas, empty and see-through, that lies over it: that goes to the screen in VR like any other canvas with a HUD.
 import type { WebGLRenderer } from './three';
 
+const GONE = 6; // pictures in a row with nothing laid over them
 const PLACED = 60; // textures until we look again where the page's canvas is
 
 export class OverPicture {
   private glass: { canvas: HTMLCanvasElement; context: GPUCanvasContext } | null = null;
   private uses = 0;
+  private bare = 0;
   private readonly undo: () => void;
 
   /** `over`: three.js has drawn this frame's picture, and does not draw now. */
@@ -36,12 +38,22 @@ export class OverPicture {
       this.glass = { canvas, context };
     }
     const { canvas, context } = this.glass;
+    if (this.bare >= GONE) canvas.style.display = '';
+    this.bare = 0;
     if (canvas.width !== page.width || canvas.height !== page.height) { canvas.width = page.width; canvas.height = page.height; this.uses = 0; }
     if (this.uses++ % PLACED === 0) {
       const { left, top, width, height } = page.getBoundingClientRect(), z = win.getComputedStyle(page).zIndex;
       Object.assign(canvas.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px`, zIndex: z });
     }
     return context.getCurrentTexture();
+  }
+
+  /**
+   * After a frame in which the page has drawn its picture. On its own canvas that wipes what lay over the one before, and a page with nothing to lay over
+   * the new one just leaves it out, as behind a list of results. Ours would keep the last of it.
+   */
+  drewPicture(): void {
+    if (this.glass && ++this.bare === GONE) this.glass.canvas.style.display = 'none';
   }
 
   dispose(): void { this.undo(); this.glass?.context.unconfigure(); this.glass?.canvas.remove(); this.glass = null; }

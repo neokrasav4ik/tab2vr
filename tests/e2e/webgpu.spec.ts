@@ -1745,6 +1745,11 @@ for (const [mode, sent] of [['pipeline', ''], ['pipeline', 'late'], ['raf', ''],
   const errors = await open(page, `mode=${mode}&instruments=${sent}`), canvases = () => page.evaluate(() => document.querySelectorAll('canvas').length), before = await canvases();
   await enterVr(page);
   await expect.poll(async () => { const { left, right } = await eyes(page, 'magenta', true); return Math.min(left.count, right.count); }, { timeout: 40_000 }).toBeGreaterThan(50);
+  if (!sent) for (const gone of [true, false]) { // as behind a list of results, and in the next round
+    await page.evaluate((gone) => { Object.assign(window, { __noInstruments: gone }); }, gone);
+    const count = expect.poll(async () => { const { left, right } = await eyes(page, 'magenta', true); return Math.max(left.count, right.count); }, { message: gone ? 'gone' : 'there again', timeout: 40_000 });
+    if (gone) await count.toBe(0); else await count.toBeGreaterThan(50);
+  }
   await page.evaluate(() => window.__tab2vr.exit());
   await expect.poll(canvases).toBe(before);
   const shown = await xrFrames(page);

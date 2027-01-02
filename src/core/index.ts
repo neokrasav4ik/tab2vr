@@ -2746,8 +2746,10 @@ export class Tab2VR {
       if (told !== null) this.lastTold = told;
       this.pageRuns = true;
       if (this.eyeFrames && v.camera) this.eyeFrames.glass = this.glassFor(v, v.camera);
+      const { repeated } = this.stats;
       let ran: number;
       try { ran = this.eyeFrames && this.xrTarget ? this.eyeFrames.run(this.xrTarget, told === null ? () => 0 : this.eyeRuns(v, told)) : told === null ? 0 : this.runSteps(v, told); } finally { this.pageRuns = false; }
+      if (ran && this.mainDrawn && this.stats.repeated === repeated) this.overPicture?.drewPicture();
       this.ui.pageEnds();
       this.copies?.pause();
       if (told !== null) this.quiet?.frame(ran);

@@ -672,6 +672,7 @@ function marks(at: THREE.Vector3): void {
 /** A magenta bar over the finished picture, drawn without three.js. */
 let bar: GPURenderPipeline | null = null;
 function instruments(): void {
+  if ((window as unknown as { __noInstruments?: boolean }).__noInstruments) return;
   const { device, context } = renderer.backend as unknown as { device: GPUDevice; context: GPUCanvasContext };
   if (!bar) {
     const module = device.createShaderModule({ code: `@vertex fn at(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i & 1u) * 0.4 - 0.2, 0.3 + f32(i >> 1u) * 0.2, 0.0, 1.0); }
